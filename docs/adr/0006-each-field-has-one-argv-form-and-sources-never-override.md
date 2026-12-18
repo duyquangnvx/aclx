@@ -17,3 +17,4 @@ A command's input shape binds to the shell by fixed rules: a key `dueDate` becom
 - The binding is checked twice: rules that are cheap for TypeScript (keys exist, positionals are scalar fields with only the last an array, `cli.file` names string fields, aliases are one letter) fail at type-check time; every rule, plus flag-name and alias collisions, fails at `defineCommand`.
 - `--schema` shows the binding as vendor keywords on each property of the Input document's JSON Schema, not as a separate section.
 - A value-taking flag always consumes the next token, even one starting with `-`; `--flag=value` and `--` always work; aliases are single letters and never bundle.
+- These rules bind input fields only. The Framework flag `--fields` takes a comma-separated list (`--fields id,title`), because its values are a closed set of field names that never contain a comma.

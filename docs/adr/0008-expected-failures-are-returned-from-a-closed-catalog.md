@@ -16,3 +16,4 @@ A command declares the Error codes it may report (`errors: ['NOT_FOUND', 'CONFLI
 - `UNKNOWN_OUTCOME` and a timeout code do not exist: a timeout is `UNAVAILABLE` with `cause: 'timeout'` and `outcome: 'unknown'`.
 - A handler may override the strategy or add a `command` built with `next(command, input)`, but `fail`'s type rejects `retry` once the outcome is not `not_started`/`not_applied` on a command whose Idempotency is not `natural`.
 - `INTERNAL` never carries the thrown message, which may hold secrets; it reaches stderr only with `--debug`.
+- `OUTPUT_LIMIT_EXCEEDED` (exit 2, `details: { size, limit, envelope }`) is raised only by the framework, when a success Envelope exceeds the Output budget ([ADR 0009](0009-an-oversized-result-fails-and-is-kept-never-truncated-or-reshaped.md)); like `INVALID_INPUT` and `INTERNAL`, `fail`'s type does not accept it.

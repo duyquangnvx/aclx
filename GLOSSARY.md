@@ -14,6 +14,14 @@ _Avoid_: response, wrapper, payload
 The command's result itself without an Envelope, as written by `--value` (a scalar) or `--output` (file content or a collection).
 _Avoid_: raw output, body
 
+**Collection**:
+A command result that is a list of items of one declared shape, which the caller can narrow to some fields and read page by page; the list is `data`, and what the caller needs to know about the rest of the list travels in `meta`.
+_Avoid_: list output, result set, table
+
+**Output budget**:
+The largest Envelope a command may write to stdout; a larger result is a failure that keeps the full result in an Artifact, never a truncated or reshaped success.
+_Avoid_: output limit, max size, quota
+
 **Delivery mode**:
 How a command's declared result reaches the caller (inline, file, stream), chosen by the declaration and the caller's flags, never by the size of the data.
 _Avoid_: output mode, format (format is the encoding, such as JSON)
