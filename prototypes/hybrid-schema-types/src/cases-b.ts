@@ -78,11 +78,37 @@ defineCommand({
   },
 })
 
-// ...but any wrapper Src<> does not walk (union, pipe, lazy, record, ...) falls back to z.input = wire string.
+// z.union is walked: null is allowed, a string still is not.
 defineCommand({
   input: {},
   output: z.union([t.image(), z.null()]),
   async run() {
-    return 'iVBOR' // accepted: the base64 hole reopens
+    return null
+  },
+})
+defineCommand({
+  input: {},
+  output: z.union([t.image(), z.null()]),
+  // @ts-expect-error string is not a BinarySource inside a union
+  async run() {
+    return 'iVBOR'
+  },
+})
+
+// Wrappers Src<> does not walk (record, lazy, pipe, ...) fail closed instead of reopening the base64 hole.
+defineCommand({
+  input: {},
+  output: z.record(z.string(), t.image()),
+  // @ts-expect-error UnsupportedOutput, not the wire string
+  async run() {
+    return { a: 'iVBOR' }
+  },
+})
+// Plain Zod wrappers without resources are unaffected.
+defineCommand({
+  input: {},
+  output: z.record(z.string(), z.number()),
+  async run() {
+    return { a: 1 }
   },
 })

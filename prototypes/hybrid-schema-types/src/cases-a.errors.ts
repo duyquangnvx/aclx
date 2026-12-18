@@ -26,3 +26,6 @@ defineCommand({
   output: obj({ thumb: t.image(), width: z.number() }),
   async run() { return { thumb: new Uint8Array() } },
 })
+
+// E5: a resource type nested in a plain z.object.
+defineCommand({ input: { meta: z.object({ cover: t.image() }) }, output: z.void(), async run() {} })

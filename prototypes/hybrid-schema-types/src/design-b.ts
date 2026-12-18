@@ -26,8 +26,21 @@ type Src<F> =
   : F extends z.ZodNullable<infer G> ? Src<G> | null
   : F extends z.ZodArray<infer G> ? Src<G>[]
   : F extends z.ZodObject<infer S> ? SrcShape<S>
-  : F extends z.ZodType ? z.input<F>
+  : F extends z.ZodUnion<infer Opts extends readonly z.ZodType[]> ? Src<Opts[number]>
+  // Fail closed: z.output sees through every wrapper, so an unwalked wrapper hiding a
+  // resource becomes an explained type error instead of falling back to the wire string.
+  : F extends z.ZodType ? (true extends Contains<z.output<F>, ResolvedSource> ? UnsupportedOutput : z.input<F>)
   : never
+
+type ResolvedSource = ImageSource | FileSource
+type Contains<T, U> =
+  T extends U ? true
+  : T extends Uint8Array | Date | ((...args: never[]) => unknown) ? false
+  : T extends object ? { [K in keyof T]-?: Contains<T[K], U> }[keyof T]
+  : false
+interface UnsupportedOutput {
+  readonly 'acli: this Zod wrapper hides a resource type in output; use z.object/z.array/z.union/.optional()': never
+}
 
 type Simplify<T> = { [K in keyof T]: T[K] } & {}
 type OptKeys<M> = { [K in keyof M]: undefined extends M[K] ? K : never }[keyof M]

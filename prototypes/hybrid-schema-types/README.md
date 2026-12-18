@@ -14,3 +14,5 @@ Checked with TypeScript 7.1.2 and 5.9 (`node node_modules/ts59/bin/tsc -p tsconf
 - `src/design-b.ts`: a resource type is a Zod schema (wire string to resolved source) with a phantom for the output direction; nesting uses plain `z.object`.
 
 Findings are in the issue's resolution comment.
+
+Type-check cost (TypeScript 5.9 `--extendedDiagnostics`, one command with nested mixed input and output): about 80k instantiations are Zod's own fixed cost. Each further `defineCommand` adds about 420 (A) or 1,465 (B), roughly 15 ms.

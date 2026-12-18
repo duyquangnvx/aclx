@@ -70,14 +70,12 @@ defineCommand({
   },
 })
 
-// Limit: z.object's shape accepts anything, so a resource type inside it compiles,
-// but the handler sees `unknown` there. Design A needs t.object (or a runtime/lint check) to catch it.
+// A resource inside a plain z.object is flagged at the definition (it would otherwise type as unknown).
 defineCommand({
+  // @ts-expect-error MisplacedResource
   input: { meta: z.object({ cover: t.image() }) },
   output: z.void(),
-  async run(input) {
-    type _ = Expect<Equal<typeof input, { meta: { cover: unknown } }>>
-  },
+  async run() {},
 })
 
 void fakeImage

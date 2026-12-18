@@ -26,3 +26,6 @@ defineCommand({
   output: obj({ thumb: t.image(), width: z.number() }),
   async run() { return { thumb: new Uint8Array() } },
 })
+
+// E5: a resource behind a wrapper the output walker does not support.
+defineCommand({ input: {}, output: z.record(z.string(), t.image()), async run() { return { a: new Uint8Array() } } })

@@ -68,8 +68,20 @@ export interface Command<I extends Shape, O extends Field> {
   readonly output: O
 }
 
+// z.object accepts any value in its shape, so a resource inside it would type as unknown;
+// flag the field at the definition instead.
+type HidesResource<F> =
+  F extends Resource<unknown, unknown, unknown> ? true
+  : F extends z.ZodOptional<infer G> | z.ZodNullable<infer G> | z.ZodArray<infer G> ? HidesResource<G>
+  : F extends z.ZodObject & { readonly shape: infer S } ? true extends { [K in keyof S]: HidesResource<S[K]> }[keyof S] ? true : false
+  : false
+interface MisplacedResource {
+  readonly 'acli: a resource type inside a Zod schema; nest it with t.object/t.array': never
+}
+type CheckShape<I> = { [K in keyof I]: I[K] extends z.ZodType ? (HidesResource<I[K]> extends true ? MisplacedResource : unknown) : unknown }
+
 export declare function defineCommand<const I extends Shape, const O extends Field>(def: {
-  input: I
+  input: I & CheckShape<I>
   output: O
   run(input: InShape<I>): Promise<NoInfer<Src<O>>>
 }): Command<I, O>
