@@ -75,9 +75,19 @@ _Avoid_: file path, link, handle
 ### Discovery
 
 **Discovery flag**:
-A global flag that describes the CLI instead of running a command: `--help`, `--schema`, `--context` and `--version`. It never runs a handler, never validates the rest of the arguments, and never touches the Workspace.
+A Framework flag that describes the CLI instead of running a command: `--help`, `--schema`, `--context` and `--version`. It never runs a handler, never validates the rest of the arguments, and never touches the Workspace.
 _Avoid_: meta command, introspection command
 
 **CLI context**:
 What `--context` reports about the installed CLI: its name and version, the absolute paths of the documentation and changelog it ships, and the fields its developer adds. It describes the executable, never the project the caller is working in.
 _Avoid_: environment, status, manifest
+
+### Names
+
+**Framework flag**:
+A flag the framework provides on a CLI rather than one bound to a command's input field, such as `--output`, `--yes` or a Discovery flag.
+_Avoid_: global option, system flag, built-in flag
+
+**Reserved name**:
+A flag name, flag prefix, alias or root command name the framework keeps for itself on every command of every CLI, whether or not that command uses it, so an app cannot bind an input field or command to it.
+_Avoid_: keyword, protected name, blocked name
