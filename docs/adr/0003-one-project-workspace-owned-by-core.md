@@ -1,12 +1,12 @@
 # Artifacts live in one project Workspace owned by core
 
-A command that writes files puts them in a single place: `.<bin>/artifacts/<runId>/<name>` under the Workspace, which sits at the git root when the working directory is inside a repository, at the working directory otherwise, and at `<BIN>_WORKSPACE` when that is set. Core owns this store; there is no second location that appears only when a workspace extension is installed. The source design split a basic core file writer from an `@acli/workspace` package; we merged them because an agent would have to know which packages a CLI installed to predict where its files land, and the OS temp directory loses files the agent still needs and hides them behind opaque paths.
+A command that writes files puts them in a single place: `.<bin>/artifacts/<runId>/<name>` under the Workspace, which sits at the git root when the working directory is inside a repository, at the working directory otherwise, and at `<BIN>_WORKSPACE` when that is set. Core owns this store; there is no second location that appears only when a workspace extension is installed. The source design split a basic core file writer from an `@aclx/workspace` package; we merged them because an agent would have to know which packages a CLI installed to predict where its files land, and the OS temp directory loses files the agent still needs and hides them behind opaque paths.
 
 ## Considered Options
 
 - Workspace in the working directory: every subdirectory an agent runs from grows its own `.<bin>/`.
 - Walk up to the nearest existing `.<bin>/`: where files land depends on where the CLI first ran.
-- Core writes to the OS temp directory, `@acli/workspace` adds the project store: two locations, chosen by installed packages.
+- Core writes to the OS temp directory, `@aclx/workspace` adds the project store: two locations, chosen by installed packages.
 - Flat `artifacts/<name>-<random>.<ext>`: loses the developer's file name and the grouping of one run's files.
 
 ## Consequences

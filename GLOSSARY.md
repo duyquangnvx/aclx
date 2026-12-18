@@ -1,4 +1,4 @@
-# acli
+# aclx
 
 A TypeScript framework for CLIs that agents call through a shell. This glossary holds the language shared by the framework, the CLIs built on it, and the agents that call them.
 

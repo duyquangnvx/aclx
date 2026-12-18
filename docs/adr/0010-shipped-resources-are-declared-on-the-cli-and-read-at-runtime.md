@@ -1,11 +1,11 @@
 # Shipped resources are declared on the CLI and read at runtime, with no manifest
 
-A CLI declares its Shipped resources (`docs`, `changelog`, and the skills whose shape [another decision](https://github.com/duyquangnvx/issues/issues/815) settles) in `defineCli`, falling back to conventions (`docs/`, `CHANGELOG.md`), and the framework resolves them at runtime against the package root: the directory of the nearest `package.json` above the real path of the executable's entry file. There is no build step of the framework's own and no generated manifest; a developer builds with any TypeScript tool. The source normalised every declaration into `dist/acli.manifest.json` so that `--context` and `--help` would not import the app, but the discovery fast path ([ADR 0004](0004-discovery-runs-before-the-app-and-context-never-fails.md)) already does that once commands load lazily, and a manifest is one more file that can drift from its source and must ship.
+A CLI declares its Shipped resources (`docs`, `changelog`, and the skills whose shape [another decision](https://github.com/duyquangnvx/issues/issues/815) settles) in `defineCli`, falling back to conventions (`docs/`, `CHANGELOG.md`), and the framework resolves them at runtime against the package root: the directory of the nearest `package.json` above the real path of the executable's entry file. There is no build step of the framework's own and no generated manifest; a developer builds with any TypeScript tool. The source normalised every declaration into `dist/aclx.manifest.json` so that `--context` and `--help` would not import the app, but the discovery fast path ([ADR 0004](0004-discovery-runs-before-the-app-and-context-never-fails.md)) already does that once commands load lazily, and a manifest is one more file that can drift from its source and must ship.
 
 ## Considered Options
 
-- A static manifest emitted by `@acli/dev build`: metadata without running code, and `--help` could skip imports, at the cost of a mandatory build step and a second source for every fact.
-- A key in `package.json` or an `acli.config.ts`: readable without executing the CLI, but a second place beside `defineCli`, which already holds the `--context` extension.
+- A static manifest emitted by `@aclx/dev build`: metadata without running code, and `--help` could skip imports, at the cost of a mandatory build step and a second source for every fact.
+- A key in `package.json` or an `aclx.config.ts`: readable without executing the CLI, but a second place beside `defineCli`, which already holds the `--context` extension.
 - Paths based in `dist/`: matches the source's layout, but forces every build to copy docs and changelog.
 
 ## Consequences
