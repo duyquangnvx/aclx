@@ -1,0 +1,3692 @@
+
+Thiết kế CLI cho agent
+# Thiết kế CLI cho agent
+
+Bạn
+
+Mình cần design một cli framework mà framework này chủ yếu để tạo ứng dụng cli dành cho agent gọi
+
+ChatGPT
+
+Mình muốn làm rõ cách agent sẽ gọi CLI và phạm vi bản thiết kế trước, vì hai điểm này ảnh hưởng trực tiếp đến API của framework.
+
+ChatGPT
+
+Agent sẽ gọi ứng dụng CLI theo cách nào?
+
+ChatGPT
+
+Bạn muốn framework viết bằng ngôn ngữ nào?
+
+ChatGPT
+
+Bạn muốn đầu ra ở bước này đến mức nào?
+
+ChatGPT
+
+Bạn có thể cho một ví dụ về ứng dụng CLI đầu tiên và tác vụ agent cần làm với nó không? Nếu chưa có, mình có thể dùng ví dụ CLI quản lý issue.
+
+Bạn
+
+Agent sẽ gọi ứng dụng CLI theo cách nào?
+
+Qua shell như Bash hoặc PowerShell, agent tự đọc help và chạy lệnh
+
+Bạn
+
+Bạn muốn framework viết bằng ngôn ngữ nào?
+
+TypeScript / Node.js
+
+Bạn
+
+Bạn muốn đầu ra ở bước này đến mức nào?
+
+Cùng thảo luận các quyết định thiết kế và trade-off trước
+
+ChatGPT
+
+Mình đã xem cách Incur và Google Workspace CLI cho agent khám phá lệnh. Với TypeScript và shell, mình sẽ tập trung vào phần framework nên chuẩn hóa và phần nên để từng ứng dụng tự quyết.
+
+ChatGPT
+
+Với TypeScript/Node.js, agent gọi trực tiếp qua shell, mình muốn tiếp cận framework này từ góc nhìn của một AI Agent sử dụng CLI.
+Mình sẽ tạm lấy một ứng dụng quản lý issue làm ví dụ để thảo luận.
+## 1. Bài toán thực sự của framework
+Giả sử mình là agent, được giao nhiệm vụ:
+Tìm các issue liên quan đến authentication, kiểm tra xem có issue nào trùng lặp và đóng chúng.
+Mình được cung cấp một executable tên tracker, chưa từng sử dụng trước đây.
+Mình cần giải quyết 5 vấn đề.
+
+Vấn đềAgent cần biết
+DiscoveryCLI này có thể làm gì?
+InvocationGọi command thế nào cho đúng?
+InterpretationKết quả trả về có ý nghĩa gì?
+RecoveryNếu gọi sai thì sửa thế nào?
+DecisionDựa trên kết quả, có thể làm gì tiếp theo?
+Theo mình, framework nên chịu trách nhiệm chuẩn hóa cả 5 vấn đề này. Developer tập trung khai báo nghiệp vụ.
+## 2. Những gì đã có trên thị trường
+Mình đã tìm hiểu một số implementation đáng tham khảo.
+
+ProjectÝ tưởng đáng học hỏi
+IncurTypeScript, Zod, schema inference, agent discovery, gợi ý command tiếp theo. GitHub
+Google Workspace CLIRuntime schema inspection, phân biệt read/write, discovery theo cấp. developers.google.com
+Anthropic – Writing effective tools for AI agentsContext efficiency, actionable errors, thiết kế tool theo tác vụ và đánh giá bằng agent thực tế. anthropic.com
+Đặc biệt, Incur khá sát với ý tưởng của bạn. Mình nghĩ nên dùng nó làm baseline để xác định những điểm framework của mình cần làm tốt hơn.
+## 3. Những quyết định thiết kế quan trọng nhất
+### 3.1. Discovery — Agent học cách sử dụng CLI như thế nào?
+Có ba hướng chính.
+
+ApproachƯu điểmNhược điểm
+--help truyền thốngAgent đã quen sử dụngDễ thiếu thông tin về semantics
+Full manifestAgent biết toàn bộ capabilities ngay lập tứcTốn context khi có nhiều command
+Progressive disclosureChỉ đọc thông tin cần thiếtCó thể phát sinh thêm lượt gọi
+Mình nghiêng về progressive disclosure.
+
+Bash
+tracker --help
+
+Văn bản thuần túy
+Manage issues and projects.
+
+Commands
+  issue      Search and manage issues
+  project    Manage projects
+  user       Find users and team members
+
+Run tracker <command> --help for details.
+
+Bash
+tracker issue --help
+
+Văn bản thuần túy
+Commands
+  search     Find issues by keyword or filters     [read]
+  get        Retrieve a single issue              [read]
+  create     Create a new issue                   [write]
+  close      Close an existing issue              [write]
+
+Bash
+tracker issue search --help
+
+Văn bản thuần túy
+Find issues by keyword or filters.
+
+Usage
+  tracker issue search <query> [options]
+
+Options
+  --status    open | closed | all    default: open
+  --limit     integer (1-100)        default: 10
+  --cursor    string
+
+Examples
+  tracker issue search "authentication" --limit 5
+
+Returns
+  items[].id, items[].title, items[].status, nextCursor
+Agent có thể gọi thêm --schema khi cần cấu trúc chính xác.
+Điểm mình muốn nhấn mạnh là help cũng là một phần của API dành cho agent. Framework cần sinh nó tự động từ khai báo command.
+### 3.2. Input — CLI truyền thống hay JSON?
+
+Bash
+tracker issue create --title "Login failed" --priority high
+So với:
+
+Bash
+tracker issue create --input '{"title":"Login failed","priority":"high"}'
+
+Tiêu chíArguments & flagsJSON
+Input đơn giảnTốtDài hơn
+Nested objectKhó biểu diễnTốt
+ArrayCần quy ướcTự nhiên
+Shell escapingTương đối đơn giảnDễ phát sinh lỗi
+Schema validationCần chuyển kiểuThuận tiện
+Mình đề xuất hỗ trợ cả hai trên cùng một input schema, kèm khả năng đọc JSON từ stdin hoặc file cho payload phức tạp.
+
+Bash
+tracker issue create --input-file issue.json
+Developer chỉ cần khai báo input một lần.
+### 3.3. Output — JSON có thực sự là lựa chọn tốt nhất?
+Đây là điểm mình muốn thảo luận kỹ.
+Agent sử dụng shell thường trực tiếp đọc text mà shell trả về. Do đó, machine-readable và LLM-friendly là hai tiêu chí cần đánh giá riêng.
+JSON
+
+JSON
+{
+  "items": [
+    {"id": 42, "title": "Login failed", "status": "open"},
+    {"id": 43, "title": "Invalid token", "status": "open"}
+  ]
+}
+Compact text
+
+Văn bản thuần túy
+2 issues
+
+ID  STATUS  TITLE
+42  open    Login failed
+43  open    Invalid token
+TOON
+
+Văn bản thuần túy
+items[2]{id,title,status}:
+  42,Login failed,open
+  43,Invalid token,open
+Mình chưa muốn chốt format tối ưu khi chưa benchmark. Anthropic cũng nhận thấy hiệu quả của format phụ thuộc vào task và agent cụ thể. anthropic.com
+Ở phiên bản đầu, mình nghiêng về:
+- JSON mặc định để đảm bảo tính nhất quán và khả năng piping.
+- Output renderer có thể thay thế.
+- Hỗ trợ lựa chọn field và pagination.
+- Giới hạn kích thước output với thông báo rõ ràng khi còn dữ liệu.
+- Không tự thay đổi output format dựa trên TTY.
+Theo mình, kiểm soát lượng thông tin trả về quan trọng hơn việc tối ưu vài ký tự trong mỗi record.
+### 3.4. Error — Agent có thể tự phục hồi không?
+Giả sử agent gọi:
+
+Bash
+tracker issue search "login" --status active
+Framework có thể trả về:
+
+JSON
+{
+  "ok": false,
+  "error": {
+    "code": "INVALID_ARGUMENT",
+    "message": "Invalid value for --status",
+    "field": "status",
+    "received": "active",
+    "allowed": ["open", "closed", "all"],
+    "hint": "Use 'open' for unresolved issues."
+  }
+}
+Agent có thể sửa ngay mà không cần gọi lại --help.
+Framework nên chuẩn hóa các nhóm lỗi và hành vi phục hồi.
+
+ErrorAgent có thể làm gì
+INVALID_ARGUMENTSửa input
+NOT_FOUNDTìm lại resource
+AMBIGUOUS_RESULTChọn từ danh sách kết quả
+AUTH_REQUIREDYêu cầu xác thực
+RATE_LIMITEDĐợi theo retryAfter
+CONFLICTĐọc lại trạng thái
+UNKNOWN_OUTCOMEKiểm tra kết quả trước khi thử lại
+Đặc biệt với write command, timeout có thể xảy ra sau khi server đã thực hiện thao tác. Framework cần biểu diễn được trường hợp này để tránh agent tạo dữ liệu trùng lặp.
+### 3.5. Next actions — CLI có nên hướng dẫn agent bước tiếp theo?
+Ví dụ:
+
+Bash
+tracker issue create --title "Login failed"
+
+JSON
+{
+  "ok": true,
+  "data": {
+    "id": 42,
+    "title": "Login failed"
+  },
+  "next": [
+    {
+      "command": "issue get",
+      "args": {"id": 42},
+      "description": "Inspect the created issue"
+    },
+    {
+      "command": "issue assign",
+      "args": {"id": 42},
+      "description": "Assign this issue to a user"
+    }
+  ]
+}
+Mình khá thích hướng này, nhưng sẽ để optional.
+- Hữu ích khi workflow phức tạp hoặc phụ thuộc trạng thái.
+- Giảm số lần agent phải khám phá lại CLI.
+- Có thể gây lãng phí context nếu mọi command đều trả về nhiều suggestion.
+- Suggestion cần đến từ logic đáng tin cậy của ứng dụng, tránh biến nội dung resource bên ngoài thành chỉ dẫn thực thi.
+## 4. Developer experience mình hình dung
+Ở mức ý tưởng, mình muốn developer có thể viết như sau:
+
+TypeScript
+const searchIssues = command({
+  name: 'search',
+  description: 'Find issues by keyword or filters',
+
+  effect: 'read',
+
+  input: z.object({
+    query: z.string(),
+    status: z.enum(['open', 'closed', 'all']).default('open'),
+    limit: z.number().int().min(1).max(100).default(10),
+  }),
+
+  output: z.object({
+    items: z.array(IssueSummary),
+    nextCursor: z.string().nullable(),
+  }),
+
+  examples: [
+    { query: 'authentication', limit: 5 },
+  ],
+
+  async run({ input, ctx }) {
+    return ctx.issues.search(input)
+  },
+})
+Framework tự xử lý:
+- Argument parsing và type inference.
+- Validation input/output.
+- Help generation và schema discovery.
+- Error serialization và exit code.
+- Output formatting.
+- Kiểm tra policy trước khi thực thi.
+- Cancellation và timeout.
+Đây mới là phác thảo API. Mình chưa chốt cách mapping giữa Zod schema, positional arguments và flags.
+## 5. Kiến trúc sơ bộCommand definitionsCommand registryDiscoveryExecution runtimeHelp · Schema · ExamplesParse and validatePolicy and middlewareCommand handlerValidate resultOutput rendererError handler
+Mình muốn tách command definition khỏi shell transport để sau này có thể mở rộng sang MCP, SDK hoặc test runner mà không phải viết lại business logic.
+Tuy nhiên, MVP chỉ cần tập trung vào shell.
+## 6. Điều mình muốn cùng bạn chốt đầu tiên
+Theo mình có hai hướng sản phẩm khá khác nhau.
+Hướng A — CLI framework với developer experience tốt
+Tương tự Commander, oclif, Incur, nhưng có sẵn những primitive phục vụ agent. Developer có quyền tùy biến gần như toàn bộ hành vi.
+Hướng B — Một bộ quy ước thống nhất cho các CLI dành cho agent, được triển khai bằng framework TypeScript
+Mọi ứng dụng xây bằng framework đều có cùng cách discovery, truyền input, đọc output, xử lý lỗi, pagination và thực thi write command. Agent đã học cách dùng một ứng dụng thì có thể áp dụng kiến thức đó cho các ứng dụng khác.
+Cá nhân mình nghiêng về hướng B, với API đủ đơn giản để developer vẫn có trải nghiệm tốt. Giá trị lớn nhất nằm ở khả năng chuyển giao kiến thức giữa các CLI.
+Mình muốn nghe thêm góc nhìn của bạn về ba điểm:
+- Bạn muốn framework thiên về hướng A hay B?
+- Agent có được cung cấp SKILL.md trước khi sử dụng CLI không, hay chỉ biết tên executable và phải tự khám phá hoàn toàn?
+- Bạn hình dung các CLI được xây dựng chủ yếu phục vụ loại tác vụ nào? Ví dụ gọi REST API, thao tác filesystem, browser automation, quản lý infrastructure hay bất kỳ nghiệp vụ nào.
+Ba quyết định này sẽ ảnh hưởng khá sâu đến thiết kế core của framework.
+
+Bạn
+
+- Theo mình thì hướng B kết hợp với A như bạn đề xuất ấy; có thể phần A sẽ cung cấp qua các sub export hoặc sub package kèm theo; ngoài ra có thể có các sub package hỗ trợ như auth (các chuẩn auth mà cli thường dùng như OAuth 2.0 Device Flow – RFC 8628); keychain, env; folder .<bin> như các tool playwright, firecrawl, ... etc
+- về phần ship skill cùng cli thì chắc chắn là có, theo mình thì hướng làm là bin sẽ ship kèo một folder docs, và cả skill theo node_modules, mình thấy các framework bây giờ cũng làm cách này; còn skill sẽ "thin" và trỏ về docs; SKILL bây giờ chỉ là để agent biết được trên máy có sự tồn tại của CLI này để trigger, vì khi cài CLI global thì agent sẽ không biết nó tồn tại;
+- Mình nghĩ không nên phụ thuộc nghiệp vụ, các phần mở rộng có thể cung cấp dưới dạng sub export hoặc sub package
+
+ChatGPT
+
+Mình sẽ kiểm tra cách npm phân phối CLI và cách các agent tìm SKILL.md, vì hai cơ chế này quyết định liệu skill mỏng có thể trỏ thẳng vào docs đi kèm hay cần một bước đăng ký riêng.
+
+ChatGPT
+
+Vậy mình nghĩ chúng ta đang hướng tới một Agent-first CLI Framework, với ba mục tiêu:
+- Consistency — Agent đã biết cách dùng một CLI thì có thể áp dụng kiến thức đó cho các CLI khác cùng framework.
+- Developer Experience — Developer tập trung vào business logic, framework giải quyết các vấn đề lặp lại.
+- Extensibility — Framework không phụ thuộc nghiệp vụ và cho phép mở rộng theo nhu cầu.
+Mình muốn đề xuất kiến trúc tổng thể như sau. Tạm gọi framework là @acli, tên này chỉ để minh họa.
+## 1. Kiến trúc packageCLI Application@acli/coreOptional packagesCommand definitionsExecution runtimeDiscoveryInput / Output@acli/auth@acli/keychain@acli/workspace@acli/config@acli/skills
+### Core package và subpath exports
+
+ImportTrách nhiệm
+@acli/coredefineApp, defineCommand, defineGroup
+@acli/core/schemaSchema validation, inference, conversion
+@acli/core/errorsTyped errors, recovery hints
+@acli/core/outputSerialization, formatting, filtering
+@acli/core/contextExecution context
+@acli/core/middlewareMiddleware, lifecycle hooks
+@acli/core/testingTest harness
+@acli/core/docsDocumentation discovery
+### Optional packages
+
+PackageTrách nhiệm
+@acli/authAuthentication lifecycle, credential providers
+@acli/auth/oauthDevice Flow, Authorization Code + PKCE
+@acli/keychainOS-native credential storage
+@acli/configEnvironment variables, config files, profiles
+@acli/workspaceQuản lý thư mục .<bin> và artifacts
+@acli/skillsGenerate, install, update, uninstall skills
+@acli/httpHTTP client, timeout, retry, rate limiting
+@acli/devScaffolding, build, validation, documentation generation
+Nguyên tắc phân chia mình đề xuất:
+- Subpath export khi module dùng chung dependency và release cycle.
+- Separate package khi có dependency nặng, native binding, yêu cầu platform riêng hoặc khả năng sử dụng độc lập.
+Ví dụ keychain nên là package riêng. Một CLI chỉ thao tác filesystem không cần mang theo dependency phục vụ credential storage.
+## 2. Skill và documentation
+Mình đồng ý với hướng thin skill của bạn. Thậm chí mình muốn đưa nó thành một convention chính thức của framework.
+Có một điểm cần xử lý thêm là phân phối skill và đăng ký skill là hai bước riêng biệt.
+npm global install đặt package trong global node_modules, trong khi Codex và Claude Code tìm skill ở những thư mục riêng. Playwright CLI cũng cung cấp lệnh playwright-cli install --skills để giải quyết vấn đề này. npm Docs+3
+### Cấu trúc một CLI được publish
+Ví dụ ứng dụng tên tracker.
+
+Văn bản thuần túy
+tracker/
+├── package.json
+├── dist/
+│   ├── bin.js
+│   └── commands/
+├── docs/
+│   ├── index.md
+│   ├── authentication.md
+│   ├── workflows/
+│   │   ├── triage.md
+│   │   └── deduplication.md
+│   └── concepts/
+│       └── issue-lifecycle.md
+└── skills/
+    └── tracker/
+        └── SKILL.md
+### Thin skill
+
+Markdown
+---
+name: tracker-issue-management
+description: Search, create, update and manage issues
+  and projects using the tracker CLI.
+---
+
+Use the installed `tracker` CLI for issue management.
+
+- Run `tracker --help` to discover commands.
+- Run `tracker docs` to discover available guides.
+- Run `tracker docs <topic>` for specific workflows.
+- Run `tracker <command> --help` for usage details.
+Mình sẽ cân nhắc đặt tên skill có chứa capability bên cạnh tên binary. Chẳng hạn, tài liệu Codex CLI hiện cho biết từ phiên bản 0.176.0, danh sách skill ban đầu mặc định chỉ chứa tên và vị trí, điều này ảnh hưởng trực tiếp đến khả năng trigger của thin skill. learn.chatgpt.com
+### Một cải tiến mình rất muốn có
+Skill trỏ tới docs thông qua chính CLI.
+
+Bash
+tracker docs
+tracker docs authentication
+tracker docs workflows/triage
+tracker docs --search duplicate
+tracker docs --path
+Lý do:
+- Agent không cần biết global node_modules nằm ở đâu.
+- Hoạt động nhất quán giữa npm, pnpm, Bun và các cách phân phối khác khi executable khả dụng.
+- Docs luôn tương ứng với phiên bản binary đang chạy.
+- Có thể dùng offline.
+- Không cần copy toàn bộ docs khi install skill.
+- Sau này có thể phân phối standalone executable mà vẫn duy trì giao diện này nếu bundle kèm docs.
+### Skill management
+
+Bash
+tracker skills install --global
+tracker skills install --agent claude
+tracker skills install --agent codex
+tracker skills status
+tracker skills update
+tracker skills uninstall
+Mình ưu tiên explicit installation, tránh tự động chỉnh thư mục cấu hình của các agent trong postinstall.
+Framework cũng nên quản lý ownership để khi update hoặc uninstall không ghi đè hay xóa nhầm skill do người dùng tự tạo.
+## 3. Phân chia trách nhiệm giữa Skill, Docs, Help và Schema
+Đây là phần mình nghĩ rất quan trọng đối với context efficiency.
+
+Thành phầnTrả lời câu hỏiNội dung
+SKILL.mdKhi nào nên sử dụng CLI này?Capability, trigger, entry point
+--helpTôi có thể làm gì và gọi thế nào?Commands, arguments, examples
+docsTôi nên giải quyết nghiệp vụ này như thế nào?Workflows, concepts, best practices
+--schemaInput và output chính xác là gì?Machine-readable contract
+ErrorTôi vừa làm sai gì?Nguyên nhân, cách phục hồi
+Ví dụ từ góc nhìn của agent:User requestSkill activationĐã biết cách thực hiện?Execute commandCLI helpCần thêm thông tin?CLI docsCLI schemaSuccess?Recovery hintsResultCóChưaWorkflowData structureĐủ thông tinNoYes
+Không bắt buộc agent phải đi qua tất cả các bước. Agent có thể trực tiếp execute command nếu đã biết cách sử dụng.
+Một nguyên tắc nữa là tránh duplicate documentation. Command reference nên được generate từ source code, còn workflow và domain knowledge do developer viết.
+## 4. Workspace — thư mục .<bin>
+Mình nghĩ đây là một trong những tính năng có giá trị nhất đối với agent.
+Firecrawl CLI cũng sử dụng .firecrawl/ để lưu kết quả khi scrape nhiều URL. GitHub
+Với framework của mình, workspace có thể được chuẩn hóa như sau.
+
+Văn bản thuần túy
+project/
+├── .tracker/
+│   ├── artifacts/
+│   ├── cache/
+│   ├── sessions/
+│   ├── tmp/
+│   └── config.json
+└── ...
+Nhưng mình sẽ phân biệt rõ các loại storage.
+
+StorageScopeDữ liệu
+WorkspaceProjectArtifacts, session, local state
+User configUserPreferences, profiles
+User cacheUserDữ liệu có thể tái tạo
+KeychainUserSecrets, refresh tokens
+EnvironmentProcessRuntime configuration, injected credentials
+TemporaryExecutionTemporary files
+Workspace chỉ được tạo khi có nhu cầu ghi dữ liệu. Chạy --help, --schema hoặc docs không nên làm xuất hiện thư mục mới trong project.
+### Artifact-first output
+Đây là một hướng mình muốn bổ sung vào thiết kế ban đầu.
+Ví dụ agent gọi:
+
+Bash
+tracker issue export --status open
+Thay vì đưa toàn bộ 10.000 issue vào context, CLI có thể trả về:
+
+JSON
+{
+  "ok": true,
+  "data": {
+    "count": 10000
+  },
+  "artifacts": [
+    {
+      "path": ".tracker/artifacts/issues-a81d.jsonl",
+      "mimeType": "application/x-ndjson",
+      "size": 4821903
+    }
+  ]
+}
+Agent sau đó có thể sử dụng jq, rg, Python hoặc Node.js để xử lý file.
+Từ góc nhìn của mình khi làm agent, filesystem là một kênh trao đổi dữ liệu rất hữu ích giữa CLI và agent, đặc biệt khi đã có quyền sử dụng shell.
+Framework nên cung cấp primitive cho việc này.
+
+TypeScript
+const artifact = await ctx.artifacts.write(
+  'issues.jsonl',
+  issues,
+)
+
+return ctx.result({
+  data: { count: issues.length },
+  artifacts: [artifact],
+})
+Cần hỗ trợ tên file tránh collision, concurrent execution, cleanup và quyền truy cập file phù hợp. Việc lưu xuống disk cũng nên có policy rõ ràng cho dữ liệu nhạy cảm.
+## 5. Auth nên thiết kế theo provider
+Mình sẽ tránh hardcode một phương thức authentication vào framework.
+
+TypeScript
+import { defineAuth } from '@acli/auth'
+import { deviceFlow } from '@acli/auth/oauth'
+import { keychain } from '@acli/keychain'
+
+export const auth = defineAuth({
+  providers: [
+    envToken('TRACKER_API_KEY'),
+
+    deviceFlow({
+      clientId: 'tracker-cli',
+      deviceAuthorizationEndpoint: '...',
+      tokenEndpoint: '...',
+      storage: keychain(),
+    }),
+  ],
+})
+Khi đăng ký module này, ứng dụng có thể tự động có các command:
+
+Bash
+tracker auth login
+tracker auth logout
+tracker auth status
+tracker auth switch
+Với Device Flow, package chịu trách nhiệm xử lý polling, expiration, authorization_pending, slow_down và các trạng thái khác theo RFC 8628. rfc-editor.org
+Điểm quan trọng đối với agent là command nghiệp vụ không được tự động mở browser hoặc block vô thời hạn để chờ login.
+
+JSON
+{
+  "ok": false,
+  "error": {
+    "code": "AUTH_REQUIRED",
+    "message": "Authentication is required.",
+    "action": {
+      "type": "user_interaction",
+      "command": ["auth", "login"]
+    }
+  }
+}
+Agent có thể nhận biết khi nào cần sự tham gia của người dùng.
+## 6. Developer experience tổng thể
+Mình hình dung một application sẽ được khai báo gần như thế này.
+
+TypeScript
+import { defineApp } from '@acli/core'
+import { workspace } from '@acli/workspace'
+import { skills } from '@acli/skills'
+import { config } from '@acli/config'
+
+import { auth } from './auth'
+import { issue } from './commands/issue'
+import { project } from './commands/project'
+
+export default defineApp({
+  name: 'tracker',
+  description: 'Manage issues and projects',
+
+  docs: './docs',
+
+  plugins: [
+    config(),
+    workspace(),
+    auth,
+    skills('./skills'),
+  ],
+
+  commands: [
+    issue,
+    project,
+  ],
+})
+Plugin có thể đóng góp:
+- Commands và command groups.
+- Global options.
+- Typed execution context.
+- Lifecycle hooks.
+- Documentation.
+- Middleware.
+- Error definitions.
+Core không cần biết OAuth, keychain hay workspace được implement như thế nào.
+Mình cũng muốn ưu tiên plugin được đăng ký tường minh trong source code ở giai đoạn đầu. Cách này giúp TypeScript inference dễ kiểm soát, dependency rõ ràng và startup có thể tối ưu bằng lazy loading.
+## 7. Quyết định kiến trúc mình muốn bàn tiếp
+Sau những gì bạn chia sẻ, mình nghĩ câu hỏi quan trọng nhất lúc này là đơn vị abstraction trung tâm của framework nên là gì?
+### A. Command-centric
+
+TypeScript
+defineCommand({
+  name: 'search',
+  args: { ... },
+  flags: { ... },
+  run() { ... },
+})
+Developer tư duy theo CLI command ngay từ đầu. Tự nhiên, dễ hiểu và gần với các framework CLI truyền thống.
+### B. Tool-centric
+
+TypeScript
+defineTool({
+  name: 'searchIssues',
+  input: z.object({ ... }),
+  output: z.object({ ... }),
+  execute() { ... },
+})
+CLI được sinh ra thông qua mapping từ tool definition. Dễ tái sử dụng qua SDK, MCP, HTTP, nhưng có thêm độ phức tạp trong việc biểu diễn cú pháp shell.
+### C. Kết hợp semantic command và CLI binding
+
+TypeScript
+defineCommand({
+  name: 'search',
+  description: 'Search issues',
+
+  input: z.object({
+    query: z.string(),
+    status: z.enum(['open', 'closed']).default('open'),
+    limit: z.number().default(10),
+  }),
+
+  cli: {
+    positional: ['query'],
+    alias: {
+      limit: 'l',
+    },
+  },
+
+  effect: 'read',
+
+  async run({ input, ctx }) {
+    return ctx.api.searchIssues(input)
+  },
+})
+Framework tự mapping các field còn lại thành flags theo convention. Developer chỉ khai báo những điểm cần customize.
+Mình nghiêng mạnh về C. Nó cho phép framework giữ được trải nghiệm shell tự nhiên, có structured input/output thống nhất, đồng thời tránh việc developer phải khai báo schema và CLI options hai lần.
+Ngoài ra, mình muốn giữ cli là optional để một command đơn giản có thể được viết rất ngắn.
+Bạn thấy hướng C thế nào? Hay bạn muốn đi xa hơn theo hướng schema-first, tức developer chỉ cần khai báo input/output và framework tự quyết định toàn bộ cách biểu diễn command trên shell?
+
+Bạn
+
+Mình thấy C ổn;
+
+Có chỗ mình đang hơi ngại về lệnh để agent đọc trực tiếp docs, output đó sẽ trả full vào context của agent, trong khi agent thao tác đọc file tốt hơn với các lệnh agent thường dùng, mình thấy agent thường không đọc full file mà chỉ chỉ đọc phần cần thiết; thể nên lệch trả về path có vẻ hợp hơn;
+
+Ngoài ra cli có thể ship kèm changelog luôn; các docs, changelog, skill thì cli có thể define đường dẫn để ship đi hoặc một dạng config kiểu vite plugin, hoặc trong package.json;
+
+mình thấy bây giờ các harness đã có hỗ trợ nhúng lệnh kiểu "! tracker --version" vào skill rồi, khi agent load skill thì cũng nhận được thông tin đó luôn;
+
+đó có thể là lệnh đầu tiên agent gọi, nó có thể cung cấp đường dẫn docs, changelog, version và registry có phiên bản mới hay không; SKILL giờ giống như entry point cho việc agent dùng cli này, entrypoint này có thể dùng lệnh nhúng để cung cấp thêm context động; nhờ đó skill luôn stable; user cập nhật cli thì docs, changelog được ghi đè, còn skill vẫn thế. thậm chí skill cũng có thể thay đổi nếu cli ship bản mới;
+
+ChatGPT
+
+Mình sẽ kiểm tra cách các harness chạy lệnh nhúng trong skill, rồi đối chiếu với tình huống CLI được nâng cấp, chạy offline hoặc có cả bản local lẫn global.
+
+ChatGPT
+
+Mình nghĩ ý tưởng này làm rõ hơn vai trò của SKILL.md trong kiến trúc framework.
+Skill là entry point để agent discover CLI, còn CLI tự cung cấp context của phiên bản đang được sử dụng.
+Điều này cũng giải quyết được bài toán đồng bộ version giữa skill, documentation và executable.
+## 1. Thiết kế một lệnh --context
+Mình đề xuất giữ --version theo convention thông thường và bổ sung một global flag riêng cho agent.
+
+Bash
+tracker --context
+Output minh họa:
+
+JSON
+{
+  "name": "tracker",
+  "version": "2.4.1",
+  "docs": "/opt/node_modules/tracker/docs",
+  "changelog": "/opt/node_modules/tracker/CHANGELOG.md",
+  "skill": "/opt/node_modules/tracker/skills/tracker/SKILL.md",
+  "update": {
+    "available": true,
+    "latest": "2.5.0"
+  }
+}
+Lệnh này nên tồn tại trên mọi CLI được build bằng framework.
+
+CommandMục đích
+--versionPhiên bản hiện tại
+--contextContext ban đầu dành cho agent
+--helpKhám phá capabilities
+--schemaMachine-readable contract
+--docsAbsolute path đến documentation
+--changelogAbsolute path đến changelog
+Mình sẽ bỏ tracker docs <topic> khỏi core MVP như đề xuất trước đó.
+Từ góc nhìn agent, khi đã có đường dẫn docs, mình hoàn toàn có thể chủ động quyết định cách đọc.
+
+Bash
+rg --files /opt/node_modules/tracker/docs
+
+rg -n "pagination" /opt/node_modules/tracker/docs
+
+sed -n '30,65p' /opt/node_modules/tracker/docs/issues.md
+Hoặc dùng native Read, Glob, Grep tool của harness nếu có.
+Điều này còn cho phép agent tự kết hợp nhiều nguồn thông tin và kiểm soát context budget.
+## 2. Dynamic skill
+Mình đã kiểm tra tài liệu Claude Code. Harness này thực sự hỗ trợ cú pháp !`command`, command được thực thi trước khi nội dung skill được chuyển cho model và output được inject trực tiếp vào skill. Claude Code Docs
+Vậy skill có thể rất đơn giản.
+
+Markdown
+---
+name: tracker-issue-management
+description: Manage issues, projects and assignments using tracker CLI.
+---
+
+## Installed CLI
+
+!`tracker --context`
+
+## Usage
+
+- Use `tracker --help` to discover commands.
+- Read relevant sections from the documentation directory as needed.
+- Consult the changelog when investigating version-specific behavior.
+- Use `<command> --help` for command-specific instructions.
+Khi agent load skill, context thực tế mà nó nhận được sẽ tương đương:
+
+Markdown
+## Installed CLI
+
+{
+  "name": "tracker",
+  "version": "2.4.1",
+  "docs": "/opt/node_modules/tracker/docs",
+  "changelog": "/opt/node_modules/tracker/CHANGELOG.md",
+  "update": {
+    "available": true,
+    "latest": "2.5.0"
+  }
+}
+
+## Usage
+
+- Use `tracker --help` to discover commands.
+- Read relevant sections from the documentation directory as needed.
+- Consult the changelog when investigating version-specific behavior.
+- Use `<command> --help` for command-specific instructions.
+Agent đã có đủ thông tin để bắt đầu mà không cần thêm một lượt tool call cho discovery ban đầu.
+### Tuy nhiên, framework cần hỗ trợ nhiều harness
+Dynamic shell injection chưa phải là một phần được quy định trong Agent Skills specification mà mình kiểm tra. OpenCode cũng mô tả cơ chế load Markdown và supporting files riêng. Agent Skills+1
+Mình đề xuất @acli/skills có các target adapter.
+
+TargetCách cung cấp context
+Claude CodeDynamic injection khi được phép
+CodexExplicit instruction gọi --context làm mặc định an toàn
+OpenCodeExplicit instruction
+Generic Agent SkillsExplicit instruction
+Custom harnessAdapter do developer cung cấp
+Developer chỉ cần maintain một skill source.
+
+Markdown
+---
+name: tracker-issue-management
+description: Manage issues and projects using tracker CLI.
+---
+
+{{context}}
+
+Use `tracker --help` to discover commands.
+Read only relevant documentation sections as needed.
+Framework sẽ render {{context}} tùy theo target tại thời điểm install skill.
+
+Bash
+tracker skills install --agent claude
+tracker skills install --agent codex
+Như vậy framework có thể cập nhật compatibility với các harness mà không yêu cầu application developer phải thay đổi skill source.
+## 3. --context cần có contract rất chặt
+Vì đây có thể là command tự động chạy mỗi khi skill được load, mình nghĩ nó cần những đặc tính riêng.
+- Fast startup.
+- Không yêu cầu authentication.
+- Không interactive.
+- Không tạo workspace.
+- Không load business logic nếu không cần.
+- Không trả secrets hoặc dữ liệu nhạy cảm.
+- Output nhỏ và có cấu trúc ổn định.
+- Hoạt động offline.
+- Resolve đường dẫn dựa trên package của executable đang chạy, độc lập với working directory.
+Có một failure mode đáng lưu ý. Claude Code có thể hủy toàn bộ việc load skill nếu embedded command thất bại hoặc không vượt qua permission checks. Ngoài ra, trong Bash mode, stderr cũng được đưa vào nội dung inject. Claude Code Docs
+Vì vậy mình muốn --context có execution path riêng, chạy trước quá trình khởi tạo application đầy đủ.CLI entry pointMetadata request?Read package metadataRead versionResolve docs pathInitialize applicationRead update cacheReturn contextLoad pluginsExecute command--context--version--docsNo
+Ngay cả khi application bị thiếu API key, config lỗi hoặc một plugin nghiệp vụ không khởi tạo được, agent vẫn có thể discover CLI và đọc tài liệu để xử lý vấn đề.
+## 4. Update checking
+Mình thích ý tưởng cung cấp thông tin phiên bản mới trong context. Tuy nhiên mình sẽ tách việc kiểm tra registry khỏi thời điểm load skill.
+Nếu mỗi lần load skill đều gọi npm registry thì có các vấn đề:
+- Tăng latency.
+- Phụ thuộc network.
+- Registry có thể bị timeout hoặc yêu cầu authentication.
+- Có thể làm lộ tên private package nếu resolve sai registry.
+- Tạo ra nhiều request không cần thiết.
+Mình đề xuất cơ chế cache với TTL.
+
+Bash
+tracker --context
+Đọc metadata từ local cache.
+
+Bash
+tracker update check
+Chủ động kiểm tra registry và refresh cache.
+
+JSON
+{
+  "version": "2.4.1",
+  "update": {
+    "available": true,
+    "latest": "2.5.0",
+    "checkedAt": "2026-12-17T04:00:00Z"
+  }
+}
+Khi chưa có dữ liệu:
+
+JSON
+{
+  "update": {
+    "available": null
+  }
+}
+null mang nghĩa chưa xác định. Agent không nên suy luận rằng CLI đang ở phiên bản mới nhất.
+Có thể bổ sung background update check theo policy của ứng dụng, chẳng hạn TTL 24 giờ. Đây nên là optional package @acli/update.
+Một nguyên tắc quan trọng nữa là update availability chỉ mang tính thông tin. Agent không tự nâng cấp CLI trong lúc thực hiện task vì có thể làm thay đổi behavior giữa workflow.
+## 5. Khai báo các tài nguyên ship cùng CLI
+Mình thấy có ba approach.
+
+ApproachƯu điểmHạn chế
+package.jsonĐơn giản, static, dễ inspectKhó xử lý logic generate phức tạp
+acli.config.tsType-safe, hỗ trợ plugins, hooksThêm một config file và build step
+defineApp()Tập trung khai báo applicationDễ bị coupling giữa build-time và runtime
+Mình nghiêng về hỗ trợ hai hướng đầu, kết hợp convention over configuration.
+### Level 1 — Zero config
+Framework tự nhận diện các path mặc định.
+
+Văn bản thuần túy
+my-cli/
+├── src/
+├── docs/
+├── skills/
+│   └── my-cli/
+│       └── SKILL.md
+├── CHANGELOG.md
+└── package.json
+### Level 2 — package.json
+
+JSON
+{
+  "name": "@example/tracker",
+  "version": "2.4.1",
+  "bin": {
+    "tracker": "./dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "skills",
+    "CHANGELOG.md"
+  ],
+  "acli": {
+    "docs": "./docs",
+    "changelog": "./CHANGELOG.md",
+    "skills": "./skills"
+  }
+}
+files điều khiển những tài nguyên npm thực sự đưa vào package, còn acli mô tả ý nghĩa của những tài nguyên đó với framework. npm hỗ trợ kiểm tra nội dung đóng gói bằng npm pack --dry-run --json. npm Docs+1
+### Level 3 — acli.config.ts
+Dành cho application phức tạp hơn.
+
+TypeScript
+import { defineConfig } from '@acli/dev'
+import { skills } from '@acli/skills'
+import { docs } from '@acli/docs'
+import { changelog } from '@acli/changelog'
+
+export default defineConfig({
+  entry: './src/main.ts',
+
+  plugins: [
+    docs({
+      dir: './documentation',
+      generateReference: true,
+    }),
+
+    changelog({
+      file: './CHANGELOG.md',
+    }),
+
+    skills({
+      dir: './skills',
+      targets: ['claude', 'codex', 'generic'],
+    }),
+  ],
+})
+Đây là chỗ mình thấy mô hình Vite plugin mà bạn đề xuất rất phù hợp.
+Tuy nhiên, dù sử dụng cách khai báo nào, mình muốn tất cả đều được normalize thành một static manifest tại build time.
+## 6. Static manifest
+Ví dụ output sau khi build:
+
+Văn bản thuần túy
+dist/
+├── bin.js
+├── commands/
+├── acli.manifest.json
+├── docs/
+├── skills/
+└── CHANGELOG.md
+
+JSON
+{
+  "manifestVersion": 1,
+  "name": "tracker",
+  "package": "@example/tracker",
+  "version": "2.4.1",
+  "resources": {
+    "docs": "./docs",
+    "changelog": "./CHANGELOG.md",
+    "skills": "./skills"
+  },
+  "capabilities": [
+    "docs",
+    "skills",
+    "update"
+  ]
+}
+Manifest lưu relative path. Khi chạy --context, framework resolve thành absolute path.
+Điều này đem lại một số lợi ích khá lớn:
+- Không cần load TypeScript config ở runtime.
+- Không cần import toàn bộ application để đọc metadata.
+- Package có thể di chuyển sang location khác.
+- Có thể kiểm tra tính đầy đủ của published package trong CI.
+- Tách được build-time plugin và runtime plugin.
+Thậm chí sau này framework có thể pre-generate command metadata để --help và --schema cũng hoạt động mà không cần import command handlers.
+## 7. Đồng bộ skill khi CLI update
+Đây là chỗ mình muốn đào sâu hơn một chút từ ý tưởng của bạn.
+Mình thấy skill có thể chia thành hai phần với vòng đời khác nhau.
+
+Thành phầnTần suất thay đổi
+Skill name, description, triggerThấp
+Bootstrap instructionsThấp
+CLI versionMỗi release
+DocumentationTheo feature
+ChangelogMỗi release
+Agent-specific guidanceTheo behavior của CLI
+Ngoài docs và changelog, mình đề xuất có thêm một optional resource là AGENT.md.
+
+Văn bản thuần túy
+tracker/
+├── docs/
+├── skills/
+│   └── tracker/
+│       └── SKILL.md
+├── AGENT.md
+└── CHANGELOG.md
+AGENT.md có thể chứa những hướng dẫn dành riêng cho agent, phụ thuộc phiên bản CLI.
+
+Markdown
+# Agent guidance
+
+- Prefer issue search before creating a new issue.
+- Use cursor pagination for large result sets.
+- Use batch commands when updating multiple issues.
+- Export large datasets to workspace artifacts.
+Và --context có thể trả thêm:
+
+JSON
+{
+  "version": "2.4.1",
+  "docs": "/opt/tracker/docs",
+  "guidance": "/opt/tracker/AGENT.md",
+  "changelog": "/opt/tracker/CHANGELOG.md"
+}
+Skill đã cài vẫn ổn định qua nhiều phiên bản. Khi CLI update, agent tự nhận được đường dẫn tới guidance, docs và changelog mới.
+Nếu chính skill source thay đổi, có thể sử dụng content hash để phát hiện.
+
+Bash
+tracker skills status
+
+JSON
+{
+  "installed": true,
+  "modified": false,
+  "updateAvailable": true
+}
+
+Bash
+tracker skills update
+Điểm mình muốn tránh là yêu cầu reinstall skill mỗi khi version CLI thay đổi, trong khi nội dung skill thực tế vẫn giống nhau.
+## 8. Tổng hợp kiến trúc hiện tại
+Sau cuộc thảo luận này, mình thấy framework bắt đầu có bốn nhóm trách nhiệm khá rõ.
+
+LayerTrách nhiệm
+BuildConfig, plugins, resource bundling, manifest generation
+DiscoverySkills, context, help, schema, documentation paths
+RuntimeCommands, input, output, errors, middleware
+ExtensionsAuth, keychain, workspace, config, updateApplication sourceBuild systemStatic manifestCLI executableDocs and changelogSkill templatesInstalled skillAgent--contextCommand runtimeOptional extensions
+## 9. Một khả năng mở rộng mình thấy rất đáng giá
+Nếu đã có --context, mình nghĩ framework có thể cho phép application developer đóng góp thêm context động.
+Ví dụ một browser automation CLI:
+
+JSON
+{
+  "name": "browser",
+  "version": "1.2.0",
+  "docs": "/opt/browser/docs",
+  "context": {
+    "activeSessions": ["default", "checkout"],
+    "workspace": "/project/.browser"
+  }
+}
+Một cloud CLI:
+
+JSON
+{
+  "name": "cloud",
+  "version": "3.1.0",
+  "docs": "/opt/cloud/docs",
+  "context": {
+    "profile": "development",
+    "authenticated": true,
+    "region": "ap-southeast-1"
+  }
+}
+Agent vừa load skill đã biết environment hiện tại, giảm được những lượt gọi status, whoami, session list trong các trường hợp có thể lấy thông tin local với chi phí thấp.
+Tuy nhiên, điều này cũng tạo ra trade-off với fast startup và tính ổn định của --context.
+Mình đang nghiêng về việc tách thành hai cấp:
+
+Bash
+tracker --context
+Static metadata, local cached information, luôn nhẹ.
+
+Bash
+tracker --context=full
+Cho phép chạy các context provider do application và plugin đăng ký, có timeout, giới hạn output và loại bỏ dữ liệu nhạy cảm.
+Bạn nghĩ sao về việc cho phép developer mở rộng --context theo hướng này? Theo mình, đây có thể trở thành một trong những điểm khác biệt đáng kể của framework, đặc biệt đối với các CLI có state, session hoặc nhiều environment.
+
+Bạn
+
+mình thấy hướng cho phép mở rộng --context ổn đó;
+
+Về việc khi agent đọc output trả về, với output là ảnh ở dạng raw như base64, nó không có nhiều ý nghĩa với agent mà còn nặng context windows, nếu là một file ảnh thì agent có thể dùng các thuật toán với agent để xử lí thông tin; vậy khi đó cli có nên chặn hay tự chuyển thành file, hoặc một cách nào để để khi developer implement thì nó yêu cầu phải trả về path thay vì base64 không; nếu giải quyết được cái này thì tổng quát hóa ra có được không
+
+ChatGPT
+
+Mình sẽ đối chiếu cách một số CLI xử lý ảnh và output lớn, rồi tách ra hai câu hỏi thiết kế. Developer nên khai báo kiểu kết quả thế nào, và runtime nên làm gì khi dữ liệu thực tế vượt giới hạn.
+
+ChatGPT
+
+Mình nghĩ nên tổng quát hóa vấn đề này thành một hệ thống quản lý output ở cấp độ framework. Đây thậm chí có thể là một trong những tính năng cốt lõi của framework dành cho agent.
+Vấn đề không chỉ nằm ở base64. Nó xuất hiện bất cứ khi nào CLI trả về dữ liệu mà agent chưa cần đưa toàn bộ vào context để tiếp tục thực hiện nhiệm vụ.
+Ví dụ:
+
+OutputAgent thực sự cần ngay
+Screenshot base64File path, kích thước, định dạng
+PDFFile path, số trang
+HTML 500 KBFile path, title, URL
+10.000 records JSONSố lượng, cấu trúc, file path
+Log 20 MBFile path, số dòng, thông tin lỗi
+VideoFile path, duration, resolution
+Source codeFile path, language, số dòng
+Embedding vectorFile path, dimensions
+Một object JSON nhỏNội dung trực tiếp
+Playwright CLI đã áp dụng một phần hướng này. Các thao tác browser có thể trả về đường dẫn snapshot YAML cùng thông tin trạng thái và phần thay đổi, còn screenshot được lưu thành file. GitHub+1
+Mình muốn framework đi xa hơn bằng cách đưa hành vi này vào type system, output schema và runtime.
+## 1. Developer khai báo ý nghĩa của output
+Mình không muốn bắt developer tự xử lý filesystem trong mọi command.
+Ví dụ cách implement này khá bất tiện:
+
+TypeScript
+async run({ ctx }) {
+  const buffer = await page.screenshot()
+
+  const path = await ctx.workspace.resolve('screenshot.png')
+
+  await fs.writeFile(path, buffer)
+
+  return { path }
+}
+Developer phải tự xử lý naming, directory creation, collision, cleanup, MIME type, error handling...
+Thay vào đó, mình muốn API dạng:
+
+TypeScript
+import { defineCommand, output } from '@acli/core'
+
+export const screenshot = defineCommand({
+  name: 'screenshot',
+
+  output: output.image({
+    format: 'png',
+  }),
+
+  async run() {
+    return page.screenshot()
+  },
+})
+Framework biết:
+- Handler trả về binary image.
+- Output cần được lưu thành file.
+- Agent cần nhận được metadata và đường dẫn.
+- Cần generate tên file nếu caller không chỉ định.
+- Cần hỗ trợ --output để caller chủ động chọn destination.
+Khi agent gọi:
+
+Bash
+browser screenshot
+Kết quả:
+
+JSON
+{
+  "ok": true,
+  "data": {
+    "kind": "file",
+    "path": "/project/.browser/artifacts/screenshot-a81d.png",
+    "mimeType": "image/png",
+    "size": 184230,
+    "width": 1440,
+    "height": 900
+  }
+}
+Agent có thể dùng image viewing tool, OCR, OpenCV, ImageMagick hoặc các công cụ khác tùy nhiệm vụ và khả năng của harness.
+Developer chỉ cần biết mình đang trả về một ảnh.
+## 2. Tách hai loại output type
+Đây là quyết định kiến trúc quan trọng nhất theo mình.
+Một command có thể có hai kiểu dữ liệu khác nhau ở hai thời điểm.
+
+TypeÝ nghĩa
+Handler outputDữ liệu mà developer trả về từ run()
+CLI outputDữ liệu cuối cùng agent nhận được qua shell
+Ví dụ:
+
+TypeScript
+type HandlerOutput = Buffer | Uint8Array | Readable
+
+type CLIOutput = {
+  kind: 'file'
+  path: string
+  mimeType: string
+  size: number
+}
+Framework chịu trách nhiệm chuyển đổi giữa hai kiểu này.Command handlerValidate handler outputApply output policyDeliverySerialize dataWrite artifactValidate file referenceCollect metadataValidate CLI outputRender to stdoutInlineFileExisting file
+Điều này cũng có nghĩa là:
+--schema phải trả về schema của CLI output mà agent thực sự nhận được.
+Nếu developer trả về Buffer nhưng agent nhận được FileReference, thì schema công khai phải mô tả FileReference.
+Về TypeScript, có thể biểu diễn abstraction này như sau:
+
+TypeScript
+interface Output<TSource, TResult> {
+  resolve(
+    source: TSource,
+    ctx: OutputContext,
+  ): Promise<TResult>
+
+  schema: Schema<TResult>
+}
+Ví dụ:
+
+TypeScript
+const image: Output<BinarySource, ImageReference>
+
+const text: Output<string, string>
+
+const pdf: Output<BinarySource, PDFReference>
+Nhờ đó framework có thể infer cả kiểu dữ liệu developer cần return và kiểu dữ liệu agent nhận được.
+## 3. Tổng quát hóa thành Output API
+Mình hình dung framework sẽ cung cấp những primitive như sau.
+
+TypeScript
+output.text()
+output.json(schema)
+output.table(schema)
+
+output.file()
+output.binary()
+output.image()
+output.audio()
+output.video()
+output.pdf()
+
+output.markdown()
+output.html()
+output.csv()
+output.jsonl()
+
+output.array(...)
+output.object(...)
+Tuy nhiên, mình sẽ chia chúng theo behavior bên dưới để tránh core ngày càng phình to.
+### Nhóm 1 — Inline
+Dữ liệu nhỏ, agent có thể sử dụng trực tiếp.
+
+TypeScript
+output.json(
+  z.object({
+    id: z.string(),
+    status: z.string(),
+  }),
+)
+
+TypeScript
+output.text()
+### Nhóm 2 — Artifact
+Dữ liệu nên tồn tại dưới dạng file.
+
+TypeScript
+output.file({
+  mimeType: 'application/pdf',
+  extension: 'pdf',
+})
+
+TypeScript
+output.image({
+  format: 'png',
+})
+### Nhóm 3 — Adaptive
+Dữ liệu có thể nhỏ hoặc lớn tùy kết quả runtime.
+
+TypeScript
+output.text({
+  delivery: 'auto',
+  maxInlineBytes: 8192,
+})
+
+TypeScript
+output.json(IssueSchema.array(), {
+  delivery: 'auto',
+  maxInlineBytes: 16384,
+})
+Khi output nhỏ, trả trực tiếp. Khi output vượt ngưỡng, framework lưu file nếu policy cho phép.
+### Nhóm 4 — Reference
+Dữ liệu đã tồn tại trên filesystem.
+
+TypeScript
+output.fileRef()
+
+TypeScript
+async run() {
+  return ctx.files.ref('/project/report.pdf')
+}
+Framework không cần copy file thêm lần nữa. Nó xác thực reference và lấy metadata cần thiết.
+## 4. Output policy
+Mình muốn framework chuẩn hóa ba delivery mode.
+
+ModeBehavior
+inlineTrả trực tiếp, báo lỗi nếu vượt giới hạn cứng
+fileLuôn trả file reference
+autoQuyết định dựa trên loại dữ liệu, kích thước và policy
+Default đề xuất:
+
+Data typeDefault
+Boolean, numberinline
+Structured JSONauto
+Plain textauto
+Markdown, HTMLauto
+CSV, JSONLauto
+Imagefile
+Video, audiofile
+PDFfile
+Binaryfile
+Archivefile
+Existing fileReference
+Developer có thể customize:
+
+TypeScript
+output.markdown({
+  delivery: 'auto',
+  maxInlineBytes: 4096,
+  preview: {
+    lines: 10,
+  },
+})
+Một điểm cần lưu ý là auto làm cho output có nhiều shape. Vì vậy cần một discriminated union rõ ràng.
+Output nhỏ:
+
+JSON
+{
+  "kind": "inline",
+  "value": "# Getting started\n..."
+}
+Output lớn:
+
+JSON
+{
+  "kind": "file",
+  "path": "/project/.crawler/artifacts/page-a1.md",
+  "mimeType": "text/markdown",
+  "size": 524288,
+  "lines": 3280,
+  "preview": "# Getting started\n..."
+}
+Agent có thể biết chính xác mình đang nhận được gì. Schema cũng có thể mô tả hai trường hợp này.
+Các giá trị threshold ở trên chỉ là ví dụ để thảo luận. Mình sẽ benchmark với agent thực tế trước khi chốt default.
+## 5. Xử lý base64 như thế nào?
+Quay lại câu hỏi ban đầu của bạn, mình đề xuất ba lớp bảo vệ.
+### Layer 1 — Compile-time
+Nếu developer khai báo:
+
+TypeScript
+output: output.image()
+Thì TypeScript chỉ cho phép những kiểu dữ liệu hợp lệ tương ứng.
+
+TypeScript
+async run() {
+  return Buffer.from(...)
+}
+Hợp lệ.
+
+TypeScript
+async run() {
+  return 'iVBORw0KGgoAAAANSUhEUg...'
+}
+Type error.
+Nếu upstream API trả về base64, developer phải khai báo rõ encoding.
+
+TypeScript
+output: output.image({
+  encoding: 'base64',
+  format: 'png',
+})
+Hoặc sử dụng helper:
+
+TypeScript
+async run() {
+  const response = await api.generateImage()
+
+  return source.base64(response.image)
+}
+Framework decode, validate rồi ghi file.
+Mình thích cách dùng source.base64() hơn vì nó thể hiện rõ ý định ngay tại nơi dữ liệu được tạo ra.
+### Layer 2 — Runtime validation
+Không phải mọi dữ liệu runtime đều tuân thủ type system.
+Ví dụ:
+
+TypeScript
+async run() {
+  return await response.json()
+}
+Response có thể chứa:
+
+JSON
+{
+  "id": "user_01",
+  "name": "Alice",
+  "avatar": "data:image/png;base64,iVBORw0KGgo..."
+}
+Framework có thể nhận diện các trường hợp rõ ràng như:
+- Buffer
+- Uint8Array
+- ArrayBuffer
+- Blob
+- Binary stream
+- Data URL có MIME type và encoding rõ ràng
+Với raw string trông giống base64, mình sẽ không tự động decode dựa trên heuristic.
+Một token, hash, mật khẩu hoặc chuỗi text hợp lệ cũng có thể trông giống base64. Tự động chuyển đổi có nguy cơ làm sai nghĩa dữ liệu hoặc ghi secrets xuống disk.
+Trong trường hợp này, output budget và validation policy sẽ là lớp bảo vệ tiếp theo.
+### Layer 3 — Output budget
+Ví dụ application config:
+
+TypeScript
+defineApp({
+  output: {
+    maxInlineBytes: 16 * 1024,
+    maxTotalBytes: 32 * 1024,
+    overflow: 'artifact',
+    binary: 'artifact',
+  },
+})
+Ngay cả khi developer vô tình trả về một chuỗi base64 dài 2 MB, framework vẫn có thể ngăn nó đi thẳng vào context.
+Nếu framework không biết cách chuyển đổi an toàn và output schema không cho phép file reference, thì trả về structured error thay vì tự ý thay đổi cấu trúc dữ liệu.
+
+JSON
+{
+  "ok": false,
+  "error": {
+    "code": "OUTPUT_LIMIT_EXCEEDED",
+    "size": 2097152,
+    "limit": 16384,
+    "hint": "Use --output to save the result to a file."
+  }
+}
+Nếu command đã tạo side effect trước khi serialization thất bại, lỗi còn phải cho biết trạng thái thực thi để agent tránh retry mù.
+## 6. Output có cấu trúc phức tạp
+Đây là nơi mình thấy abstraction này thực sự thú vị.
+Ví dụ một command vừa trả metadata, HTML, screenshot và danh sách links.
+
+TypeScript
+export const inspect = defineCommand({
+  name: 'inspect',
+
+  output: output.object({
+    url: output.text(),
+    title: output.text(),
+
+    screenshot: output.image({
+      format: 'png',
+    }),
+
+    html: output.html({
+      delivery: 'file',
+    }),
+
+    links: output.json(
+      z.array(z.string()),
+      { delivery: 'auto' },
+    ),
+  }),
+
+  async run() {
+    return {
+      url: page.url(),
+      title: await page.title(),
+      screenshot: await page.screenshot(),
+      html: await page.content(),
+      links: await extractLinks(page),
+    }
+  },
+})
+Agent nhận được:
+
+JSON
+{
+  "ok": true,
+  "data": {
+    "url": "https://example.com",
+    "title": "Example Domain",
+    "screenshot": {
+      "kind": "file",
+      "path": "/project/.browser/artifacts/a1.png",
+      "mimeType": "image/png",
+      "size": 182340
+    },
+    "html": {
+      "kind": "file",
+      "path": "/project/.browser/artifacts/a1.html",
+      "mimeType": "text/html",
+      "size": 624190
+    },
+    "links": {
+      "kind": "inline",
+      "value": [
+        "/about",
+        "/contact"
+      ]
+    }
+  }
+}
+Lúc này mình có thể:
+- Đọc tiêu đề ngay.
+- Xem screenshot nếu cần đánh giá UI.
+- Dùng rg tìm nội dung trong HTML.
+- Sử dụng links để tiếp tục navigation.
+Mình không cần nhận toàn bộ các dữ liệu đó trong context ban đầu.
+Điểm hay nữa là developer vẫn viết code tự nhiên, gần giống đang implement một function thông thường.
+## 7. Một vấn đề sâu hơn — Output budget phải áp dụng cho toàn bộ response
+Giả sử developer trả về:
+
+TypeScript
+return {
+  items: Array.from({ length: 1000 }, () => ({
+    description: '...',
+  })),
+}
+Mỗi description chỉ dài 500 bytes, nhưng toàn bộ output có thể hơn 500 KB.
+Nếu chỉ kiểm tra từng field thì vẫn có thể làm tràn context.
+Mình đề xuất quản lý budget theo ba cấp:
+
+TypeScript
+output: {
+  budget: {
+    field: 4 * 1024,
+    response: 16 * 1024,
+    preview: 1024,
+  },
+}
+Framework có thể lựa chọn theo policy đã khai báo:
+- Giới hạn preview.
+- Sử dụng pagination nếu command hỗ trợ.
+- Chuyển collection thành JSON hoặc JSONL artifact.
+- Chuyển toàn bộ payload thành file reference nếu schema cho phép.
+- Trả structured error nếu không có phương án hợp lệ.
+Mình sẽ không cắt chuỗi JSON tùy ý vì agent có thể nhận được dữ liệu không hợp lệ hoặc hiểu nhầm rằng kết quả đã đầy đủ.
+Ngoài ra, với dữ liệu lớn, framework cần hỗ trợ stream trực tiếp xuống filesystem để tránh phải load toàn bộ nội dung vào RAM. Node.js có stream.pipeline() để xử lý backpressure và lỗi trong quá trình streaming. Node.js v26.15.0 Documentation
+## 8. CLI flags dành cho agent
+Framework có thể cung cấp các global flags thống nhất.
+
+Bash
+browser screenshot --output ./login.png
+
+Bash
+crawler scrape https://example.com --output ./page.md
+
+Bash
+tracker issue list --fields id,title --limit 20
+
+Bash
+tracker issue export --output ./issues.jsonl
+
+Bash
+crawler scrape https://example.com --preview 20
+Mình cũng muốn hỗ trợ Unix piping cho các trường hợp agent chủ động sử dụng shell để xử lý dữ liệu.
+
+Bash
+browser screenshot --output - | some-image-processor
+Raw stdout ở đây là explicit opt-in. Mặc định binary vẫn được materialize thành file để bảo vệ context.
+## 9. Phân chia giữa core và extension
+Quay lại kiến trúc package đã thảo luận trước đó, mình sẽ điều chỉnh như sau.
+
+PackageTrách nhiệm
+@acli/coreOutput contract, validation, delivery policy, budget
+@acli/core/outputPrimitive builders, file reference, output composition
+@acli/core/sourceBuffer, stream, base64, existing file adapters
+@acli/workspaceArtifact storage, naming, lifecycle, cleanup
+@acli/mediaImage, audio, video metadata và processing
+@acli/documentsPDF, spreadsheet, document metadata
+Core có thể tự ghi file với một filesystem storage cơ bản. @acli/workspace mở rộng các tính năng quản lý artifact theo project. Một CLI screenshot đơn giản không cần cài toàn bộ workspace và media stack.
+Các extension cũng có thể tự định nghĩa output type mới.
+
+TypeScript
+const outputQRCode = defineOutput({
+  mimeType: 'image/png',
+  extension: 'png',
+  delivery: 'file',
+
+  async transform(value: string) {
+    return generateQRCode(value)
+  },
+})
+## 10. Mình muốn nâng nguyên tắc này thành triết lý chung của framework
+Sau khi kết hợp với phần --context, docs và skill mà chúng ta vừa thảo luận, mình nhận thấy chúng đang giải quyết cùng một bài toán.
+
+ResourceCách tiếp cận
+DocumentationTrả path thay vì inject toàn bộ docs
+ChangelogTrả path để agent đọc khi cần
+ScreenshotTrả image reference
+Large JSONTrả artifact reference
+LogsTrả file reference và summary
+Browser snapshotTrả path và thông tin thay đổi
+Command schemaLoad theo command khi cần
+SkillChỉ chứa thông tin để bootstrap
+Agent nên nhận đủ thông tin để quyết định bước tiếp theo, đồng thời có khả năng truy cập dữ liệu đầy đủ khi cần.
+Mình sẽ gọi nguyên tắc này là progressive disclosure, áp dụng xuyên suốt cả discovery lẫn execution.
+Và mình nghĩ có một quyết định API đáng thảo luận tiếp. Hiện tại chúng ta đang có hai loại schema:
+
+TypeScript
+input: z.object({ ... })
+
+output: output.object({ ... })
+Liệu có nên thiết kế một schema abstraction thống nhất cho cả hai?
+Ví dụ:
+
+TypeScript
+defineCommand({
+  name: 'resize',
+
+  input: {
+    image: t.image(),
+    width: t.integer().positive(),
+    height: t.integer().positive(),
+  },
+
+  output: t.image(),
+
+  async run({ input }) {
+    return resize(
+      input.image,
+      input.width,
+      input.height,
+    )
+  },
+})
+Khi dùng ở input, t.image() có thể nhận file path và resolve thành image source. Khi dùng ở output, t.image() nhận binary source và resolve thành file reference.
+Khi đó agent có thể kết hợp các CLI một cách rất tự nhiên:
+
+Bash
+browser screenshot --output ./page.png
+
+image resize ./page.png --width 800 --height 600
+
+vision analyze ./resized.png
+Nếu thiết kế tốt, framework có thể hỗ trợ composability giữa các CLI thông qua typed resources. Đây là hướng mình thấy có tiềm năng lớn hơn cả việc xử lý base64 ban đầu.
+
+Bạn
+
+Non-interactive first và Destructive actions có phải trở thành một bắt buộc của framework không
+
+ChatGPT
+
+Mình sẽ đối chiếu cách các CLI hiện có xử lý prompt và thao tác xoá, rồi đề xuất phần nào core nên bắt buộc và phần nào nên để ứng dụng quyết định.
+
+ChatGPT
+
+Theo mình, cả hai đều nên trở thành một phần bắt buộc của core framework, nhưng mức độ bắt buộc khác nhau.
+
+Nguyên tắcFramework bắt buộcDeveloper tùy chỉnh
+Non-interactive firstCóCó thể bổ sung interactive mode
+Khai báo side effectCóPhân loại theo nghiệp vụ
+Destructive action protectionCóQuy định mức độ bảo vệ
+Dry runHỗ trợ ở coreDeveloper implement khi khả thi
+Human approvalCó cơ chế tích hợpPhụ thuộc policy
+## 1. Non-interactive first
+Mình sẽ coi đây là một invariant của framework.
+Agent gọi CLI qua shell có thể gặp những vấn đề như:
+- Command chờ nhập dữ liệu vô thời hạn.
+- Prompt yêu cầu chọn option bằng phím mũi tên.
+- CLI tự mở browser để login.
+- Pager chờ người dùng thoát.
+- Progress bar làm nhiễu output.
+- Agent không biết command đang xử lý hay đang chờ input.
+Vì vậy, default behavior nên là:
+
+Tình huốngBehavior
+Thiếu argumentTrả validation error
+Thiếu credentialTrả AUTH_REQUIRED
+Có nhiều resource trùng tênTrả AMBIGUOUS_RESULT kèm candidates
+Cần xác nhậnTrả CONFIRMATION_REQUIRED
+Cần người dùng thao tácTrả USER_ACTION_REQUIRED
+Không đủ thông tinTrả structured error kèm hướng dẫn
+Ví dụ:
+
+Bash
+tracker issue delete 42
+
+JSON
+{
+  "ok": false,
+  "error": {
+    "code": "CONFIRMATION_REQUIRED",
+    "message": "This will permanently delete issue #42.",
+    "target": {
+      "id": 42,
+      "title": "Login failed"
+    }
+  }
+}
+Command kết thúc ngay để agent quyết định bước tiếp theo.
+Interactive mode có thể được cung cấp dưới dạng opt-in:
+
+Bash
+tracker issue delete 42 --interactive
+Một điểm quan trọng là mình không muốn framework tự động bật interactive mode khi phát hiện TTY. Agent cũng có thể được cấp pseudo-terminal.
+Developer muốn hỗ trợ trải nghiệm cho người dùng trực tiếp có thể sử dụng @acli/interactive.
+## 2. Bắt buộc khai báo side effect
+Mình muốn mọi command đều phải khai báo effect ngay từ TypeScript.
+
+TypeScript
+defineCommand({
+  name: 'list',
+  effect: 'read',
+  // ...
+})
+
+TypeScript
+defineCommand({
+  name: 'create',
+  effect: 'write',
+  // ...
+})
+
+TypeScript
+defineCommand({
+  name: 'delete',
+  effect: 'destructive',
+  // ...
+})
+Nếu không khai báo thì TypeScript báo lỗi.
+Thông tin này được tự động expose qua --help, --schema và command manifest.
+
+Văn bản thuần túy
+Commands
+  list       List issues                [read]
+  get        Get issue details          [read]
+  create     Create an issue            [write]
+  close      Close an issue             [write]
+  delete     Permanently delete issue   [destructive]
+Điều này tương đồng với các annotation như readOnlyHint, destructiveHint, idempotentHint trong MCP. Tuy nhiên MCP cũng lưu ý rằng annotation chỉ là thông tin mô tả hành vi, không đảm bảo implementation thực tế tuân thủ. Model Context Protocol
+Framework của mình có thể sử dụng metadata này để thực thi policy trước khi gọi handler.
+## 3. Destructive action có nên luôn yêu cầu confirmation?
+Mình nghĩ không nên áp dụng một cơ chế confirmation duy nhất cho mọi destructive action.
+Hãy xem các trường hợp:
+
+ActionMức độ rủi ro
+Xóa temporary screenshotThấp
+Clear cacheThấp
+Ghi đè fileTrung bình
+Xóa issueTrung bình
+Xóa 1.000 recordsCao
+Drop production databaseRất cao
+Gửi email cho khách hàngCao, dù không xóa dữ liệu
+Thanh toánCao, dù không xóa dữ liệu
+Thậm chí những action không mang tính destructive vẫn có thể tạo ra hậu quả khó đảo ngược.
+Vì vậy, mình muốn tách effect, risk và idempotency thành các thuộc tính độc lập.
+
+TypeScript
+defineCommand({
+  name: 'delete',
+
+  effect: 'destructive',
+  risk: 'high',
+  idempotent: true,
+
+  // ...
+})
+
+TypeScript
+defineCommand({
+  name: 'send-email',
+
+  effect: 'write',
+  risk: 'high',
+  idempotent: false,
+
+  // ...
+})
+Có thể cung cấp default risk theo effect để giảm boilerplate, đồng thời cho phép developer override.
+## 4. Dry run và Plan/Apply
+Đối với agent, mình đánh giá khả năng xem trước tác động có giá trị hơn một prompt Are you sure?.
+Ví dụ:
+
+Bash
+tracker issue delete --status closed --dry-run
+
+JSON
+{
+  "ok": true,
+  "plan": {
+    "action": "delete",
+    "affected": 128,
+    "reversible": false,
+    "targets": {
+      "kind": "file",
+      "path": "/project/.tracker/plans/delete-a81d.json"
+    }
+  }
+}
+Agent có thể kiểm tra các đối tượng bị ảnh hưởng trước khi thực hiện.
+Developer API có thể tương tự:
+
+TypeScript
+defineCommand({
+  name: 'delete',
+
+  effect: 'destructive',
+  risk: 'high',
+
+  async plan({ input, ctx }) {
+    const issues = await ctx.api.findIssues(input)
+
+    return {
+      targets: issues.map(issue => issue.id),
+      affected: issues.length,
+      reversible: false,
+    }
+  },
+
+  async run({ plan, ctx }) {
+    return ctx.api.deleteIssues(plan.targets)
+  },
+})
+Framework tự cung cấp --dry-run khi command có plan().
+Với những command rủi ro cao, có thể mở rộng sang:
+
+Bash
+tracker issue delete --status closed --plan
+
+Bash
+tracker issue delete --apply <plan-id>
+Plan cần gắn với danh sách target cụ thể, identity, environment, thời hạn và trạng thái tài nguyên để tránh tình huống agent preview 128 records nhưng khi execute lại xóa 150 records do dữ liệu thay đổi.
+## 5. Một vấn đề rất quan trọng với agent — --yes không phải là authorization
+Giả sử CLI trả về:
+
+JSON
+{
+  "error": {
+    "code": "CONFIRMATION_REQUIRED",
+    "hint": "Pass --yes to continue"
+  }
+}
+Agent hoàn toàn có thể tự gọi:
+
+Bash
+tracker issue delete 42 --yes
+Vậy confirmation này thực chất chỉ giúp giảm thao tác vô tình.
+Google Workspace CLI cũng nêu rõ rằng prompt qua stdin không tạo được trust boundary khi agent có quyền sử dụng cùng shell hoặc truy cập credential. developers.google.com
+Mình muốn framework phân biệt rõ:
+
+Cơ chếMục đích
+--yesXác nhận ý định thực thi
+--dry-runXem trước tác động
+--confirm <resource>Giảm nguy cơ chọn nhầm target
+Approval providerXác minh phê duyệt từ bên ngoài
+Permission policyKiểm soát quyền thực thi
+Framework có thể cung cấp interface:
+
+TypeScript
+interface ApprovalProvider {
+  request(
+    action: ActionContext,
+  ): Promise<ApprovalResult>
+}
+Các package mở rộng có thể implement approval qua trusted harness, external service hoặc backend authorization.
+Đối với hệ thống production, quyền thực sự vẫn cần được kiểm soát ở backend hoặc môi trường mà agent không thể tự thay đổi policy.
+## 6. Policy engine trong core
+Mình đề xuất application có thể định nghĩa policy tập trung.
+
+TypeScript
+defineApp({
+  name: 'tracker',
+
+  policy: {
+    interaction: 'explicit',
+
+    effects: {
+      read: 'allow',
+      write: 'allow',
+      destructive: 'confirm',
+    },
+
+    risks: {
+      high: 'approval',
+      critical: 'deny',
+    },
+  },
+})
+Framework áp dụng policy nghiêm ngặt nhất khi có nhiều rule cùng match.Parse and validate inputResolve effect and riskEvaluate policyExecuteConfirmation supplied?CONFIRMATION_REQUIREDTrusted approval valid?APPROVAL_REQUIREDPERMISSION_DENIEDProcess outputAllowConfirmYesNoApprovalYesNoDeny
+Một extension hoặc command không được phép tự hạ mức bảo vệ do policy cấp cao hơn áp đặt.
+## 7. Những invariant mình muốn đưa vào framework
+Đến thời điểm này, mình nghĩ chúng ta có thể bắt đầu xác định các nguyên tắc nền tảng cho mọi CLI được build bằng framework.
+
+#PrincipleBắt buộc
+1Non-interactive by default✅
+2Structured input validation✅
+3Structured output contract✅
+4Structured, actionable errors✅
+5Explicit side effects✅
+6Destructive action safeguards✅
+7Bounded output✅
+8Binary output as file references mặc định✅
+9Runtime discovery✅
+10Progressive disclosure✅
+11Consistent exit codes✅
+12Timeout và cancellation support✅
+13Dry runTheo capability
+14Interactive modeOptional
+15External approvalOptional integration
+Có một vấn đề mình muốn mở rộng thêm từ câu hỏi của bạn: effect có thể phụ thuộc vào input ở runtime.
+Ví dụ:
+
+Bash
+storage sync ./local ./remote
+Đây có thể là write action.
+
+Bash
+storage sync ./local ./remote --delete
+Lúc này nó trở thành destructive action.
+Hoặc:
+
+Bash
+database migrate --environment development
+database migrate --environment production
+Cùng một command nhưng risk hoàn toàn khác nhau.
+Vì vậy mình đang nghiêng về việc hỗ trợ cả static và dynamic declaration.
+
+TypeScript
+defineCommand({
+  name: 'sync',
+
+  effect: ({ input }) =>
+    input.delete ? 'destructive' : 'write',
+
+  risk: ({ input }) =>
+    input.environment === 'production'
+      ? 'high'
+      : 'low',
+})
+Đối với discovery, framework vẫn cần developer khai báo mức effect và risk tối đa có thể xảy ra để agent biết trước khi gọi.
+Mình nghĩ đây cũng là một điểm khác biệt quan trọng giữa CLI framework truyền thống và framework dành cho agent. Framework cần giúp agent hiểu hậu quả của một command trước khi thực thi nó.
+
+Bạn
+
+vậy còn Idempotency thì sao nhỉ
+
+ChatGPT
+
+Mình sẽ kiểm tra chuẩn HTTP và một API có hỗ trợ idempotency key, rồi áp vào tình huống agent gọi lại CLI sau timeout. Đây là lúc cần phân biệt lệnh đã chạy hay chưa với việc gọi lại có an toàn không.
+
+ChatGPT
+
+Mình nghĩ Idempotency nên là một first-class concept trong core framework, ngang hàng với effect, risk và output policy.
+Đặc biệt đối với agent, idempotency giải quyết một vấn đề rất thực tế mà structured error hay confirmation không giải quyết được.
+## 1. Tại sao idempotency đặc biệt quan trọng với agent?
+Giả sử agent gọi:
+
+Bash
+tracker issue create --title "Login failed"
+Server tạo issue thành công, nhưng kết nối bị timeout trước khi CLI nhận response.ServerCLIAgentServerCLIAgentCreate issuePOST /issuesCreated issueConnection timeoutTIMEOUTRetry create issuePOST /issuesCreated issueSuccessCreated issue
+Agent tưởng mình đã hoàn thành task thành công, trong khi thực tế đã tạo hai issue.
+Tình huống tương tự có thể xảy ra khi:
+- Agent bị interrupt hoặc context compaction.
+- CLI process bị kill.
+- Harness timeout trước CLI.
+- Agent mất kết quả của tool call.
+- Hai agent thực hiện cùng một operation.
+- Business logic thành công nhưng ghi output artifact thất bại.
+- Agent retry sau khi gặp lỗi serialization.
+Đặc biệt, agent thường có xu hướng tự phục hồi khi gặp lỗi. Vì vậy framework cần cung cấp đủ thông tin để agent biết khi nào có thể retry.
+## 2. Idempotency độc lập với effect và risk
+Theo định nghĩa trong RFC 9110, một operation có tính idempotent khi thực hiện nhiều lần cùng một yêu cầu có tác động mong muốn tương đương với thực hiện một lần. Response giữa các lần gọi vẫn có thể khác nhau. rfc-editor.org
+Ví dụ:
+
+CommandEffectIdempotent tự nhiên
+issue get 42Read✅
+issue createWrite❌
+issue set-status 42 closedWrite✅*
+issue toggle-status 42Write❌
+issue delete 42Destructive✅*
+counter incrementWrite❌
+counter set 100Write✅
+email sendWrite❌
+mkdir -p ./dataWrite✅
+file appendWrite❌
+* Giả sử target ổn định và implementation không tạo thêm tác động nghiệp vụ ngoài ý muốn mỗi lần gọi.
+Có một insight mình nghĩ rất đáng áp dụng vào framework:
+Khuyến khích developer thiết kế command theo desired state thay vì state transition khi nghiệp vụ cho phép.
+
+Bash
+# Khó retry
+feature toggle dark-mode
+
+Bash
+# Dễ retry
+feature enable dark-mode
+feature disable dark-mode
+
+Bash
+# Khó retry
+cart add-product apple --quantity 2
+
+Bash
+# Dễ retry
+cart set-quantity apple 2
+Đây là một convention thiết kế command rất hữu ích cho agent.
+## 3. Không nên chỉ sử dụng idempotent: boolean
+Mình đề xuất ba mode chính.
+
+TypeScript
+type Idempotency =
+  | 'natural'
+  | 'keyed'
+  | 'none'
+
+ModeÝ nghĩaKhả năng retry
+naturalOperation tự có tính idempotentCó thể lặp lại cùng operation
+keyedOperation được bảo vệ bằng idempotency keyPhải sử dụng lại cùng key và input trong thời hạn bảo đảm
+noneKhông có bảo đảm idempotencyCần xác minh trạng thái trước khi retry nếu kết quả chưa rõ
+### Natural
+
+TypeScript
+defineCommand({
+  name: 'set-status',
+  effect: 'write',
+  idempotency: 'natural',
+
+  async run({ input, ctx }) {
+    return ctx.api.setStatus(input.id, input.status)
+  },
+})
+### Keyed
+
+TypeScript
+defineCommand({
+  name: 'create',
+  effect: 'write',
+  idempotency: 'keyed',
+
+  async run({ input, ctx }) {
+    return ctx.api.createIssue(input, {
+      idempotencyKey: ctx.idempotency.key,
+    })
+  },
+})
+### None
+
+TypeScript
+defineCommand({
+  name: 'send',
+  effect: 'write',
+  idempotency: 'none',
+
+  async run({ input, ctx }) {
+    return ctx.mail.send(input)
+  },
+})
+Mình sẽ yêu cầu khai báo idempotency đối với mọi write và destructive command. read có thể mặc định là natural nếu thực sự chỉ đọc.
+## 4. Idempotency key nên được framework hỗ trợ trực tiếp
+Với command khai báo keyed, framework tự động bổ sung flag:
+
+Bash
+tracker issue create \
+  --title "Login failed" \
+  --idempotency-key 550e8400-e29b-41d4-a716-446655440000
+Nếu timeout, agent gọi lại chính command đó với cùng key.
+Một API thực tế sử dụng cơ chế này là Stripe. Stripe API v1 lưu kết quả xử lý theo key, kiểm tra sự trùng khớp của parameters và có thể loại bỏ key sau ít nhất 24 giờ. Đây là policy cụ thể của Stripe, mỗi provider có thể có semantics khác nhau. docs.stripe.com
+### Nhưng ai sẽ generate key?
+Đây là điểm khá thú vị khi thiết kế cho agent.
+
+ApproachVấn đề
+CLI tự generate key mỗi invocationRetry bằng process mới sinh key khác
+Agent tự generate keyAgent phải nhớ và tái sử dụng key
+Hash command + inputKhông phân biệt được hai thao tác giống nhau nhưng có chủ đích riêng
+Persistent operation IDCần quản lý lifecycle và storage
+Mình không muốn sử dụng hash input làm idempotency key mặc định.
+Ví dụ user thực sự muốn gửi hai email giống nhau hoặc tạo hai resource có cùng thông tin. Framework có thể vô tình deduplicate một operation hợp lệ.
+Idempotency key nên đại diện cho một ý định thực thi cụ thể của caller.
+Hai lần retry cùng một ý định dùng cùng key. Hai ý định độc lập dùng hai key khác nhau.
+## 5. Kết hợp với workspace và operation tracking
+Đây là nơi mình thấy có thể tận dụng architecture đã bàn trước đó.
+
+Văn bản thuần túy
+.tracker/
+├── artifacts/
+├── cache/
+├── operations/
+│   ├── op_01JABC.json
+│   └── op_01JXYZ.json
+└── tmp/
+Một operation record có thể chứa:
+
+JSON
+{
+  "id": "op_01JABC",
+  "command": "issue create",
+  "inputHash": "sha256:...",
+  "idempotencyKey": "550e8400-e29b-41d4-a716-446655440000",
+  "status": "unknown",
+  "attempts": 1,
+  "createdAt": "2026-12-17T08:00:00Z"
+}
+Framework có thể cung cấp:
+
+Bash
+tracker operations list
+tracker operations status op_01JABC
+tracker operations retry op_01JABC
+tracker operations recover op_01JABC
+Ví dụ sau timeout:
+
+JSON
+{
+  "ok": false,
+  "error": {
+    "code": "TIMEOUT",
+    "outcome": "unknown",
+    "operationId": "op_01JABC",
+    "recovery": {
+      "action": "retry_same_operation",
+      "command": [
+        "operations",
+        "retry",
+        "op_01JABC"
+      ]
+    }
+  }
+}
+Để hỗ trợ retry tự động, operation store còn phải có khả năng khôi phục input một cách an toàn hoặc yêu cầu caller cung cấp lại input để kiểm tra fingerprint. Không nên mặc định lưu credentials hoặc payload nhạy cảm xuống project.
+Và có một giới hạn rất quan trọng:
+Local operation tracking không thể tự đảm bảo idempotency cho remote side effects.
+Nếu server đã tạo issue nhưng CLI crash trước khi ghi trạng thái thành công xuống disk, local store cũng không thể biết chính xác điều gì đã xảy ra. Cần backend hỗ trợ idempotency key hoặc một cơ chế reconciliation đáng tin cậy.
+## 6. Mình muốn thay retryable: boolean bằng một contract chi tiết hơn
+Đây là điều mình nhận ra sau khi xem xét idempotency.
+Trong thiết kế error ban đầu, chúng ta có thể nghĩ đến:
+
+JSON
+{
+  "code": "TIMEOUT",
+  "retryable": true
+}
+Nhưng TIMEOUT của issue get và TIMEOUT của payment create là hai tình huống hoàn toàn khác nhau.
+Framework cần phân biệt execution outcome và recovery strategy.
+
+TypeScript
+type ExecutionOutcome =
+  | 'not_started'
+  | 'not_applied'
+  | 'applied'
+  | 'partial'
+  | 'unknown'
+
+TypeScript
+type RecoveryStrategy =
+  | 'retry'
+  | 'retry_same_key'
+  | 'reconcile'
+  | 'correct_input'
+  | 'manual'
+  | 'none'
+Ví dụ policy:
+
+OutcomeIdempotencyRecovery
+not_startedBất kỳCó thể retry nếu lỗi tạm thời
+not_appliedBất kỳCó thể retry nếu lỗi tạm thời
+unknownnaturalRetry cùng operation
+unknownkeyedRetry cùng key còn hiệu lực
+unknownnoneReconcile trước
+partialBất kỳRecovery theo nghiệp vụ
+appliedBất kỳKhôi phục result, tránh execute lại
+### Ví dụ liên quan đến output artifact
+
+Bash
+tracker issue create --title "Login failed"
+Issue đã tạo thành công nhưng framework không thể ghi output xuống disk.
+
+JSON
+{
+  "ok": false,
+  "error": {
+    "code": "ARTIFACT_WRITE_FAILED",
+    "outcome": "applied",
+    "resource": {
+      "id": 42
+    },
+    "recovery": {
+      "action": "fetch_result",
+      "command": ["issue", "get", "42"]
+    }
+  }
+}
+Agent biết rằng nhiệm vụ nghiệp vụ đã hoàn thành và chỉ cần lấy lại kết quả.
+Mình đánh giá đây là một tính năng cực kỳ có giá trị đối với agent.
+## 7. Tích hợp với command definition
+Sau khi kết hợp các quyết định trước đó, command definition có thể trông như sau:
+
+TypeScript
+export const createIssue = defineCommand({
+  name: 'create',
+
+  description: 'Create a new issue',
+
+  effect: 'write',
+  risk: 'low',
+  idempotency: 'keyed',
+
+  input: z.object({
+    title: z.string(),
+    description: z.string().optional(),
+  }),
+
+  output: output.json(IssueSchema),
+
+  async run({ input, ctx }) {
+    return ctx.api.createIssue(input, {
+      idempotencyKey: ctx.idempotency.key,
+      signal: ctx.signal,
+    })
+  },
+})
+Và --schema expose:
+
+JSON
+{
+  "name": "issue create",
+  "effect": "write",
+  "risk": "low",
+  "idempotency": {
+    "mode": "keyed",
+    "flag": "--idempotency-key"
+  },
+  "capabilities": {
+    "dryRun": false,
+    "interactive": false
+  }
+}
+Agent có thể biết cách retry trước cả khi thực thi command.
+## 8. Phân chia trách nhiệm trong framework
+Mình sẽ giữ phần semantic contract ở core và tách persistence thành extension.
+
+FeatureModule
+Idempotency declarationCore
+Idempotency key flagCore
+Execution outcomeCore
+Recovery strategyCore
+Retry policyCore
+Persistent operation store@acli/operations
+Operation history@acli/operations
+HTTP idempotency header@acli/http
+Transaction và deduplicationApplication/backend
+Reconciliation logicApplication
+## 9. Một nguyên tắc mình muốn chốt
+Đối với framework này, mình đề xuất bắt buộc khai báo idempotency, nhưng không bắt buộc mọi command phải idempotent.
+Đồng thời:
+- Không tự động retry write command khi chưa xác định được tính an toàn.
+- Không tự sinh key mới cho một lần retry.
+- Không giả định timeout đồng nghĩa với thất bại nghiệp vụ.
+- Không dùng local cache để tuyên bố bảo đảm exactly-once.
+- Không mặc định destructive đồng nghĩa với non-idempotent.
+- Không mặc định idempotent đồng nghĩa với được phép thực thi.
+Sau khi thảo luận đến đây, mình thấy mỗi command đang dần hình thành một execution contract khá hoàn chỉnh:
+
+TypeScript
+defineCommand({
+  // Discovery
+  name,
+  description,
+  examples,
+
+  // Data contract
+  input,
+  output,
+
+  // Execution semantics
+  effect,
+  risk,
+  idempotency,
+
+  // Lifecycle
+  plan,
+  run,
+  recover,
+})
+Và mình bắt đầu nghiêng về việc gom các execution semantics thành một object riêng:
+
+TypeScript
+defineCommand({
+  name: 'create',
+
+  execution: {
+    effect: 'write',
+    risk: 'low',
+    idempotency: 'keyed',
+    timeout: '30s',
+    retry: {
+      attempts: 3,
+      backoff: 'exponential',
+    },
+  },
+
+  input,
+  output,
+  run,
+})
+Có một câu hỏi kiến trúc đáng bàn tiếp từ đây: framework có nên coi mỗi lần thực thi command là một Operation có identity và lifecycle riêng hay không?
+Nếu có, chúng ta có thể giải quyết đồng thời idempotency, retry, cancellation, timeout, long-running tasks, background jobs, artifact ownership và recovery bằng một abstraction chung. Mình thấy hướng này khá tiềm năng, miễn là các command đơn giản vẫn chạy nhẹ và không phải tạo persistent state vô điều kiện.
+
+Bạn
+
+Mình cũng thấy thế;
+
+Mình có tìm được nguồn này
+- https://raw.githubusercontent.com/cursor/plugins/refs/heads/main/cli-for-agent/skills/cli-for-agents/SKILL.md
+- https://zbigniew.me/writing/building-agent-friendly-clis/
+
+Bạn giúp mình đọc thêm về chúng và chọn lọc và kiểm nghiệm để xem phần nào trong đó là ứng cử viên hoặc phù hợp với framework không, phần nào mâu thuẫn với những gì chúng ta vừa thảo luận không
+
+ChatGPT
+
+Mình sẽ đọc cả hai nguồn, đối chiếu từng khuyến nghị với thiết kế đã bàn và thử những điểm có thể kiểm nghiệm trực tiếp qua shell. Mình sẽ tách rõ kết quả thử nghiệm, nhận định của tác giả và đề xuất cho framework.
+
+ChatGPT
+
+Mình thấy hai điểm cần thử kỹ. Ví dụ nối lệnh của Cursor có thể làm mất lỗi từ lệnh bên trong. Còn nhận định của Sobiecki rằng cursor luôn tránh được trùng hoặc sót bản ghi phụ thuộc vào cách dữ liệu thay đổi giữa hai trang.
+
+ChatGPT
+
+Cả 8 phép thử đã chạy xong. Có một kết quả khiến mình sửa đề xuất trước đây về delivery: 'auto'. Khi CLI tự đổi data từ mảng sang file reference, cùng một bộ lọc jq đang chạy tốt lại lỗi. Mình sẽ đưa trường hợp này vào phần cần thay đổi và gửi kèm script để bạn chạy lại.
+
+ChatGPT
+
+Mình đã đọc toàn bộ hai nguồn và chạy 8 phép kiểm nghiệm độc lập bằng Node.js, Bash, jq và SQLite để kiểm tra một số giả định kỹ thuật trong đó.
+- Cursor — CLI for Agents
+- Zbigniew Sobiecki — Building Agent-Friendly CLIs
+Kết luận của mình là hướng thiết kế hiện tại khá vững. Tuy nhiên, có một số điểm chúng ta chưa chú trọng đủ, đặc biệt là shell composability, output stability, pagination, streaming và khả năng kiểm thử trải nghiệm sử dụng CLI của agent.
+Ngoài ra, có vài khuyến nghị trong hai nguồn mà mình cho rằng nếu áp dụng nguyên bản sẽ tạo ra failure mode mới.
+## 1. Tổng hợp đánh giá
+
+Đề xuấtNguồnĐánh giáVị trí đề xuất
+Non-interactive firstCả hai✅ Giữ nguyênCore
+Progressive discoveryCả hai✅ Giữ nguyênCore
+Ví dụ cho mọi commandCursor⭐ Nâng thành requirementCore + Dev
+Consistent command namingCả hai⭐ Bổ sungCore + Linter
+Stdin và pipelinesCả hai⭐ Bổ sungCore
+Structured outputCả hai✅ Giữ nguyênCore
+Field projection có validationSobiecki⭐ Bổ sungCore
+Pagination contractSobiecki⭐ Bổ sungCore
+Output stream hygieneSobiecki⭐ Nâng thành invariantCore
+NDJSON streamingSobiecki⭐ Bổ sung có điều kiệnCore
+Stable resource identifiersSobiecki⭐ Bổ sungConvention
+Short identifiersSobiecki🟡 Tùy nghiệp vụExtension
+Cross-resource searchSobiecki🟡 Tùy nghiệp vụExtension
+Credential resolutionSobiecki✅ Phù hợpAuth
+Large text input qua fileSobiecki⭐ Bổ sungCore
+Actionable errorsCả hai✅ Mở rộngCore
+IdempotencyCursor✅ Giữ thiết kế hiện tạiCore
+Dry runCursor✅ Giữ thiết kế hiện tạiCore
+Interactive fallbackCả hai❌ Không áp dụng mặc địnhExtension
+Retry dựa trên exit codeSobiecki❌ Không áp dụngRuntime policy
+Đưa workflow vào skillSobiecki🟡 Điều chỉnhDocs + Skills
+Agent-driven evaluationSobiecki⭐ Rất đáng đầu tưDev tooling
+Cursor cung cấp một checklist ngắn, hữu ích cho việc review CLI. Bài viết của Sobiecki đi sâu hơn vào cách agent thực sự sử dụng shell và những chi phí phát sinh trong quá trình đó. raw.githubusercontent.com+1
+# 2. Những đề xuất mình muốn bổ sung vào framework
+## 2.1. Field projection phải là một phần của output contract
+Đây là một trong những đề xuất mình thích nhất từ bài viết của Sobiecki.
+
+Bash
+tracker issue list --fields id,title,status
+Agent có thể lấy chính xác những thông tin cần thiết trước khi dữ liệu đi vào context.
+Điểm quan trọng là framework cần validate danh sách field dựa trên output schema. Sobiecki cũng đề xuất fail ngay nếu field được yêu cầu không tồn tại. Zbigniew Sobiecki
+Ví dụ:
+
+Bash
+tracker issue list --fields id,tittle
+
+JSON
+{
+  "ok": false,
+  "error": {
+    "code": "UNKNOWN_OUTPUT_FIELD",
+    "field": "tittle",
+    "suggestion": "title",
+    "available": ["id", "title", "status", "createdAt"]
+  }
+}
+### Kết quả kiểm nghiệm
+Mình tạo 100 records, mỗi record có trường body dài 1.024 ký tự, sau đó thực hiện projection.
+
+OutputKích thước
+Full JSON106.225 bytes
+Chỉ lấy id, title2.825 bytes
+Giảm97,34%
+Đây là kết quả trên dữ liệu mô phỏng, đo bằng bytes, chưa phải số token thực tế.
+Ngoài ra, khi thử:
+
+Bash
+jq '.data[0].titlle'
+jq trả về null với exit code 0 dù field bị viết sai.
+Đây là lý do mình muốn framework hỗ trợ projection có schema validation ngay từ core, kể cả khi agent đã có thể sử dụng jq.
+Developer API có thể như sau:
+
+TypeScript
+output: output.collection(IssueSchema, {
+  fields: {
+    default: ['id', 'title', 'status'],
+    selectable: [
+      'id',
+      'title',
+      'status',
+      'description',
+      'createdAt',
+    ],
+  },
+})
+Framework tự sinh --fields và documentation tương ứng.
+## 2.2. Pagination cần có contract chuẩn
+Trước đây chúng ta đã đề cập cursor và limit, nhưng chưa định nghĩa contract đầy đủ.
+Bài viết chỉ ra một failure mode rất đáng chú ý. Agent nhận được 50 records, không biết còn dữ liệu, rồi đưa ra kết luận dựa trên tập dữ liệu chưa đầy đủ. Zbigniew Sobiecki
+Mình đề xuất chuẩn hóa:
+
+Bash
+tracker issue list --limit 20
+
+JSON
+{
+  "ok": true,
+  "data": [
+    { "id": 42, "title": "Login failed" }
+  ],
+  "meta": {
+    "count": 1,
+    "nextCursor": "eyJpZCI6NDJ9",
+    "truncated": false
+  }
+}
+Các quy ước:
+
+FieldÝ nghĩa
+countSố record thực tế trong response
+totalTổng số record nếu backend cung cấp
+nextCursorCursor tiếp theo hoặc null khi hết trang
+truncatedDữ liệu bị cắt do giới hạn ngoài cơ chế pagination
+
+Bash
+tracker issue list --cursor eyJpZCI6NDJ9
+tracker issue list --all --output issues.jsonl
+### Có một điểm mình không đồng ý hoàn toàn với tác giả
+Sobiecki cho rằng cursor sẽ giúp tránh bỏ sót hoặc trùng dữ liệu ngay cả khi dữ liệu thay đổi trong lúc scan. Zbigniew Sobiecki
+Mình đã kiểm nghiệm với SQLite, sử dụng cursor gồm (rank, id) và thay đổi rank của hai records giữa lần đọc trang thứ nhất và thứ hai.
+
+Cơ chếCác ID thu được
+Dữ liệu ban đầu1, 2, 3, 4
+Cursor trên dữ liệu đang thay đổi1, 2, 1, 4
+Cursor trên snapshot cố định1, 2, 3, 4
+Record 1 bị lặp, record 3 bị bỏ sót.
+Elasticsearch cũng có tài liệu chính thức giải thích hạn chế tương tự của search_after và sử dụng Point in Time để duy trì trạng thái nhất quán giữa các trang. Elasticsearch Reference
+Vậy mình sẽ bổ sung capability:
+
+TypeScript
+pagination: {
+  strategy: 'cursor',
+  consistency: 'live',
+  defaultLimit: 20,
+  maxLimit: 100,
+}
+
+TypeScript
+type PaginationConsistency =
+  | 'live'
+  | 'snapshot'
+Điều này đặc biệt quan trọng khi agent thực hiện bulk operation. Nếu agent cần xóa toàn bộ resource thỏa điều kiện, framework cần giúp agent hiểu mức độ nhất quán của danh sách target.
+## 2.3. Input từ stdin và file nên được chuẩn hóa
+Hai nguồn đều nhấn mạnh khả năng kết hợp CLI thông qua shell. Sobiecki đặc biệt đề xuất sử dụng file cho input dài hoặc chứa nhiều ký tự cần escape. raw.githubusercontent.com+1
+Mình nghĩ đây là nửa còn thiếu của Artifact-first Output mà chúng ta đã bàn.
+
+Bash
+tracker issue create --title "Login failed"
+
+Bash
+tracker issue create --description-file ./description.md
+
+Bash
+tracker issue create --input ./issue.json
+
+Bash
+cat issue.json | tracker issue create --input -
+Developer có thể khai báo:
+
+TypeScript
+input: {
+  title: t.string(),
+
+  description: t.text({
+    sources: ['inline', 'file', 'stdin'],
+  }),
+
+  screenshot: t.image({
+    sources: ['file', 'stdin'],
+  }),
+}
+Framework tự động lo việc đọc, validate và chuyển đổi input.
+Mình sẽ hạn chế sử dụng cú pháp @file mặc định cho mọi string vì có thể xung đột với dữ liệu như @username, đồng thời tạo ra hành vi đọc file ngoài ý muốn.
+### Một nguyên tắc quan trọng
+Nếu không có flag yêu cầu đọc stdin, framework không nên tự chờ stdin để tìm input còn thiếu.
+Điều này giúp giữ invariant non-interactive first.
+## 2.4. Output stream hygiene
+Mình muốn đưa phần này thành requirement chính thức trong core.
+
+StreamTrách nhiệm
+stdoutKết quả chính của command
+stderrDiagnostics, warnings, debug, progress
+Exit codeTrạng thái kết thúc process
+Ví dụ:
+
+Bash
+tracker issue list | jq '.data[].id'
+Mình đã thử với output có warning Loading.
+
+Trường hợpExit code của jq
+Warning trên stderr, JSON trên stdout0
+Merge warning vào JSON bằng 2>&15
+Framework nên mặc định:
+- Không spinner.
+- Không progress bar.
+- Không ANSI escape sequences.
+- Không banner.
+- Không update notification tự động.
+- Không diagnostic log nếu chưa yêu cầu.
+Điều này còn quan trọng hơn trong trường hợp --context, vì một số harness có thể merge stderr vào stdout.
+Mình đề xuất developer sử dụng:
+
+TypeScript
+ctx.log.debug(...)
+ctx.log.info(...)
+ctx.log.warn(...)
+ctx.progress.update(...)
+Framework quản lý việc render tập trung. @acli/dev có thể cung cấp lint rule phát hiện console.log() trong command handler.
+## 2.5. Streaming bằng NDJSON
+Đây là ứng cử viên đáng bổ sung cho các command chạy lâu, batch processing hoặc xử lý dữ liệu liên tục.
+
+Bash
+crawler crawl https://example.com --stream
+
+jsonl
+{"type":"start","operationId":"op_123"}
+{"type":"item","data":{"url":"/a","status":200}}
+{"type":"item","data":{"url":"/b","status":200}}
+{"type":"item","data":{"url":"/c","status":404}}
+{"type":"end","count":3,"ok":true}
+Developer API:
+
+TypeScript
+defineCommand({
+  name: 'crawl',
+
+  output: output.stream(PageSchema),
+
+  async *run({ input }) {
+    for await (const page of crawl(input.url)) {
+      yield page
+    }
+  },
+})
+### Một điểm mình muốn bổ sung so với bài viết
+NDJSON có ưu điểm là từng dòng hoàn chỉnh có thể được parse độc lập. Tuy nhiên, agent vẫn cần biết stream đã hoàn tất hay bị interrupt.
+Mình thử cắt stream sau hai records. jq vẫn parse thành công với exit code 0, dù chưa nhận được toàn bộ dữ liệu dự kiến.
+Vì vậy mình đề xuất event protocol tối thiểu:
+
+TypeScript
+type StreamEvent<T> =
+  | { type: 'start'; operationId: string }
+  | { type: 'item'; data: T }
+  | { type: 'progress'; current: number; total?: number }
+  | { type: 'error'; error: CliError }
+  | { type: 'end'; count: number; ok: boolean }
+Thiếu terminal event thì consumer phải coi stream là chưa hoàn tất.
+Mình cũng sẽ để streaming là explicit opt-in. Với harness chỉ trả kết quả khi process kết thúc, streaming hàng nghìn records vẫn có thể làm tràn context. Artifact và summary tiếp tục là lựa chọn mặc định cho dataset lớn.
+# 3. Những điểm khiến mình muốn điều chỉnh thiết kế trước đây
+## 3.1. delivery: 'auto' có thể phá vỡ shell composability
+Đây là thay đổi quan trọng nhất sau khi đọc và kiểm nghiệm.
+Trước đó mình đề xuất framework tự chuyển từ inline sang file khi output vượt giới hạn.
+Ví dụ:
+
+Bash
+tracker issue list | jq '.data[].id'
+Khi ít dữ liệu:
+
+JSON
+{
+  "data": [
+    { "id": 42 },
+    { "id": 43 }
+  ]
+}
+Khi nhiều dữ liệu, nếu framework tự thay thế collection bằng file reference:
+
+JSON
+{
+  "data": {
+    "kind": "file",
+    "path": "./issues.json"
+  }
+}
+Cùng một pipeline sẽ cho kết quả khác nhau.
+Mình đã kiểm nghiệm:
+
+Outputjq '[.data[] | .id]'
+ArrayThành công
+File referenceLỗi, exit code 5
+Thiết kế discriminated union trước đây vẫn giúp agent nhận diện được từng trường hợp nếu chủ động kiểm tra kind, nhưng nó buộc mọi consumer xử lý thêm branching.
+### Đề xuất điều chỉnh
+Tách logical output type khỏi delivery mode.
+
+CommandDefault delivery
+issue getInline JSON
+issue listPaginated JSON
+issue exportFile
+browser screenshotFile
+crawler scrapeFile hoặc kiểu adaptive được khai báo trước
+logs followStream
+Cho phép caller yêu cầu rõ ràng:
+
+Bash
+tracker issue list --limit 20
+tracker issue list --all --output ./issues.json
+tracker issue list --all --stream
+auto vẫn tồn tại cho những command có output schema khai báo khả năng adaptive. Framework không được tự ý đổi shape của output đã cam kết.
+Một invocation với cùng output mode phải có contract dự đoán được, bất kể kích thước dữ liệu.
+## 3.2. Pipeline có thể che giấu failure
+Cursor đề xuất cách chaining tương tự:
+
+Bash
+deploy --tag "$(build)"
+Ý tưởng composability rất tốt, nhưng có một failure mode.
+Mình đã mô phỏng build trả về tag cũ và exit code 4.
+
+Cách gọiKết quả
+deploy "$(build)"Deploy vẫn được gọi với tag cũ
+tag=$(build) && deploy "$tag"Deploy không được gọi
+Ngay cả khi bật set -eo pipefail, trường hợp đầu tiên vẫn có thể xảy ra.
+Một phép thử khác:
+
+Bash
+producer | jq .
+Khi producer thất bại và trả exit code 4:
+
+Bash configurationPipeline exit code
+Mặc định0
+set -o pipefail4
+Điều này dẫn đến ba khuyến nghị cho framework:
+- Không sinh ví dụ chaining nguy hiểm trong help hay docs.
+- Mutation command phải validate input đầy đủ, kể cả input đến từ pipeline.
+- Ví dụ shell do framework generate nên có kiểm tra kết quả của command trước khi thực hiện action phụ thuộc.
+Framework không kiểm soát được toàn bộ hành vi của shell bên ngoài, nhưng có thể kiểm soát những ví dụ mà agent học từ nó.
+## 3.3. Không retry chỉ dựa vào exit code
+Sobiecki đề xuất một taxonomy nhỏ gồm exit code 0–4, trong đó 4 đại diện cho lỗi network và có thể được dùng để quyết định retry. Zbigniew Sobiecki
+Mình đồng ý giữ taxonomy nhỏ. Tuy nhiên, mình không đồng ý sử dụng nó làm căn cứ duy nhất để retry.
+Mình mô phỏng operation tạo issue trong SQLite, với cùng một lỗi network giả lập tại hai thời điểm khác nhau.
+
+Kịch bảnSố issue sau một lần retry
+Lỗi trước commit1
+Lỗi sau commit2
+Lỗi sau commit và backend deduplicate theo key1
+Cả ba trường hợp đều nhận exit code 4 ở lần đầu.
+Kết quả này củng cố hướng chúng ta vừa thảo luận về idempotency. RFC 9110 cũng khuyến cáo không tự động retry operation không idempotent khi chưa có căn cứ xác định việc lặp lại an toàn. rfc-editor.org
+Mình đề xuất:
+
+TypeScript
+enum ExitCode {
+  Success = 0,
+  Failure = 1,
+  Usage = 2,
+  Authentication = 3,
+  Network = 4,
+  Permission = 5,
+  Conflict = 6,
+}
+Exit code phục vụ process-level control flow. Structured error phục vụ quyết định recovery.
+
+JSON
+{
+  "error": {
+    "code": "NETWORK_TIMEOUT",
+    "outcome": "unknown",
+    "recovery": {
+      "strategy": "reconcile"
+    }
+  }
+}
+## 3.4. Không fallback sang interactive mode
+Cursor có một điểm hơi mâu thuẫn trong chính tài liệu của họ. Phần đầu khuyến nghị fallback sang interactive khi thiếu flag, trong khi phần sau yêu cầu fail fast và tránh prompt khi thiếu input.
+Sobiecki cũng ưu tiên interactive cho human trong real TTY. raw.githubusercontent.com+1
+Mình đã thử tạo pseudo-terminal với stdin bên ngoài là /dev/null. Process bên trong vẫn nhận được kết quả TTY.
+Vậy:
+
+TypeScript
+process.stdin.isTTY === true
+không đủ để kết luận có người đang điều khiển terminal.
+Mình giữ nguyên quyết định trước đây:
+
+Bash
+tracker issue create
+Thiếu input thì structured error.
+
+Bash
+tracker issue create --interactive
+Chỉ khi caller yêu cầu rõ ràng mới bật tương tác.
+## 3.5. Skill nên chứa bao nhiêu thông tin?
+Sobiecki đề xuất đưa workflow, strategy, examples và những lỗi thường gặp vào skill. Ông cũng đề cập nguy cơ skill và implementation bị lệch phiên bản. Zbigniew Sobiecki
+Điểm này khác với thiết kế thin skill của chúng ta.
+Sau khi cân nhắc, mình vẫn nghiêng về thiết kế hiện tại, có điều chỉnh nhỏ:
+
+Thành phầnNội dung
+SKILL.mdTrigger, bootstrap, một số nguyên tắc quan trọng
+--contextDynamic metadata
+--helpSyntax, examples, expected output
+--schemaFormal contract
+AGENT.mdStrategy, common pitfalls, agent-specific guidance
+docs/Workflows và domain knowledge
+CHANGELOG.mdVersion-specific changes
+Mình sẽ cho phép developer đưa một vài nguyên tắc quan trọng trực tiếp vào skill nếu việc bỏ qua chúng có thể dẫn tới hành vi sai ngay từ lần gọi đầu tiên.
+Không nên yêu cầu agent đọc AGENT.md trong mọi invocation.
+# 4. Những ý tưởng nên cung cấp dưới dạng extension
+## 4.1. Stable identifiers và short ID
+Sobiecki đề xuất ID ngắn có prefix thể hiện resource type và checksum để phát hiện lỗi nhập liệu.
+
+Văn bản thuần túy
+T-211-M
+D-82A-H
+P-7K9-C
+Mình thấy đây là hướng tốt với ứng dụng sở hữu hệ thống ID của mình. Chính tác giả cũng lưu ý hạn chế khi CLI chỉ wrap một service đã có UUID. Zbigniew Sobiecki
+Framework nên chuẩn hóa resource reference:
+
+TypeScript
+type ResourceRef = {
+  id: string
+  kind: string
+  name?: string
+  url?: string
+  shortId?: string
+}
+Developer có thể cung cấp short ID resolver qua extension.
+Điều mình thực sự muốn nâng thành convention bắt buộc với resource mutation là luôn trả về identifier ổn định khi application có thể cung cấp.
+
+JSON
+{
+  "ok": true,
+  "data": {
+    "id": "T-211-M",
+    "status": "created",
+    "url": "https://example.com/tasks/T-211-M"
+  }
+}
+Giúp agent tránh phải search lại resource vừa tạo.
+## 4.2. Cross-resource commands
+
+Bash
+tracker search "authentication"
+tracker get T-211-M
+tracker recent
+tracker whoami
+Đặc biệt hữu ích khi agent nhận được yêu cầu mơ hồ và chưa xác định resource type.
+Mình đề xuất cung cấp optional packages hoặc helpers:
+
+TypeScript
+import { search } from '@acli/search'
+import { auth } from '@acli/auth'
+Framework cung cấp cơ chế đăng ký search provider và aggregate kết quả. Application chịu trách nhiệm với search semantics, permission và ranking.
+## 4.3. Credential source inspection
+Một chi tiết hay từ bài viết là agent cần biết CLI hiện đang sử dụng identity, configuration và environment nào.
+
+Bash
+tracker auth status
+
+JSON
+{
+  "authenticated": true,
+  "account": "developer@example.com",
+  "profile": "staging",
+  "source": "keychain",
+  "endpoint": "https://staging.example.com"
+}
+Rất phù hợp với thiết kế --context=full của chúng ta.
+Framework chỉ hiển thị nguồn credential và thông tin identity được phép công khai, tuyệt đối không dump token vào context.
+# 5. Ý tưởng mình đánh giá cao nhất về dài hạn — Agent-driven evaluation
+Phần cuối bài viết của Sobiecki đề xuất cho agent sử dụng CLI trong tình huống thực tế, sau đó yêu cầu agent phân tích session để tìm những điểm gây khó khăn. Ông còn đề xuất thử với model yếu hơn để làm lộ ra những vấn đề mà model mạnh có thể tự khắc phục. Zbigniew Sobiecki
+Mình nghĩ framework của chúng ta có thể biến phương pháp này thành một sản phẩm developer tooling riêng.
+## @acli/dev
+
+Bash
+acli lint
+acli check
+acli test
+acli eval
+### Static lint
+
+Bash
+acli lint
+
+Văn bản thuần túy
+ERROR  issue.create
+       Missing idempotency declaration.
+
+WARN   issue.list
+       No pagination metadata.
+
+WARN   issue.delete
+       Destructive command without preview.
+
+WARN   issue.update
+       Missing usage examples.
+
+WARN   project.list
+       Inconsistent flag: --projectId
+       Expected: --project-id
+### Contract testing
+
+Bash
+acli check
+Framework có thể tự kiểm tra:
+- Help có hoạt động khi chưa login.
+- Examples có parse được.
+- Schema có đồng bộ với command.
+- Missing input có bị block.
+- JSON output có hợp lệ.
+- Output có vượt budget.
+- --context có chạy offline.
+- Docs và resources có được đóng gói.
+- Exit code có đúng contract.
+- Binary có bị serialize trực tiếp vào JSON.
+### Agent evaluation
+Developer khai báo task:
+
+TypeScript
+defineEvaluation({
+  name: 'create-and-update-issue',
+
+  task: `
+    Create an issue titled "Login failed",
+    then assign it to Alice and mark it high priority.
+  `,
+
+  setup: createIsolatedWorkspace,
+
+  verify: async ({ db }) => {
+    const issues = await db.issues.findMany()
+
+    return (
+      issues.length === 1 &&
+      issues[0].priority === 'high' &&
+      issues[0].assignee === 'alice'
+    )
+  },
+})
+Sau đó chạy agent trên CLI trong môi trường cô lập.
+Các metrics mình muốn đo:
+
+MetricMục đích
+Task success rateAgent thực hiện đúng nghiệp vụ
+First invocation successAgent gọi đúng ngay lần đầu
+Tool calls per taskChi phí tương tác
+Discovery callsChi phí học CLI
+Invalid invocationsĐộ rõ ràng của API
+Recovery success rateKhả năng tự phục hồi
+Output bytes/tokensContext efficiency
+Duplicate side effectsIdempotency
+Unintended mutationsSafety
+Time to completionHiệu năng tổng thể
+Có thể chạy A/B test giữa hai thiết kế CLI, hai phiên bản help, JSON và TOON, thin skill và full skill.
+Đây là cách để chúng ta thực sự kiểm chứng những quyết định thiết kế vẫn còn mang tính giả thuyết.
+# 6. Kết quả kiểm nghiệm có thể chạy lại
+Mình đã viết một script độc lập cho 8 tình huống đã đề cập. Cả 8 assertion đều pass, bao gồm việc tái hiện thành công các failure mode.
+Chạy bằng:
+
+Bash
+node --no-warnings --test cli-contract-probes.mjs
+Môi trường kiểm nghiệm là Linux, Node.js 24.24.0, Bash 5.2, jq 1.7 và SQLite.
+Đây là các phép kiểm nghiệm hành vi shell, dữ liệu và mô phỏng operation. Mình chưa benchmark trên Claude Code, Codex, Cursor hoặc OpenCode với một framework thực tế, nên chưa thể kết luận về mức cải thiện task success rate hay token usage trên các model.
+# 7. Kiến trúc framework sau khi chọn lọc
+Mình sẽ cập nhật kiến trúc hiện tại thành các nhóm sau.CLI Application@acli/coreDiscoveryExecutionData contractsPolicyHelp · Schema · ContextOperations · Lifecycle ·RecoveryInput sources · ValidationProjection · Pagination ·DeliveryArtifacts · StreamingEffects · Risk · IdempotencyExtensionsAuth · Keychain · ConfigWorkspace · Operations storeSkills · Docs · Update@acli/devBuild · Lint · Contract testsAgent evaluations
+## Những thay đổi mình muốn chốt so với thiết kế trước
+
+Quyết địnhSau khi review
+Non-interactive firstGiữ nguyên, bắt buộc
+Thin skill + dynamic contextGiữ nguyên
+Idempotency contractGiữ nguyên
+Operation abstractionGiữ nguyên, thêm outcome và recovery
+Adaptive outputGiới hạn theo schema khai báo trước
+Field projectionĐưa vào core
+PaginationĐưa vào core
+StreamingCore capability, explicit opt-in
+Input sourcesChuẩn hóa trong core
+ExamplesBắt buộc với public command nghiệp vụ
+Naming conventionLinter kiểm tra
+Agent evaluationĐưa vào roadmap chính thức
+Nếu chọn một hướng để đào sâu tiếp theo, mình sẽ chọn Data Contract.
+Sau hai bài viết này, mình thấy input và output của framework nên được thiết kế thành hai hệ thống đối xứng:
+
+InputOutput
+SchemaSchema
+SourceDestination
+DecoderEncoder
+File referenceArtifact reference
+StdinStdout
+Input validationOutput validation
+Size limitOutput budget
+Streaming readerStreaming writer
+Khi giải quyết tốt tầng này, framework sẽ có nền tảng để các CLI kết hợp với nhau qua shell một cách nhất quán, đồng thời kiểm soát được lượng dữ liệu đi vào context của agent. Đây cũng là điểm mình cho rằng có khả năng tạo ra sự khác biệt lớn so với các CLI framework TypeScript hiện có.
+
+cli-contract-probes.mjs
+
+Bạn
+
+tiếp nha bạn ơi
+
+ChatGPT
+
+Mình muốn đi sâu vào Data Contract theo hướng thiết kế API thực sự cho framework. Đây sẽ là một trong những quyết định ảnh hưởng lớn nhất tới Developer Experience (DX), Agent Experience (AX) và khả năng mở rộng sau này.
+Sau khi tổng hợp những gì chúng ta đã thảo luận, mình thấy framework cần giải quyết ba bài toán riêng biệt:
+- Data type — Dữ liệu này có ý nghĩa gì?
+- Transport — Dữ liệu được truyền vào và lấy ra bằng cách nào?
+- Representation — Dữ liệu được biểu diễn như thế nào đối với developer và agent?
+Nếu tách được ba khái niệm này, chúng ta có thể tránh rất nhiều special case trong implementation.
+# 1. Hãy bắt đầu từ Developer Experience mong muốn
+Giả sử developer cần implement một CLI xử lý ảnh.
+Mình muốn họ có thể viết:
+
+TypeScript
+import { defineCommand, t } from '@acli/core'
+
+export default defineCommand({
+  name: 'resize',
+
+  description: 'Resize an image',
+
+  input: {
+    source: t.image(),
+    width: t.integer().positive(),
+    height: t.integer().positive(),
+    format: t.enum(['png', 'jpeg', 'webp']).default('png'),
+  },
+
+  output: t.image(),
+
+  cli: {
+    positional: ['source'],
+    alias: {
+      width: 'w',
+      height: 'h',
+    },
+  },
+
+  execution: {
+    effect: 'write',
+    idempotency: 'natural',
+  },
+
+  async run({ input }) {
+    return sharp(await input.source.bytes())
+      .resize(input.width, input.height)
+      .toFormat(input.format)
+      .toBuffer()
+  },
+})
+Ở đây mình đang giả định operation tạo ảnh với destination xác định, không tạo thêm side effect nghiệp vụ mỗi lần retry. Với output tự sinh tên mới, cần xem xét lại idempotency của việc tạo artifact.
+Agent có thể sử dụng:
+
+Bash
+image resize ./photo.png --width 800 --height 600
+
+Bash
+image resize ./photo.png -w 800 -h 600 --output ./result.png
+
+Bash
+cat photo.png | image resize - -w 800 -h 600
+
+Bash
+image resize ./photo.png -w 800 -h 600 --output - |
+  image analyze -
+Tất cả đều sử dụng cùng một command definition.
+Developer không cần tự implement:
+- Argument parsing.
+- File reading.
+- Stdin handling.
+- Binary validation.
+- Output serialization.
+- Artifact storage.
+- Output filename generation.
+- JSON Schema generation.
+- Help generation.
+Đây là DX mình muốn hướng tới.
+# 2. Một data type có thể có nhiều representation
+Lấy t.image() làm ví dụ.
+
+Giai đoạnRepresentation
+Shell argument./photo.png
+Shell pipeBinary stream
+Structured inputFile reference
+Handler inputImageSource
+Handler outputBuffer, Uint8Array, Readable
+Agent outputImageReference
+Explicit raw outputBinary stream
+DiscoveryJSON Schema và metadata
+Vậy t.image() thực tế có nhiều trách nhiệm hơn một validation schema thông thường.Shell argumentsInput resolverstdinJSON inputValidate and decodeTyped handler inputCommand handlerTyped handler outputValidate and encodeDelivery policyInline resultArtifact referenceRaw stream
+Mình muốn đặt câu hỏi thiết kế đầu tiên ở đây.
+Liệu framework có nên xây dựng type system riêng hay sử dụng hoàn toàn Zod?
+# 3. Type system — Zod, custom hay hybrid?
+## Approach A — Zod thuần
+
+TypeScript
+defineCommand({
+  input: z.object({
+    source: z.string(),
+    width: z.number(),
+    height: z.number(),
+  }),
+
+  output: z.instanceof(Buffer),
+})
+Ưu điểm:
+- Developer quen thuộc.
+- Validation mạnh.
+- Type inference tốt.
+- Ecosystem lớn.
+Nhược điểm là z.string() không thể hiện được đầy đủ ý nghĩa của source.
+Nó có thể là file path, URL, base64, plain text hoặc resource ID.
+Tương tự, z.instanceof(Buffer) không cho framework biết binary này là ảnh, PDF hay audio, cũng không mô tả được delivery policy.
+Chúng ta sẽ phải bổ sung metadata bên ngoài schema.
+## Approach B — Xây dựng type system riêng
+
+TypeScript
+input: {
+  source: t.image(),
+  width: t.integer().positive(),
+  height: t.integer().positive(),
+}
+Hướng này cho phép kiểm soát toàn bộ semantics, nhưng framework sẽ phải giải quyết rất nhiều vấn đề mà các validation library đã làm tốt.
+Ví dụ:
+
+TypeScript
+t.union()
+t.discriminatedUnion()
+t.intersection()
+t.refine()
+t.transform()
+t.lazy()
+t.record()
+Mình không muốn framework dành phần lớn thời gian để xây dựng lại một validation library.
+## Approach C — Hybrid
+Đây là hướng mình đề xuất.
+
+TypeScript
+import { defineCommand, t } from '@acli/core'
+import { z } from 'zod'
+
+defineCommand({
+  input: {
+    source: t.image(),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+    metadata: z.object({
+      author: z.string(),
+      tags: z.array(z.string()),
+    }).optional(),
+  },
+
+  output: t.image(),
+})
+Framework hỗ trợ hai nhóm:
+- Value schema dành cho dữ liệu nghiệp vụ thông thường.
+- Resource type dành cho dữ liệu cần input resolution, encoding hoặc delivery đặc biệt.
+t có thể cung cấp shortcut để developer không cần import nhiều package:
+
+TypeScript
+t.string()
+t.number()
+t.integer()
+t.boolean()
+t.enum()
+t.object()
+t.array()
+Những primitive này có thể được xây dựng dựa trên validation library hiện có.
+Còn framework tập trung phát triển phần riêng của mình:
+
+TypeScript
+t.file()
+t.directory()
+t.bytes()
+t.image()
+t.audio()
+t.video()
+t.pdf()
+t.markdown()
+t.csv()
+t.jsonl()
+t.collection()
+t.stream()
+Về lâu dài có thể hỗ trợ adapter cho các schema library khác. MVP mình sẽ ưu tiên Zod để giới hạn complexity.
+# 4. Input contract
+Mình muốn phân biệt rõ hai khái niệm.
+- Input schema quyết định handler cần nhận gì.
+- Input binding quyết định agent truyền dữ liệu đó như thế nào.
+Ví dụ:
+
+TypeScript
+defineCommand({
+  name: 'create',
+
+  input: {
+    title: t.string(),
+    description: t.text().optional(),
+    priority: t.enum(['low', 'medium', 'high']),
+    attachments: t.array(t.file()).optional(),
+  },
+
+  cli: {
+    positional: ['title'],
+    alias: {
+      priority: 'p',
+    },
+  },
+})
+Framework có thể generate:
+
+Bash
+tracker issue create "Login failed" \
+  --priority high \
+  --description "Unable to log in"
+
+Bash
+tracker issue create "Login failed" \
+  --priority high \
+  --description-file ./description.md
+
+Bash
+tracker issue create "Login failed" \
+  --priority high \
+  --attachments ./screenshot.png \
+  --attachments ./logs.txt
+Ngoài ra còn có structured input chuẩn cho mọi command.
+
+Bash
+tracker issue create --input ./issue.json
+
+Bash
+tracker issue create --input -
+
+JSON
+{
+  "title": "Login failed",
+  "description": "Unable to log in",
+  "priority": "high",
+  "attachments": [
+    "./screenshot.png",
+    "./logs.txt"
+  ]
+}
+## 4.1. Có nên cho phép merge nhiều input source?
+Ví dụ:
+
+Bash
+tracker issue create \
+  --input ./issue.json \
+  --priority high
+Đây là một tính năng tiện lợi, nhưng có thể khiến hành vi command khó dự đoán khi input file chứa:
+
+JSON
+{
+  "priority": "low"
+}
+Mình đang nghiêng về quy ước:
+
+Trường hợpBehavior
+Flag và positional binding cùng một fieldError
+File input và flag trùng fieldError mặc định
+File input và flag khác fieldCho phép
+Explicit input và defaultExplicit input thắng
+Unknown fieldError
+Hai field cùng yêu cầu stdinError
+Single-value flag bị lặpError
+Array flag bị lặpAppend
+Quan trọng nhất là agent không phải đoán framework đã chọn giá trị nào.
+Đặc biệt với destructive action, silent override rất nguy hiểm.
+## 4.2. Tách input khỏi configuration
+Mình cũng muốn tránh nhét toàn bộ config vào command input.
+
+TypeScript
+defineCommand({
+  input: {
+    title: t.string(),
+    priority: t.string(),
+  },
+
+  async run({ input, ctx }) {
+    const token = ctx.auth
+    const endpoint = ctx.config.endpoint
+  },
+})
+Configuration có resolution chain riêng.
+
+Văn bản thuần túy
+Explicit configuration flag
+        ↓
+Environment variable
+        ↓
+Project configuration
+        ↓
+User configuration
+        ↓
+Default
+Business input giữ được tính explicit. Điều này cũng giúp tính fingerprint cho operation và idempotency chính xác hơn vì framework có thể xác định riêng những configuration nào ảnh hưởng đến target thực thi.
+# 5. Resource type — phần mình thấy đáng đầu tư nhất
+Một sai lầm có thể xảy ra là framework resolve mọi file thành Buffer trước khi truyền cho handler.
+
+TypeScript
+async run({ input }) {
+  // input.video là Buffer 2 GB
+}
+Điều này khiến framework khó sử dụng cho large files.
+Mình muốn resource input được resolve theo kiểu lazy.
+
+TypeScript
+interface FileSource {
+  name?: string
+  mimeType?: string
+  size?: number
+
+  path(): Promise<string>
+  bytes(): Promise<Uint8Array>
+  stream(): ReadableStream<Uint8Array>
+}
+Ví dụ:
+
+TypeScript
+async run({ input }) {
+  const path = await input.source.path()
+
+  return processFile(path)
+}
+Hoặc:
+
+TypeScript
+async run({ input }) {
+  const stream = input.source.stream()
+
+  return upload(stream)
+}
+Hoặc:
+
+TypeScript
+async run({ input }) {
+  const bytes = await input.source.bytes()
+
+  return analyze(bytes)
+}
+Framework có thể tối ưu tùy vào source thực tế.
+
+Source.path().bytes().stream()
+File pathTrả đường dẫnĐọc fileFile stream
+BufferMaterialize temporary fileTrả bytesMemory stream
+StdinMaterialize nếu cầnĐọc có giới hạnRead trực tiếp
+Existing artifactResolve pathĐọc artifactArtifact stream
+Với stream chỉ đọc được một lần, framework cần khai báo rõ khả năng replay hoặc chủ động materialize nếu command cần đọc nhiều lần.
+Resource type cũng có thể mở rộng thêm metadata.
+
+TypeScript
+interface ImageSource extends FileSource {
+  metadata(): Promise<{
+    width: number
+    height: number
+    format: string
+  }>
+}
+Không cần đọc metadata ảnh nếu handler không sử dụng.
+## 5.1. Có nên tự động hỗ trợ URL?
+Ví dụ:
+
+Bash
+image resize https://example.com/photo.png
+Mình sẽ không bật mặc định.
+Việc fetch URL kéo theo network access, authentication, redirect, download limit và security policy.
+Developer có thể opt-in:
+
+TypeScript
+source: t.image({
+  sources: ['file', 'stdin', 'url'],
+})
+Framework core chỉ cung cấp interface, HTTP extension đảm nhiệm remote resource resolution.
+# 6. Output contract
+Sau phần kiểm nghiệm hai nguồn trước, mình muốn tổ chức output thành năm category chính.
+
+CategoryExampleDefault behavior
+ValueNumber, Boolean, JSON objectInline
+CollectionSearch results, listPaginated
+DocumentMarkdown, HTML, CSVExplicit delivery policy
+ArtifactImage, PDF, binaryFile
+StreamLogs, events, batchNDJSON khi yêu cầu
+## 6.1. Value output
+
+TypeScript
+output: t.object({
+  id: t.string(),
+  title: t.string(),
+  status: t.string(),
+})
+
+JSON
+{
+  "ok": true,
+  "data": {
+    "id": "ISS-42",
+    "title": "Login failed",
+    "status": "open"
+  }
+}
+## 6.2. Collection output
+
+TypeScript
+output: t.collection(IssueSchema, {
+  projection: {
+    default: ['id', 'title', 'status'],
+  },
+
+  pagination: {
+    strategy: 'cursor',
+    defaultLimit: 20,
+    maxLimit: 100,
+  },
+})
+Framework tự động cung cấp:
+
+Bash
+--fields
+--limit
+--cursor
+Handler nhận được:
+
+TypeScript
+async run({ input, ctx }) {
+  return ctx.api.listIssues({
+    ...input,
+    fields: ctx.output.fields,
+    limit: ctx.pagination.limit,
+    cursor: ctx.pagination.cursor,
+  })
+}
+Có một optimization rất quan trọng tại đây.
+Framework nên cho phép developer đưa projection và pagination xuống tận database hoặc remote API nếu backend hỗ trợ.
+Nếu agent yêu cầu:
+
+Bash
+tracker issue list --fields id,title --limit 10
+thì việc fetch toàn bộ 10.000 records với đầy đủ fields rồi mới filter ở CLI sẽ gây lãng phí tài nguyên.
+## 6.3. Document output
+
+TypeScript
+output: t.markdown({
+  delivery: 'file',
+})
+
+JSON
+{
+  "ok": true,
+  "data": {
+    "kind": "file",
+    "path": "/project/.crawler/artifacts/page.md",
+    "mimeType": "text/markdown",
+    "size": 182340,
+    "lines": 3821
+  }
+}
+Developer cũng có thể khai báo adaptive delivery nếu nghiệp vụ phù hợp.
+
+TypeScript
+output: t.markdown({
+  delivery: 'auto',
+  maxInlineBytes: 8192,
+  previewLines: 5,
+})
+Lúc này output contract phải expose cả hai representation thông qua schema.
+## 6.4. Artifact output
+
+TypeScript
+output: t.image({
+  format: 'png',
+  filename: 'screenshot.png',
+})
+Handler có thể trả về:
+
+TypeScript
+return buffer
+
+TypeScript
+return source.stream(readable)
+
+TypeScript
+return source.file(existingPath)
+
+TypeScript
+return source.base64(base64)
+Framework chịu trách nhiệm validate và materialize.
+## 6.5. Stream output
+
+TypeScript
+output: t.stream(
+  t.object({
+    url: t.string(),
+    status: t.integer(),
+  }),
+)
+Framework quản lý:
+- Stream protocol.
+- Backpressure.
+- Cancellation.
+- Terminal event.
+- Partial failure.
+- Artifact destination nếu caller muốn lưu toàn bộ kết quả.
+# 7. Một vấn đề cần chốt — Output envelope
+Từ đầu đến giờ chúng ta thường sử dụng:
+
+JSON
+{
+  "ok": true,
+  "data": {},
+  "meta": {}
+}
+Nhưng khi xem xét kỹ shell composability, mình nghĩ cần đánh giá lại trade-off.
+### Option A — Always envelope
+
+JSON
+{
+  "ok": true,
+  "data": {
+    "id": 42
+  }
+}
+
+Bash
+tracker issue get 42 | jq '.data.id'
+### Option B — Raw data
+
+JSON
+{
+  "id": 42
+}
+
+Bash
+tracker issue get 42 | jq '.id'
+### So sánh
+
+Tiêu chíEnvelopeRaw
+ConsistencyCaoTrung bình
+Operation metadataDễKhó
+PaginationDễCần convention riêng
+Artifact metadataDễTùy command
+Token efficiencyThấp hơnCao hơn
+Shell scriptingThêm một cấpĐơn giản
+Structured errorsĐồng nhấtCần stream riêng
+Mình vẫn chọn envelope mặc định, nhưng muốn hỗ trợ thêm khả năng extract dữ liệu ngay tại CLI.
+
+Bash
+tracker issue get 42 --value id
+
+Văn bản thuần túy
+42
+
+Bash
+tracker issue get 42 --value title
+
+Văn bản thuần túy
+Login failed
+Ví dụ chaining:
+
+Bash
+issue_id=$(tracker issue create \
+  --title "Login failed" \
+  --value id) &&
+tracker issue assign "$issue_id" --user alice
+Framework validate field thông qua output schema trước khi thực thi command.
+Điều này đặc biệt quan trọng đối với mutation. Nếu --value được nhập sai, phải báo lỗi trước khi tạo issue.
+## Phân biệt các global flags
+
+FlagTrách nhiệm
+--fields id,titleProjection nhiều field, giữ cấu trúc JSON và metadata
+--value idExtract một scalar value
+--format jsonChọn output encoding
+--output ./fileChọn destination
+--output -Ghi payload trực tiếp vào stdout
+--streamYêu cầu incremental delivery
+Những flag này chỉ xuất hiện khi output type hỗ trợ.
+# 8. Composability — Framework có thể đi xa hơn Unix pipe không?
+Có một ý tưởng mình thấy khá tiềm năng.
+Giả sử hai CLI đều được xây dựng bằng framework của mình.
+
+Bash
+browser screenshot
+Output:
+
+JSON
+{
+  "ok": true,
+  "data": {
+    "kind": "file",
+    "path": "/project/.browser/artifacts/a1.png",
+    "mimeType": "image/png"
+  }
+}
+Thông thường agent cần lấy path:
+
+Bash
+image resize /project/.browser/artifacts/a1.png \
+  --width 800 \
+  --height 600
+Nếu framework chuẩn hóa resource reference, chúng ta có thể hỗ trợ:
+
+Bash
+browser screenshot |
+  image resize --from - --width 800 --height 600
+Trong đó --from - đọc structured result từ CLI trước và resolve resource reference tương thích.
+Một workflow phức tạp hơn:
+
+Bash
+browser screenshot |
+  image resize --from - --width 800 --height 600 |
+  image analyze --from -
+Binary không cần đi qua stdout, agent cũng không cần đưa các intermediate result vào context.
+Đây là hai kiểu pipeline:
+
+PipelineDữ liệu truyền giữa các process
+Raw pipelineNội dung thực tế
+Reference pipelineStructured reference đến resource
+Tuy nhiên, reference pipeline cần giải quyết các vấn đề:
+- Resource có nằm trong filesystem mà cả hai process truy cập được không?
+- File có bị xóa trước khi consumer sử dụng không?
+- Reference có đến từ nguồn đáng tin cậy không?
+- Consumer có được phép đọc path đó không?
+- Input type có tương thích không?
+- Nếu upstream thất bại thì downstream có thực thi không?
+Mình sẽ để reference pipeline thành capability opt-in và yêu cầu explicit binding cho trường hợp có nhiều input. Không tự động đọc đường dẫn từ mọi JSON mà agent pipe vào.
+Đây là ứng cử viên cho phiên bản sau MVP.
+# 9. Thiết kế abstraction bên trong framework
+Để hỗ trợ tất cả những điều trên, type definition bên trong có thể có hình dạng như sau:
+
+TypeScript
+interface DataType<
+  TInput,
+  TSource,
+  TResult,
+> {
+  kind: string
+
+  input: {
+    schema: JsonSchema
+
+    resolve(
+      value: unknown,
+      ctx: InputContext,
+    ): Promise<TInput>
+  }
+
+  output: {
+    schema: JsonSchema
+
+    resolve(
+      value: TSource,
+      ctx: OutputContext,
+    ): Promise<TResult>
+  }
+}
+Ví dụ mapping:
+
+TypeScript
+type ImageType = DataType<
+  ImageSource,
+  BinarySource,
+  ImageReference
+>
+
+TypeScript
+type StringType = DataType<
+  string,
+  string,
+  string
+>
+
+TypeScript
+type MarkdownType = DataType<
+  TextSource,
+  string | TextStream,
+  DocumentReference
+>
+Đây là phác thảo abstraction nội bộ. Implementation thực tế cần thêm generic cho wire input, delivery mode và các type chỉ hỗ trợ một chiều.
+Mục tiêu cuối cùng là developer có thể tự định nghĩa custom type.
+
+TypeScript
+const configFile = defineType({
+  name: 'config-file',
+
+  input: {
+    schema: z.string(),
+
+    async resolve(path, ctx) {
+      const content = await ctx.fs.readText(path)
+
+      return ConfigSchema.parse(JSON.parse(content))
+    },
+  },
+
+  output: {
+    schema: ConfigReferenceSchema,
+
+    async resolve(config, ctx) {
+      return ctx.artifacts.json('config.json', config)
+    },
+  },
+})
+Sau đó:
+
+TypeScript
+defineCommand({
+  input: {
+    config: configFile,
+  },
+
+  output: configFile,
+
+  async run({ input }) {
+    return migrateConfig(input.config)
+  },
+})
+Framework vẫn có thể tự động hỗ trợ discovery, validation, help và artifact management cho custom type.
+# 10. Developer Experience tổng thể sau khi ghép lại
+Một command tương đối phức tạp có thể được khai báo như sau:
+
+TypeScript
+import { defineCommand, t } from '@acli/core'
+
+export default defineCommand({
+  name: 'scrape',
+
+  description: 'Extract content from a webpage',
+
+  examples: [
+    {
+      url: 'https://example.com',
+      screenshot: true,
+    },
+  ],
+
+  input: {
+    url: t.url(),
+    screenshot: t.boolean().default(false),
+    format: t.enum(['markdown', 'html']).default('markdown'),
+  },
+
+  output: t.object({
+    url: t.url(),
+    title: t.string(),
+
+    content: t.document({
+      delivery: 'file',
+    }),
+
+    screenshot: t.image().optional(),
+  }),
+
+  cli: {
+    positional: ['url'],
+  },
+
+  execution: {
+    effect: 'read',
+    idempotency: 'natural',
+    timeout: '30s',
+  },
+
+  async run({ input, ctx }) {
+    const page = await ctx.browser.open(input.url)
+
+    return {
+      url: page.url(),
+      title: await page.title(),
+
+      content: await page.extract(input.format),
+
+      screenshot: input.screenshot
+        ? await page.screenshot()
+        : undefined,
+    }
+  },
+})
+Một chi tiết cần làm rõ trong command này là read đang mô tả tác động lên resource nghiệp vụ. Việc framework ghi artifact xuống disk vẫn là filesystem side effect và cần được disclose riêng qua metadata hoặc policy.
+Agent gọi:
+
+Bash
+crawler scrape https://example.com --screenshot
+
+JSON
+{
+  "ok": true,
+  "data": {
+    "url": "https://example.com",
+    "title": "Example Domain",
+    "content": {
+      "kind": "file",
+      "path": "/project/.crawler/artifacts/page-a1.md",
+      "mimeType": "text/markdown",
+      "size": 84210
+    },
+    "screenshot": {
+      "kind": "file",
+      "path": "/project/.crawler/artifacts/page-a1.png",
+      "mimeType": "image/png",
+      "size": 174208
+    }
+  },
+  "meta": {
+    "operationId": "op_01JABC",
+    "durationMs": 1250
+  }
+}
+Tất cả các behavior này có thể được framework suy ra từ definition của developer.
+# 11. Những quyết định mình muốn chốt trước khi đi sâu hơn
+
+Quyết địnhĐề xuất của mình
+Validation libraryZod cho MVP
+Framework type APIHybrid, hỗ trợ Zod và resource types
+Input resourceLazy resolution
+Binary outputFile mặc định
+Output envelopeMặc định có envelope
+Adaptive deliveryExplicitly declared
+Field projectionCore capability
+Scalar extraction--value
+File destination--output
+Structured input--input
+Reference pipelineOptional, sau MVP
+Custom data typesHỗ trợ từ kiến trúc ban đầu
+Input conflictFail fast mặc định
+## Có ba điểm mình muốn nghe thêm quan điểm của bạn
+1. Developer API nên thiên về Zod hay framework-native?
+
+TypeScript
+// A
+input: z.object({
+  title: z.string(),
+  image: imageSchema(),
+})
+
+TypeScript
+// B
+input: {
+  title: t.string(),
+  image: t.image(),
+}
+
+TypeScript
+// C
+input: {
+  title: z.string(),
+  image: t.image(),
+}
+Mình nghiêng về B làm API chính, C vẫn được hỗ trợ. Bên trong có thể dùng Zod.
+2. Có nên chuẩn hóa reference pipeline giữa các CLI ngay từ đầu?
+Mình thấy đây là hướng rất hợp với agent. Chi phí nằm ở việc chuẩn hóa resource lifecycle, compatibility và security. Mình muốn thiết kế contract ngay từ đầu, còn implementation đầy đủ có thể thực hiện sau.
+3. Framework có nên phân biệt business side effect và infrastructure side effect?
+Ví dụ browser screenshot là read operation đối với website nhưng write operation đối với filesystem. tracker issue list là read operation nhưng có thể refresh token, update cache và ghi operation history.
+Nếu chỉ có một effect: 'read' | 'write' | 'destructive' thì chúng ta đang bỏ qua một lượng thông tin đáng kể.
+Mình đang cân nhắc hướng:
+
+TypeScript
+execution: {
+  effect: 'read',
+
+  capabilities: {
+    network: true,
+    filesystem: 'workspace',
+    credentials: 'read',
+  },
+}
+Điểm thứ ba đặc biệt đáng bàn vì nó liên kết trực tiếp Data Contract với Permission Policy, Idempotency và Execution Runtime mà chúng ta đã thảo luận trước đó.
