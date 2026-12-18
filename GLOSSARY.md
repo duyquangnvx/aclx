@@ -18,6 +18,20 @@ _Avoid_: raw output, body
 How a command's declared result reaches the caller (inline, file, stream), chosen by the declaration and the caller's flags, never by the size of the data.
 _Avoid_: output mode, format (format is the encoding, such as JSON)
 
+### Schema
+
+**Resource type**:
+A schema for a value the framework must resolve before the handler sees it (reading a file the caller names) or deliver after the handler returns it (writing bytes as an Artifact), such as an image or a file. Every other field is plain data the developer describes with the schema library alone.
+_Avoid_: custom type, rich type, data type
+
+**Source**:
+What a handler receives for a Resource type field of its input: content the caller named, already checked to exist and to be of the declared kind, and read only when the handler asks for it.
+_Avoid_: input file, handle, resource
+
+**Content**:
+What a handler returns for a Resource type field of its output, such as bytes, a stream or a path, for the framework to deliver; the caller never sees it, only the File reference it becomes.
+_Avoid_: binary source, blob, output data
+
 ### Execution
 
 **Effect**:
