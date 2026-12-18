@@ -1,0 +1,15 @@
+# Discovery runs before the app, and `--context` never fails
+
+Discovery flags (`--help`, `--schema`, `--context`, `--version`) are handled on a fast path before the app and its plugins initialise, skip validation of the other arguments, never run a handler and never touch the Workspace. `--context` always exits 0 with an empty stderr, works offline without auth or config, and resolves paths from the executable's package, because Claude Code runs it from a skill's `` !`cmd` `` line, where a non-zero exit aborts the whole skill and stderr is injected into it; a CLI whose API key or plugin is broken must still let the agent find its docs. `--help` and `--version` print text, the only exception to "stdout carries an Envelope": help is read, and `--schema` is its machine-readable form.
+
+## Considered Options
+
+- `--context` through the normal command pipeline: one code path, but any init failure would take the skill down with it.
+- `--help` as an Envelope `{ok, data: {text}}`: consistent, but harder to read and unlike the help every model has seen.
+- `--docs` and `--changelog` flags beside `--context`: two sources for one fact.
+
+## Consequences
+
+- A developer's `--context` extension is a synchronous, pure function returning JSON, declared on the CLI definition; if it throws, its field is `null` and the error goes to `meta.warnings`.
+- `--context` reports no Workspace, config or cache directories: it describes the installed CLI and must not depend on the working directory.
+- `update` is a reserved key of the CLI context; update checks come after the MVP.

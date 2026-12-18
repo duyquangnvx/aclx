@@ -49,3 +49,13 @@ _Avoid_: attachment, output file, temp file
 **File reference**:
 The value in `data` that points the caller at a file: its absolute path, media type and size, issued only by the framework for a file that exists.
 _Avoid_: file path, link, handle
+
+### Discovery
+
+**Discovery flag**:
+A global flag that describes the CLI instead of running a command: `--help`, `--schema`, `--context` and `--version`. It never runs a handler, never validates the rest of the arguments, and never touches the Workspace.
+_Avoid_: meta command, introspection command
+
+**CLI context**:
+What `--context` reports about the installed CLI: its name and version, the absolute paths of the documentation and changelog it ships, and the fields its developer adds. It describes the executable, never the project the caller is working in.
+_Avoid_: environment, status, manifest
