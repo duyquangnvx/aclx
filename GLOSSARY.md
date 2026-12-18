@@ -35,3 +35,17 @@ _Avoid_: request id, operation id
 **Confirmation**:
 An explicit statement from the caller that it means to run a command whose declaration requires it; it records intent, not authorization.
 _Avoid_: approval (reserved for an external party verifying the action), consent
+
+### Storage
+
+**Workspace**:
+The `.<bin>/` directory a CLI keeps for one project, holding the Artifacts its commands write; it sits at the git root (or the working directory outside a repository) and exists only after the first write.
+_Avoid_: project directory, state directory, output folder
+
+**Artifact**:
+A file a command writes into the Workspace as part of its result, kept after the run so the caller can read it with its own tools.
+_Avoid_: attachment, output file, temp file
+
+**File reference**:
+The value in `data` that points the caller at a file: its absolute path, media type and size, issued only by the framework for a file that exists.
+_Avoid_: file path, link, handle
