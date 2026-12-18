@@ -1,0 +1,19 @@
+# A skill is rendered once for every harness and installed as an owned copy
+
+A CLI ships each Skill source as `skills/<name>/SKILL.md`, which may hold one `{{context}}` line. `<bin> self skills install` renders that line the same way for every harness: it becomes `` !`<bin> --context 2>/dev/null || echo '<bin> is not on PATH: install it, or run npx <bin> --context'` `` followed by "If no JSON appears above, run `<bin> --context` before anything else.", and `Bash(<bin> --context)` is added to `allowed-tools`. The result is copied into both `.agents/skills` and `.claude/skills`, at user scope by default or at the git root with `--project`, and each copy carries a sidecar recording the CLI, its version and a hash of every file. The `!` line and its fallback are fiddly to write correctly: a bare command aborts the whole skill in Claude Code when it fails or lacks an `allowed-tools` rule, and only an `echo` fallback passes that rule ([research](https://github.com/duyquangnvx/issues/issues/819)). Rendering puts this in the framework, so a developer writes one marker. Only Claude Code expands `!`; Codex, OpenCode and Cursor read the line verbatim and follow the sentence after it, so a single rendering serves them all. The rendered text depends on the source, the framework version and `<bin>`, never on the CLI's version, so an Installed skill stays current across CLI upgrades while `--context` reports the new docs and changelog.
+
+## Considered Options
+
+- A fixed `SKILL.md` copied as-is: no rendering, but every developer must write the safe `!` form and `allowed-tools` by hand, and one mistake aborts the skill.
+- Per-harness adapters (`!` for Claude Code, a plain instruction elsewhere): no harness yet needs different output.
+- Symlinks into the package's `skills/`: they update with the CLI, but break when the package is removed or nvm switches Node, cannot be rendered, and are unreliable on Windows.
+- Rendering `npx --no-install <bin>` for a `--project` install: it reaches a project-local binary, but every command in the body would need a `{{bin}}` marker, and the rendering would depend on scope.
+- Ownership in the `SKILL.md` frontmatter: it changes the developer's file, and a hash stored inside the file it covers is awkward.
+
+## Consequences
+
+- An Installed skill is in one of the states `missing`, `current`, `outdated` (the current source renders differently), `modified` (its hash no longer matches the sidecar) or `foreign` (a directory with the same name has no sidecar for this CLI, or the sidecar does not parse).
+- There are three commands. `self skills install` creates `missing` skills, updates `outdated` ones and leaves `current` ones alone. `self skills uninstall` removes only directories that carry this CLI's sidecar. Both refuse `modified` and `foreign` directories with `CONFLICT` unless `--force` is passed. They are declared `destructive`, `natural`, with `confirm` when `--force` is set and a `plan` for `--dry-run`. `self skills status` is a `read` returning a Collection of `{ skill, dir, state }`. Installation is explicit only; there is no `postinstall`.
+- A bare `<bin>` resolves to the global binary ([research](https://github.com/duyquangnvx/issues/issues/819)). When only a project-local install exists, the fallback line sends the agent to `npx`. A global binary at a different version from the local one wins silently.
+- `install` checks every skill and every target before writing. Frontmatter is read with a YAML parser, `name` must match the directory and the marker may appear at most once. Each directory is written to a temporary path and then renamed. An invalid Skill source is a fault of the CLI, so it is reported as `INTERNAL`.
+- The framework does not require a skill's `name` to contain the binary name, although harnesses that show only the name (Codex since 0.176.0) trigger better when it does.

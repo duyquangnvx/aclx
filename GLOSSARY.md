@@ -121,3 +121,13 @@ _Avoid_: global option, system flag, built-in flag
 **Reserved name**:
 A flag name, flag prefix, alias or root command name the framework keeps for itself on every command of every CLI, whether or not that command uses it, so an app cannot bind an input field or command to it.
 _Avoid_: keyword, protected name, blocked name
+
+### Skills
+
+**Skill source**:
+A skill as the CLI's package ships it: a directory holding a `SKILL.md` that may mark where the CLI context goes, plus any files beside it. It is the Shipped resource an Installed skill is made from.
+_Avoid_: skill template, bundled skill
+
+**Installed skill**:
+A copy of a Skill source, made by the CLI itself, in a directory where agent harnesses look for skills, with the context mark replaced; the CLI recognises the copies it made and reports whether each one is current, outdated or changed by someone else.
+_Avoid_: registered skill, skill link, deployed skill
