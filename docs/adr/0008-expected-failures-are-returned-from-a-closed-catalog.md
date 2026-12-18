@@ -1,0 +1,18 @@
+# Expected failures are returned from a closed catalog, and the framework derives outcome and recovery
+
+A command declares the Error codes it may report (`errors: ['NOT_FOUND', 'CONFLICT'] as const`), and its handler returns `fail(code, details)` as a value; anything it throws is unexpected and becomes `INTERNAL`. Codes come from one closed catalog that the framework owns along with each code's `details` shape and exit code, so an agent learns one vocabulary for every CLI built on the framework. Every failure of a Run carries an `outcome`, set by the stage where it happened, and a `recovery.strategy` that the framework derives from the class, the outcome and the command's static Idempotency, so the advice that prevents duplicate writes never depends on each app remembering it. We chose returned failures over a thrown `CliError` because the caller must branch on them: the handler's type, `--schema` and the test harness then all know which failures a command can report.
+
+## Considered Options
+
+- Throwing a typed `CliError`: shorter in deep helpers, but the handler's type says nothing about which failures it reports, and `--schema` cannot list them.
+- Codes the app defines, each attached to a framework class: more precise names, but every CLI grows its own vocabulary for agents to learn. The `{code}` shape leaves this open for later.
+- `retryable: boolean` or an exit code that decides retries: a timeout before and after a commit gets the same flag and exit code, and a retry after the commit duplicates the write.
+- Echoing the caller's own command back in `recovery.command`: input from stdin cannot be rendered back faithfully, and it tells the agent nothing it did not already know.
+
+## Consequences
+
+- Exit codes are coarse and sit below 64: 0 success, 1 business failure, 2 usage, 3 auth, 4 transient, 5 the CLI itself failed. Agents branch on `error.code`, never on the exit code alone.
+- Every argv or input problem is `INVALID_INPUT` with one issue per problem, tagged by `kind` (`not_applicable` is how a reserved flag on a command that lacks it fails); there is no separate code per flag problem.
+- `UNKNOWN_OUTCOME` and a timeout code do not exist: a timeout is `UNAVAILABLE` with `cause: 'timeout'` and `outcome: 'unknown'`.
+- A handler may override the strategy or add a `command` built with `next(command, input)`, but `fail`'s type rejects `retry` once the outcome is not `not_started`/`not_applied` on a command whose Idempotency is not `natural`.
+- `INTERNAL` never carries the thrown message, which may hold secrets; it reaches stderr only with `--debug`.

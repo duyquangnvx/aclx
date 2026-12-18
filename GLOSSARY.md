@@ -58,6 +58,24 @@ _Avoid_: request id, operation id
 An explicit statement from the caller that it means to run a command whose declaration requires it; it records intent, not authorization.
 _Avoid_: approval (reserved for an external party verifying the action), consent
 
+### Failure
+
+**Error code**:
+The name of one kind of failure from the framework's closed catalog, which fixes the shape of the details that come with it; an agent branches on it, and every CLI built on the framework shares the same list.
+_Avoid_: error type, status, reason
+
+**Expected failure**:
+A failure a command declares it may report, by Error code, and its handler returns as a value; anything a handler throws instead is unexpected.
+_Avoid_: business error, handled error, exception
+
+**Recovery**:
+The framework's advice in a failure on what the caller should do next: a strategy, and for some strategies the exact command to run.
+_Avoid_: hint, action, fix
+
+**Run**:
+One invocation of a command, identified by a time-sortable id that names its Artifact directory and appears in every Envelope it produces.
+_Avoid_: execution, request, operation (reserved for a Run the framework can later look up and recover)
+
 ### Storage
 
 **Workspace**:
