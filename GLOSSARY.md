@@ -114,6 +114,10 @@ _Avoid_: asset, bundled file, static resource
 
 ### Names
 
+**Command path**:
+The words a caller types after the binary to reach a command, such as `issue close`; it names the command within its CLI.
+_Avoid_: command name (only the last word), route
+
 **Framework flag**:
 A flag the framework provides on a CLI rather than one bound to a command's input field, such as `--output`, `--yes` or a Discovery flag.
 _Avoid_: global option, system flag, built-in flag
