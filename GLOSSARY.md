@@ -32,6 +32,14 @@ _Avoid_: input file, handle, resource
 What a handler returns for a Resource type field of its output, such as bytes, a stream or a path, for the framework to deliver; the caller never sees it, only the File reference it becomes.
 _Avoid_: binary source, blob, output data
 
+**Binding**:
+How a caller passes a command's input through the shell (positionals, flags, file flags, an Input document), as opposed to the input schema, which says what the handler receives.
+_Avoid_: argument mapping, CLI options
+
+**Input document**:
+A JSON document holding a command's input under the same keys as its input schema, passed through `--input` from a file or stdin.
+_Avoid_: input file, JSON input, payload
+
 ### Execution
 
 **Effect**:
