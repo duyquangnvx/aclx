@@ -84,6 +84,10 @@ _Avoid_: hint, action, fix
 One invocation of a command, identified by a time-sortable id that names its Artifact directory and appears in every Envelope it produces.
 _Avoid_: execution, request, operation (reserved for a Run the framework can later look up and recover)
 
+**Host**:
+Everything a Run reads from or writes to outside the CLI's own code: its arguments, standard streams, environment, working directory, clock and exit code. A real process is one Host; a test supplies another.
+_Avoid_: harness (reserved for the agent harness that runs the CLI), environment, runtime
+
 ### Storage
 
 **Workspace**:
