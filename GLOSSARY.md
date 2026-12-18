@@ -108,6 +108,10 @@ _Avoid_: meta command, introspection command
 What `--context` reports about the installed CLI: its name and version, the absolute paths of the documentation and changelog it ships, and the fields its developer adds. It describes the executable, never the project the caller is working in.
 _Avoid_: environment, status, manifest
 
+**Shipped resource**:
+A file or directory the CLI's package carries for agents to read, such as its documentation, changelog or skills, declared on the CLI definition and reported by absolute path, never printed.
+_Avoid_: asset, bundled file, static resource
+
 ### Names
 
 **Framework flag**:
