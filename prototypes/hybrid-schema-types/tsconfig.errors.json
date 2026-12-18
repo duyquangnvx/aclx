@@ -1,0 +1,1 @@
+{ "extends": "./tsconfig.json", "include": ["src/*.errors.ts"], "exclude": [] }
