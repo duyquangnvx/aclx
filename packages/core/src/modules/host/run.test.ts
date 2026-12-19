@@ -1,4 +1,4 @@
-import { type SpawnSyncReturns, spawnSync } from "node:child_process";
+import { type SpawnSyncReturns, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -133,5 +133,40 @@ describe("--context on a real process", () => {
     const { stdout, stderr, status } = runBuilt(["--version"]);
 
     expect({ stdout, stderr, status }).toEqual({ stdout: "1.2.3\n", stderr: "", status: 0 });
+  });
+});
+
+type Exit = { readonly stdout: string; readonly exitCode: number | null };
+
+async function runWithOpenStdin(argv: string[], written: string): Promise<Exit> {
+  const child = spawn(process.execPath, [fixtureBin(), ...argv], { stdio: "pipe" });
+  child.stdin.write(written);
+  let stdout = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    stdout += chunk;
+  });
+  return new Promise((resolve) => {
+    child.on("close", (exitCode) => {
+      resolve({ stdout, exitCode });
+    });
+  });
+}
+
+describe("stdin on a real process", () => {
+  test("is never awaited when no argument claims it, even left open", async () => {
+    const { stdout, exitCode } = await runWithOpenStdin(["echo", "Plan"], "{}");
+
+    expect(JSON.parse(stdout)).toMatchObject({ ok: true, data: { title: "Plan" } });
+    expect(exitCode).toBe(0);
+  });
+
+  test("is read for --input -", () => {
+    const { stdout, status } = spawnSync(process.execPath, [fixtureBin(), "echo", "--input", "-"], {
+      encoding: "utf8",
+      input: '{"title":"Plan"}',
+    });
+
+    expect(JSON.parse(stdout)).toMatchObject({ ok: true, data: { title: "Plan" } });
+    expect(status).toBe(0);
   });
 });

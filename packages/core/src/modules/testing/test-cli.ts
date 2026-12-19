@@ -14,6 +14,8 @@ export type RunResult = {
 
 export type TestOptions = {
   readonly packageRoot?: string;
+  readonly stdin?: string;
+  readonly cwd?: string;
 };
 
 export interface TestClient {
@@ -27,7 +29,13 @@ export function testCli(cli: Cli, options: TestOptions = {}): TestClient {
   const nextSequence = (): number => sequence++;
   return {
     run: async (argv) => {
-      const host = createFakeHost({ argv, packageRoot, nextSequence });
+      const host = createFakeHost({
+        argv,
+        packageRoot,
+        nextSequence,
+        stdin: options.stdin ?? "",
+        cwd: options.cwd ?? "/",
+      });
       const report = await runPipeline(cli, host);
       const result = {
         exitCode: host.exitCode(),

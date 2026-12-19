@@ -93,8 +93,8 @@ function declaredFailure(path: string, command: LoadedCommand, failed: Failed): 
   return { ok: false, error };
 }
 
-async function execute(cli: Cli, argv: readonly string[]): Promise<Settled> {
-  const resolution = resolveCommand(cli.commands, argv);
+async function execute(cli: Cli, host: Host): Promise<Settled> {
+  const resolution = resolveCommand(cli.commands, host.argv);
   if (resolution.kind === "unknown") {
     const error = catalogError({
       code: "UNKNOWN_COMMAND",
@@ -110,7 +110,7 @@ async function execute(cli: Cli, argv: readonly string[]): Promise<Settled> {
   let bound: Bound;
   try {
     ({ default: command } = await resolution.load());
-    bound = bindInput(command.input ?? {}, command.cli, withoutDebug(resolution.rest));
+    bound = await bindInput(command.input ?? {}, command.cli, withoutDebug(resolution.rest), host);
   } catch (thrown) {
     return internal(path, "not_started", undefined, thrown);
   }
@@ -145,7 +145,7 @@ export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
   if (flag !== undefined) return discover(flag, cli, host);
   const startedAt = host.now();
   const runId = host.runId();
-  const settled = await execute(cli, host.argv);
+  const settled = await execute(cli, host);
   const meta = { runId, durationMs: host.now() - startedAt, warnings: [] };
   if (settled.ok) {
     const envelope: Envelope = { ok: true, data: settled.data, meta };

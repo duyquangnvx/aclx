@@ -7,6 +7,7 @@ export type Shape = Readonly<Record<string, z.ZodType>>;
 export type BindingOptions = {
   readonly positional?: readonly string[];
   readonly alias?: Readonly<Partial<Record<string, string>>>;
+  readonly file?: readonly string[];
 };
 
 export type Field = {
@@ -17,7 +18,9 @@ export type Field = {
   readonly positional: boolean;
 };
 
-type FlagTarget = { readonly field: Field; readonly negated: boolean };
+type FlagTarget =
+  | { readonly kind: "value"; readonly field: Field; readonly negated: boolean }
+  | { readonly kind: "file"; readonly field: Field };
 
 export type BindingPlan = {
   readonly fields: readonly Field[];
@@ -34,6 +37,8 @@ const DOUBLE_CAPITAL = /\p{Lu}{2}/v;
 function flagOf(key: string): string {
   return key.replaceAll(CAPITAL, (capital) => `-${capital.toLowerCase()}`);
 }
+
+export const FILE_SUFFIX = "-file";
 
 export function displayName(field: Field): string {
   return field.positional ? `argument <${field.flag}>` : `--${field.flag}`;
@@ -81,7 +86,21 @@ function checkPositionals(input: Shape, positional: readonly string[], fields: F
   });
 }
 
-function flagsOf(fields: readonly Field[]): Map<string, FlagTarget> {
+function fileFieldsOf(fields: readonly Field[], file: readonly string[]): Field[] {
+  return file.map((key, index) => {
+    const field = fields.find((each) => each.key === key);
+    const at = `defineCommand: cli.file '${key}'`;
+    if (field === undefined) throw new Error(`${at} is not an input key`);
+    if (file.indexOf(key) !== index) throw new Error(`${at} is listed twice`);
+    if (field.positional) throw new Error(`${at} names a positional, which has no flag`);
+    if (field.wire.kind !== "scalar" || field.wire.scalar !== "string") {
+      throw new Error(`${at} must name a string field`);
+    }
+    return field;
+  });
+}
+
+function flagsOf(fields: readonly Field[], fileFields: readonly Field[]): Map<string, FlagTarget> {
   const flags = new Map<string, FlagTarget>();
   const add = (flag: string, target: FlagTarget): void => {
     const taken = flags.get(flag);
@@ -93,11 +112,12 @@ function flagsOf(fields: readonly Field[]): Map<string, FlagTarget> {
     flags.set(flag, target);
   };
   for (const field of fields.filter((each) => !each.positional)) {
-    add(field.flag, { field, negated: false });
+    add(field.flag, { kind: "value", field, negated: false });
     if (field.wire.kind === "scalar" && field.wire.scalar === "boolean") {
-      add(`no-${field.flag}`, { field, negated: true });
+      add(`no-${field.flag}`, { kind: "value", field, negated: true });
     }
   }
+  for (const field of fileFields) add(`${field.flag}${FILE_SUFFIX}`, { kind: "file", field });
   return flags;
 }
 
@@ -125,7 +145,7 @@ export function planBinding(input: Shape, options: BindingOptions = {}): Binding
   return {
     fields,
     positionals: checkPositionals(input, positional, fields),
-    flags: flagsOf(fields),
+    flags: flagsOf(fields, fileFieldsOf(fields, options.file ?? [])),
     aliases: aliasesOf(fields, options.alias),
   };
 }
