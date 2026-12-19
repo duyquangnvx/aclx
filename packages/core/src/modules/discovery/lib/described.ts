@@ -1,6 +1,6 @@
 import { type Branch, joined } from "../../command-tree/resolve.ts";
 import { isGroup } from "../../command-tree/tree.ts";
-import { type LoadedCommand, loadedCommand } from "../../definition/define.ts";
+import { confirmationRule, type LoadedCommand, loadedCommand } from "../../definition/define.ts";
 
 type Effect = LoadedCommand["execution"]["effect"];
 
@@ -44,8 +44,6 @@ export async function entriesOf(branch: Branch): Promise<readonly Entry[]> {
 export type Confirm = "always" | "never" | "conditional";
 
 export function confirmOf(execution: LoadedCommand["execution"]): Confirm {
-  if (execution.effect === "read") return "never";
-  const { confirm = execution.effect === "destructive" } = execution;
-  if (typeof confirm === "function") return "conditional";
-  return confirm ? "always" : "never";
+  const rule = confirmationRule(execution);
+  return typeof rule === "function" ? "conditional" : rule;
 }

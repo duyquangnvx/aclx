@@ -60,6 +60,16 @@ type LoadedExecution =
       readonly confirm?: boolean | ConfirmMethod;
     };
 
+/** Whether a command needs Confirmation: never, always, or as its `confirm` function decides for an input. */
+export type ConfirmationRule = "never" | "always" | ConfirmMethod;
+
+export function confirmationRule(execution: LoadedExecution): ConfirmationRule {
+  if (execution.effect === "read") return "never";
+  const { confirm = execution.effect === "destructive" } = execution;
+  if (typeof confirm === "function") return confirm;
+  return confirm ? "always" : "never";
+}
+
 type MayHaveApplied = Exclude<HandlerOutcome, "not_applied">;
 
 type Strategy = RecoveryStrategy | undefined;
