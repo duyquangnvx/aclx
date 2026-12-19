@@ -8,9 +8,11 @@ import {
   planBinding,
   type Shape,
 } from "./lib/plan.ts";
+import { type InputIo, readSources } from "./lib/sources.ts";
 import { tokenize } from "./lib/tokenize.ts";
 
 export type { BindingOptions, Shape } from "./lib/plan.ts";
+export type { InputIo } from "./lib/sources.ts";
 
 export type Bound =
   | { readonly ok: true; readonly input: Readonly<Record<string, unknown>> }
@@ -48,14 +50,19 @@ function parseIssues(error: z.ZodError, document: unknown, fields: readonly Fiel
   });
 }
 
-/** Binds argv after the Command path to the input shape and parses it, collecting every problem. */
-export function bindInput(
+/** Binds argv after the Command path, the files and stdin it names, to the input shape and parses the result, collecting every problem. */
+export async function bindInput(
   input: Shape,
   options: BindingOptions | undefined,
   argv: readonly string[],
-): Bound {
+  io: InputIo,
+): Promise<Bound> {
   const plan = planBinding(input, options);
-  const { document, issues } = tokenize(plan, argv);
+  const tokens = tokenize(plan, argv);
+  const sourced = await readSources(tokens, new Set(Object.keys(input)), io);
+  const issues = [...tokens.issues, ...sourced.issues];
+  if (!sourced.complete) return { ok: false, issues };
+  const { document } = sourced;
   const parsed = z.object(input).safeParse(document);
   const failedKeys = new Set(issues.map((issue) => issue.path[0]));
   const all = [

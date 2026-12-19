@@ -54,14 +54,37 @@ type PositionalProblem<
     | PositionalProblem<I, Rest, SeenOptional extends true ? true : IsOptional<I, K>>
   : never;
 
+type FileProblem<
+  I extends Shape,
+  F extends readonly unknown[],
+  P extends readonly unknown[],
+> = F[number] extends infer K
+  ? K extends keyof I & string
+    ? string extends K
+      ? never
+      : K extends P[number]
+        ? `cli.file '${K}' names a positional, which has no flag`
+        : [Wire<I, K>] extends [string]
+          ? never
+          : `cli.file '${K}' must name a string field`
+    : never
+  : never;
+
 type BindingError<Problem extends string> = { readonly "Binding error": Problem };
 
 /** Rejects the cheap-to-type Binding mistakes of ADR 0006 with a message on the offending property. */
-export type BindingChecks<I extends Shape, P extends readonly unknown[]> = {
+export type BindingChecks<
+  I extends Shape,
+  P extends readonly unknown[],
+  F extends readonly unknown[],
+> = {
   readonly input?: KeyErrors<I>;
   readonly cli?: {
     readonly positional?: [PositionalProblem<I, P>] extends [never]
       ? unknown
       : BindingError<PositionalProblem<I, P>>;
+    readonly file?: [FileProblem<I, F, P>] extends [never]
+      ? unknown
+      : BindingError<FileProblem<I, F, P>>;
   };
 };

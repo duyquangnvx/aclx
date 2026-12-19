@@ -137,3 +137,36 @@ describe("cli.alias", () => {
     });
   });
 });
+
+describe("cli.file", () => {
+  const input = {
+    body: z.string(),
+    summary: z.string().nullable().optional(),
+    level: z.enum(["low", "high"]),
+    count: z.number(),
+  };
+
+  test("accepts string fields", () => {
+    expect(defineCommand).type.toBeCallableWith({
+      ...base,
+      input,
+      cli: { file: ["body", "summary", "level"] },
+    });
+  });
+
+  test("rejects a field that is not a string", () => {
+    expect(defineCommand({ ...base, input, cli: { file: ["count"] } })).type.toRaiseError(
+      "cli.file 'count' must name a string field",
+    );
+  });
+
+  test("rejects a key that is not in the input", () => {
+    expect(defineCommand).type.not.toBeCallableWith({ ...base, input, cli: { file: ["nope"] } });
+  });
+
+  test("rejects a positional, which has no flag", () => {
+    expect(
+      defineCommand({ ...base, input, cli: { positional: ["body"], file: ["body"] } }),
+    ).type.toRaiseError("cli.file 'body' names a positional, which has no flag");
+  });
+});

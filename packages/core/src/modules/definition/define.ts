@@ -53,11 +53,13 @@ type CommandDefinition<
   X extends Execution,
   E extends DeclarableCode,
   P extends readonly string[],
+  F extends readonly string[],
 > = Omit<Command<I, O, X, E>, "errors" | "cli" | "run"> & {
   readonly errors?: readonly E[];
   readonly cli?: {
     readonly positional?: P;
     readonly alias?: { readonly [K in Exclude<keyof I & string, P[number]>]?: Letter };
+    readonly file?: F;
   };
   run(
     args: RunArgs<NoInfer<I>>,
@@ -105,7 +107,8 @@ export function defineCommand<
   // oxlint-disable-next-line typescript/no-generated-empty-object-type -- An omitted input is the empty shape, so the handler input has no keys.
   const I extends Shape = Record<never, never>,
   const P extends readonly (keyof I & string)[] = [],
->(definition: CommandDefinition<I, O, X, E, P> & BindingChecks<I, P>): Command<I, O, X, E> {
+  const F extends readonly (keyof I & string)[] = [],
+>(definition: CommandDefinition<I, O, X, E, P, F> & BindingChecks<I, P, F>): Command<I, O, X, E> {
   checkBinding(definition.input ?? {}, definition.cli);
   const errors = definition.errors ?? [];
   const rejected = errors.filter((code: string) => !isDeclarableCode(code));
