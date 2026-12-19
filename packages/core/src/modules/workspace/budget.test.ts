@@ -29,7 +29,7 @@ async function runIn(
 ) {
   const cli = defineCli({
     name: "fixture",
-    commands: { print: async () => ({ default: command }) },
+    commands: { print: async () => ({ input: command.input, default: command }) },
     ...(outputBudget === undefined ? {} : { outputBudget }),
   });
   return testCli(cli, { cwd }).run(["print", ...argv]);

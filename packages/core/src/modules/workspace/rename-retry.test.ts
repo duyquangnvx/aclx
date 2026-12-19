@@ -29,7 +29,10 @@ async function writeLog(cwd: string) {
     execution: { effect: "read" },
     run: () => ({ log: new TextEncoder().encode("done") }),
   });
-  const cli = defineCli({ name: "fixture", commands: { cmd: async () => ({ default: command }) } });
+  const cli = defineCli({
+    name: "fixture",
+    commands: { cmd: async () => ({ input: command.input, default: command }) },
+  });
   return testCli(cli, { cwd }).run(["cmd"]);
 }
 

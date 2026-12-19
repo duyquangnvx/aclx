@@ -1,7 +1,8 @@
-import type { z } from "zod";
+import { z } from "zod";
 
 import {
   type DeclarableCode,
+  type Json,
   type DeclaredEffect,
   type Idempotency,
   isDeclarableCode,
@@ -31,6 +32,7 @@ import {
   type Shape,
 } from "../binding/binding.ts";
 import type { AliasLetter, BindingChecks } from "../binding/checks.ts";
+import type { InputExportChecks } from "./input-export.ts";
 import { checkCommandNames, type CommandNameChecks } from "../command-tree/names.ts";
 
 /** What a command does to business state (ADR 0002); `confirm` defaults to true for `destructive`, false for `write`. */
@@ -180,17 +182,33 @@ export type LoadedCommand = {
   run(args: LoadedArgs): unknown;
 };
 
-export type CommandLoader = () => Promise<{ readonly default: LoadedCommand }>;
+/** A command module as its loader resolves it; `input` is typed `unknown` here so that the check of `defineCli` stays off the command tree. */
+export type CommandLoader = () => Promise<{ readonly default: unknown; readonly input?: unknown }>;
 
 export type Commands = Readonly<Record<string, CommandLoader>>;
 
-export type Json =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly Json[]
-  | { readonly [key: string]: Json };
+const loadedCommandSchema = () =>
+  z.looseObject({
+    description: z.string(),
+    output: z.instanceof(z.core.$ZodType),
+    execution: z.looseObject({ effect: z.enum(["read", "write", "destructive"]) }),
+    errors: z.array(z.string()),
+    run: z.custom<LoadedCommand["run"]>((value) => typeof value === "function"),
+  });
+
+/** Takes a loaded command module's default export as a command, or throws when it is not one `defineCommand` returns. */
+export function loadedCommand(path: string, exported: unknown): LoadedCommand {
+  if (!isLoadedCommand(exported)) {
+    throw new TypeError(
+      `Expected the module of '${path}' to default-export the command defineCommand() returns`,
+    );
+  }
+  return exported;
+}
+
+function isLoadedCommand(value: unknown): value is LoadedCommand {
+  return loadedCommandSchema().safeParse(value).success;
+}
 
 /** A path relative to the package root, or `false` to turn the Shipped resource off. */
 export type ShippedPath = `./${string}` | false;
@@ -252,6 +270,7 @@ export function defineCli<
   definition: Omit<Cli<N, C, E>, "deps"> & {
     readonly deps?: DepsDeclaration<E, M>;
   } & CommandNameChecks<C> &
+    InputExportChecks<C> &
     DepsChecks<E, M>,
 ): Cli<N, C, E> {
   checkCommandNames(definition.commands);

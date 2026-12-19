@@ -13,6 +13,7 @@ import {
 } from "./lib/plan.ts";
 import { type Path, resolveInput, stdinClaimsIn, wireShapeOf } from "../schema/resolve.ts";
 import { type RenderedCall, renderCall } from "./lib/render.ts";
+export { bashLine } from "./lib/bash.ts";
 import type { FrameworkFlags, Offers } from "./lib/framework.ts";
 import { formOf, type InputIo, readSources } from "./lib/sources.ts";
 import { type Read, STDIN, tokenize } from "./lib/tokenize.ts";
@@ -105,6 +106,11 @@ function stdinConflict(
     kind: "source_conflict",
     message: `Only one argument may read stdin ('-'), got ${forms.join(" and ")}`,
   };
+}
+
+/** Whether an Input document passes the input shape's wire parse, as Binding's parse sees it before resolving Resource types. */
+export function parsesAsInput(input: Shape, document: Readonly<Record<string, unknown>>): boolean {
+  return z.object(wireShapeOf(input)).safeParse(document).success;
 }
 
 export type Bindable = {

@@ -10,7 +10,10 @@ const greet = defineCommand({
   run: () => "hello",
 });
 
-const cli = defineCli({ name: "demo", commands: { greet: async () => ({ default: greet }) } });
+const cli = defineCli({
+  name: "demo",
+  commands: { greet: async () => ({ input: greet.input, default: greet }) },
+});
 
 test("a typed run without a registered CLI is an error naming the declare module block", () => {
   expect(testCli(cli).run("greet")).type.toRaiseError(

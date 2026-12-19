@@ -32,7 +32,7 @@ function returning(value: unknown, output: z.core.$ZodType = t.file({ mimeType: 
 async function runIn(cwd: string, command: LoadedCommand, argv: readonly string[]) {
   const cli = defineCli({
     name: "fixture",
-    commands: { export: async () => ({ default: command }) },
+    commands: { export: async () => ({ input: command.input, default: command }) },
   });
   return testCli(cli, { cwd }).run(["export", ...argv]);
 }

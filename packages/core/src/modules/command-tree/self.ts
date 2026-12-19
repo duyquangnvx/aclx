@@ -12,7 +12,8 @@ export function selfCommands(cli: Cli, host: Host): Commands {
       `${SELF} skills ${name}`,
       async () => {
         const { skillCommand } = await import("../skills/commands.ts");
-        return { default: skillCommand(name, { cli, host }) };
+        const command = skillCommand(name, { cli, host });
+        return { input: command.input, default: command };
       },
     ]),
   );

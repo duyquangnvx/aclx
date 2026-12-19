@@ -5,7 +5,8 @@ import { join } from "node:path";
 
 import { renderInput, type RenderedCall } from "../binding/binding.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
-import type { Cli } from "../definition/define.ts";
+import { type Cli, loadedCommand } from "../definition/define.ts";
+import type { InputPairChecks } from "../definition/input-export.ts";
 import type { DiscoveryEnvelope, Envelope } from "../envelope/envelope.ts";
 import type { FileRef } from "../workspace/workspace.ts";
 import { runnerPackageRoot } from "../host/package-root.ts";
@@ -83,7 +84,7 @@ async function renderTyped(
   if (resolution.kind === "unknown") {
     throw new TypeError(`testCli: expected a Command path of the CLI '${cli.name}', got '${path}'`);
   }
-  const { default: command } = await resolution.load();
+  const command = loadedCommand(path, (await resolution.load()).default);
   return renderInput(command.input ?? {}, command.cli, words, input, flags);
 }
 
@@ -91,7 +92,10 @@ const WORKSPACE_PREFIX = "aclx-test-";
 const TEMPORARY_PREFIX = "aclx-test-tmp-";
 
 /** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. Its working directory, its home directory inside it, and the directory it gives the Run as the OS temporary directory, are fresh paths in the real one, created only by what first writes into them and removed when the client is disposed. A typed run renders its input to argv first, as an agent would type it. */
-export function testCli(cli: Cli, options: TestOptions = {}): TestClient {
+export function testCli<const T extends Cli>(
+  cli: T & InputPairChecks<T["commands"]>,
+  options: TestOptions = {},
+): TestClient {
   const packageRoot = options.packageRoot ?? runnerPackageRoot();
   let sequence = 0;
   const nextSequence = (): number => sequence++;

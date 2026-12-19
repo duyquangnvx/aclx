@@ -1,4 +1,5 @@
 import { defineCli } from "../../../../index.ts";
+import type { issues } from "../next/cli.ts";
 
 export const cli = defineCli({
   name: "typed",
@@ -14,6 +15,6 @@ export const cli = defineCli({
 
 declare module "../../../../index.ts" {
   interface Register {
-    cli: typeof cli;
+    cli: typeof cli | typeof issues;
   }
 }

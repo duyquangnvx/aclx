@@ -95,15 +95,15 @@ const events = defineCommand({
 const cli = defineCli({
   name: "demo",
   commands: {
-    clean: async () => ({ default: clean }),
-    pay: async () => ({ default: pay }),
-    export: async () => ({ default: exported }),
-    close: async () => ({ default: close }),
-    summary: async () => ({ default: summary }),
-    version: async () => ({ default: version }),
-    report: async () => ({ default: report }),
-    issues: async () => ({ default: issues }),
-    events: async () => ({ default: events }),
+    clean: async () => ({ input: clean.input, default: clean }),
+    pay: async () => ({ input: pay.input, default: pay }),
+    export: async () => ({ input: exported.input, default: exported }),
+    close: async () => ({ input: close.input, default: close }),
+    summary: async () => ({ input: summary.input, default: summary }),
+    version: async () => ({ input: version.input, default: version }),
+    report: async () => ({ input: report.input, default: report }),
+    issues: async () => ({ input: issues.input, default: issues }),
+    events: async () => ({ input: events.input, default: events }),
   },
 });
 

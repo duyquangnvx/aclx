@@ -63,7 +63,25 @@ export type FrameworkOnlyCode =
 
 export type DeclarableCode = Exclude<ErrorCode, FrameworkOnlyCode>;
 
-type Recovery = { readonly strategy: RecoveryStrategy };
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly Json[]
+  | { readonly [key: string]: Json };
+
+/** A command a failure suggests: a Bash line, the argv starting with the binary's name, and the Input document when it is read through `--input -`. */
+export type SuggestedCommand = {
+  readonly command: string;
+  readonly argv: readonly string[];
+  readonly stdin?: { readonly [key: string]: Json };
+};
+
+type Recovery = { readonly strategy: RecoveryStrategy } & (
+  | { readonly command?: never }
+  | SuggestedCommand
+);
 
 export type CatalogError = {
   readonly [C in ErrorCode]: {

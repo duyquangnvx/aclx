@@ -49,7 +49,7 @@ async function runIn(
 ) {
   const cli = defineCli({
     name: "fixture",
-    commands: { list: async () => ({ default: command }) },
+    commands: { list: async () => ({ input: command.input, default: command }) },
   });
   return testCli(cli, { cwd, ...options }).run(["list", ...argv]);
 }
@@ -182,7 +182,12 @@ describe("the Output budget on a Collection", () => {
     const cli = defineCli({
       name: "fixture",
       outputBudget: 64,
-      commands: { list: async () => ({ default: listing(collection(Issue), () => page(issues)) }) },
+      commands: {
+        list: async () => {
+          const command = listing(collection(Issue), () => page(issues));
+          return { input: command.input, default: command };
+        },
+      },
     });
     const result = await testCli(cli, { cwd }).run(["list"]);
 

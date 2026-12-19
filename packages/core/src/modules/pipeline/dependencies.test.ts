@@ -24,7 +24,7 @@ function reading(run: LoadedCommand["run"], output: z.ZodType = greeting): Loade
 function cliWith(command: LoadedCommand, factory: (view: View) => unknown): Cli {
   return {
     name: "fixture",
-    commands: { cmd: async () => ({ default: command }) },
+    commands: { cmd: async () => ({ input: command.input, default: command }) },
     deps: { errors: ["UNAVAILABLE"], load: async () => ({ default: factory }) },
   };
 }
@@ -276,7 +276,7 @@ describe("a factory that fails", () => {
   test("when its module fails to load is INTERNAL", async () => {
     const cli: Cli = {
       name: "fixture",
-      commands: { cmd: async () => ({ default: command }) },
+      commands: { cmd: async () => ({ input: command.input, default: command }) },
       deps: {
         load: async () => {
           throw new Error("Cannot find package 'pg'");

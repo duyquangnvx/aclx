@@ -67,7 +67,7 @@ describe("the temporary Workspace", () => {
   });
   const writer = defineCli({
     name: "writer",
-    commands: { report: async () => ({ default: report }) },
+    commands: { report: async () => ({ input: report.input, default: report }) },
   });
 
   test("holds the Artifacts of every Run until the client is disposed", async () => {

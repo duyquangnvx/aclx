@@ -16,7 +16,10 @@ const RUN_ID = "019b76da-a800-7000-8000-000000000000";
 const OCTET = "application/octet-stream";
 
 async function runIn(cwd: string, command: LoadedCommand, argv: readonly string[] = []) {
-  const cli = defineCli({ name: "fixture", commands: { cmd: async () => ({ default: command }) } });
+  const cli = defineCli({
+    name: "fixture",
+    commands: { cmd: async () => ({ input: command.input, default: command }) },
+  });
   return testCli(cli, { cwd }).run(["cmd", ...argv]);
 }
 
@@ -86,7 +89,10 @@ describe("the Workspace directory", () => {
     const cli = defineCli({
       name: "my-tool",
       commands: {
-        cmd: async () => ({ default: returning(z.object({ log: t.file() }), { log: bytes("x") }) }),
+        cmd: async () => {
+          const command = returning(z.object({ log: t.file() }), { log: bytes("x") });
+          return { input: command.input, default: command };
+        },
       },
     });
     const result = await testCli(cli, { cwd, env: { MY_TOOL_WORKSPACE: "elsewhere" } }).run([
