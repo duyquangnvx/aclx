@@ -1,0 +1,142 @@
+import { defineCli, defineCommand, type ErrorCode, fail } from "@aclx/core";
+import {
+  assertFail,
+  assertOk,
+  type CommandResult,
+  type RunResult,
+  testCli,
+} from "@aclx/core/testing";
+import { describe, expect, test } from "tstyche";
+import { z } from "zod";
+
+const close = defineCommand({
+  description: "Close an issue",
+  input: { id: z.string(), reason: z.enum(["done", "dup"]).optional(), count: z.coerce.number() },
+  output: z.object({ id: z.string(), closed: z.boolean() }),
+  execution: { effect: "write", idempotency: "natural" },
+  errors: ["NOT_FOUND", "CONFLICT"],
+  cli: { positional: ["id"] },
+  run: ({ input }) => (input.id === "x" ? fail("NOT_FOUND") : { id: input.id, closed: true }),
+});
+
+const summary = defineCommand({
+  description: "Summarise",
+  input: { detail: z.boolean().optional(), level: z.number().default(1) },
+  output: z.object({ text: z.string() }),
+  execution: { effect: "read" },
+  run: () => ({ text: "fine" }),
+});
+
+const version = defineCommand({
+  description: "Take no input",
+  output: z.string(),
+  execution: { effect: "read" },
+  run: () => "1",
+});
+
+const cli = defineCli({
+  name: "demo",
+  commands: {
+    close: async () => ({ default: close }),
+    summary: async () => ({ default: summary }),
+    version: async () => ({ default: version }),
+  },
+});
+
+declare module "@aclx/core" {
+  interface Register {
+    cli: typeof cli;
+  }
+}
+
+const client = testCli(cli);
+
+type FrameworkCode =
+  | "INVALID_INPUT"
+  | "CONFIRMATION_REQUIRED"
+  | "OUTPUT_LIMIT_EXCEEDED"
+  | "INTERNAL"
+  | "ARTIFACT_WRITE_FAILED";
+
+describe("a typed run", () => {
+  test("takes a Command path of the registered CLI", () => {
+    expect(client.run).type.toBeCallableWith("close", { id: "1", count: 1 });
+    expect(client.run).type.not.toBeCallableWith("open", { id: "1" });
+  });
+
+  test("takes the Input document's wire type", () => {
+    expect(client.run).type.toBeCallableWith("close", { id: "1", count: "2", reason: "dup" });
+    expect(client.run).type.not.toBeCallableWith("close", { id: 1, count: 1 });
+    expect(client.run).type.not.toBeCallableWith("close", { id: "1", count: 1, bogus: true });
+    expect(client.run).type.not.toBeCallableWith("close", { id: "1", count: 1, reason: "wontfix" });
+  });
+
+  test("makes the input optional only when no field is required", () => {
+    expect(client.run).type.not.toBeCallableWith("close");
+    expect(client.run).type.not.toBeCallableWith("close", { count: 1 });
+    expect(client.run).type.toBeCallableWith("summary");
+    expect(client.run).type.toBeCallableWith("summary", { level: 2 });
+    expect(client.run).type.toBeCallableWith("version");
+    expect(client.run).type.toBeCallableWith("version", {}, { now: 0, env: { HOME: "/h" } });
+  });
+
+  test("types the Envelope by the command, never null", async () => {
+    const result = await client.run("close", { id: "1", count: 1 });
+
+    expect(result).type.toBe<CommandResult<"close">>();
+    if (result.envelope.ok) {
+      expect(result.envelope.data).type.toBe<{ id: string; closed: boolean }>();
+    } else {
+      expect(result.envelope.error.code).type.toBe<"NOT_FOUND" | "CONFLICT" | FrameworkCode>();
+    }
+  });
+
+  test("narrows the error by its code", async () => {
+    const { envelope } = await client.run("summary");
+    if (!envelope.ok && envelope.error.code === "INVALID_INPUT") {
+      expect(envelope.error.issues[0]?.kind).type.toBeAssignableTo<string | undefined>();
+    }
+    if (!envelope.ok) {
+      expect(envelope.error.code).type.toBe<FrameworkCode>();
+    }
+  });
+});
+
+describe("an argv run", () => {
+  test("takes any argv and gives the untyped result", async () => {
+    expect(await client.run(["close", "1"])).type.toBe<RunResult>();
+  });
+});
+
+describe("assertOk and assertFail", () => {
+  test("assertOk narrows to the success Envelope", async () => {
+    const result = await client.run("close", { id: "1", count: 1 });
+    assertOk(result);
+    expect(result.envelope.data).type.toBe<{ id: string; closed: boolean }>();
+  });
+
+  test("assertFail narrows the error to the code", async () => {
+    const result = await client.run("close", { id: "x", count: 1 });
+    assertFail(result, "NOT_FOUND");
+    expect(result.envelope.error.code).type.toBe<"NOT_FOUND">();
+  });
+
+  test("assertFail takes only a code the command can fail with", async () => {
+    const result = await client.run("close", { id: "x", count: 1 });
+    expect(assertFail).type.toBeCallableWith(result, "INVALID_INPUT");
+    expect(assertFail).type.not.toBeCallableWith(result, "RATE_LIMITED");
+  });
+
+  test("work on an argv run's result over every code", async () => {
+    const result = await client.run(["close"]);
+    assertFail(result, "UNKNOWN_COMMAND");
+    expect(result.envelope.error.code).type.toBe<"UNKNOWN_COMMAND">();
+    expect<ErrorCode>().type.toBeAssignableFrom(result.envelope.error.code);
+  });
+});
+
+describe("the client", () => {
+  test("is async-disposable", () => {
+    expect(client[Symbol.asyncDispose]).type.toBe<() => PromiseLike<void>>();
+  });
+});

@@ -22,13 +22,15 @@ export type Success<D = unknown, M = RunMeta> = {
   readonly meta: M;
 };
 
-export type Failure<M = RunMeta> = {
+export type Failure<M = RunMeta, C extends ErrorCode = ErrorCode> = {
   readonly ok: false;
-  readonly error: CatalogError;
+  readonly error: Extract<CatalogError, { readonly code: C }>;
   readonly meta: M;
 };
 
-export type Envelope<D = unknown> = Success<D> | Failure;
+export type Envelope<D = unknown, C extends ErrorCode = ErrorCode> =
+  | Success<D>
+  | Failure<RunMeta, C>;
 
 /** The Envelope of a Discovery flag: its `meta` carries no `runId`. */
 export type DiscoveryEnvelope<D = unknown> = Success<D, DiscoveryMeta> | Failure<DiscoveryMeta>;

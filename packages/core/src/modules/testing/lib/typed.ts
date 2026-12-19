@@ -1,0 +1,46 @@
+import type { z } from "zod";
+
+import type { Register } from "../../../index.ts";
+import type { Shape } from "../../binding/binding.ts";
+import type { Cli, LoadedCommand } from "../../definition/define.ts";
+import type { ErrorCode, FrameworkOnlyCode } from "../../envelope/catalog.ts";
+import type { Envelope } from "../../envelope/envelope.ts";
+
+type RegisterMissing =
+  "Typed runs need the CLI registered: declare module '@aclx/core' { interface Register { cli: typeof cli } }";
+
+type RegisteredCli = Register extends { readonly cli: infer C } ? C : never;
+
+type Leaves<C> =
+  C extends Cli<string, infer K>
+    ? {
+        [P in keyof K & string]: readonly [P, Awaited<ReturnType<K[P]>>["default"]];
+      }[keyof K & string]
+    : never;
+
+export type CommandPath = [RegisteredCli] extends [never]
+  ? RegisterMissing
+  : Leaves<RegisteredCli>[0];
+
+type CommandAt<P> = Extract<Leaves<RegisteredCli>, readonly [P, LoadedCommand]>[1];
+
+type WireInput<D> = D extends { readonly input?: infer I }
+  ? Exclude<I, undefined> extends infer S extends Shape
+    ? z.input<z.ZodObject<S>>
+    : never
+  : never;
+
+export type InputArgs<P, O> = [CommandAt<P>] extends [never]
+  ? readonly unknown[]
+  : // oxlint-disable-next-line typescript/no-generated-empty-object-type -- The empty object is assignable exactly when no input field is required.
+    Record<never, never> extends WireInput<CommandAt<P>>
+    ? readonly [input?: WireInput<CommandAt<P>>, options?: O]
+    : readonly [input: WireInput<CommandAt<P>>, options?: O];
+
+type ReachableCode<D> =
+  | (D extends { readonly errors: readonly (infer E extends ErrorCode)[] } ? E : never)
+  | Exclude<FrameworkOnlyCode, "UNKNOWN_COMMAND">;
+
+type DataOf<D> = D extends { readonly output: infer O extends z.ZodType } ? z.output<O> : never;
+
+export type CommandEnvelope<P> = Envelope<DataOf<CommandAt<P>>, ReachableCode<CommandAt<P>>>;

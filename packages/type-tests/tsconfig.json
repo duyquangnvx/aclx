@@ -2,7 +2,9 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
-    "types": []
+    "types": [],
+    "lib": ["es2024", "esnext.disposable"]
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["src/unregistered"]
 }

@@ -117,7 +117,7 @@ async function execute(cli: Cli, host: Host): Promise<Settled> {
   if (!bound.ok) return { ok: false, error: invalidInput(path, bound.issues) };
   let returned: unknown;
   try {
-    returned = await command.run({ input: bound.input });
+    returned = await host.runHandler(() => command.run({ input: bound.input }));
   } catch (thrown) {
     return internal(path, thrownOutcome(command.execution), command.execution, thrown);
   }

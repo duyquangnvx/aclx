@@ -53,7 +53,7 @@ export type ErrorCode = keyof DetailsByCode;
 
 export type Details<C extends ErrorCode> = DetailsByCode[C];
 
-type FrameworkOnlyCode =
+export type FrameworkOnlyCode =
   | "UNKNOWN_COMMAND"
   | "INVALID_INPUT"
   | "CONFIRMATION_REQUIRED"

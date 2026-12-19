@@ -5,6 +5,7 @@ export const cli = defineCli({
   commands: {
     echo: async () => import("./commands/echo.ts"),
     greet: async () => import("./commands/greet.ts"),
+    noisy: async () => import("./commands/noisy.ts"),
     throws: async () => import("./commands/throws.ts"),
   },
 });
