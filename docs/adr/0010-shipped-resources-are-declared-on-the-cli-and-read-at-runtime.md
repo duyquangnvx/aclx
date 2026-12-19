@@ -11,6 +11,8 @@ A CLI declares its Shipped resources (`docs`, `changelog`, and the skills whose 
 ## Consequences
 
 - Commands are declared as lazy loaders (`() => import('./commands/create.js')`), and the entry module imports no handler: `--context` loads no command, a leaf's `--help`/`--schema` loads only that command, and a group's `--help` loads its children to list their descriptions.
+- Every group is `defineGroup({ description, commands })`, declared eagerly in the entry module; only leaves are lazy, and a plain object is not a group. A group's own description therefore needs no import.
+- The Dependencies factory is a lazy loader as well ([ADR 0019](0019-dependencies-come-from-one-factory-typed-by-their-own-register-key.md)), so the entry module imports none of the app's clients either.
 - Paths are relative to the package root, typed as `` `./${string}` ``; `false` turns a resource off. A missing conventional resource is `null`; a missing declared one is `null` plus a warning in `meta.warnings` naming the expected path, and `--context` still exits 0.
 - `version` is read from `package.json` at runtime; `name` is declared in `defineCli`, since a package may ship several bins and `argv[1]` is unreliable under npx and Windows shims.
 - Single-file executables (Bun `--compile`, Node SEA) have no package root and are not supported.

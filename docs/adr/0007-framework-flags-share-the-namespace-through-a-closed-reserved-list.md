@@ -13,8 +13,8 @@ Framework flags keep their plain names (`--output`, `--yes`, `--limit`) in the s
 ## Consequences
 
 - Adding a reserved name later is a breaking change, which is why placeholders for known deferred features are reserved now.
-- Reserving `no-` keeps a `--no-<flag>` negation for booleans open without breaking apps.
+- Reserving `no-` means no input key can bind to a flag that reads as the negation of a boolean field's `--no-<flag>` ([ADR 0006](0006-each-field-has-one-argv-form-and-sources-never-override.md)).
 - Positional fields bind to no flag and are not checked; `--<field>-file` flags from `cli.file` are.
 - One `as const` list feeds both checks: a type error at `defineCommand` and `defineCli` naming the colliding flag, and a runtime throw at the same calls; no separate lint step.
 - Framework flags are accepted at any position before `--`.
-- A reserved flag passed to a command that lacks it fails with its own error saying why it does not apply, not as an unknown flag.
+- A reserved flag passed to a command that lacks it fails with its own error saying why it does not apply, not as an unknown flag. `--yes` is the exception: every command accepts it, and it does nothing where no Confirmation is needed, since agents pass it defensively and it cannot cause harm there. `--dry-run` on a command without `plan` still fails, because ignoring it would run the command for real.
