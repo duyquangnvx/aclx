@@ -18,6 +18,7 @@ describe("a read command with a Value output", () => {
 
     expect(result).toEqual({
       exitCode: 0,
+      artifacts: [],
       stdout: `{"ok":true,"data":{"message":"hello"},"meta":{"runId":"${FIRST_RUN_ID}","durationMs":0,"warnings":[]}}\n`,
       stderr: "",
       envelope: { ok: true, data: { message: "hello" }, meta: FIRST_META },
@@ -60,6 +61,7 @@ describe("an unexpected error", () => {
 
     expect(result).toEqual({
       exitCode: 5,
+      artifacts: [],
       stdout: "",
       stderr: `{"ok":false,"error":{"code":"INTERNAL","message":"Unexpected error in throws","outcome":"not_applied","recovery":{"strategy":"none"}},"meta":{"runId":"${FIRST_RUN_ID}","durationMs":0,"warnings":[]}}\n`,
       envelope: internal,
@@ -89,6 +91,7 @@ describe("an unknown Command path", () => {
 
     expect(result).toEqual({
       exitCode: 2,
+      artifacts: [],
       stdout: "",
       stderr: `{"ok":false,"error":{"code":"UNKNOWN_COMMAND","message":"Unknown command 'gret'","outcome":"not_started","recovery":{"strategy":"correct_input"},"details":{"candidates":["greet"]}},"meta":{"runId":"${FIRST_RUN_ID}","durationMs":0,"warnings":[]}}\n`,
       envelope: {

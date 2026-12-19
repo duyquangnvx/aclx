@@ -7,6 +7,8 @@ import {
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
 import type { Failed, HandlerOutcome } from "../envelope/fail.ts";
+import type { Returned } from "../schema/resource.ts";
+import type { FileRef } from "../workspace/workspace.ts";
 import { type BindingOptions, checkBinding, type Shape } from "../binding/binding.ts";
 import type { AliasLetter, BindingChecks } from "../binding/checks.ts";
 import { checkCommandNames, type CommandNameChecks } from "../command-tree/names.ts";
@@ -29,9 +31,14 @@ type HandlerFailure<E extends DeclarableCode, X extends Execution> = X extends {
 
 type MaybePromise<T> = Promise<T> | T;
 
+/** Files a handler hands to the framework. */
+export interface Artifacts {
+  ref(path: string): Promise<FileRef>;
+}
+
 type Input<I extends Shape> = z.output<z.ZodObject<I>>;
 
-type RunArgs<I extends Shape> = { readonly input: Input<I> };
+type RunArgs<I extends Shape> = { readonly input: Input<I>; readonly artifacts: Artifacts };
 
 export interface Command<
   I extends Shape,
@@ -45,7 +52,9 @@ export interface Command<
   readonly execution: X;
   readonly errors: readonly E[];
   readonly cli?: BindingOptions;
-  run(args: RunArgs<I>): MaybePromise<NoInfer<z.input<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
+  run(
+    args: RunArgs<I>,
+  ): MaybePromise<NoInfer<Returned<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
 }
 
 type CommandDefinition<
@@ -64,7 +73,7 @@ type CommandDefinition<
   };
   run(
     args: RunArgs<NoInfer<I>>,
-  ): MaybePromise<NoInfer<z.input<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
+  ): MaybePromise<NoInfer<Returned<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
 };
 
 /** Any command as the pipeline loads it, whatever its input, output, Execution and errors. */

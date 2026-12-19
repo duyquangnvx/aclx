@@ -22,6 +22,7 @@ type FakeHostOptions = {
   readonly nextSequence: () => number;
   readonly stdin: string;
   readonly cwd: string;
+  readonly env: Readonly<Record<string, string>>;
 };
 
 export function createFakeHost({
@@ -30,13 +31,14 @@ export function createFakeHost({
   nextSequence,
   stdin,
   cwd,
+  env,
 }: FakeHostOptions): FakeHost {
   let stdout = "";
   let stderr = "";
   let exitCode = 0;
   return {
     argv,
-    env: {},
+    env,
     cwd,
     packageRoot: () => packageRoot,
     stdin: { isTTY: false, text: async () => stdin },
