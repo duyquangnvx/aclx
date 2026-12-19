@@ -55,3 +55,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+
+  # A skipped matrix reports no per-entry checks, so the ruleset requires this job instead.
+  release-matrix:
+    needs: matrix
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - if: needs.matrix.result == 'failure' || needs.matrix.result == 'cancelled'
+        run: exit 1
+      - run: echo "matrix ${{ needs.matrix.result }}"
