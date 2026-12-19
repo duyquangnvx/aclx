@@ -168,6 +168,30 @@ describe("--output <path>", () => {
     expect(result.exitCode).toBe(5);
     expect(result.artifacts).toEqual([]);
   });
+
+  test("fails ARTIFACT_WRITE_FAILED when the directory became a file", async () => {
+    const cwd = await tempDir();
+    const directory = join(cwd, "out");
+    await mkdir(directory);
+    const command: LoadedCommand = {
+      ...returning(bytes("x")).command,
+      run: async () => {
+        await rm(directory, { recursive: true });
+        await writeFile(directory, "a file where the directory was");
+        return bytes("x");
+      },
+    };
+    const result = await runIn(cwd, command, ["--output", "out/report.txt"]);
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "ARTIFACT_WRITE_FAILED", outcome: "not_applied" },
+    });
+    const message = result.envelope?.ok === false ? result.envelope.error.message : "";
+    expect(message).toMatch(/^Could not write --output .+report\.txt \(E[A-Z]+\)$/v);
+    expect(result).toMatchObject({ exitCode: 5, artifacts: [] });
+    expect(result).not.toHaveProperty("thrown");
+  });
 });
 
 describe("--value on a Resource type", () => {

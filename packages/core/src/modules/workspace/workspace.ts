@@ -48,8 +48,6 @@ export type WorkspaceOptions = {
   readonly runId: string;
 };
 
-type RunDirectories = { readonly temporary: string; readonly artifacts: string };
-
 const DIRECTORY_MODE = 0o700;
 const GITIGNORE = "*\n";
 const REMOVE_RETRIES = 5;
@@ -79,7 +77,7 @@ async function writeGitignore(directory: string): Promise<void> {
   }
 }
 
-function runDirectories(options: WorkspaceOptions): RunDirectories & { readonly root: string } {
+function runDirectories(options: WorkspaceOptions) {
   const root = join(workspaceRoot(options), `.${options.cliName}`);
   return {
     root,
@@ -88,22 +86,21 @@ function runDirectories(options: WorkspaceOptions): RunDirectories & { readonly 
   };
 }
 
-async function create({ root, temporary, artifacts }: ReturnType<typeof runDirectories>) {
-  await mkdir(root, { recursive: true, mode: DIRECTORY_MODE });
-  await writeGitignore(root);
-  await mkdir(temporary, { recursive: true, mode: DIRECTORY_MODE });
-  await mkdir(artifacts, { recursive: true, mode: DIRECTORY_MODE });
-}
-
 /** The Workspace of one Run; nothing on disk exists until the first `write`. */
 export function openWorkspace(options: WorkspaceOptions): Destination {
-  let directories: RunDirectories | undefined;
+  let ownTemporary: string | undefined;
   let created: Promise<void> | undefined;
+  const create = async ({ root, temporary, artifacts }: ReturnType<typeof runDirectories>) => {
+    await mkdir(root, { recursive: true, mode: DIRECTORY_MODE });
+    await writeGitignore(root);
+    await mkdir(temporary, { recursive: true, mode: DIRECTORY_MODE });
+    ownTemporary = temporary;
+    await mkdir(artifacts, { recursive: true, mode: DIRECTORY_MODE });
+  };
   return {
     write: async (name, content, mimeType) => {
       try {
         const run = runDirectories(options);
-        directories = run;
         created ??= create(run);
         await created;
         const target = join(run.artifacts, name);
@@ -115,8 +112,8 @@ export function openWorkspace(options: WorkspaceOptions): Destination {
       }
     },
     removeTemporary: async () => {
-      if (directories === undefined) return;
-      await rm(directories.temporary, { recursive: true, force: true, maxRetries: REMOVE_RETRIES });
+      if (ownTemporary === undefined) return;
+      await rm(ownTemporary, { recursive: true, force: true, maxRetries: REMOVE_RETRIES });
     },
   };
 }
@@ -129,9 +126,6 @@ function failed(cause: unknown): WriteResult {
 /** The caller's `--output` file: every write replaces it atomically through a temporary file beside it, whatever the name. */
 export function openCallerFile(path: AbsolutePath, runId: string): Destination {
   const temporary = join(dirname(path), `.${basename(path)}.${runId}.tmp`);
-  const removeTemporary = async (): Promise<void> => {
-    await rm(temporary, { force: true, maxRetries: REMOVE_RETRIES });
-  };
   return {
     write: async (_name, content, mimeType) => {
       try {
@@ -139,11 +133,10 @@ export function openCallerFile(path: AbsolutePath, runId: string): Destination {
         const { size } = await stat(path);
         return { ok: true, ref: { path, mimeType, size } };
       } catch (cause) {
-        await removeTemporary();
         return failed(cause);
       }
     },
-    removeTemporary,
+    removeTemporary: async () => {},
   };
 }
 
