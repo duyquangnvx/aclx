@@ -1,5 +1,6 @@
 import { inspect } from "node:util";
 
+import { type Bound, bindInput } from "../binding/binding.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import type { Cli, Execution, LoadedCommand } from "../definition/define.ts";
 import { discover, findDiscoveryFlag } from "../discovery/discovery.ts";
@@ -14,6 +15,7 @@ import {
   catalogError,
   type DiscoveryEnvelope,
   type Envelope,
+  invalidInput,
   writeEnvelope,
 } from "../envelope/envelope.ts";
 import { type Failed, isFailed } from "../envelope/fail.ts";
@@ -105,14 +107,17 @@ async function execute(cli: Cli, argv: readonly string[]): Promise<Settled> {
   }
   const { path } = resolution;
   let command: LoadedCommand;
+  let bound: Bound;
   try {
     ({ default: command } = await resolution.load());
+    bound = bindInput(command.input ?? {}, command.cli, withoutDebug(resolution.rest));
   } catch (thrown) {
     return internal(path, "not_started", undefined, thrown);
   }
+  if (!bound.ok) return { ok: false, error: invalidInput(path, bound.issues) };
   let returned: unknown;
   try {
-    returned = await command.run();
+    returned = await command.run({ input: bound.input });
   } catch (thrown) {
     return internal(path, thrownOutcome(command.execution), command.execution, thrown);
   }
@@ -120,6 +125,13 @@ async function execute(cli: Cli, argv: readonly string[]): Promise<Settled> {
   const parsed = command.output.safeParse(returned);
   if (parsed.success) return { ok: true, data: parsed.data };
   return internal(path, succeededOutcome(command.execution), command.execution, parsed.error);
+}
+
+function withoutDebug(argv: readonly string[]): readonly string[] {
+  const end = argv.indexOf(END_OF_FLAGS);
+  const flags = end === -1 ? argv : argv.slice(0, end);
+  const rest = end === -1 ? [] : argv.slice(end);
+  return [...flags.filter((token) => token !== DEBUG_FLAG), ...rest];
 }
 
 function wantsDebug(argv: readonly string[]): boolean {

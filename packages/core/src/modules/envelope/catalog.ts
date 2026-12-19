@@ -20,7 +20,11 @@ type IssueKind =
   | "source_conflict"
   | "unresolvable";
 
-type InputIssue = { readonly path: string; readonly kind: IssueKind; readonly message: string };
+export type InputIssue = {
+  readonly path: readonly (string | number)[];
+  readonly kind: IssueKind;
+  readonly message: string;
+};
 
 type FileRef = { readonly path: string; readonly mimeType: string; readonly size: number };
 
@@ -30,7 +34,7 @@ type DetailsByCode = {
   readonly CONFLICT: null;
   readonly USER_ACTION_REQUIRED: null;
   readonly UNKNOWN_COMMAND: { readonly candidates: readonly string[] };
-  readonly INVALID_INPUT: { readonly issues: readonly InputIssue[] };
+  readonly INVALID_INPUT: null;
   readonly CONFIRMATION_REQUIRED: null;
   readonly OUTPUT_LIMIT_EXCEEDED: {
     readonly size: number;
@@ -61,7 +65,11 @@ export type CatalogError = {
     readonly message: string;
     readonly outcome: Outcome;
     readonly recovery: Recovery;
-  } & (DetailsByCode[C] extends null ? unknown : { readonly details: DetailsByCode[C] });
+  } & (C extends "INVALID_INPUT"
+    ? { readonly issues: readonly InputIssue[] }
+    : DetailsByCode[C] extends null
+      ? unknown
+      : { readonly details: DetailsByCode[C] });
 }[ErrorCode];
 
 type FailureClass = "business" | "usage" | "auth" | "transient" | "cli";
@@ -90,7 +98,7 @@ const CATALOG: {
     details: false,
   },
   UNKNOWN_COMMAND: { class: "usage", message: "Unknown command", details: true },
-  INVALID_INPUT: { class: "usage", message: "The input is invalid", details: true },
+  INVALID_INPUT: { class: "usage", message: "The input is invalid", details: false },
   CONFIRMATION_REQUIRED: { class: "usage", message: "This command needs --yes", details: false },
   OUTPUT_LIMIT_EXCEEDED: {
     class: "usage",

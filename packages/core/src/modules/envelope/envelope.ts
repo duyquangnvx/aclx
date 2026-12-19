@@ -4,6 +4,8 @@ import {
   type Details,
   type ErrorCode,
   exitCodeOf,
+  deriveStrategy,
+  type InputIssue,
   type Outcome,
   type RecoveryStrategy,
 } from "./catalog.ts";
@@ -33,7 +35,7 @@ export type DiscoveryEnvelope<D = unknown> = Success<D, DiscoveryMeta> | Failure
 
 const SUCCESS_EXIT_CODE = 0;
 
-type ErrorParts<C extends ErrorCode> = {
+type ErrorParts<C extends Exclude<ErrorCode, "INVALID_INPUT">> = {
   readonly code: C;
   readonly message: string;
   readonly outcome: Outcome;
@@ -42,11 +44,23 @@ type ErrorParts<C extends ErrorCode> = {
 };
 
 /** Builds one catalog error; the cast is sound because `details` is typed by the same `code`. */
-export function catalogError<C extends ErrorCode>(parts: ErrorParts<C>): CatalogError {
+export function catalogError<C extends Exclude<ErrorCode, "INVALID_INPUT">>(
+  parts: ErrorParts<C>,
+): CatalogError {
   const { code, message, outcome, strategy, details } = parts;
   const reported = { code, message, outcome, recovery: { strategy } };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot correlate a generic code with its member of the CatalogError union.
   return (details === null ? reported : { ...reported, details }) as CatalogError;
+}
+
+export function invalidInput(commandPath: string, issues: readonly InputIssue[]): CatalogError {
+  return {
+    code: "INVALID_INPUT",
+    message: `Invalid input for ${commandPath}`,
+    outcome: "not_started",
+    recovery: { strategy: deriveStrategy("INVALID_INPUT", "not_started", undefined) },
+    issues,
+  };
 }
 
 export function writeEnvelope(envelope: Envelope | DiscoveryEnvelope, host: Host): void {

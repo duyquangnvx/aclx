@@ -7,6 +7,8 @@ import {
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
 import type { Failed, HandlerOutcome } from "../envelope/fail.ts";
+import { type BindingOptions, checkBinding, type Shape } from "../binding/binding.ts";
+import type { BindingChecks, Letter } from "../binding/checks.ts";
 
 export type Execution =
   | { readonly effect: "read"; readonly idempotency?: never }
@@ -26,26 +28,51 @@ type HandlerFailure<E extends DeclarableCode, X extends Execution> = X extends {
 
 type MaybePromise<T> = Promise<T> | T;
 
-export interface Command<O extends z.ZodType, X extends Execution, E extends DeclarableCode> {
+type Input<I extends Shape> = z.output<z.ZodObject<I>>;
+
+type RunArgs<I extends Shape> = { readonly input: Input<I> };
+
+export interface Command<
+  I extends Shape,
+  O extends z.ZodType,
+  X extends Execution,
+  E extends DeclarableCode,
+> {
   readonly description: string;
+  readonly input?: I;
   readonly output: O;
   readonly execution: X;
   readonly errors: readonly E[];
-  readonly run: () => MaybePromise<NoInfer<z.input<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
+  readonly cli?: BindingOptions;
+  run(args: RunArgs<I>): MaybePromise<NoInfer<z.input<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
 }
 
-type CommandDefinition<O extends z.ZodType, X extends Execution, E extends DeclarableCode> = Omit<
-  Command<O, X, E>,
-  "errors"
-> & { readonly errors?: readonly E[] };
+type CommandDefinition<
+  I extends Shape,
+  O extends z.ZodType,
+  X extends Execution,
+  E extends DeclarableCode,
+  P extends readonly string[],
+> = Omit<Command<I, O, X, E>, "errors" | "cli" | "run"> & {
+  readonly errors?: readonly E[];
+  readonly cli?: {
+    readonly positional?: P;
+    readonly alias?: { readonly [K in Exclude<keyof I & string, P[number]>]?: Letter };
+  };
+  run(
+    args: RunArgs<NoInfer<I>>,
+  ): MaybePromise<NoInfer<z.input<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
+};
 
-/** Any command as the pipeline loads it, whatever its output, Execution and errors. */
+/** Any command as the pipeline loads it, whatever its input, output, Execution and errors. */
 export type LoadedCommand = {
   readonly description: string;
+  readonly input?: Shape;
   readonly output: z.ZodType;
   readonly execution: Execution;
   readonly errors: readonly DeclarableCode[];
-  readonly run: () => unknown;
+  readonly cli?: BindingOptions;
+  run(args: RunArgs<Shape>): unknown;
 };
 
 export type CommandLoader = () => Promise<{ readonly default: LoadedCommand }>;
@@ -75,7 +102,11 @@ export function defineCommand<
   O extends z.ZodType,
   const X extends Execution,
   const E extends DeclarableCode = never,
->(definition: CommandDefinition<O, X, E>): Command<O, X, E> {
+  // oxlint-disable-next-line typescript/no-generated-empty-object-type -- An omitted input is the empty shape, so the handler input has no keys.
+  const I extends Shape = Record<never, never>,
+  const P extends readonly (keyof I & string)[] = [],
+>(definition: CommandDefinition<I, O, X, E, P> & BindingChecks<I, P>): Command<I, O, X, E> {
+  checkBinding(definition.input ?? {}, definition.cli);
   const errors = definition.errors ?? [];
   const rejected = errors.filter((code: string) => !isDeclarableCode(code));
   if (rejected.length > 0) {
