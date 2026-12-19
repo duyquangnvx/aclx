@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { FileRef } from "../workspace/workspace.ts";
+import type { Collection, ReturnedPage } from "./collection.ts";
 import { type FileContent, isContent } from "./content.ts";
 import { assertSafeName, type SafeName } from "./lib/names.ts";
 
@@ -55,8 +56,10 @@ function file<const N extends string = never>(
 /** Resource types: schemas for files the framework resolves or delivers. */
 export const t: { readonly file: typeof file } = { file };
 
-/** The delivery flags an output allows a caller: `--output` only when the whole output is one Resource type. */
-export type OutputFlags<O> = O extends { readonly [outputSide]: unknown }
+/** The delivery flags an output allows a caller: `--output` only when the whole output is one Resource type or a Collection. */
+export type OutputFlags<O> = O extends
+  | { readonly [outputSide]: unknown }
+  | Collection<z.ZodObject, boolean>
   ? { readonly output?: string }
   : { readonly output?: never };
 
@@ -98,12 +101,15 @@ type Walk<F> = F extends { readonly [outputSide]: { readonly content: infer C } 
             ? Returned<O[number]>
             : UnsupportedOutput;
 
-/** What a handler returns for an output schema: Content where it declares a Resource type, the schema's input elsewhere. */
-export type Returned<F> = F extends z.ZodType
-  ? true extends HidesSource<z.output<F>>
-    ? Walk<F>
-    : z.input<F>
-  : never;
+/** What a handler returns for an output schema: a page for a Collection, Content where it declares a Resource type, the schema's input elsewhere. */
+export type Returned<F> =
+  F extends Collection<z.ZodObject, boolean>
+    ? ReturnedPage<F>
+    : F extends z.ZodType
+      ? true extends HidesSource<z.output<F>>
+        ? Walk<F>
+        : z.input<F>
+      : never;
 
 type Deliver<F> = F extends { readonly [outputSide]: { readonly reference: infer R } }
   ? R

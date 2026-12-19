@@ -1,5 +1,5 @@
 import type { CommandLoader, Commands } from "../definition/define.ts";
-import { didYouMean } from "./lib/did-you-mean.ts";
+import { didYouMean } from "./did-you-mean.ts";
 
 export type Resolution =
   | {

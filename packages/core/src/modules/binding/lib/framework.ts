@@ -25,6 +25,13 @@ export type FrameworkFlags = {
   readonly debug: boolean;
   readonly dryRun: boolean;
   readonly idempotencyKey: IdempotencyKey | undefined;
+  readonly all: boolean;
+};
+
+export type ListingFlags = {
+  readonly fields: string | undefined;
+  readonly limit: string | undefined;
+  readonly cursor: string | undefined;
 };
 
 export type DeliveryFlags = {
@@ -37,6 +44,9 @@ export type Offers = {
   readonly dryRun: boolean;
   readonly idempotencyKey: boolean;
   readonly output: boolean;
+  readonly value: boolean;
+  readonly fields: boolean;
+  readonly paging: boolean;
 };
 
 type Switch = Exclude<keyof FrameworkFlags, "idempotencyKey">;
@@ -47,6 +57,7 @@ export type FrameworkFlag =
   | { readonly applies: "input"; readonly name: "input" }
   | { readonly applies: "key"; readonly name: "idempotency-key" }
   | { readonly applies: "delivery"; readonly name: keyof DeliveryFlags }
+  | { readonly applies: "listing"; readonly name: keyof ListingFlags }
   | {
       readonly applies: "never";
       readonly name: ReservedName;
@@ -60,6 +71,7 @@ const NO_PLAN = "it has no plan";
 const NOT_KEYED = "it is not keyed";
 const NOT_DELIVERABLE = "its output is neither a Resource type nor a Collection";
 const NOT_COLLECTION = "its output is not a Collection";
+const COLLECTION = "its output is a Collection";
 const NOT_PAGINATED = "its output is not a paginated Collection";
 const LATER = "it is reserved for a later version";
 
@@ -76,7 +88,7 @@ export const FRAMEWORK_FLAGS: { readonly [N in ReservedName]: FrameworkFlag } = 
   version: never("version", false),
   input: { applies: "input", name: "input" },
   output: never("output", true, NOT_DELIVERABLE),
-  value: { applies: "delivery", name: "value" },
+  value: never("value", true, COLLECTION),
   fields: never("fields", true, NOT_COLLECTION),
   format: { applies: "format", name: "format" },
   limit: never("limit", true, NOT_PAGINATED),
@@ -98,11 +110,23 @@ export const FRAMEWORK_FLAGS: { readonly [N in ReservedName]: FrameworkFlag } = 
 const KEY: FrameworkFlag = { applies: "key", name: "idempotency-key" };
 const DRY_RUN: FrameworkFlag = { applies: "switch", name: "dry-run", field: "dryRun" };
 const OUTPUT: FrameworkFlag = { applies: "delivery", name: "output" };
+const VALUE: FrameworkFlag = { applies: "delivery", name: "value" };
+const FIELDS: FrameworkFlag = { applies: "listing", name: "fields" };
+const LIMIT: FrameworkFlag = { applies: "listing", name: "limit" };
+const CURSOR: FrameworkFlag = { applies: "listing", name: "cursor" };
+const ALL: FrameworkFlag = { applies: "switch", name: "all", field: "all" };
 
 export function frameworkFlag(name: ReservedName, offers: Offers): FrameworkFlag {
   if (name === "dry-run" && offers.dryRun) return DRY_RUN;
   if (name === "idempotency-key" && offers.idempotencyKey) return KEY;
   if (name === "output" && offers.output) return OUTPUT;
+  if (name === "value" && offers.value) return VALUE;
+  if (name === "fields" && offers.fields) return FIELDS;
+  if (offers.paging) {
+    if (name === "limit") return LIMIT;
+    if (name === "cursor") return CURSOR;
+    if (name === "all") return ALL;
+  }
   return FRAMEWORK_FLAGS[name];
 }
 

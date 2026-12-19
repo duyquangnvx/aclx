@@ -1,6 +1,6 @@
 import { inspect } from "node:util";
 
-import { type Bound, bindInput, type DeliveryMode } from "../binding/binding.ts";
+import { type Bound, bindInput, type DeliveryMode, type Listing } from "../binding/binding.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import type { Cli, LoadedCommand } from "../definition/define.ts";
 import { discover, findDiscoveryFlag } from "../discovery/discovery.ts";
@@ -16,6 +16,7 @@ import {
 } from "../envelope/catalog.ts";
 import {
   catalogError,
+  type CollectionMeta,
   type DiscoveryEnvelope,
   type Envelope,
   invalidInput,
@@ -24,6 +25,7 @@ import {
 } from "../envelope/envelope.ts";
 import { type Failed, isFailed } from "../envelope/fail.ts";
 import type { Host } from "../host/host.ts";
+import { type CollectionSpec, collectionOf, Page, projector } from "../schema/collection.ts";
 import { isContent } from "../schema/content.ts";
 import {
   type Delivery,
@@ -54,6 +56,7 @@ type Settled =
       readonly ok: true;
       readonly printed: false;
       readonly result: { readonly data: unknown } | { readonly plan: unknown };
+      readonly meta?: CollectionMeta;
       readonly artifacts: readonly FileRef[];
       readonly budget: Budget | null;
     }
@@ -255,15 +258,134 @@ async function deliver(run: Delivered, data: unknown): Promise<Settled> {
   }
   if (delivered.failure === "content_failed") return fault(running, outcome, delivered.cause);
   const artifacts = mode.kind === "file" ? [] : delivered.artifacts;
-  const code = errorCode(delivered.cause);
-  const error = catalogError({
+  return {
+    ok: false,
+    error: writeFailed(running, named(delivered.name), delivered.cause),
+    artifacts,
+  };
+}
+
+function writeFailed(running: Running, target: string, cause: unknown): CatalogError {
+  const outcome = succeededOutcome(running.command.execution);
+  const code = errorCode(cause);
+  return catalogError({
     code: "ARTIFACT_WRITE_FAILED",
-    message: `Could not write ${named(delivered.name)}${code === undefined ? "" : ` (${code})`}`,
+    message: `Could not write ${target}${code === undefined ? "" : ` (${code})`}`,
     outcome,
     strategy: strategyOf(running, "ARTIFACT_WRITE_FAILED", outcome),
     details: null,
   });
-  return { ok: false, error, artifacts };
+}
+
+const JSONL_MEDIA_TYPE = "application/x-ndjson";
+const JSONL_NAME = "items.jsonl";
+
+type Listed = {
+  readonly spec: CollectionSpec;
+  readonly listing: Listing;
+  readonly args: Parameters<LoadedCommand["run"]>[0];
+};
+
+type Gathered =
+  | { readonly ok: true; readonly items: readonly unknown[]; readonly meta: CollectionMeta }
+  | { readonly ok: false; readonly settled: Settled };
+
+async function gather(run: Delivered, listed: Listed): Promise<Gathered> {
+  const { host, running } = run;
+  const { command } = running;
+  const { spec, listing, args } = listed;
+  const { fields, paging } = listing;
+  const project = projector(spec, fields);
+  const broken = (thrown: unknown): Gathered => ({
+    ok: false,
+    settled: fault(running, succeededOutcome(command.execution), thrown),
+  });
+  const items: unknown[] = [];
+  const seen = new Set<string>(paging?.cursor === undefined ? [] : [paging.cursor]);
+  let cursor = paging?.cursor;
+  for (;;) {
+    const pageArgs =
+      paging === undefined ? args : { ...args, paging: { limit: paging.limit, cursor } };
+    let returned: unknown;
+    try {
+      returned = await host.runHandler(() => command.run(pageArgs));
+    } catch (thrown) {
+      return { ok: false, settled: fault(running, thrownOutcome(command.execution), thrown) };
+    }
+    if (isFailed(returned)) return { ok: false, settled: declaredFailure(running, returned) };
+    if (!(returned instanceof Page)) {
+      return broken(new TypeError("A Collection handler must return page(items, …)"));
+    }
+    if (paging === undefined && returned.nextCursor !== null) {
+      return broken(new TypeError("An unpaged Collection's page cannot have a nextCursor"));
+    }
+    if (paging !== undefined && returned.items.length > paging.limit) {
+      return broken(
+        new RangeError(
+          `The handler returned ${String(returned.items.length)} items, over the limit of ${String(paging.limit)}`,
+        ),
+      );
+    }
+    for (const item of returned.items) {
+      const parsed = project(item);
+      if (!parsed.success) return broken(parsed.error);
+      items.push(parsed.data);
+    }
+    const { nextCursor, total } = returned;
+    const meta = {
+      count: items.length,
+      nextCursor,
+      ...(total === undefined ? {} : { total }),
+      fields,
+    };
+    if (paging?.all !== true || nextCursor === null) return { ok: true, items, meta };
+    if (seen.has(nextCursor)) {
+      return broken(
+        new Error(`--all: the handler returned the cursor '${nextCursor}' a second time`),
+      );
+    }
+    seen.add(nextCursor);
+    cursor = nextCursor;
+  }
+}
+
+function jsonLines(items: readonly unknown[]): Uint8Array {
+  return new TextEncoder().encode(items.map((item) => `${JSON.stringify(item)}\n`).join(""));
+}
+
+async function list(run: Delivered, listed: Listed): Promise<Settled> {
+  const gathered = await gather(run, listed);
+  if (!gathered.ok) return gathered.settled;
+  const { items, meta } = gathered;
+  const { cli, host, runId, running, mode } = run;
+  if (mode.kind === "stdout") {
+    host.stdout.write(jsonLines(items));
+    return { ok: true, printed: true, artifacts: [] };
+  }
+  if (mode.kind === "file") {
+    const written = await openCallerFile(mode.path, runId).write(
+      JSONL_NAME,
+      jsonLines(items),
+      JSONL_MEDIA_TYPE,
+    );
+    if (!written.ok) {
+      return { ok: false, error: writeFailed(running, `--output ${mode.path}`, written.cause) };
+    }
+    return {
+      ok: true,
+      printed: false,
+      result: { data: written.ref },
+      meta,
+      artifacts: [],
+      budget: null,
+    };
+  }
+  const budget = {
+    limit: cli.outputBudget ?? DEFAULT_OUTPUT_BUDGET,
+    execution: running.command.execution,
+    keyGiven: running.keyGiven,
+  };
+  return { ok: true, printed: false, result: { data: items }, meta, artifacts: [], budget };
 }
 
 async function execute(cli: Cli, host: Host, runId: string): Promise<Settled> {
@@ -281,15 +403,20 @@ async function execute(cli: Cli, host: Host, runId: string): Promise<Settled> {
   const { path } = resolution;
   let command: LoadedCommand;
   let bound: Bound;
+  let spec: CollectionSpec | undefined;
   try {
     ({ default: command } = await resolution.load());
+    spec = collectionOf(command.output);
     bound = await bindInput(
       command,
       resolution.rest,
       {
         dryRun: command.plan !== undefined,
         idempotencyKey: command.execution.idempotency === "keyed",
-        output: resourceTypeOf(command.output) !== undefined,
+        output: resourceTypeOf(command.output) !== undefined || spec !== undefined,
+        value: spec === undefined,
+        fields: spec !== undefined,
+        paging: spec?.pagination !== undefined,
       },
       host,
     );
@@ -309,9 +436,11 @@ async function execute(cli: Cli, host: Host, runId: string): Promise<Settled> {
     }
     if (needed && !yes) return { ok: false, error: confirmationRequired(path, command) };
   }
+  const { listing } = bound;
   const base = {
     input: bound.input,
     artifacts: { ref: async (file: string) => refFile(file, host.cwd) },
+    ...(listing === undefined ? {} : { fields: listing.fields }),
   };
   const args = command.execution.idempotency === "keyed" ? { ...base, idempotencyKey } : base;
   let runArgs: Parameters<LoadedCommand["run"]>[0] = args;
@@ -325,6 +454,10 @@ async function execute(cli: Cli, host: Host, runId: string): Promise<Settled> {
     if (dryRun) return { ok: true, printed: false, result: { plan }, artifacts: [], budget: null };
     runArgs = { ...args, plan };
   }
+  const delivered: Delivered = { cli, host, runId, running, mode: bound.mode };
+  if (spec !== undefined && listing !== undefined) {
+    return list(delivered, { spec, listing, args: runArgs });
+  }
   let returned: unknown;
   try {
     returned = await host.runHandler(() => command.run(runArgs));
@@ -334,7 +467,7 @@ async function execute(cli: Cli, host: Host, runId: string): Promise<Settled> {
   if (isFailed(returned)) return declaredFailure(running, returned);
   const parsed = command.output.safeParse(returned);
   if (parsed.success) {
-    return deliver({ cli, host, runId, running, mode: bound.mode }, parsed.data);
+    return deliver(delivered, parsed.data);
   }
   return fault(running, succeededOutcome(command.execution), parsed.error);
 }
@@ -352,13 +485,14 @@ export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
   const runId = host.runId();
   const settled = await execute(cli, host, runId);
   const meta = { runId, durationMs: host.now() - startedAt, warnings: [] };
+  const listed = settled.ok && !settled.printed ? settled.meta : undefined;
   const artifacts = settled.artifacts ?? [];
   if (settled.ok && settled.printed) {
     host.setExitCode(SUCCESS_EXIT_CODE);
     return { envelope: null, artifacts };
   }
   if (settled.ok) {
-    const envelope: Envelope = { ok: true, ...settled.result, meta };
+    const envelope: Envelope = { ok: true, ...settled.result, meta: { ...meta, ...listed } };
     const line = `${JSON.stringify(envelope)}\n`;
     const { budget } = settled;
     if (budget === null || sizeOf(line) <= budget.limit) {

@@ -8,6 +8,7 @@ import {
   frameworkFlag,
   type FrameworkFlags,
   KEY_RULE,
+  type ListingFlags,
   type Offers,
   parseIdempotencyKey,
 } from "./framework.ts";
@@ -25,6 +26,7 @@ export type Tokens = {
   readonly reads: readonly Read[];
   readonly framework: FrameworkFlags;
   readonly delivery: DeliveryFlags;
+  readonly listing: ListingFlags;
 };
 
 const END_OF_FLAGS = "--";
@@ -37,6 +39,7 @@ type State = {
   readonly given: Set<string>;
   readonly framework: { -readonly [K in keyof FrameworkFlags]: FrameworkFlags[K] };
   readonly delivery: { -readonly [K in keyof DeliveryFlags]: DeliveryFlags[K] };
+  readonly listing: { -readonly [K in keyof ListingFlags]: ListingFlags[K] };
 };
 
 function put(state: State, field: Field, text: string): void {
@@ -103,8 +106,10 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
       debug: false,
       dryRun: false,
       idempotencyKey: undefined,
+      all: false,
     },
     delivery: { value: undefined, output: undefined },
+    listing: { fields: undefined, limit: undefined, cursor: undefined },
   };
   const positionals: string[] = [];
   let index = 0;
@@ -191,6 +196,11 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
       case "delivery": {
         const text = valueOf(inline, shown, []);
         if (text !== null && once()) state.delivery[spec.name] = text;
+        return;
+      }
+      case "listing": {
+        const text = valueOf(inline, shown, []);
+        if (text !== null && once()) state.listing[spec.name] = text;
         return;
       }
       case "input": {

@@ -25,6 +25,7 @@ export type {
 } from "./modules/envelope/catalog.ts";
 export type { CliContext } from "./modules/discovery/discovery.ts";
 export type {
+  CollectionMeta,
   DiscoveryEnvelope,
   DryRun,
   Envelope,
@@ -35,6 +36,8 @@ export type {
 export { fail } from "./modules/envelope/fail.ts";
 export type { Failed } from "./modules/envelope/fail.ts";
 export { run } from "./modules/pipeline/run.ts";
+export { collection, page } from "./modules/schema/collection.ts";
+export type { Collection, Page } from "./modules/schema/collection.ts";
 export { content } from "./modules/schema/content.ts";
 export { t } from "./modules/schema/resource.ts";
 export type { OutputFlags } from "./modules/schema/resource.ts";
