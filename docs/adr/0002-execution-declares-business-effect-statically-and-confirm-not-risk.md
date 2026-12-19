@@ -12,5 +12,6 @@ Every command declares `execution`, a union tagged by `effect`: `read`, or `writ
 ## Consequences
 
 - `sync` is declared `destructive` even when most calls only write; `confirm: (input) => input.delete` keeps those calls free of `--yes`, and `--schema` shows `confirm: "conditional"`.
+- A `write` or `destructive` command may add a `plan` for `--dry-run`, and declares it with `planOutput`, a Zod schema; each requires the other. Discovery can then say what a dry run returns before any input exists, as it does for `output`, and the framework parses every plan with the schema, so a plan that does not match fails as `INTERNAL` with nothing applied.
 - `--yes` records intent, not authorization: an agent can always pass it. Approval providers and `--confirm <target>` come after the MVP.
 - `risk` can be added later without breaking existing declarations.

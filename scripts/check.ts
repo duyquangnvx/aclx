@@ -131,6 +131,7 @@ const testReport = join(reports, "vitest.json");
 const CHECKS: readonly Check[] = [
   { name: "format:check", args: [] },
   { name: "typecheck", args: [] },
+  { name: "build", args: [] },
   { name: "lint", args: [], failures: lintFailures },
   { name: "canaries", args: [] },
   { name: "skills", args: [] },

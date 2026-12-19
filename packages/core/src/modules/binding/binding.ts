@@ -1,0 +1,279 @@
+import { z } from "zod";
+
+import type { InputIssue } from "../envelope/catalog.ts";
+import { collectionOf } from "../schema/collection.ts";
+import { chooseDelivery, type DeliveryMode } from "./lib/delivery.ts";
+import { chooseListing, type Listing } from "./lib/listing.ts";
+import {
+  type BindingOptions,
+  displayName,
+  type Field,
+  FILE_SUFFIX,
+  planBinding,
+  type Shape,
+} from "./lib/plan.ts";
+import { type Path, resolveInput, stdinClaimsIn, wireShapeOf } from "../schema/resolve.ts";
+import { type RenderedCall, renderCall } from "./lib/render.ts";
+export { bashLine } from "./lib/bash.ts";
+export { jsonProblem } from "./lib/render.ts";
+import type { FrameworkFlags, Offers } from "./lib/framework.ts";
+import { formOf, type InputIo, readSources } from "./lib/sources.ts";
+import { type Read, STDIN, tokenize } from "./lib/tokenize.ts";
+import type { Wire } from "./lib/wire.ts";
+
+export type { DeliveryMode } from "./lib/delivery.ts";
+export type { Listing } from "./lib/listing.ts";
+export type { BindingOptions, Shape } from "./lib/plan.ts";
+export type { InputIo } from "./lib/sources.ts";
+export type { RenderedCall } from "./lib/render.ts";
+export type { IdempotencyKey, Offers } from "./lib/framework.ts";
+
+export type Bound = { readonly framework: FrameworkFlags } & (
+  | {
+      readonly ok: true;
+      readonly input: Readonly<Record<string, unknown>>;
+      readonly mode: DeliveryMode;
+      readonly listing: Listing | undefined;
+    }
+  | { readonly ok: false; readonly issues: readonly InputIssue[] }
+);
+
+/** Throws when an input shape and its Binding options break a rule of ADR 0006. */
+export function checkBinding(input: Shape, options?: BindingOptions): void {
+  planBinding(input, options);
+}
+
+function valueAt(document: unknown, path: readonly PropertyKey[]): unknown {
+  let value = document;
+  for (const key of path) {
+    if (typeof value !== "object" || value === null) return undefined;
+    const next: unknown = Reflect.get(value, key);
+    value = next;
+  }
+  return value;
+}
+
+function parseIssues(error: z.ZodError, document: unknown, fields: readonly Field[]): InputIssue[] {
+  return error.issues.map((issue) => {
+    const path = issue.path.map((key) => (typeof key === "symbol" ? String(key) : key));
+    const [top] = path;
+    const field = fields.find((each) => each.key === top);
+    const name = field === undefined ? `'${String(top)}'` : displayName(field);
+    if (valueAt(document, issue.path) === undefined) {
+      return {
+        path,
+        kind: "missing",
+        message: `Missing ${path.length === 1 ? name : `${name} at ${path.join(".")}`}`,
+      };
+    }
+    return { path, kind: "invalid", message: `${name}: ${issue.message}` };
+  });
+}
+
+function spooling(mode: DeliveryMode, listing: Listing): readonly InputIssue[] {
+  if (mode.kind !== "stdout" || listing.paging === undefined || listing.paging.all) return [];
+  return [
+    {
+      path: [],
+      kind: "invalid",
+      message: "--output - on a paginated Collection needs --all, so that stdout holds every item",
+    },
+  ];
+}
+
+function once<T>(read: () => Promise<T>): () => Promise<T> {
+  let pending: Promise<T> | undefined;
+  return async () => {
+    pending ??= read();
+    return pending;
+  };
+}
+
+function nameAt(path: Path, fields: readonly Field[]): string {
+  const [top] = path;
+  const field = fields.find((each) => each.key === top);
+  const name = field === undefined ? `'${String(top)}'` : displayName(field);
+  return path.length === 1 ? name : `${name} at ${path.join(".")}`;
+}
+
+function stdinConflict(
+  reads: readonly Read[],
+  claims: readonly Path[],
+  fields: readonly Field[],
+): InputIssue | null {
+  const binding = reads.filter((read) => read.kind !== "resource" && read.from === STDIN);
+  if (binding.length + claims.length < 2) return null;
+  const forms = [...binding.map(formOf), ...claims.map((path) => nameAt(path, fields))];
+  return {
+    path: [],
+    kind: "source_conflict",
+    message: `Only one argument may read stdin ('-'), got ${forms.join(" and ")}`,
+  };
+}
+
+/** Parses an Input document with the input shape's wire schema, as Binding does before resolving Resource types: each Resource field holds its unresolved wire value. */
+export function parseWire(
+  input: Shape,
+  document: Readonly<Record<string, unknown>>,
+): z.ZodSafeParseResult<Readonly<Record<string, unknown>>> {
+  return z.object(wireShapeOf(input)).safeParse(document);
+}
+
+/** Whether an Input document passes the input shape's wire parse, as Binding's parse sees it before resolving Resource types. */
+export function parsesAsInput(input: Shape, document: Readonly<Record<string, unknown>>): boolean {
+  return parseWire(input, document).success;
+}
+
+export type Bindable = {
+  readonly input?: Shape;
+  readonly cli?: BindingOptions;
+  readonly output: z.core.$ZodType;
+};
+
+type Parsed = { readonly framework: FrameworkFlags } & (
+  | {
+      readonly ok: true;
+      readonly parsed: Readonly<Record<string, unknown>>;
+      readonly mode: DeliveryMode;
+      readonly listing: Listing | undefined;
+      readonly stdin: () => Promise<Uint8Array>;
+      readonly fields: readonly Field[];
+    }
+  | { readonly ok: false; readonly issues: readonly InputIssue[] }
+);
+
+async function parseArgv(
+  command: Bindable,
+  argv: readonly string[],
+  offers: Offers,
+  io: InputIo,
+): Promise<Parsed> {
+  const input = command.input ?? {};
+  const plan = planBinding(input, command.cli);
+  const tokens = tokenize(plan, argv, offers);
+  const { framework } = tokens;
+  const stdin = once(async () => io.stdin.bytes());
+  const sourced = await readSources(tokens, new Set(Object.keys(input)), {
+    cwd: io.cwd,
+    stdin: { bytes: stdin },
+  });
+  const chosen = await chooseDelivery(tokens.delivery, command.output, io.cwd);
+  const spec = collectionOf(command.output);
+  const listed =
+    spec === undefined ? undefined : chooseListing(tokens.listing, framework.all, spec);
+  const issues = [
+    ...tokens.issues,
+    ...sourced.issues,
+    ...(chosen.ok ? [] : [chosen.issue]),
+    ...(listed === undefined || listed.ok ? [] : listed.issues),
+    ...(chosen.ok && listed?.ok === true ? spooling(chosen.mode, listed.listing) : []),
+  ];
+  if (!sourced.complete) return { ok: false, issues, framework };
+  const { document } = sourced;
+  const parsed = parseWire(input, document);
+  const failedKeys = new Set(issues.map((issue) => issue.path[0]));
+  const all = [
+    ...issues,
+    ...(parsed.success ? [] : parseIssues(parsed.error, document, plan.fields)).filter(
+      (issue) => !failedKeys.has(issue.path[0]),
+    ),
+  ];
+  if (all.length > 0 || !parsed.success || !chosen.ok || listed?.ok === false) {
+    return { ok: false, issues: all, framework };
+  }
+  const conflict = stdinConflict(tokens.reads, stdinClaimsIn(parsed.data), plan.fields);
+  if (conflict !== null) return { ok: false, issues: [conflict], framework };
+  return {
+    ok: true,
+    parsed: parsed.data,
+    framework,
+    mode: chosen.mode,
+    listing: listed?.listing,
+    stdin,
+    fields: plan.fields,
+  };
+}
+
+/** Binds argv after the Command path, the files and stdin it names, to the command's input shape, parses the result and resolves its Resource types, collecting every problem; also checks the delivery flags against its output. */
+export async function bindInput(
+  command: Bindable,
+  argv: readonly string[],
+  offers: Offers,
+  io: InputIo,
+): Promise<Bound> {
+  const bound = await parseArgv(command, argv, offers, io);
+  if (!bound.ok) return bound;
+  const { framework, mode, listing, stdin, fields } = bound;
+  const resolved = await resolveInput(bound.parsed, { cwd: io.cwd, stdin });
+  if (!resolved.ok) {
+    const unresolvable = resolved.failures.map(({ path, message }): InputIssue => ({
+      path,
+      kind: "unresolvable",
+      message: `${nameAt(path, fields)}: ${message}`,
+    }));
+    return { ok: false, issues: unresolvable, framework };
+  }
+  return { ok: true, input: resolved.input, framework, mode, listing };
+}
+
+/** Binds argv like `bindInput` but stops after the wire parse and the stdin claim check, so each Resource field holds its unresolved wire value, equal to what the same parse gives for the Input document directly. */
+export async function bindUnresolved(
+  command: Bindable,
+  argv: readonly string[],
+  offers: Offers,
+  io: InputIo,
+): Promise<Bound> {
+  const bound = await parseArgv(command, argv, offers, io);
+  if (!bound.ok) return bound;
+  const { framework, mode, listing } = bound;
+  return { ok: true, input: bound.parsed, framework, mode, listing };
+}
+
+/** Renders an Input document after the given leading words (the binary or Command path) and the given Framework flags as the argv that binds back to it; a value with no argv form makes the whole call `--input -` with the document on stdin. Throws a TypeError on a value that is not JSON, and on a flag that is not one of `RenderedFlags` or has the wrong type. */
+export function renderInput(
+  input: Shape,
+  options: BindingOptions | undefined,
+  words: readonly string[],
+  document: Readonly<Record<string, unknown>>,
+  flags?: Readonly<Record<string, unknown>>,
+): RenderedCall {
+  return renderCall(planBinding(input, options), words, document, flags);
+}
+
+/** How one input field binds to argv: its flag (null for a positional), its place among the positionals, alias and file flag, all with their dashes. */
+export type FieldBinding = {
+  readonly key: string;
+  readonly flag: string | null;
+  readonly positional: number | null;
+  readonly alias: string | null;
+  readonly fileFlag: string | null;
+  readonly wire: Wire;
+  readonly required: boolean;
+};
+
+/** The argv form of every field of an input shape, in declaration order. */
+export function describeBinding(
+  input: Shape,
+  options: BindingOptions | undefined,
+): readonly FieldBinding[] {
+  const plan = planBinding(input, options);
+  const fileFields = new Set(
+    [...plan.flags.values()]
+      .filter((target) => target.kind === "file")
+      .map((target) => target.field),
+  );
+  const aliases = new Map([...plan.aliases].map(([letter, field]) => [field, letter]));
+  return plan.fields.map((field) => {
+    const index = plan.positionals.indexOf(field);
+    const alias = aliases.get(field);
+    return {
+      key: field.key,
+      flag: field.positional ? null : `--${field.flag}`,
+      positional: index === -1 ? null : index,
+      alias: alias === undefined ? null : `-${alias}`,
+      fileFlag: fileFields.has(field) ? `--${field.flag}${FILE_SUFFIX}` : null,
+      wire: field.wire,
+      required: field.required,
+    };
+  });
+}

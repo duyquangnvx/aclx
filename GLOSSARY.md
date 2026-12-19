@@ -82,7 +82,7 @@ _Avoid_: hint, action, fix
 
 **Run**:
 One invocation of a command, identified by a time-sortable id that names its Artifact directory and appears in every Envelope it produces.
-_Avoid_: execution, request, operation (reserved for a Run the framework can later look up and recover)
+_Avoid_: request, operation (reserved for a Run the framework can later look up and recover)
 
 **Host**:
 Everything a Run reads from or writes to outside the CLI's own code: its arguments, standard streams, environment, working directory, clock and exit code. A real process is one Host; a test supplies another.
@@ -133,6 +133,10 @@ _Avoid_: sample, usage (the synopsis generated from the schema), demo
 **Command path**:
 The words a caller types after the binary to reach a command, such as `issue close`; it names the command within its CLI.
 _Avoid_: command name (only the last word), route
+
+**Group**:
+A named set of commands under one word of the Command path, declared with `defineGroup` and its own description, so `--help` can list it without loading its commands.
+_Avoid_: namespace, subcommand set
 
 **Framework flag**:
 A flag the framework provides on a CLI rather than one bound to a command's input field, such as `--output`, `--yes` or a Discovery flag.

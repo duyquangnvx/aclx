@@ -1,0 +1,5 @@
+---
+"@aclx/core": minor
+---
+
+Add delivery flags and the Output budget. `--value <path>` prints one scalar of `data` bare with a newline (strings unquoted, keys joined by `.`, a File reference's fields included); the path is checked against the output schema before the handler, and a null or absent value prints nothing and exits 0. `--output <path>` applies only when the whole output is one Resource type (`OutputFlags<O>` types it): the Content is written atomically to the caller's path, overwriting it, a returned `FileRef` is copied, and `data` is a `FileRef` to that path; a missing parent directory is `INVALID_INPUT`. `--output -` writes the Content to stdout with no Envelope. `--value` and `--output` exclude each other. A Run's success Envelope larger than the Output budget (16 KiB, or `outputBudget` in bytes on `defineCli`) is saved as the Artifact `envelope.json` and the Run fails `OUTPUT_LIMIT_EXCEEDED` (exit 2) with `details: { size, limit, envelope }`, recovery `correct_input` on `read` and `none` on `write`/`destructive`. `--value`, `--output` and Discovery flags are outside the budget.

@@ -1,0 +1,225 @@
+import { END_OF_FLAGS } from "../binding/reserved.ts";
+import { locateCommand } from "../command-tree/resolve.ts";
+import { selfCommands } from "../command-tree/self.ts";
+import type { Commands } from "../command-tree/tree.ts";
+import { type Cli, loadedCommand } from "../definition/define.ts";
+import { type CatalogError, deriveStrategy, type Json } from "../envelope/catalog.ts";
+import {
+  catalogError,
+  type DiscoveryEnvelope,
+  type Warning,
+  writeEnvelope,
+} from "../envelope/envelope.ts";
+import type { Host } from "../host/host.ts";
+import { readPackageDescription, readPackageVersion } from "../resources/package-version.ts";
+import { resolveShippedResources } from "../resources/shipped-resources.ts";
+import { entriesOf } from "./lib/described.ts";
+import { groupContract, leafContract, rootContract } from "./lib/contract.ts";
+import { groupHelp, leafHelp, rootHelp } from "./lib/help.ts";
+
+const DISCOVERY_FLAGS = ["--help", "-h", "--schema", "--context", "--version"] as const;
+const SUCCESS_EXIT_CODE = 0;
+
+type DiscoveryFlag = (typeof DISCOVERY_FLAGS)[number];
+
+export type DiscoveryReport = {
+  readonly envelope: DiscoveryEnvelope | null;
+  readonly thrown?: unknown;
+};
+
+function isDiscoveryFlag(token: string): token is DiscoveryFlag {
+  return (DISCOVERY_FLAGS as readonly string[]).includes(token);
+}
+
+/** The first Discovery flag before `--`, wherever it stands among the other arguments. */
+export function findDiscoveryFlag(argv: readonly string[]): DiscoveryFlag | undefined {
+  const end = argv.indexOf(END_OF_FLAGS);
+  return (end === -1 ? argv : argv.slice(0, end)).find(isDiscoveryFlag);
+}
+
+function failed(
+  host: Host,
+  startedAt: number,
+  error: CatalogError,
+  thrown?: unknown,
+): DiscoveryReport {
+  const envelope: DiscoveryEnvelope = {
+    ok: false,
+    error,
+    meta: { durationMs: host.now() - startedAt, warnings: [] },
+  };
+  writeEnvelope(envelope, host);
+  return thrown === undefined ? { envelope } : { envelope, thrown };
+}
+
+function internal(host: Host, startedAt: number, where: string, thrown: unknown): DiscoveryReport {
+  const error = catalogError({
+    code: "INTERNAL",
+    message: `Unexpected error in ${where}`,
+    outcome: "not_applied",
+    strategy: deriveStrategy("INTERNAL", "not_applied", undefined),
+    details: null,
+  });
+  return failed(host, startedAt, error, thrown);
+}
+
+function printVersion(host: Host, startedAt: number): DiscoveryReport {
+  const version = readPackageVersion(host.packageRoot());
+  if (version.ok) {
+    host.stdout.write(`${version.version}\n`);
+    host.setExitCode(SUCCESS_EXIT_CODE);
+    return { envelope: null };
+  }
+  return internal(host, startedAt, "--version", new Error(version.problem));
+}
+
+function treeOf(cli: Cli, host: Host): Commands {
+  return { ...cli.commands, ...selfCommands(cli, host) };
+}
+
+type Answer =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "data"; readonly data: unknown }
+  | { readonly kind: "error"; readonly error: CatalogError };
+
+async function answerFor(flag: "--help" | "--schema", cli: Cli, host: Host): Promise<Answer> {
+  const located = locateCommand(treeOf(cli, host), host.argv);
+  switch (located.kind) {
+    case "unknown": {
+      const error = catalogError({
+        code: "UNKNOWN_COMMAND",
+        message: located.message,
+        outcome: "not_started",
+        strategy: deriveStrategy("UNKNOWN_COMMAND", "not_started", undefined),
+        details: { candidates: located.candidates },
+      });
+      return { kind: "error", error };
+    }
+    case "leaf": {
+      const command = loadedCommand(located.path, (await located.load()).default);
+      return flag === "--help"
+        ? { kind: "text", text: leafHelp(cli.name, located.path, command) }
+        : { kind: "data", data: leafContract(cli, located.path, command) };
+    }
+    case "group": {
+      const entries = await entriesOf(located);
+      if (located.description !== null) {
+        return flag === "--help"
+          ? { kind: "text", text: groupHelp(cli.name, located.path, located.description, entries) }
+          : { kind: "data", data: groupContract(located.path, located.description, entries) };
+      }
+      const description = readPackageDescription(host.packageRoot());
+      if (flag === "--help")
+        return { kind: "text", text: rootHelp(cli.name, description, entries) };
+      const version = readPackageVersion(host.packageRoot());
+      return {
+        kind: "data",
+        data: rootContract({
+          name: cli.name,
+          version: version.ok ? version.version : null,
+          description,
+          entries,
+        }),
+      };
+    }
+  }
+}
+
+async function describe(
+  flag: "--help" | "--schema",
+  cli: Cli,
+  host: Host,
+  startedAt: number,
+): Promise<DiscoveryReport> {
+  let answer: Answer;
+  try {
+    answer = await answerFor(flag, cli, host);
+  } catch (thrown) {
+    const path = locateCommand(treeOf(cli, host), host.argv);
+    const where = [cli.name, path.kind === "unknown" ? "" : path.path, flag]
+      .filter((word) => word !== "")
+      .join(" ");
+    return internal(host, startedAt, where, thrown);
+  }
+  if (answer.kind === "error") return failed(host, startedAt, answer.error);
+  if (answer.kind === "text") {
+    host.stdout.write(answer.text);
+    host.setExitCode(SUCCESS_EXIT_CODE);
+    return { envelope: null };
+  }
+  const envelope: DiscoveryEnvelope = {
+    ok: true,
+    data: answer.data,
+    meta: { durationMs: host.now() - startedAt, warnings: [] },
+  };
+  writeEnvelope(envelope, host);
+  return { envelope };
+}
+
+export type CliContext = {
+  readonly name: string;
+  readonly version: string | null;
+  readonly docs: string | null;
+  readonly changelog: string | null;
+  readonly app: Json;
+};
+
+type AppContext = { readonly app: Json; readonly warning?: Warning };
+
+function appContext(extension: Cli["context"]): AppContext {
+  if (extension === undefined) return { app: null };
+  try {
+    return { app: extension() };
+  } catch {
+    return {
+      app: null,
+      warning: { code: "CONTEXT_FAILED", message: "The context extension threw" },
+    };
+  }
+}
+
+function reportContext(cli: Cli, host: Host, startedAt: number): DiscoveryReport {
+  const packageRoot = host.packageRoot();
+  const version = readPackageVersion(packageRoot);
+  const resources = resolveShippedResources(cli, packageRoot);
+  const app = appContext(cli.context);
+  const warnings = [
+    ...(version.ok ? [] : [{ code: "MISSING_VERSION", message: version.problem }]),
+    ...resources.warnings,
+    ...(app.warning === undefined ? [] : [app.warning]),
+  ];
+  const data: CliContext = {
+    name: cli.name,
+    version: version.ok ? version.version : null,
+    docs: resources.docs,
+    changelog: resources.changelog,
+    app: app.app,
+  };
+  const envelope: DiscoveryEnvelope = {
+    ok: true,
+    data,
+    meta: { durationMs: host.now() - startedAt, warnings },
+  };
+  writeEnvelope(envelope, host);
+  return { envelope };
+}
+
+/** Answers a Discovery flag on the fast path: no command loads and no other argument is validated. */
+export async function discover(
+  flag: DiscoveryFlag,
+  cli: Cli,
+  host: Host,
+): Promise<DiscoveryReport> {
+  const startedAt = host.now();
+  switch (flag) {
+    case "--help":
+    case "-h":
+      return describe("--help", cli, host, startedAt);
+    case "--schema":
+      return describe("--schema", cli, host, startedAt);
+    case "--context":
+      return reportContext(cli, host, startedAt);
+    case "--version":
+      return printVersion(host, startedAt);
+  }
+}

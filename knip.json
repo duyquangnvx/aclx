@@ -6,7 +6,7 @@
       "project": ["scripts/**/*.ts", "lint/**/*.js"]
     },
     "packages/core": {
-      "entry": ["src/index.ts"],
+      "entry": ["src/index.ts", "src/testing.ts", "src/modules/*/tests/fixture/bin.ts"],
       "project": ["src/**/*.ts"]
     },
     "packages/type-tests": {
