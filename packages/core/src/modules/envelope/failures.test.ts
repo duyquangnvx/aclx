@@ -57,10 +57,8 @@ describe("the catalog", () => {
     ["NOT_FOUND", 1, "none"],
     ["CONFLICT", 1, "reconcile"],
     ["USER_ACTION_REQUIRED", 1, "manual"],
-    ["CONFIRMATION_REQUIRED", 2, "correct_input"],
     ["AUTH_REQUIRED", 3, "manual"],
     ["PERMISSION_DENIED", 3, "manual"],
-    ["ARTIFACT_WRITE_FAILED", 5, "none"],
   ] as const)(
     "gives %s exit %i and strategy %s when nothing was applied",
     async (code, exitCode, strategy) => {
@@ -76,7 +74,6 @@ describe("the catalog", () => {
 
   test.each([
     ["AMBIGUOUS", { candidates: ["a", "b"] }, 1, "correct_input"],
-    ["UNKNOWN_COMMAND", { candidates: ["greet"] }, 2, "correct_input"],
     ["RATE_LIMITED", { retryAfterMs: 1000 }, 4, "retry"],
     ["UNAVAILABLE", { cause: "timeout" }, 4, "retry"],
   ] as const)(
@@ -243,29 +240,39 @@ describe("a failure the handler may not return", () => {
     expect(result.thrown).toBeInstanceOf(TypeError);
   });
 
-  test.each(["INVALID_INPUT", "INTERNAL", "OUTPUT_LIMIT_EXCEEDED", "NOPE"])(
-    "is a throw from fail() for %s",
-    (code) => {
-      // @ts-expect-error -- a framework-only or unknown code is what this test passes at runtime.
-      expect(() => fail(code)).toThrow(TypeError);
-    },
-  );
+  test.each([
+    "UNKNOWN_COMMAND",
+    "INVALID_INPUT",
+    "CONFIRMATION_REQUIRED",
+    "OUTPUT_LIMIT_EXCEEDED",
+    "INTERNAL",
+    "ARTIFACT_WRITE_FAILED",
+    "NOPE",
+  ])("is a throw from fail() for %s", (code) => {
+    // @ts-expect-error -- a framework-only or unknown code is what this test passes at runtime.
+    expect(() => fail(code)).toThrow(TypeError);
+  });
 
-  test.each(["INTERNAL", "NOPE"])(
-    "is a throw from defineCommand() when errors lists %s",
-    (code) => {
-      expect(() =>
-        defineCommand({
-          description: "Bad",
-          output: z.object({}),
-          execution: READ,
-          // @ts-expect-error -- a framework-only or unknown code is what this test declares at runtime.
-          errors: [code],
-          run: () => ({}),
-        }),
-      ).toThrow(TypeError);
-    },
-  );
+  test.each([
+    "UNKNOWN_COMMAND",
+    "INVALID_INPUT",
+    "CONFIRMATION_REQUIRED",
+    "OUTPUT_LIMIT_EXCEEDED",
+    "INTERNAL",
+    "ARTIFACT_WRITE_FAILED",
+    "NOPE",
+  ])("is a throw from defineCommand() when errors lists %s", (code) => {
+    expect(() =>
+      defineCommand({
+        description: "Bad",
+        output: z.object({}),
+        execution: READ,
+        // @ts-expect-error -- a framework-only or unknown code is what this test declares at runtime.
+        errors: [code],
+        run: () => ({}),
+      }),
+    ).toThrow(TypeError);
+  });
 });
 
 describe("--debug", () => {
