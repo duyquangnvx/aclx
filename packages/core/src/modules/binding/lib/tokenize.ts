@@ -262,5 +262,14 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
     }
   }
   bindPositionals(state, plan, positionals);
-  return state;
+  const { document, issues, named, reads, framework: flags, delivery, listing } = state;
+  return {
+    document: { ...document },
+    issues: [...issues],
+    named: new Map(named),
+    reads: [...reads],
+    framework: { ...flags },
+    delivery: { ...delivery },
+    listing: { ...listing },
+  };
 }
