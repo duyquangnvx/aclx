@@ -12,7 +12,7 @@ Every dependency of `@aclx/core` is installed into every CLI built on aclx, and 
 
 ## Consequences
 
-- `yaml` is a regular dependency pinned to an exact version, so the release-age delay aclx's own installs apply also covers the CLIs that install core; a fix in `yaml` reaches them through an aclx release. Only the skill module imports it, dynamically, and a lint rule reports any other import.
+- `yaml` is a regular dependency pinned to an exact version, so the release-age delay aclx's own installs apply also covers the CLIs that install core; a fix in `yaml` reaches them through an aclx release. Only the skill module imports it, dynamically; [ADR 0016](0016-the-toolchain-follows-the-standard-except-where-a-published-library-needs-more.md) says what checks that.
 - `runId` is `crypto.randomUUIDv7()`, drawn through the Host ([ADR 0014](0014-tests-run-a-command-through-the-whole-pipeline-on-a-fake-host.md)).
 - One upward walk finds both the nearest `package.json` ([ADR 0010](0010-shipped-resources-are-declared-on-the-cli-and-read-at-runtime.md)) and the git root ([ADR 0003](0003-one-project-workspace-owned-by-core.md)), accepting a `.git` file as well as a directory; git is never spawned and `GIT_DIR` is ignored, `<BIN>_WORKSPACE` being the override. `module.findPackageJSON` is not used while it is Stability 1.1.
 - `t.image` reads the leading bytes and accepts PNG, JPEG, GIF and WebP, failing with an input error otherwise; `t.file` takes its media type from a short extension table, else `application/octet-stream`. More formats can be added without breaking the contract.
