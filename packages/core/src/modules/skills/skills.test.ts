@@ -266,6 +266,56 @@ describe("--dry-run", () => {
     });
     expect(await readdir(home)).toEqual([]);
   });
+
+  test("plans an install with the conflicts it would refuse, matching the plan schema", async () => {
+    const { client, agents } = await edited();
+
+    const result = await client.run(["self", "skills", "install", "--dry-run"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      plan: {
+        changes: [{ state: "outdated", change: "update" }],
+        conflicts: [{ skill: "fixture-use", dir: agents, state: "modified" }],
+      },
+    });
+    expect(await readFile(join(agents, "SKILL.md"), "utf8")).toBe("mine\n");
+  });
+
+  test("plans an uninstall without removing anything, matching the plan schema", async () => {
+    const { home, client } = await setup();
+    await client.run(["self", "skills", "install"]);
+
+    const result = await client.run(["self", "skills", "uninstall", "--dry-run"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      plan: {
+        changes: [
+          { skill: "fixture-use", dir: dirsOf(home)[0], state: "current", change: "remove" },
+          { skill: "fixture-use", dir: dirsOf(home)[1], state: "current", change: "remove" },
+        ],
+        conflicts: [],
+      },
+    });
+    expect(await statesOf(client)).toEqual(["current", "current"]);
+  });
+
+  test("plans an uninstall with a modified skill as a conflict", async () => {
+    const { client, agents } = await edited();
+
+    const result = await client.run(["self", "skills", "uninstall", "--dry-run"]);
+
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      plan: {
+        changes: [{ state: "outdated", change: "remove" }],
+        conflicts: [{ dir: agents, state: "modified" }],
+      },
+    });
+  });
 });
 
 describe("--project", () => {

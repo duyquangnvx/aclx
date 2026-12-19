@@ -49,10 +49,14 @@ const Row = z.object({ skill: z.string(), dir: z.string(), state: z.enum(STATES)
 const INSTALL_CHANGES = ["create", "update", "replace", "keep"] as const;
 const UNINSTALL_CHANGES = ["remove", "keep"] as const;
 
-const installed = z.object({ changes: z.array(Row.extend({ change: z.enum(INSTALL_CHANGES) })) });
-const uninstalled = z.object({
-  changes: z.array(Row.extend({ change: z.enum(UNINSTALL_CHANGES) })),
-});
+const installChanges = z.array(Row.extend({ change: z.enum(INSTALL_CHANGES) }));
+const uninstallChanges = z.array(Row.extend({ change: z.enum(UNINSTALL_CHANGES) }));
+const conflictRows = z.array(Row);
+
+const installed = z.object({ changes: installChanges });
+const uninstalled = z.object({ changes: uninstallChanges });
+const installPlan = z.object({ changes: installChanges, conflicts: conflictRows });
+const uninstallPlan = z.object({ changes: uninstallChanges, conflicts: conflictRows });
 
 type InstallChange = (typeof INSTALL_CHANGES)[number];
 type UninstallChange = (typeof UNINSTALL_CHANGES)[number];
@@ -145,6 +149,7 @@ function installCommand(scope: SkillScope) {
     description: "Install the CLI's skills into every harness directory",
     input: changingInput,
     output: installed,
+    planOutput: installPlan,
     execution: { effect: "destructive", idempotency: "natural", confirm: (input) => input.force },
     errors: ["CONFLICT"],
     plan: async ({ input }) =>
@@ -173,6 +178,7 @@ function uninstallCommand(scope: SkillScope) {
     description: "Remove the skills this CLI installed from every harness directory",
     input: changingInput,
     output: uninstalled,
+    planOutput: uninstallPlan,
     execution: { effect: "destructive", idempotency: "natural", confirm: (input) => input.force },
     errors: ["CONFLICT"],
     plan: async ({ input }) =>
