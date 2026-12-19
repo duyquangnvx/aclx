@@ -68,7 +68,25 @@ export type FrameworkOnlyCode =
 
 export type DeclarableCode = Exclude<ErrorCode, FrameworkOnlyCode>;
 
-type Recovery = { readonly strategy: RecoveryStrategy };
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly Json[]
+  | { readonly [key: string]: Json };
+
+/** A command a failure suggests: a Bash line, the argv starting with the binary's name, and the Input document when it is read through `--input -`. */
+export type SuggestedCommand = {
+  readonly command: string;
+  readonly argv: readonly string[];
+  readonly stdin?: { readonly [key: string]: Json };
+};
+
+type Recovery = { readonly strategy: RecoveryStrategy } & (
+  | { readonly command?: never }
+  | SuggestedCommand
+);
 
 export type CatalogError = {
   readonly [C in ErrorCode]: {
@@ -200,10 +218,8 @@ export function mayHaveApplied(outcome: Outcome): boolean {
 
 export type DeclaredEffect = { readonly effect: Effect; readonly idempotency?: Idempotency };
 
-function codeRule(code: ErrorCode, declared: DeclaredEffect | undefined): RecoveryStrategy | null {
-  if (code === "OUTPUT_LIMIT_EXCEEDED") {
-    return declared === undefined || declared.effect === "read" ? "correct_input" : "none";
-  }
+function codeRule(code: ErrorCode, outcome: Outcome): RecoveryStrategy | null {
+  if (code === "OUTPUT_LIMIT_EXCEEDED") return mayHaveApplied(outcome) ? "none" : "correct_input";
   return null;
 }
 
@@ -243,7 +259,7 @@ export function deriveStrategy(
   keyGiven = false,
 ): RecoveryStrategy {
   return (
-    codeRule(code, declared) ??
+    codeRule(code, outcome) ??
     (mayHaveApplied(outcome)
       ? afterPossibleChange(declared?.idempotency, keyGiven)
       : beforeAnyChange(code))

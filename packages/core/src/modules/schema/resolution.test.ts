@@ -28,7 +28,10 @@ async function runCommand(
   argv: readonly string[],
   options: TestOptions = {},
 ) {
-  const cli = defineCli({ name: "fixture", commands: { cmd: async () => ({ default: command }) } });
+  const cli = defineCli({
+    name: "fixture",
+    commands: { cmd: async () => ({ input: command.input, default: command }) },
+  });
   return testCli(cli, options).run(["cmd", ...argv]);
 }
 

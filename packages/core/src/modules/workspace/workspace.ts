@@ -6,6 +6,7 @@ import {
   ContentStreamError,
   errorCode,
   FILE_MODE,
+  renameWithRetry,
   type WritableContent,
   writeAtomically,
 } from "./lib/atomic-write.ts";
@@ -23,7 +24,7 @@ export type FileRef = {
   readonly size: number;
 };
 
-export { errorCode };
+export { errorCode, renameWithRetry };
 export type { WritableContent };
 
 type WriteResult =
@@ -63,7 +64,8 @@ function absolute(path: string): AbsolutePath {
   return resolved;
 }
 
-function workspaceRoot({ cliName, env, cwd }: WorkspaceOptions): string {
+/** The directory that holds `.<bin>/`: `<BIN>_WORKSPACE` against `cwd`, else the git root, else `cwd`. */
+export function workspaceRoot({ cliName, env, cwd }: Omit<WorkspaceOptions, "runId">): string {
   const override = env[cliVariable(cliName, "WORKSPACE")];
   if (override !== undefined && override !== "") return resolve(cwd, override);
   return findGitRoot(cwd) ?? cwd;

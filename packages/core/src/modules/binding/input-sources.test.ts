@@ -38,7 +38,10 @@ const note = defineCommand({
   run: ({ input }) => ({ input }),
 });
 
-const app = defineCli({ name: "fixture", commands: { note: async () => ({ default: note }) } });
+const app = defineCli({
+  name: "fixture",
+  commands: { note: async () => ({ input: note.input, default: note }) },
+});
 
 async function envelopeOf(argv: readonly string[], options?: TestOptions) {
   const { envelope } = await testCli(app, options).run(["note", ...argv]);

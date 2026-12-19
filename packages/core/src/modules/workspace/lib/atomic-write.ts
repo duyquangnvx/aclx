@@ -32,7 +32,8 @@ async function* guarded(source: Readable): AsyncGenerator {
   }
 }
 
-async function renameWithRetry(from: string, to: string, attempt = 1): Promise<void> {
+/** Renames `from` to `to`, retrying a bounded number of times while Windows reports the path as busy. */
+export async function renameWithRetry(from: string, to: string, attempt = 1): Promise<void> {
   try {
     await rename(from, to);
   } catch (error) {

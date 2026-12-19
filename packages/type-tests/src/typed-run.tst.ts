@@ -14,6 +14,7 @@ import {
   assertFail,
   assertOk,
   type CommandResult,
+  type RunFlags,
   type RunResult,
   testCli,
 } from "@aclx/core/testing";
@@ -52,6 +53,30 @@ const report = defineCommand({
   run: () => ({ title: "r", file: content.bytes(new Uint8Array()) }),
 });
 
+const clean = defineCommand({
+  description: "Remove old files",
+  input: { older: z.number() },
+  output: z.object({ removed: z.number() }),
+  execution: { effect: "destructive", idempotency: "natural" },
+  planOutput: z.object({ remove: z.array(z.string()) }),
+  plan: () => ({ remove: ["a"] }),
+  run: ({ plan }) => ({ removed: plan.remove.length }),
+});
+
+const pay = defineCommand({
+  description: "Pay",
+  output: z.object({ paid: z.boolean() }),
+  execution: { effect: "write", idempotency: "keyed" },
+  run: () => ({ paid: true }),
+});
+
+const exported = defineCommand({
+  description: "Export",
+  output: t.file(),
+  execution: { effect: "read" },
+  run: () => content.bytes(new Uint8Array()),
+});
+
 const issues = defineCommand({
   description: "List issues",
   output: collection(z.object({ id: z.number(), title: z.string() })),
@@ -59,24 +84,37 @@ const issues = defineCommand({
   run: () => page([{ id: 1, title: "First" }]),
 });
 
+const events = defineCommand({
+  description: "List events",
+  output: collection(z.object({ id: z.number() }), {
+    pagination: { defaultLimit: 10, maxLimit: 100 },
+  }),
+  execution: { effect: "read" },
+  run: () => page([{ id: 1 }]),
+});
+
 const cli = defineCli({
   name: "demo",
   commands: {
-    close: async () => ({ default: close }),
-    summary: async () => ({ default: summary }),
-    version: async () => ({ default: version }),
-    report: async () => ({ default: report }),
+    clean: async () => ({ input: clean.input, default: clean }),
+    pay: async () => ({ input: pay.input, default: pay }),
+    export: async () => ({ input: exported.input, default: exported }),
+    close: async () => ({ input: close.input, default: close }),
+    summary: async () => ({ input: summary.input, default: summary }),
+    version: async () => ({ input: version.input, default: version }),
+    report: async () => ({ input: report.input, default: report }),
+    issues: async () => ({ input: issues.input, default: issues }),
+    events: async () => ({ input: events.input, default: events }),
     issue: defineGroup({
       description: "Work with issues",
       commands: {
-        reopen: async () => ({ default: close }),
+        reopen: async () => ({ input: close.input, default: close }),
         label: defineGroup({
           description: "Labels",
-          commands: { add: async () => ({ default: version }) },
+          commands: { add: async () => ({ input: version.input, default: version }) },
         }),
       },
     }),
-    issues: async () => ({ default: issues }),
   },
 });
 
@@ -155,6 +193,108 @@ describe("a typed run", () => {
       file: FileRef;
       extra?: FileRef | undefined;
     }>();
+  });
+});
+
+describe("a typed run's flags", () => {
+  test("take yes on every command", () => {
+    expect(client.run).type.toBeCallableWith("summary", {}, { flags: { yes: true } });
+    expect(client.run).type.toBeCallableWith(
+      "close",
+      { id: "1", count: 1 },
+      { flags: { yes: false } },
+    );
+  });
+
+  test("take dryRun only on a command with a plan", () => {
+    expect(client.run).type.toBeCallableWith("clean", { older: 1 }, { flags: { dryRun: true } });
+    expect(client.run).type.not.toBeCallableWith(
+      "close",
+      { id: "1", count: 1 },
+      { flags: { dryRun: true } },
+    );
+  });
+
+  test("take idempotencyKey only on a keyed command", () => {
+    expect(client.run).type.toBeCallableWith("pay", {}, { flags: { idempotencyKey: "k-1" } });
+    expect(client.run).type.not.toBeCallableWith(
+      "clean",
+      { older: 1 },
+      { flags: { idempotencyKey: "k-1" } },
+    );
+  });
+
+  test("take output only when the output is one Resource type", () => {
+    expect(client.run).type.toBeCallableWith("export", {}, { flags: { output: "out.bin" } });
+    expect(client.run).type.not.toBeCallableWith("summary", {}, { flags: { output: "out.bin" } });
+  });
+
+  test("reject a flag the command does not offer, beside one it does", () => {
+    expect(client.run).type.not.toBeCallableWith("summary", {}, { flags: { bogus: true } });
+    expect(client.run).type.not.toBeCallableWith(
+      "summary",
+      {},
+      { flags: { yes: true, debug: true } },
+    );
+    expect(client.run).type.not.toBeCallableWith("summary", {}, { flags: { yes: "y" } });
+  });
+
+  test("are typed per command", () => {
+    expect<RunFlags<"clean">>().type.toBe<{
+      readonly yes?: boolean;
+      readonly dryRun?: boolean;
+      readonly idempotencyKey?: never;
+      readonly output?: never;
+      readonly fields?: never;
+      readonly limit?: never;
+      readonly cursor?: never;
+      readonly all?: never;
+    }>();
+  });
+
+  test("take fields of the item only on a Collection", () => {
+    expect(client.run).type.toBeCallableWith("issues", {}, { flags: { fields: ["id", "title"] } });
+    expect(client.run).type.not.toBeCallableWith("issues", {}, { flags: { fields: ["titel"] } });
+    expect(client.run).type.not.toBeCallableWith("summary", {}, { flags: { fields: ["text"] } });
+  });
+
+  test("take limit, cursor and all only on a paginated Collection", () => {
+    expect(client.run).type.toBeCallableWith(
+      "events",
+      {},
+      { flags: { limit: 5, cursor: "c", all: true } },
+    );
+    expect(client.run).type.not.toBeCallableWith("issues", {}, { flags: { limit: 5 } });
+    expect(client.run).type.not.toBeCallableWith("issues", {}, { flags: { cursor: "c" } });
+    expect(client.run).type.not.toBeCallableWith("issues", {}, { flags: { all: true } });
+  });
+
+  test("take output on a Collection", () => {
+    expect(client.run).type.toBeCallableWith("issues", {}, { flags: { output: "issues.jsonl" } });
+  });
+
+  test("with dryRun: true type the Envelope as the plan", async () => {
+    const result = await client.run("clean", { older: 1 }, { flags: { dryRun: true } });
+
+    expect(result).type.toBe<CommandResult<"clean", true>>();
+    assertOk(result);
+    expect(result.envelope.plan).type.toBe<{ remove: string[] }>();
+  });
+
+  test("without dryRun type the Envelope as data", async () => {
+    const result = await client.run("clean", { older: 1 }, { flags: { yes: true } });
+
+    expect(result).type.toBe<CommandResult<"clean">>();
+    assertOk(result);
+    expect(result.envelope.data).type.toBe<{ removed: number }>();
+  });
+
+  test("with a dryRun only known as boolean type the Envelope as either", async () => {
+    const dryRun: boolean = Math.random() > 0.5;
+    const result = await client.run("clean", { older: 1 }, { flags: { dryRun } });
+    assertOk(result);
+
+    expect(result.envelope.plan).type.toBe<{ remove: string[] } | undefined>();
   });
 });
 

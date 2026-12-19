@@ -8,7 +8,10 @@ const RUN_ID = "019b76da-a800-7000-8000-000000000000";
 const META = { runId: RUN_ID, durationMs: 0, warnings: [] };
 
 async function runCommand(command: LoadedCommand, argv: readonly string[] = []) {
-  const cli = defineCli({ name: "fixture", commands: { cmd: async () => ({ default: command }) } });
+  const cli = defineCli({
+    name: "fixture",
+    commands: { cmd: async () => ({ input: command.input, default: command }) },
+  });
   return testCli(cli).run(["cmd", ...argv]);
 }
 
@@ -149,6 +152,7 @@ describe("--dry-run", () => {
     input: { older: z.number() },
     output: z.object({ removed: z.array(z.string()) }),
     execution: { effect: "destructive", idempotency: "natural" },
+    planOutput: z.object({ remove: z.array(z.string()) }),
     plan: ({ input }) => {
       calls.push("plan");
       return { remove: [`older-than-${input.older}`] };
@@ -203,6 +207,7 @@ describe("--dry-run", () => {
         description: "Clean",
         output: done,
         execution: { effect: "write", idempotency: "none" },
+        planOutput: z.null(),
         plan: () => {
           throw boom;
         },
@@ -218,6 +223,56 @@ describe("--dry-run", () => {
       },
       thrown: boom,
     });
+  });
+
+  test("hands run the plan as planOutput parses it", async () => {
+    const result = await runCommand(
+      defineCommand({
+        description: "Tag",
+        output: z.object({ tag: z.string() }),
+        execution: { effect: "write", idempotency: "none" },
+        planOutput: z.object({ tag: z.string().default("latest") }),
+        plan: () => ({}),
+        run: ({ plan }) => ({ tag: plan.tag }),
+      }),
+    );
+
+    expect(result.envelope).toEqual({ ok: true, data: { tag: "latest" }, meta: META });
+  });
+
+  describe("a plan planOutput rejects", () => {
+    const ran: string[] = [];
+    const wrong: LoadedCommand = {
+      description: "Clean",
+      output: done,
+      execution: { effect: "write", idempotency: "none" },
+      errors: [],
+      planOutput: z.object({ remove: z.array(z.string()) }),
+      plan: () => ({ remove: "all" }),
+      run: () => {
+        ran.push("run");
+        return { done: true };
+      },
+    };
+
+    test.each([[["--dry-run"]], [[]]])(
+      "fails as INTERNAL with nothing applied and never runs, on %j",
+      async (argv) => {
+        ran.length = 0;
+        const result = await runCommand(wrong, argv);
+
+        expect(result).toMatchObject({
+          exitCode: 5,
+          stdout: "",
+          envelope: {
+            ok: false,
+            error: { code: "INTERNAL", outcome: "not_applied", recovery: { strategy: "none" } },
+          },
+        });
+        expect(result.thrown).toBeInstanceOf(z.ZodError);
+        expect(ran).toEqual([]);
+      },
+    );
   });
 
   test("on a command without a plan is not_applicable", async () => {
@@ -249,11 +304,32 @@ describe("--dry-run", () => {
   });
 });
 
+describe("defineCommand", () => {
+  test.each([
+    ["plan without planOutput", { plan: () => null }],
+    ["planOutput without plan", { planOutput: z.null() }],
+  ])("throws on %s", (_, pairing) => {
+    expect(() =>
+      // @ts-expect-error -- The type rejects either half alone; an untyped definition gets the same answer at runtime.
+      defineCommand({
+        description: "Clean",
+        output: done,
+        execution: { effect: "write", idempotency: "none" },
+        run: () => ({ done: true }),
+        ...pairing,
+      }),
+    ).toThrow(
+      new TypeError("defineCommand() expected plan and planOutput together, got only one of them"),
+    );
+  });
+});
+
 describe("--idempotency-key", () => {
   const post = defineCommand({
     description: "Post a payment",
     output: z.object({ key: z.string().nullable(), planned: z.string().nullable() }),
     execution: { effect: "write", idempotency: "keyed" },
+    planOutput: z.object({ key: z.string().nullable() }),
     plan: ({ idempotencyKey }) => ({ key: idempotencyKey ?? null }),
     run: ({ idempotencyKey, plan }) => ({ key: idempotencyKey ?? null, planned: plan.key }),
   });

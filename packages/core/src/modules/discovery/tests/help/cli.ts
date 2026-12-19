@@ -2,30 +2,43 @@ import { type Cli, defineCli, defineGroup } from "../../../../index.ts";
 
 export const loaded: string[] = [];
 
-function tracked<M>(name: string, load: () => Promise<M>): () => Promise<M> {
-  return async () => {
-    loaded.push(name);
-    return load();
-  };
-}
-
 export const cli = defineCli({
   name: "fixture",
   commands: {
     issue: defineGroup({
       description: "Work with issues",
       commands: {
-        close: tracked("close", async () => import("./commands/close.ts")),
-        list: tracked("list", async () => import("./commands/list.ts")),
+        close: async () => {
+          loaded.push("close");
+          return import("./commands/close.ts");
+        },
+        list: async () => {
+          loaded.push("list");
+          return import("./commands/list.ts");
+        },
         label: defineGroup({
           description: "Manage labels",
-          commands: { add: tracked("add", async () => import("./commands/add.ts")) },
+          commands: {
+            add: async () => {
+              loaded.push("add");
+              return import("./commands/add.ts");
+            },
+          },
         }),
       },
     }),
-    purge: tracked("purge", async () => import("./commands/purge.ts")),
-    report: tracked("report", async () => import("./commands/report.ts")),
-    status: tracked("status", async () => import("./commands/status.ts")),
+    purge: async () => {
+      loaded.push("purge");
+      return import("./commands/purge.ts");
+    },
+    report: async () => {
+      loaded.push("report");
+      return import("./commands/report.ts");
+    },
+    status: async () => {
+      loaded.push("status");
+      return import("./commands/status.ts");
+    },
   },
 });
 
@@ -46,6 +59,9 @@ export const broken = defineCli({
     fails: async () => {
       throw new Error("cannot load");
     },
-    odd: tracked("odd", async () => import("./commands/odd.ts")),
+    odd: async () => {
+      loaded.push("odd");
+      return import("./commands/odd.ts");
+    },
   },
 });

@@ -1,7 +1,8 @@
-import type { z } from "zod";
+import { z } from "zod";
 
 import {
   type DeclarableCode,
+  type Json,
   type DeclaredEffect,
   type Idempotency,
   isDeclarableCode,
@@ -37,6 +38,7 @@ import {
   type GroupNameChecks,
 } from "../command-tree/names.ts";
 import { type Commands, GROUP, type Group } from "../command-tree/tree.ts";
+import type { InputExportChecks } from "./input-export.ts";
 
 /** What a command does to business state (ADR 0002); `confirm` defaults to true for `destructive`, false for `write`. */
 export type Execution<I = Readonly<Record<string, unknown>>> =
@@ -92,8 +94,12 @@ type PlanArgs<I extends Shape, O, X extends DeclaredEffect> = WithDeps<
   { readonly input: Input<I> } & FrameworkArgs & KeyArgs<X> & CollectionArgs<O>
 >;
 
-type RunArgs<I extends Shape, O, X extends DeclaredEffect, PV> = PlanArgs<I, O, X> &
-  ([PV] extends [never] ? unknown : { readonly plan: PV });
+type RunArgs<I extends Shape, O, X extends DeclaredEffect, PO extends z.core.$ZodType> = PlanArgs<
+  I,
+  O,
+  X
+> &
+  ([PO] extends [never] ? unknown : { readonly plan: z.output<PO> });
 
 type HandlerReturn<
   O extends z.core.$ZodType,
@@ -106,7 +112,7 @@ export interface Command<
   O extends z.core.$ZodType,
   X extends Execution<Input<I>>,
   E extends DeclarableCode,
-  PV extends Json,
+  PO extends z.core.$ZodType,
 > {
   readonly description: string;
   readonly input?: I;
@@ -114,30 +120,47 @@ export interface Command<
   readonly execution: X;
   readonly errors: readonly E[];
   readonly cli?: BindingOptions;
-  readonly plan?: (args: PlanArgs<I, O, X>) => MaybePromise<PV>;
-  run(args: RunArgs<I, O, X, PV>): HandlerReturn<O, X, E>;
+  readonly planOutput?: PO;
+  readonly plan?: (args: PlanArgs<I, O, X>) => MaybePromise<z.input<PO>>;
+  run(args: RunArgs<I, O, X, PO>): HandlerReturn<O, X, E>;
 }
+
+type NoPlan = { readonly planOutput?: never; readonly plan?: never };
+
+type PlanPairing<
+  I extends Shape,
+  O,
+  X extends DeclaredEffect,
+  PO extends z.core.$ZodType,
+> = X extends { readonly effect: "read" }
+  ? NoPlan
+  : [PO] extends [never]
+    ? NoPlan
+    : {
+        readonly planOutput: PO;
+        readonly plan: (
+          args: PlanArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>>,
+        ) => MaybePromise<z.input<NoInfer<PO>>>;
+      };
 
 type CommandDefinition<
   I extends Shape,
   O extends z.core.$ZodType,
   X extends Execution<Input<I>>,
   E extends DeclarableCode,
-  PV extends Json,
+  PO extends z.core.$ZodType,
   P extends readonly string[],
   F extends readonly string[],
-> = Omit<Command<I, O, X, E, PV>, "errors" | "cli" | "plan" | "run"> & {
+> = Omit<Command<I, O, X, E, PO>, "errors" | "cli" | "planOutput" | "plan" | "run"> & {
   readonly errors?: readonly E[];
   readonly cli?: {
     readonly positional?: P;
     readonly alias?: { readonly [K in Exclude<keyof I & string, P[number]>]?: AliasLetter };
     readonly file?: F;
   };
-  readonly plan?: X extends { readonly effect: "read" }
-    ? never
-    : (args: PlanArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>>) => MaybePromise<PV>;
-  run(args: RunArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>, NoInfer<PV>>): HandlerReturn<O, X, E>;
-};
+  readonly planOutput?: PO;
+  run(args: RunArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>, NoInfer<PO>>): HandlerReturn<O, X, E>;
+} & PlanPairing<I, O, X, PO>;
 
 type LoadedArgs = FrameworkArgs & {
   readonly input: Readonly<Record<string, unknown>>;
@@ -164,15 +187,31 @@ export type LoadedCommand = {
   run(args: LoadedArgs): unknown;
 };
 
-export type CommandLoader = () => Promise<{ readonly default: LoadedCommand }>;
+/** A command module as its loader resolves it; `input` is typed `unknown` here so that the check of `defineCli` stays off the command tree. */
+export type CommandLoader = () => Promise<{ readonly default: unknown; readonly input?: unknown }>;
 
-export type Json =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly Json[]
-  | { readonly [key: string]: Json };
+const loadedCommandSchema = () =>
+  z.looseObject({
+    description: z.string(),
+    output: z.instanceof(z.core.$ZodType),
+    execution: z.looseObject({ effect: z.enum(["read", "write", "destructive"]) }),
+    errors: z.array(z.string()),
+    run: z.custom<LoadedCommand["run"]>((value) => typeof value === "function"),
+  });
+
+/** Takes a loaded command module's default export as a command, or throws when it is not one `defineCommand` returns. */
+export function loadedCommand(path: string, exported: unknown): LoadedCommand {
+  if (!isLoadedCommand(exported)) {
+    throw new TypeError(
+      `Expected the module of '${path}' to default-export the command defineCommand() returns`,
+    );
+  }
+  return exported;
+}
+
+function isLoadedCommand(value: unknown): value is LoadedCommand {
+  return loadedCommandSchema().safeParse(value).success;
+}
 
 /** A path relative to the package root, or `false` to turn the Shipped resource off. */
 export type ShippedPath = `./${string}` | false;
@@ -187,6 +226,7 @@ export interface Cli<
   readonly deps?: DepsDeclaration<E>;
   readonly docs?: ShippedPath;
   readonly changelog?: ShippedPath;
+  readonly skills?: ShippedPath;
   readonly context?: () => Json;
   readonly outputBudget?: number;
 }
@@ -199,13 +239,18 @@ export function defineCommand<
   const I extends Shape = Record<never, never>,
   const P extends readonly (keyof I & string)[] = [],
   const F extends readonly (keyof I & string)[] = [],
-  PV extends Json = never,
+  PO extends z.core.$ZodType = never,
 >(
-  definition: CommandDefinition<I, O, X, E, PV, P, F> &
+  definition: CommandDefinition<I, O, X, E, PO, P, F> &
     BindingChecks<I, P, F> &
     DirectionChecks<I, O> &
     CollectionChecks<O, X>,
-): Command<I, O, X, E, PV> {
+): Command<I, O, X, E, NoInfer<PO>> {
+  if ((definition.plan === undefined) !== (definition.planOutput === undefined)) {
+    throw new TypeError(
+      "defineCommand() expected plan and planOutput together, got only one of them",
+    );
+  }
   checkTypePlacement(definition.input ?? {}, definition.output);
   checkBinding(definition.input ?? {}, definition.cli);
   checkCollectionOutput(definition.output, definition.execution.effect);
@@ -236,6 +281,7 @@ export function defineCli<
   definition: Omit<Cli<N, C, E>, "deps"> & {
     readonly deps?: DepsDeclaration<E, M>;
   } & CommandNameChecks<C> &
+    InputExportChecks<C> &
     DepsChecks<E, M>,
 ): Cli<N, C, E> {
   checkCommandNames(definition.commands, "defineCli");

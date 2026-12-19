@@ -14,6 +14,7 @@ import {
 } from "./lib/plan.ts";
 import { type Path, resolveInput, stdinClaimsIn, wireShapeOf } from "../schema/resolve.ts";
 import { type RenderedCall, renderCall } from "./lib/render.ts";
+export { bashLine } from "./lib/bash.ts";
 import type { FrameworkFlags, Offers } from "./lib/framework.ts";
 import { formOf, type InputIo, readSources } from "./lib/sources.ts";
 import { type Read, STDIN, tokenize } from "./lib/tokenize.ts";
@@ -109,6 +110,11 @@ function stdinConflict(
   };
 }
 
+/** Whether an Input document passes the input shape's wire parse, as Binding's parse sees it before resolving Resource types. */
+export function parsesAsInput(input: Shape, document: Readonly<Record<string, unknown>>): boolean {
+  return z.object(wireShapeOf(input)).safeParse(document).success;
+}
+
 export type Bindable = {
   readonly input?: Shape;
   readonly cli?: BindingOptions;
@@ -175,14 +181,15 @@ export async function bindInput(
   };
 }
 
-/** Renders an Input document after the given leading words (the binary or Command path) as the argv that binds back to it; a value with no argv form makes the whole call `--input -` with the document on stdin. Throws a TypeError on a value that is not JSON. */
+/** Renders an Input document after the given leading words (the binary or Command path) and the given Framework flags as the argv that binds back to it; a value with no argv form makes the whole call `--input -` with the document on stdin. Throws a TypeError on a value that is not JSON, and on a flag that is not one of `RenderedFlags` or has the wrong type. */
 export function renderInput(
   input: Shape,
   options: BindingOptions | undefined,
   words: readonly string[],
   document: Readonly<Record<string, unknown>>,
+  flags?: Readonly<Record<string, unknown>>,
 ): RenderedCall {
-  return renderCall(planBinding(input, options), words, document);
+  return renderCall(planBinding(input, options), words, document, flags);
 }
 
 /** How one input field binds to argv: its flag (null for a positional), its place among the positionals, alias and file flag, all with their dashes. */

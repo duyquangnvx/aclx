@@ -79,37 +79,56 @@ describe("execution", () => {
 });
 
 describe("plan", () => {
+  const steps = z.object({ steps: z.number() });
+
   test("is allowed only on write and destructive commands", () => {
     expect(defineCommand).type.toBeCallableWith({
       ...command,
       execution: { effect: "write", idempotency: "none" },
+      planOutput: steps,
       plan: () => ({ steps: 1 }),
     });
     expect(defineCommand).type.not.toBeCallableWith({
       ...command,
       execution: { effect: "read" },
+      planOutput: steps,
       plan: () => ({ steps: 1 }),
     });
   });
 
-  test("hands its result to run as plan", () => {
+  test("needs planOutput, and planOutput needs plan", () => {
+    expect(defineCommand).type.not.toBeCallableWith({
+      ...command,
+      execution: { effect: "write", idempotency: "none" },
+      plan: () => ({ steps: 1 }),
+    });
+    expect(defineCommand).type.not.toBeCallableWith({
+      ...command,
+      execution: { effect: "write", idempotency: "none" },
+      planOutput: steps,
+    });
+  });
+
+  test("returns what planOutput accepts", () => {
+    expect(defineCommand).type.not.toBeCallableWith({
+      ...command,
+      execution: { effect: "write", idempotency: "none" },
+      planOutput: steps,
+      plan: () => ({ steps: "1" }),
+    });
+  });
+
+  test("hands planOutput's parsed value to run as plan", () => {
     defineCommand({
       ...command,
       input: { name: z.string() },
       execution: { effect: "write", idempotency: "none" },
+      planOutput: z.object({ create: z.array(z.string()), at: z.string().default("now") }),
       plan: async ({ input }) => ({ create: [input.name] }),
       run: ({ plan }) => {
-        expect(plan).type.toBe<{ create: string[] }>();
+        expect(plan).type.toBe<{ create: string[]; at: string }>();
         return { done: true };
       },
-    });
-  });
-
-  test("returns a JSON value", () => {
-    expect(defineCommand).type.not.toBeCallableWith({
-      ...command,
-      execution: { effect: "write", idempotency: "none" },
-      plan: () => ({ at: new Date() }),
     });
   });
 });
@@ -135,6 +154,7 @@ describe("the handler's keys", () => {
     defineCommand({
       ...command,
       execution: { effect: "write", idempotency: "keyed" },
+      planOutput: z.null(),
       plan: ({ idempotencyKey }) => {
         expect(idempotencyKey).type.toBe<IdempotencyKey | undefined>();
         return null;

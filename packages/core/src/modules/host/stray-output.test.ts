@@ -31,13 +31,20 @@ const command = (write: () => unknown, effect: "read" | "write") =>
     },
   });
 
+const module = <C extends { readonly input?: unknown }>(
+  built: C,
+): { readonly input: C["input"]; readonly default: C } => ({
+  input: built.input,
+  default: built,
+});
+
 const cli = defineCli({
   name: "fixture",
   commands: {
-    "console-log": async () => ({ default: command(writers["console-log"], "read") }),
-    "stdout-write": async () => ({ default: command(writers["stdout-write"], "read") }),
-    "late-write": async () => ({ default: command(writers["late-write"], "write") }),
-    quiet: async () => ({ default: command(() => undefined, "read") }),
+    "console-log": async () => module(command(writers["console-log"], "read")),
+    "stdout-write": async () => module(command(writers["stdout-write"], "read")),
+    "late-write": async () => module(command(writers["late-write"], "write")),
+    quiet: async () => module(command(() => undefined, "read")),
   },
 });
 

@@ -165,7 +165,7 @@ test("a typed run delivers to the handler exactly the parsed Input document", as
       });
       const cli = defineCli({
         name: "generated",
-        commands: { record: async () => ({ default: command }) },
+        commands: { record: async () => ({ input: command.input, default: command }) },
       });
       const client = testCli(cli);
       const run = client.run as UntypedRun;

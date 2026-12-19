@@ -34,7 +34,7 @@ const shown = {
 async function run(command: LoadedCommand, argv: readonly string[]) {
   const cli = defineCli({
     name: "fixture",
-    commands: { show: async () => ({ default: command }) },
+    commands: { show: async () => ({ input: command.input, default: command }) },
   });
   return testCli(cli).run(["show", ...argv]);
 }

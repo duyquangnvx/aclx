@@ -1,7 +1,8 @@
 import { locateCommand } from "../command-tree/resolve.ts";
-import type { Cli, Json } from "../definition/define.ts";
-import { deriveStrategy } from "../envelope/catalog.ts";
-import type { CatalogError } from "../envelope/catalog.ts";
+import { selfCommands } from "../command-tree/self.ts";
+import type { Commands } from "../command-tree/tree.ts";
+import { type Cli, loadedCommand } from "../definition/define.ts";
+import { type CatalogError, deriveStrategy, type Json } from "../envelope/catalog.ts";
 import {
   catalogError,
   type DiscoveryEnvelope,
@@ -72,6 +73,10 @@ function printVersion(host: Host, startedAt: number): DiscoveryReport {
   return internal(host, startedAt, "--version", new Error(version.problem));
 }
 
+function treeOf(cli: Cli, host: Host): Commands {
+  return { ...cli.commands, ...selfCommands(cli, host) };
+}
+
 type Answer = { readonly text: string } | { readonly data: unknown };
 
 async function answerFor(
@@ -79,7 +84,7 @@ async function answerFor(
   cli: Cli,
   host: Host,
 ): Promise<Answer | CatalogError> {
-  const located = locateCommand(cli.commands, host.argv);
+  const located = locateCommand(treeOf(cli, host), host.argv);
   switch (located.kind) {
     case "unknown":
       return catalogError({
@@ -90,7 +95,7 @@ async function answerFor(
         details: { candidates: located.candidates },
       });
     case "leaf": {
-      const { default: command } = await located.load();
+      const command = loadedCommand(located.path, (await located.load()).default);
       return flag === "--help"
         ? { text: leafHelp(cli.name, located.path, command) }
         : { data: leafContract(cli, located.path, command) };
@@ -127,7 +132,7 @@ async function describe(
   try {
     answer = await answerFor(flag, cli, host);
   } catch (thrown) {
-    const path = locateCommand(cli.commands, host.argv);
+    const path = locateCommand(treeOf(cli, host), host.argv);
     const where = [cli.name, path.kind === "unknown" ? "" : path.path, flag]
       .filter((word) => word !== "")
       .join(" ");

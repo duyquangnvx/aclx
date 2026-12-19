@@ -6,13 +6,13 @@ export interface Register {}
 export type { IdempotencyKey } from "./modules/binding/binding.ts";
 export type { Commands, Group } from "./modules/command-tree/tree.ts";
 export { defineCli, defineCommand, defineGroup } from "./modules/definition/define.ts";
+export { next } from "./modules/definition/next.ts";
 export type {
   Artifacts,
   Cli,
   Command,
   CommandLoader,
   Execution,
-  Json,
   LoadedCommand,
   ShippedPath,
 } from "./modules/definition/define.ts";
@@ -21,6 +21,7 @@ export type {
   CatalogError,
   DeclarableCode,
   ErrorCode,
+  Json,
   Outcome,
   RecoveryStrategy,
 } from "./modules/envelope/catalog.ts";
@@ -36,6 +37,7 @@ export type {
 } from "./modules/envelope/envelope.ts";
 export { fail } from "./modules/envelope/fail.ts";
 export type { Failed } from "./modules/envelope/fail.ts";
+export type { Suggestion } from "./modules/envelope/suggestion.ts";
 export { run } from "./modules/pipeline/run.ts";
 export { collection, page } from "./modules/schema/collection.ts";
 export type { Collection, Page } from "./modules/schema/collection.ts";

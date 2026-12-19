@@ -6,6 +6,7 @@ import {
   type RecoveryStrategy,
   takesDetails,
 } from "./catalog.ts";
+import type { Suggestion } from "./suggestion.ts";
 
 export type HandlerOutcome = Exclude<Outcome, "not_started">;
 
@@ -15,6 +16,7 @@ type FailOptions<O extends HandlerOutcome, S extends RecoveryStrategy | undefine
   readonly message?: string;
   readonly outcome?: O;
   readonly strategy?: S;
+  readonly command?: Suggestion;
 };
 
 /** An Expected failure a handler returns; build it with `fail`. */
@@ -29,6 +31,7 @@ export interface Failed<
   readonly message: string | undefined;
   readonly outcome: O;
   readonly strategy: S;
+  readonly command: Suggestion | undefined;
 }
 
 type FailArgs<
@@ -47,7 +50,7 @@ type FailInput = FailOptions<HandlerOutcome, RecoveryStrategy | undefined> & {
 /**
  * Reports an Expected failure: the handler returns it for one of the command's declared Error codes,
  * with the code's details beside the optional `message`, `outcome` (default `not_applied`) and
- * `strategy`, which replaces the derived recovery strategy.
+ * `strategy`, which replaces the derived recovery strategy, and `command`, the `next(path, input)` to suggest.
  */
 export function fail<
   const C extends DeclarableCode,
@@ -60,7 +63,7 @@ export function fail(code: DeclarableCode, input: FailInput = {}): Failed {
       `fail() expected an Error code a handler may return, got '${String(code)}'`,
     );
   }
-  const { message, outcome = "not_applied", strategy, ...details } = input;
+  const { message, outcome = "not_applied", strategy, command, ...details } = input;
   return {
     [FAILED]: true,
     code,
@@ -69,6 +72,7 @@ export function fail(code: DeclarableCode, input: FailInput = {}): Failed {
     message,
     outcome,
     strategy,
+    command,
   };
 }
 

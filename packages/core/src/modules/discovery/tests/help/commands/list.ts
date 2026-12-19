@@ -2,7 +2,10 @@ import { z } from "zod";
 
 import { collection, defineCommand, page } from "../../../../../index.ts";
 
+export const input = {};
+
 export default defineCommand({
+  input,
   description: "List issues",
   output: collection(z.object({ id: z.string(), title: z.string() }), {
     fields: { default: ["id"] },

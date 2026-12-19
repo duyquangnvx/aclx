@@ -9,7 +9,7 @@ const command = defineCommand({
   execution: { effect: "read" },
   run: () => null,
 });
-const load = async () => ({ default: command });
+const load = async () => ({ input: command.input, default: command });
 
 describe("command names", () => {
   test.each(["list", "sync-all", "v2", "get-v2-item"])("accepts the kebab name '%s'", (name) => {

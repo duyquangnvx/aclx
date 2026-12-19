@@ -10,7 +10,8 @@ import {
   type Listing,
 } from "../binding/binding.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
-import type { Cli, LoadedCommand } from "../definition/define.ts";
+import { SELF, selfCommands } from "../command-tree/self.ts";
+import { type Cli, type LoadedCommand, loadedCommand } from "../definition/define.ts";
 import type { HostView } from "../definition/deps.ts";
 import { discover, findDiscoveryFlag } from "../discovery/discovery.ts";
 import {
@@ -19,7 +20,6 @@ import {
   defaultMessageOf,
   type ErrorCode,
   deriveStrategy,
-  mayHaveApplied,
   type Outcome,
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
@@ -35,6 +35,8 @@ import {
 } from "../envelope/envelope.ts";
 import { type Failed, isFailed } from "../envelope/fail.ts";
 import type { Host } from "../host/host.ts";
+import { misuseOf } from "./lib/misuse.ts";
+import { renderSuggestion } from "./lib/suggest.ts";
 import { type CollectionSpec, collectionOf } from "../schema/collection.ts";
 import { isContent, writable } from "../schema/content.ts";
 import { type Delivery, deliverContent, type DeliveryOptions } from "../schema/deliver.ts";
@@ -85,6 +87,8 @@ const APP_WARNING = "APP_WARNING";
 const END_OF_FLAGS = "--";
 
 type Running = {
+  readonly cli: Cli;
+  readonly report: (warning: Warning) => void;
   readonly path: string;
   readonly command: LoadedCommand;
   readonly keyGiven: boolean;
@@ -126,35 +130,36 @@ function succeededOutcome(execution: DeclaredEffect): Outcome {
   return execution.effect === "read" ? "not_applied" : "applied";
 }
 
-function misuseOf(command: LoadedCommand, failed: Failed): string | null {
-  const { code, outcome, strategy } = failed;
-  const { effect, idempotency } = command.execution;
-  if (!command.errors.includes(code)) {
-    return `fail('${code}') needs '${code}' in the command's errors`;
-  }
-  if (effect === "read" && mayHaveApplied(outcome)) {
-    return `fail('${code}') on a read command cannot report outcome '${outcome}'`;
-  }
-  if (strategy === "retry" && mayHaveApplied(outcome) && idempotency !== "natural") {
-    return `fail('${code}') cannot advise retry after outcome '${outcome}' unless idempotency is natural`;
-  }
-  return null;
-}
-
-function declaredFailure(running: Running, failed: Failed): Settled {
+async function declaredFailure(running: Running, failed: Failed): Promise<Settled> {
   const misuse = misuseOf(running.command, failed);
   if (misuse !== null) {
     return fault(running, thrownOutcome(running.command.execution), new TypeError(misuse));
   }
-  const { code, details, message, outcome, strategy } = failed;
+  const { code, details, message, outcome, strategy, command } = failed;
+  const suggested =
+    command === undefined ? undefined : await renderSuggestion(running.cli, command);
+  if (suggested?.ok === false) running.report(suggested.warning);
   const error = catalogError({
     code,
     message: message ?? defaultMessageOf(code),
     outcome,
     strategy: strategy ?? strategyOf(running, code, outcome),
     details,
+    suggested: suggested?.ok === true ? suggested.command : undefined,
   });
   return { ok: false, error };
+}
+
+const NO_PLAN_OUTPUT = "a command with a plan needs planOutput, the schema of its plan";
+
+function budgetOf(cli: Cli, running: Running, outcome: Outcome): Budget {
+  const { command, keyGiven } = running;
+  return {
+    limit: cli.outputBudget ?? DEFAULT_OUTPUT_BUDGET,
+    outcome,
+    execution: command.execution,
+    keyGiven,
+  };
 }
 
 type Delivered = {
@@ -167,16 +172,10 @@ type Delivered = {
 
 function settleDelivered(run: Delivered, data: unknown, artifacts: readonly FileRef[]): Settled {
   const { cli, host, running, mode } = run;
-  const { command, keyGiven } = running;
+  const { command } = running;
   if (mode.kind !== "value") {
     const budget =
-      mode.kind === "envelope"
-        ? {
-            limit: cli.outputBudget ?? DEFAULT_OUTPUT_BUDGET,
-            execution: command.execution,
-            keyGiven,
-          }
-        : null;
+      mode.kind === "envelope" ? budgetOf(cli, running, succeededOutcome(command.execution)) : null;
     return { ok: true, printed: false, result: { data }, artifacts, budget };
   }
   let text: string | null;
@@ -285,7 +284,7 @@ async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathe
   });
   if (walked.ok) return walked;
   if (walked.kind === "failed") {
-    return { ok: false, settled: declaredFailure(running, walked.failed) };
+    return { ok: false, settled: await declaredFailure(running, walked.failed) };
   }
   const outcome =
     walked.kind === "thrown"
@@ -341,11 +340,7 @@ async function list(run: Delivered, listed: Listed): Promise<Settled> {
       budget: null,
     };
   }
-  const budget = {
-    limit: cli.outputBudget ?? DEFAULT_OUTPUT_BUDGET,
-    execution: running.command.execution,
-    keyGiven: running.keyGiven,
-  };
+  const budget = budgetOf(cli, running, succeededOutcome(running.command.execution));
   return { ok: true, printed: false, result: { data: items }, meta, artifacts: [], budget };
 }
 
@@ -355,7 +350,9 @@ async function execute(
   runId: string,
   report: (warning: Warning) => void,
 ): Promise<Settled> {
-  const resolution = resolveCommand(cli.commands, host.argv);
+  const framework = host.argv[0] === SELF;
+  const commands = framework ? selfCommands(cli, host) : cli.commands;
+  const resolution = resolveCommand(commands, host.argv);
   if (resolution.kind === "unknown") {
     const error = catalogError({
       code: "UNKNOWN_COMMAND",
@@ -371,7 +368,7 @@ async function execute(
   let bound: Bound;
   let spec: CollectionSpec | undefined;
   try {
-    ({ default: command } = await resolution.load());
+    command = loadedCommand(path, (await resolution.load()).default);
     spec = collectionOf(command.output);
     bound = await bindInput(
       command,
@@ -393,6 +390,8 @@ async function execute(
   if (!bound.ok) return { ok: false, error: invalidInput(path, bound.issues) };
   const { debug, dryRun, yes, idempotencyKey } = bound.framework;
   const running: Running = {
+    cli,
+    report,
     path,
     command,
     keyGiven: idempotencyKey !== undefined,
@@ -423,7 +422,7 @@ async function execute(
     dirs,
     ...(listing === undefined ? {} : { fields: listing.fields }),
   };
-  if (cli.deps === undefined) return callHandlers(handling, base);
+  if (cli.deps === undefined || framework) return callHandlers(handling, base);
   const built = await buildDeps(cli.deps, host, view);
   if (!built.ok) return buildFailure(built, running);
   try {
@@ -469,14 +468,22 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
       : base;
   let runArgs: HandlerArgs = args;
   if (command.plan !== undefined) {
-    let plan: unknown;
+    let planned: unknown;
     try {
-      plan = await host.runHandler(async () => command.plan?.(args));
+      planned = await host.runHandler(async () => command.plan?.(args));
     } catch (thrown) {
       return fault(running, "not_applied", thrown);
     }
-    if (dryRun) return { ok: true, printed: false, result: { plan }, artifacts: [], budget: null };
-    runArgs = { ...args, plan };
+    if (command.planOutput === undefined) {
+      return fault(running, "not_applied", new TypeError(NO_PLAN_OUTPUT));
+    }
+    const plan = z.safeParse(command.planOutput, planned);
+    if (!plan.success) return fault(running, "not_applied", plan.error);
+    if (dryRun) {
+      const budget = budgetOf(cli, running, "not_applied");
+      return { ok: true, printed: false, result: { plan: plan.data }, artifacts: [], budget };
+    }
+    runArgs = { ...args, plan: plan.data };
   }
   const delivered: Delivered = { cli, host, runId, running, mode };
   if (spec !== undefined && listing !== undefined) {
@@ -527,8 +534,7 @@ export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
       return { envelope, artifacts };
     }
     const workspace = { cliName: cli.name, env: host.env, cwd: host.cwd, runId };
-    const outcome = succeededOutcome(budget.execution);
-    const kept = await keepOversized(line, budget, outcome, workspace, artifacts);
+    const kept = await keepOversized(line, budget, workspace, artifacts);
     const failure: Envelope = { ok: false, error: kept.error, meta };
     writeEnvelope(failure, host);
     return { envelope: failure, artifacts: kept.artifacts };

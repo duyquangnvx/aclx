@@ -8,6 +8,7 @@ import {
   type InputIssue,
   type Outcome,
   type RecoveryStrategy,
+  type SuggestedCommand,
 } from "./catalog.ts";
 
 export type Warning = { readonly code: string; readonly message: string };
@@ -49,6 +50,8 @@ export type Envelope<D = unknown, P = unknown> = Success<D> | DryRun<P> | Failur
 
 export type RunEnvelope<D, C extends ErrorCode, M = RunMeta> = Success<D, M> | Failure<RunMeta, C>;
 
+export type DryRunEnvelope<P, C extends ErrorCode> = DryRun<P> | Failure<RunMeta, C>;
+
 /** The Envelope of a Discovery flag: its `meta` carries no `runId`. */
 export type DiscoveryEnvelope<D = unknown> = Success<D, DiscoveryMeta> | Failure<DiscoveryMeta>;
 
@@ -60,14 +63,16 @@ type ErrorParts<C extends Exclude<ErrorCode, "INVALID_INPUT">> = {
   readonly outcome: Outcome;
   readonly strategy: RecoveryStrategy;
   readonly details: Details<C>;
+  readonly suggested?: SuggestedCommand | undefined;
 };
 
 /** Builds one catalog error; the cast is sound because `details` is typed by the same `code`. */
 export function catalogError<C extends Exclude<ErrorCode, "INVALID_INPUT">>(
   parts: ErrorParts<C>,
 ): CatalogError {
-  const { code, message, outcome, strategy, details } = parts;
-  const reported = { code, message, outcome, recovery: { strategy } };
+  const { code, message, outcome, strategy, details, suggested } = parts;
+  const recovery = suggested === undefined ? { strategy } : { strategy, ...suggested };
+  const reported = { code, message, outcome, recovery };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot correlate a generic code with its member of the CatalogError union.
   return (details === null ? reported : { ...reported, details }) as CatalogError;
 }

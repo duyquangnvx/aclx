@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { defineCommand } from "../../../../../index.ts";
 
-const input = {
+export const input = {
   id: z.string().describe("The issue to close"),
   reason: z.enum(["done", "duplicate"]).default("done").describe("Why it is closed"),
   count: z.number().int().min(1).max(10).optional(),
@@ -12,7 +12,7 @@ const input = {
   meta: z.object({ source: z.string() }).optional(),
 };
 
-const close = defineCommand({
+export default defineCommand({
   description: "Close an issue",
   input,
   output: z.object({
@@ -29,6 +29,7 @@ const close = defineCommand({
   errors: ["NOT_FOUND", "CONFLICT"],
   cli: { positional: ["id"], alias: { reason: "r" }, file: ["note"] },
   plan: ({ input: parsed }) => ({ closes: parsed.id }),
+  planOutput: z.object({ closes: z.string() }),
   run: ({ input: parsed }) => ({
     id: parsed.id,
     closed: true,
@@ -36,5 +37,3 @@ const close = defineCommand({
     tags: [],
   }),
 });
-
-export default { ...close, planOutput: z.object({ closes: z.string() }) };

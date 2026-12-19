@@ -131,3 +131,31 @@ export function frameworkFlag(name: ReservedName, offers: Offers): FrameworkFlag
 }
 
 export const FORMATS = ["json"] as const;
+
+/** The Framework flags the renderer writes for a typed run, by the field names a test passes them under. */
+export type RenderedFlags = {
+  readonly yes?: boolean;
+  readonly dryRun?: boolean;
+  readonly idempotencyKey?: string;
+  readonly output?: string;
+  readonly fields?: readonly string[];
+  readonly limit?: number;
+  readonly cursor?: string;
+  readonly all?: boolean;
+};
+
+export type FlagForm = {
+  readonly name: ReservedName;
+  readonly takes: "switch" | "text" | "number" | "list";
+};
+
+export const RENDERED_FLAGS: { readonly [K in keyof RenderedFlags]-?: FlagForm } = {
+  yes: { name: "yes", takes: "switch" },
+  dryRun: { name: "dry-run", takes: "switch" },
+  idempotencyKey: { name: "idempotency-key", takes: "text" },
+  output: { name: "output", takes: "text" },
+  fields: { name: "fields", takes: "list" },
+  limit: { name: "limit", takes: "number" },
+  cursor: { name: "cursor", takes: "text" },
+  all: { name: "all", takes: "switch" },
+};

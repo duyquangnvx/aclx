@@ -11,6 +11,11 @@ export interface Group<C extends Commands = Commands> {
 
 export type Commands = { readonly [name: string]: CommandLoader | Group };
 
+/** The Command path of `Name` under the group at `Prefix` ("" for the root). */
+export type PathJoin<Prefix extends string, Name extends string> = Prefix extends ""
+  ? Name
+  : `${Prefix} ${Name}`;
+
 export function isGroup(node: unknown): node is Group {
   return typeof node === "object" && node !== null && Object.hasOwn(node, GROUP);
 }

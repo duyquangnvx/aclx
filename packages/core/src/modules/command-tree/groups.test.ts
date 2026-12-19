@@ -12,7 +12,7 @@ const close = defineCommand({
   cli: { positional: ["id"] },
   run: ({ input }) => ({ closed: input.id }),
 });
-const load = async () => ({ default: close });
+const load = async () => ({ input: close.input, default: close });
 
 const cli = defineCli({
   name: "fixture",

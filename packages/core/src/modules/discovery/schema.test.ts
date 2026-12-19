@@ -258,6 +258,7 @@ describe("group and root --schema", () => {
         { kind: "command", name: "purge", effect: "destructive" },
         { kind: "command", name: "report", effect: "read" },
         { kind: "command", name: "status", effect: "read" },
+        { kind: "group", name: "self", path: "self" },
       ],
     });
     expect(data).toHaveProperty("errors", {

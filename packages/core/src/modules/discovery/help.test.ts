@@ -49,6 +49,7 @@ Commands:
   purge   [destructive]  Delete every closed issue
   report  [read]         Write a report
   status  [read]         Show the status
+  self                   The framework's own commands
 
 Run fixture <command> --help for details.
 
@@ -77,6 +78,21 @@ Commands:
 Run fixture issue <command> --help for details.
 `);
     expect(loaded).toEqual(["close", "list"]);
+  });
+});
+
+describe("self --help", () => {
+  test("describes the framework's own group like any other", async () => {
+    expect(await help(["self", "skills", "--help"]))
+      .toBe(`Install this CLI's skills into every agent harness
+
+Commands:
+  install    [destructive]  Install the CLI's skills into every harness directory
+  status     [read]         Show each skill's state in every harness directory
+  uninstall  [destructive]  Remove the skills this CLI installed from every harness directory
+
+Run fixture self skills <command> --help for details.
+`);
   });
 });
 
