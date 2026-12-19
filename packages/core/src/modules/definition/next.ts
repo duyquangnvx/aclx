@@ -24,9 +24,8 @@ type NextArgs<P extends string> = [ModuleAt<P>] extends [never]
     : readonly [input: InputMissing<P>];
 
 /**
- * Suggests the command to run after a failure, for `fail(code, { command: next(path, input) })`. The path is a
- * leaf Command path of the registered CLI and the input is typed through the target module's `input` export.
- * The framework renders it only on the failure path; a suggestion it cannot render is dropped with a warning.
+ * Suggests a leaf Command path of the registered CLI and its input, typed through that module's `input` export,
+ * for `fail(code, { command })`; a suggestion the framework cannot render is dropped with a `NEXT_FAILED` warning.
  */
 export function next<const P extends NextPath>(path: P, ...args: NextArgs<NoInfer<P>>): Suggestion;
 export function next(path: string, ...args: readonly unknown[]): Suggestion {
