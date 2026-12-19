@@ -1,5 +1,7 @@
 import { inspect } from "node:util";
 
+import { z } from "zod";
+
 import { type Bound, bindInput, type DeliveryMode, type Listing } from "../binding/binding.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import type { Cli, LoadedCommand } from "../definition/define.ts";
@@ -26,13 +28,8 @@ import {
 import { type Failed, isFailed } from "../envelope/fail.ts";
 import type { Host } from "../host/host.ts";
 import { type CollectionSpec, collectionOf, Page, projector } from "../schema/collection.ts";
-import { isContent } from "../schema/content.ts";
-import {
-  type Delivery,
-  deliverContent,
-  type DeliveryOptions,
-  writable,
-} from "../schema/deliver.ts";
+import { isContent, writable } from "../schema/content.ts";
+import { type Delivery, deliverContent, type DeliveryOptions } from "../schema/deliver.ts";
 import { resourceTypeOf } from "../schema/resource.ts";
 import { valueText } from "../schema/value-path.ts";
 import {
@@ -465,7 +462,7 @@ async function execute(cli: Cli, host: Host, runId: string): Promise<Settled> {
     return fault(running, thrownOutcome(command.execution), thrown);
   }
   if (isFailed(returned)) return declaredFailure(running, returned);
-  const parsed = command.output.safeParse(returned);
+  const parsed = z.safeParse(command.output, returned);
   if (parsed.success) {
     return deliver(delivered, parsed.data);
   }

@@ -15,7 +15,7 @@ const DEFAULT_BUDGET = 16 * 1024;
 
 function returning(
   value: unknown,
-  output: z.ZodType = z.object({ text: z.string() }),
+  output: z.core.$ZodType = z.object({ text: z.string() }),
   execution: Execution = { effect: "read" },
 ): LoadedCommand {
   return { description: "Print text", output, execution, errors: [], run: () => value };

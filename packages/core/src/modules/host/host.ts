@@ -5,7 +5,7 @@ interface OutputStream {
 
 interface InputStream {
   readonly isTTY: boolean;
-  text(): Promise<string>;
+  bytes(): Promise<Uint8Array>;
 }
 
 /** Everything a Run reads from or writes to outside the CLI's own code. */

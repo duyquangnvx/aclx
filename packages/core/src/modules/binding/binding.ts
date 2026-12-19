@@ -11,10 +11,11 @@ import {
   planBinding,
   type Shape,
 } from "./lib/plan.ts";
+import { type Path, resolveInput, stdinClaimsIn, wireShapeOf } from "../schema/resolve.ts";
 import { type RenderedCall, renderCall } from "./lib/render.ts";
 import type { FrameworkFlags, Offers } from "./lib/framework.ts";
-import { type InputIo, readSources } from "./lib/sources.ts";
-import { tokenize } from "./lib/tokenize.ts";
+import { formOf, type InputIo, readSources } from "./lib/sources.ts";
+import { type Read, STDIN, tokenize } from "./lib/tokenize.ts";
 
 export type { DeliveryMode } from "./lib/delivery.ts";
 export type { Listing } from "./lib/listing.ts";
@@ -76,13 +77,43 @@ function spooling(mode: DeliveryMode, listing: Listing): readonly InputIssue[] {
   ];
 }
 
+function once<T>(read: () => Promise<T>): () => Promise<T> {
+  let pending: Promise<T> | undefined;
+  return async () => {
+    pending ??= read();
+    return pending;
+  };
+}
+
+function nameAt(path: Path, fields: readonly Field[]): string {
+  const [top] = path;
+  const field = fields.find((each) => each.key === top);
+  const name = field === undefined ? `'${String(top)}'` : displayName(field);
+  return path.length === 1 ? name : `${name} at ${path.join(".")}`;
+}
+
+function stdinConflict(
+  reads: readonly Read[],
+  claims: readonly Path[],
+  fields: readonly Field[],
+): InputIssue | null {
+  const binding = reads.filter((read) => read.kind !== "resource" && read.from === STDIN);
+  if (binding.length + claims.length < 2) return null;
+  const forms = [...binding.map(formOf), ...claims.map((path) => nameAt(path, fields))];
+  return {
+    path: [],
+    kind: "source_conflict",
+    message: `Only one argument may read stdin ('-'), got ${forms.join(" and ")}`,
+  };
+}
+
 export type Bindable = {
   readonly input?: Shape;
   readonly cli?: BindingOptions;
   readonly output: z.core.$ZodType;
 };
 
-/** Binds argv after the Command path, the files and stdin it names, to the command's input shape and parses the result, collecting every problem; also checks the delivery flags against its output. */
+/** Binds argv after the Command path, the files and stdin it names, to the command's input shape, parses the result and resolves its Resource types, collecting every problem; also checks the delivery flags against its output. */
 export async function bindInput(
   command: Bindable,
   argv: readonly string[],
@@ -93,7 +124,11 @@ export async function bindInput(
   const plan = planBinding(input, command.cli);
   const tokens = tokenize(plan, argv, offers);
   const { framework } = tokens;
-  const sourced = await readSources(tokens, new Set(Object.keys(input)), io);
+  const stdin = once(async () => io.stdin.bytes());
+  const sourced = await readSources(tokens, new Set(Object.keys(input)), {
+    cwd: io.cwd,
+    stdin: { bytes: stdin },
+  });
   const chosen = await chooseDelivery(tokens.delivery, command.output, io.cwd);
   const spec = collectionOf(command.output);
   const listed =
@@ -107,7 +142,7 @@ export async function bindInput(
   ];
   if (!sourced.complete) return { ok: false, issues, framework };
   const { document } = sourced;
-  const parsed = z.object(input).safeParse(document);
+  const parsed = z.object(wireShapeOf(input)).safeParse(document);
   const failedKeys = new Set(issues.map((issue) => issue.path[0]));
   const all = [
     ...issues,
@@ -118,9 +153,20 @@ export async function bindInput(
   if (all.length > 0 || !parsed.success || !chosen.ok || listed?.ok === false) {
     return { ok: false, issues: all, framework };
   }
+  const conflict = stdinConflict(tokens.reads, stdinClaimsIn(parsed.data), plan.fields);
+  if (conflict !== null) return { ok: false, issues: [conflict], framework };
+  const resolved = await resolveInput(parsed.data, { cwd: io.cwd, stdin });
+  if (!resolved.ok) {
+    const unresolvable = resolved.failures.map(({ path, message }): InputIssue => ({
+      path,
+      kind: "unresolvable",
+      message: `${nameAt(path, plan.fields)}: ${message}`,
+    }));
+    return { ok: false, issues: unresolvable, framework };
+  }
   return {
     ok: true,
-    input: parsed.data,
+    input: resolved.input,
     framework,
     mode: chosen.mode,
     listing: listed?.listing,

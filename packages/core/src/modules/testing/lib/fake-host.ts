@@ -23,7 +23,7 @@ type FakeHostOptions = {
   readonly argv: readonly string[];
   readonly packageRoot: string | null;
   readonly nextSequence: () => number;
-  readonly stdin: string;
+  readonly stdin: string | Uint8Array;
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
   readonly now: number;
@@ -48,7 +48,10 @@ export function createFakeHost({
     env,
     cwd,
     packageRoot: () => packageRoot,
-    stdin: { isTTY: tty, text: async () => stdin },
+    stdin: {
+      isTTY: tty,
+      bytes: async () => (typeof stdin === "string" ? new TextEncoder().encode(stdin) : stdin),
+    },
     stdout: { isTTY: tty, write: (chunk) => void stdout.push(Buffer.from(chunk)) },
     stderr: { isTTY: tty, write: (chunk) => void stderr.push(Buffer.from(chunk)) },
     now: () => now,
