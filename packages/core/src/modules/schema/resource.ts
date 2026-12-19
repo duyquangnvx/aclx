@@ -55,6 +55,11 @@ function file<const N extends string = never>(
 /** Resource types: schemas for files the framework resolves or delivers. */
 export const t: { readonly file: typeof file } = { file };
 
+/** The delivery flags an output allows a caller: `--output` only when the whole output is one Resource type. */
+export type OutputFlags<O> = O extends { readonly [outputSide]: unknown }
+  ? { readonly output?: string }
+  : { readonly output?: never };
+
 type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
 type OptionalKeys<M> = { [K in keyof M]-?: undefined extends M[K] ? K : never }[keyof M];

@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+
 import type { Host } from "../../host/host.ts";
 import { catchStrayOutput } from "../../host/stray-output.ts";
 
@@ -38,8 +40,8 @@ export function createFakeHost({
   now,
   tty,
 }: FakeHostOptions): FakeHost {
-  let stdout = "";
-  let stderr = "";
+  const stdout: Buffer[] = [];
+  const stderr: Buffer[] = [];
   let exitCode = 0;
   return {
     argv,
@@ -47,16 +49,16 @@ export function createFakeHost({
     cwd,
     packageRoot: () => packageRoot,
     stdin: { isTTY: tty, text: async () => stdin },
-    stdout: { isTTY: tty, write: (text) => void (stdout += text) },
-    stderr: { isTTY: tty, write: (text) => void (stderr += text) },
+    stdout: { isTTY: tty, write: (chunk) => void stdout.push(Buffer.from(chunk)) },
+    stderr: { isTTY: tty, write: (chunk) => void stderr.push(Buffer.from(chunk)) },
     now: () => now,
     runId: () => uuidv7At(now, nextSequence()),
     setExitCode: (code) => {
       exitCode = code;
     },
     runHandler: catchStrayOutput,
-    stdoutText: () => stdout,
-    stderrText: () => stderr,
+    stdoutText: () => Buffer.concat(stdout).toString("utf8"),
+    stderrText: () => Buffer.concat(stderr).toString("utf8"),
     exitCode: () => exitCode,
   };
 }

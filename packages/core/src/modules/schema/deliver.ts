@@ -1,10 +1,11 @@
+import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
 import { ReadableStream } from "node:stream/web";
 
 import { z } from "zod";
 
 import { extensionOf, OCTET_STREAM } from "../workspace/media-types.ts";
-import type { FileRef, WritableContent, Workspace } from "../workspace/workspace.ts";
+import type { Destination, FileRef, WritableContent } from "../workspace/workspace.ts";
 import { type FileContent, isFileRef, PreparedContent } from "./content.ts";
 import { assertSafeName } from "./lib/names.ts";
 import { resourceTypeOf, type ResourceTypeSpec } from "./resource.ts";
@@ -27,8 +28,9 @@ export type Delivery =
     };
 
 export type DeliveryOptions = {
-  readonly workspace: Workspace;
+  readonly destination: Destination;
   readonly fallbackName: string;
+  readonly references: "keep" | "copy";
 };
 
 const holdsResourceType = new WeakMap<z.core.$ZodType, boolean>();
@@ -100,7 +102,9 @@ function nameOf(
   return name;
 }
 
-function writable(content: Exclude<FileContent, FileRef>): WritableContent {
+/** The bytes of one Content value, a File reference's read from its file. */
+export function writable(content: FileContent): WritableContent {
+  if (isFileRef(content)) return createReadStream(content.path);
   if (content instanceof PreparedContent) return content.bytes;
   if (content instanceof ReadableStream) return Readable.fromWeb(content);
   return content;
@@ -114,11 +118,12 @@ function plan(
   const jobs: (Job | null)[] = [];
   const names = new Set<string>();
   walk(schema, value, [], (content, path, spec) => {
-    if (isFileRef(content)) {
+    const reference = isFileRef(content);
+    if (reference && options.references === "keep") {
       jobs.push(null);
       return content;
     }
-    const declared = content instanceof PreparedContent ? content.mimeType : undefined;
+    const declared = content instanceof PreparedContent || reference ? content.mimeType : undefined;
     const mimeType = spec.mimeType ?? declared ?? OCTET_STREAM;
     const name = nameOf(content, path, spec, options, mimeType);
     if (names.has(name)) {
@@ -151,7 +156,7 @@ export async function deliverContent(
         written.push(null);
         continue;
       }
-      const result = await options.workspace.write(job.name, job.content, job.mimeType);
+      const result = await options.destination.write(job.name, job.content, job.mimeType);
       if (!result.ok) {
         return result.failure === "content_failed"
           ? { ok: false, failure: "content_failed", cause: result.cause }
@@ -161,7 +166,7 @@ export async function deliverContent(
       artifacts.push(result.ref);
     }
   } finally {
-    await options.workspace.removeTemporary();
+    await options.destination.removeTemporary();
   }
   let index = 0;
   const data = walk(schema, value, [], (content) => written[index++] ?? content);

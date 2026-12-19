@@ -1,6 +1,7 @@
 import type { InputIssue } from "../../envelope/catalog.ts";
 import { isReservedName, RESERVED_ALIAS } from "../reserved.ts";
 import {
+  type DeliveryFlags,
   FORMATS,
   FRAMEWORK_FLAGS,
   type FrameworkFlag,
@@ -23,6 +24,7 @@ export type Tokens = {
   readonly named: ReadonlyMap<string, string>;
   readonly reads: readonly Read[];
   readonly framework: FrameworkFlags;
+  readonly delivery: DeliveryFlags;
 };
 
 const END_OF_FLAGS = "--";
@@ -34,6 +36,7 @@ type State = {
   readonly reads: Read[];
   readonly given: Set<string>;
   readonly framework: { -readonly [K in keyof FrameworkFlags]: FrameworkFlags[K] };
+  readonly delivery: { -readonly [K in keyof DeliveryFlags]: DeliveryFlags[K] };
 };
 
 function put(state: State, field: Field, text: string): void {
@@ -101,6 +104,7 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
       dryRun: false,
       idempotencyKey: undefined,
     },
+    delivery: { value: undefined, output: undefined },
   };
   const positionals: string[] = [];
   let index = 0;
@@ -182,6 +186,11 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
         } else {
           once();
         }
+        return;
+      }
+      case "delivery": {
+        const text = valueOf(inline, shown, []);
+        if (text !== null && once()) state.delivery[spec.name] = text;
         return;
       }
       case "input": {
