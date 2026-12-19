@@ -88,6 +88,10 @@ _Avoid_: execution, request, operation (reserved for a Run the framework can lat
 Everything a Run reads from or writes to outside the CLI's own code: its arguments, standard streams, environment, working directory, clock and exit code. A real process is one Host; a test supplies another.
 _Avoid_: harness (reserved for the agent harness that runs the CLI), environment, runtime
 
+**Stray output**:
+Anything a command writes to the process's standard output other than through the framework, such as a `console.log` in a handler or in a library it calls; it breaks the promise that standard output carries only the Envelope.
+_Avoid_: leaked output, console noise
+
 ### Storage
 
 **Workspace**:

@@ -12,7 +12,7 @@
 
 ## Consequences
 
-- A command that is a target of `next` must `export const input` and pass that same object to `defineCommand`; without it the call is a type error whose message says so. Exporting `input` from every command is a convention left to `@aclx/dev` lint.
+- A command that is a target of `next` must `export const input` and pass that same object to `defineCommand`; without it the call is a type error whose message says so. Every command exports `input`: `defineCli` requires it by type if a prototype shows no TS7022, else `checkCli` checks it ([ADR 0017](0017-app-rules-are-enforced-by-types-and-the-test-harness-not-by-lint.md)).
 - A CLI that calls `next` without registering `Register` gets a type error explaining the `declare module` block; there is no untyped fallback. A program holding several CLIs registers their union, and a path from the wrong CLI is caught at render. Only leaf commands are targets.
 - At runtime the framework loads the one target by its Command path on the failure path, validates the input against its schema, checks `mod.input === mod.default.input`, and renders argv by [ADR 0006](0006-each-field-has-one-argv-form-and-sources-never-override.md). If any of this fails, the failure keeps its code and `recovery.strategy`, drops `command`, and adds a warning to `meta.warnings`: a broken suggestion never hides the failure the caller branches on.
 - `Register` holds the whole CLI, so the test harness and a success-side `next` can type Command paths from it later without a new registration.
