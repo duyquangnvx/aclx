@@ -34,8 +34,8 @@ export type FileContent =
   | FileRef
   | PreparedContent;
 
-const fileRefSchema = z.object({
-  path: z.custom<string>((path) => typeof path === "string" && isAbsolutePath(path)),
+export const fileRefSchema: z.ZodType<FileRef> = z.object({
+  path: z.custom<FileRef["path"]>((path) => typeof path === "string" && isAbsolutePath(path)),
   mimeType: z.string(),
   size: z.number(),
 });

@@ -45,7 +45,7 @@ describe("returned bytes", () => {
   });
 });
 
-function returning(output: z.ZodType, value: unknown): LoadedCommand {
+function returning(output: z.core.$ZodType, value: unknown): LoadedCommand {
   return {
     description: "Return files",
     output,

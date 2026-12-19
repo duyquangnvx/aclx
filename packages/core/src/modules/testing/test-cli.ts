@@ -16,7 +16,7 @@ export type RunResult = {
 
 export type TestOptions = {
   readonly packageRoot?: string;
-  readonly stdin?: string;
+  readonly stdin?: string | Uint8Array;
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string>>;
 };

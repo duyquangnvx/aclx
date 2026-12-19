@@ -2,7 +2,7 @@ import { randomUUIDv7 } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import process from "node:process";
-import { text } from "node:stream/consumers";
+import { buffer } from "node:stream/consumers";
 import { isatty } from "node:tty";
 
 import type { Host } from "./host.ts";
@@ -21,7 +21,10 @@ export function createRealHost(): Host {
       const [, entry] = process.argv;
       return entry === undefined ? null : findPackageRoot(dirname(realpathSync(entry)));
     },
-    stdin: { isTTY: isatty(STDIN_FD), text: async () => text(process.stdin) },
+    stdin: {
+      isTTY: isatty(STDIN_FD),
+      bytes: async () => new Uint8Array(await buffer(process.stdin)),
+    },
     stdout: { isTTY: isatty(STDOUT_FD), write: (chunk) => void process.stdout.write(chunk) },
     stderr: { isTTY: isatty(STDERR_FD), write: (chunk) => void process.stderr.write(chunk) },
     now: () => Date.now(),

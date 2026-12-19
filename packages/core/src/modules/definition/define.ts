@@ -7,7 +7,8 @@ import {
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
 import type { Failed, HandlerOutcome } from "../envelope/fail.ts";
-import type { Returned } from "../schema/resource.ts";
+import { checkTypePlacement } from "../schema/placement.ts";
+import type { DirectionChecks, Returned } from "../schema/resource.ts";
 import type { FileRef } from "../workspace/workspace.ts";
 import { type BindingOptions, checkBinding, type Shape } from "../binding/binding.ts";
 import type { AliasLetter, BindingChecks } from "../binding/checks.ts";
@@ -42,7 +43,7 @@ type RunArgs<I extends Shape> = { readonly input: Input<I>; readonly artifacts: 
 
 export interface Command<
   I extends Shape,
-  O extends z.ZodType,
+  O extends z.core.$ZodType,
   X extends Execution,
   E extends DeclarableCode,
 > {
@@ -59,7 +60,7 @@ export interface Command<
 
 type CommandDefinition<
   I extends Shape,
-  O extends z.ZodType,
+  O extends z.core.$ZodType,
   X extends Execution,
   E extends DeclarableCode,
   P extends readonly string[],
@@ -80,7 +81,7 @@ type CommandDefinition<
 export type LoadedCommand = {
   readonly description: string;
   readonly input?: Shape;
-  readonly output: z.ZodType;
+  readonly output: z.core.$ZodType;
   readonly execution: Execution;
   readonly errors: readonly DeclarableCode[];
   readonly cli?: BindingOptions;
@@ -111,14 +112,17 @@ export interface Cli<N extends string = string, C extends Commands = Commands> {
 }
 
 export function defineCommand<
-  O extends z.ZodType,
+  O extends z.core.$ZodType,
   const X extends Execution,
   const E extends DeclarableCode = never,
   // oxlint-disable-next-line typescript/no-generated-empty-object-type -- An omitted input is the empty shape, so the handler input has no keys.
   const I extends Shape = Record<never, never>,
   const P extends readonly (keyof I & string)[] = [],
   const F extends readonly (keyof I & string)[] = [],
->(definition: CommandDefinition<I, O, X, E, P, F> & BindingChecks<I, P, F>): Command<I, O, X, E> {
+>(
+  definition: CommandDefinition<I, O, X, E, P, F> & BindingChecks<I, P, F> & DirectionChecks<I, O>,
+): Command<I, O, X, E> {
+  checkTypePlacement(definition.input ?? {}, definition.output);
   checkBinding(definition.input ?? {}, definition.cli);
   const errors = definition.errors ?? [];
   const rejected = errors.filter((code: string) => !isDeclarableCode(code));

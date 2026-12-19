@@ -1,5 +1,7 @@
 import { inspect } from "node:util";
 
+import { z } from "zod";
+
 import { type Bound, bindInput } from "../binding/binding.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import type { Cli, Execution, LoadedCommand } from "../definition/define.ts";
@@ -178,7 +180,7 @@ async function execute(cli: Cli, host: Host, runId: string): Promise<Settled> {
     return internal(path, thrownOutcome(command.execution), command.execution, thrown, debug);
   }
   if (isFailed(returned)) return declaredFailure(path, command, returned, debug);
-  const parsed = command.output.safeParse(returned);
+  const parsed = z.safeParse(command.output, returned);
   if (parsed.success) return deliver({ cli, host, runId, path, command, debug }, parsed.data);
   return internal(
     path,

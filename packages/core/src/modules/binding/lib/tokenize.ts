@@ -6,7 +6,8 @@ import { convert, type Converted } from "./wire.ts";
 
 export type Read =
   | { readonly kind: "document"; readonly from: string }
-  | { readonly kind: "file"; readonly field: Field; readonly from: string };
+  | { readonly kind: "file"; readonly field: Field; readonly from: string }
+  | { readonly kind: "resource"; readonly field: Field; readonly from: typeof STDIN };
 
 export type Tokens = {
   readonly document: Readonly<Record<string, unknown>>;
@@ -17,6 +18,8 @@ export type Tokens = {
 };
 
 const END_OF_FLAGS = "--";
+
+export const STDIN = "-";
 
 type State = {
   readonly document: Record<string, unknown>;
@@ -43,6 +46,8 @@ function put(state: State, field: Field, text: string): void {
     return;
   }
   state.document[key] = wire.kind === "array" ? [...items, converted.value] : converted.value;
+  if (field.claimsStdin && text === STDIN)
+    state.reads.push({ kind: "resource", field, from: STDIN });
 }
 
 function claim(state: State, field: Field, form: string): boolean {

@@ -35,4 +35,16 @@ export type { Failed } from "./modules/envelope/fail.ts";
 export { run } from "./modules/pipeline/run.ts";
 export { content } from "./modules/schema/content.ts";
 export { t } from "./modules/schema/resource.ts";
+export type {
+  DeliverIo,
+  FileSource,
+  ImageFormat,
+  ImageRef,
+  ImageSource,
+  OpenedFile,
+  Resolution,
+  ResolveIo,
+  ResourceType,
+  TypeDefinition,
+} from "./modules/schema/resource.ts";
 export type { FileRef } from "./modules/workspace/workspace.ts";

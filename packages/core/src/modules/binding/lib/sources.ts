@@ -5,12 +5,12 @@ import { z } from "zod";
 
 import type { InputIssue } from "../../envelope/catalog.ts";
 import { INPUT_FLAG } from "./framework.ts";
-import { FILE_SUFFIX } from "./plan.ts";
-import type { Read, Tokens } from "./tokenize.ts";
+import { displayName, FILE_SUFFIX } from "./plan.ts";
+import { type Read, STDIN, type Tokens } from "./tokenize.ts";
 
 export type InputIo = {
   readonly cwd: string;
-  readonly stdin: { text(): Promise<string> };
+  readonly stdin: { bytes(): Promise<Uint8Array> };
 };
 
 export type Sourced =
@@ -21,16 +21,21 @@ export type Sourced =
     }
   | { readonly complete: false; readonly issues: readonly InputIssue[] };
 
-const STDIN = "-";
-
 const DocumentSchema = z.record(z.string(), z.unknown());
 
 type Text =
   | { readonly ok: true; readonly text: string }
   | { readonly ok: false; readonly issue: InputIssue };
 
-function formOf(read: Read): string {
-  return read.kind === "document" ? INPUT_FLAG : `--${read.field.flag}${FILE_SUFFIX}`;
+export function formOf(read: Read): string {
+  switch (read.kind) {
+    case "document":
+      return INPUT_FLAG;
+    case "file":
+      return `--${read.field.flag}${FILE_SUFFIX}`;
+    case "resource":
+      return displayName(read.field);
+  }
 }
 
 function pathOf(read: Read): string[] {
@@ -38,7 +43,8 @@ function pathOf(read: Read): string[] {
 }
 
 async function textOf(read: Read, io: InputIo): Promise<Text> {
-  if (read.from === STDIN) return { ok: true, text: await io.stdin.text() };
+  if (read.from === STDIN)
+    return { ok: true, text: new TextDecoder().decode(await io.stdin.bytes()) };
   const absolute = resolve(io.cwd, read.from);
   try {
     return { ok: true, text: await readFile(absolute, "utf8") };
@@ -130,6 +136,7 @@ export async function readSources(
   const document: Record<string, unknown> = { ...tokens.document };
   let complete = true;
   for (const read of tokens.reads) {
+    if (read.kind === "resource") continue;
     const text = await textOf(read, io);
     if (!text.ok) {
       issues.push(text.issue);
