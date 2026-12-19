@@ -11,7 +11,7 @@ import type { FileRef } from "../workspace/workspace.ts";
 import { runnerPackageRoot } from "../host/package-root.ts";
 import { runPipeline } from "../pipeline/run-pipeline.ts";
 import { createFakeHost, FIXED_TIME } from "./lib/fake-host.ts";
-import type { CommandEnvelope, CommandPath, InputArgs } from "./lib/typed.ts";
+import type { CommandEnvelope, CommandPath, InputArgs, ReplacementFactory } from "./lib/typed.ts";
 
 type Result<E> = {
   readonly exitCode: number;
@@ -32,6 +32,7 @@ export type RunOptions = {
   readonly env?: Readonly<Record<string, string>>;
   readonly now?: number;
   readonly tty?: boolean;
+  readonly deps?: ReplacementFactory;
 };
 
 export type TestOptions = RunOptions & {
@@ -85,11 +86,20 @@ export function testCli(cli: Cli, options: TestOptions = {}): TestClient {
       nextSequence,
       stdin: rendered.stdin ?? stdin ?? "",
       cwd: perRun.cwd ?? options.cwd ?? workspace,
+      home: join(workspace, "home"),
       env: perRun.env ?? options.env ?? {},
       now: perRun.now ?? options.now ?? FIXED_TIME,
       tty: perRun.tty ?? options.tty ?? false,
     });
-    const report = await runPipeline(cli, host);
+    const factory = perRun.deps ?? options.deps;
+    const target: Cli =
+      factory === undefined
+        ? cli
+        : {
+            ...cli,
+            deps: { errors: cli.deps?.errors ?? [], load: async () => ({ default: factory }) },
+          };
+    const report = await runPipeline(target, host);
     const result = {
       exitCode: host.exitCode(),
       stdout: host.stdoutText(),
