@@ -72,7 +72,12 @@ type Settled =
       readonly artifacts: readonly FileRef[];
       readonly budget: Budget | null;
     }
-  | { readonly ok: true; readonly printed: true; readonly artifacts: readonly FileRef[] }
+  | {
+      readonly ok: true;
+      readonly printed: true;
+      readonly artifacts: readonly FileRef[];
+      readonly verbose: boolean;
+    }
   | { readonly ok: false; readonly error: CatalogError; readonly artifacts?: readonly FileRef[] }
   | {
       readonly ok: false;
@@ -94,7 +99,12 @@ type Running = {
   readonly keyGiven: boolean;
   readonly idempotencyKey: IdempotencyKey | undefined;
   readonly debug: boolean;
+  readonly verbose: boolean;
 };
+
+function printed(running: Running, artifacts: readonly FileRef[]): Settled {
+  return { ok: true, printed: true, artifacts, verbose: running.verbose };
+}
 
 function internal(
   path: string,
@@ -185,7 +195,7 @@ function settleDelivered(run: Delivered, data: unknown, artifacts: readonly File
     return fault(running, succeededOutcome(command.execution), thrown);
   }
   if (text !== null) host.stdout.write(`${text}\n`);
-  return { ok: true, printed: true, artifacts };
+  return printed(running, artifacts);
 }
 
 function destinationOf(run: Delivered): {
@@ -223,7 +233,7 @@ async function writeToStdout(run: Delivered, data: unknown): Promise<Settled> {
   } catch (thrown) {
     return fault(running, succeededOutcome(running.command.execution), thrown);
   }
-  return { ok: true, printed: true, artifacts: [] };
+  return printed(running, []);
 }
 
 async function deliver(run: Delivered, data: unknown): Promise<Settled> {
@@ -300,7 +310,7 @@ async function spoolToStdout(run: Delivered, listed: Listed): Promise<Settled> {
       const gathered = await gather(run, listed, async (items) => spool.append(jsonLines(items)));
       if (!gathered.ok) return gathered.settled;
       await spool.drain((chunk) => host.stdout.write(chunk));
-      return { ok: true, printed: true, artifacts: [] };
+      return printed(running, []);
     });
   } catch (thrown) {
     return fault(running, succeededOutcome(running.command.execution), thrown);
@@ -320,7 +330,7 @@ async function list(run: Delivered, listed: Listed): Promise<Settled> {
   const { meta } = gathered;
   if (mode.kind === "stdout") {
     host.stdout.write(jsonLines(items));
-    return { ok: true, printed: true, artifacts: [] };
+    return printed(running, []);
   }
   if (mode.kind === "file") {
     const written = await openCallerFile(mode.path, runId).write(
@@ -388,7 +398,7 @@ async function execute(
     return internal(path, "not_started", strategy, thrown, debugWithoutBinding(resolution.rest));
   }
   if (!bound.ok) return { ok: false, error: invalidInput(path, bound.issues) };
-  const { debug, dryRun, yes, idempotencyKey } = bound.framework;
+  const { debug, verbose, dryRun, yes, idempotencyKey } = bound.framework;
   const running: Running = {
     cli,
     report,
@@ -397,6 +407,7 @@ async function execute(
     keyGiven: idempotencyKey !== undefined,
     idempotencyKey,
     debug,
+    verbose,
   };
   if (!dryRun) {
     let needed: boolean;
@@ -525,6 +536,9 @@ export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
   const listed = settled.ok && !settled.printed ? settled.meta : undefined;
   const artifacts = settled.artifacts ?? [];
   if (settled.ok && settled.printed) {
+    if (settled.verbose) {
+      for (const warning of warnings) host.stderr.write(`${JSON.stringify({ warning })}\n`);
+    }
     host.setExitCode(SUCCESS_EXIT_CODE);
     return { envelope: null, artifacts };
   }

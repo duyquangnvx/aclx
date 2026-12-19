@@ -34,7 +34,7 @@ const FRAMEWORK_FLAGS = `Framework flags:
   --cursor <cursor>        Continue a paginated Collection from a page's nextCursor
   --all                    Fetch every page of a paginated Collection
   --format json            Choose the output format; json is the only one
-  --verbose                Report more on stderr
+  --verbose                Print warnings on stderr when no Envelope is printed
   --debug                  Add an unexpected error's stack on stderr
 `;
 
