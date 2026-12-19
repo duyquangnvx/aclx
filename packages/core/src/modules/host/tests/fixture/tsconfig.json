@@ -1,0 +1,10 @@
+{
+  "extends": "../../../../../tsconfig.build.json",
+  "compilerOptions": {
+    "rootDir": "../../../..",
+    "declaration": false,
+    "isolatedDeclarations": false
+  },
+  "include": ["bin.ts"],
+  "exclude": []
+}
