@@ -15,6 +15,14 @@ import {
 } from "../schema/collection.ts";
 import { checkTypePlacement } from "../schema/placement.ts";
 import type { DirectionChecks, Returned } from "../schema/resource.ts";
+import type { Dirs } from "../workspace/dirs.ts";
+import {
+  checkDeps,
+  type DepsChecks,
+  type DepsDeclaration,
+  type DepsModule,
+  type WithDeps,
+} from "./deps.ts";
 import type { FileRef } from "../workspace/workspace.ts";
 import {
   type BindingOptions,
@@ -65,15 +73,19 @@ export interface Artifacts {
 
 type Input<I extends Shape> = z.output<z.ZodObject<I>>;
 
+type FrameworkArgs = {
+  readonly artifacts: Artifacts;
+  readonly warn: (message: string) => void;
+  readonly dirs: Dirs;
+};
+
 type KeyArgs<X extends DeclaredEffect> = X extends { readonly idempotency: "keyed" }
   ? { readonly idempotencyKey: IdempotencyKey | undefined }
   : unknown;
 
-type PlanArgs<I extends Shape, O, X extends DeclaredEffect> = {
-  readonly input: Input<I>;
-  readonly artifacts: Artifacts;
-} & KeyArgs<X> &
-  CollectionArgs<O>;
+type PlanArgs<I extends Shape, O, X extends DeclaredEffect> = WithDeps<
+  { readonly input: Input<I> } & FrameworkArgs & KeyArgs<X> & CollectionArgs<O>
+>;
 
 type RunArgs<I extends Shape, O, X extends DeclaredEffect, PV> = PlanArgs<I, O, X> &
   ([PV] extends [never] ? unknown : { readonly plan: PV });
@@ -122,9 +134,9 @@ type CommandDefinition<
   run(args: RunArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>, NoInfer<PV>>): HandlerReturn<O, X, E>;
 };
 
-type LoadedArgs = {
+type LoadedArgs = FrameworkArgs & {
   readonly input: Readonly<Record<string, unknown>>;
-  readonly artifacts: Artifacts;
+  readonly deps?: unknown;
   readonly idempotencyKey?: IdempotencyKey | undefined;
   readonly plan?: unknown;
   readonly fields?: readonly string[];
@@ -161,9 +173,14 @@ export type Json =
 /** A path relative to the package root, or `false` to turn the Shipped resource off. */
 export type ShippedPath = `./${string}` | false;
 
-export interface Cli<N extends string = string, C extends Commands = Commands> {
+export interface Cli<
+  N extends string = string,
+  C extends Commands = Commands,
+  E extends DeclarableCode = DeclarableCode,
+> {
   readonly name: N;
   readonly commands: C;
+  readonly deps?: DepsDeclaration<E>;
   readonly docs?: ShippedPath;
   readonly changelog?: ShippedPath;
   readonly skills?: ShippedPath;
@@ -199,10 +216,19 @@ export function defineCommand<
   return { ...definition, errors };
 }
 
-export function defineCli<const N extends string, const C extends Commands>(
-  definition: Cli<N, C> & CommandNameChecks<C>,
-): Cli<N, C> {
+export function defineCli<
+  const N extends string,
+  const C extends Commands,
+  const E extends DeclarableCode = never,
+  M extends DepsModule = never,
+>(
+  definition: Omit<Cli<N, C, E>, "deps"> & {
+    readonly deps?: DepsDeclaration<E, M>;
+  } & CommandNameChecks<C> &
+    DepsChecks<E, M>,
+): Cli<N, C, E> {
   checkCommandNames(definition.commands);
+  checkDeps(definition.deps);
   const { outputBudget } = definition;
   if (outputBudget !== undefined && !(Number.isSafeInteger(outputBudget) && outputBudget > 0)) {
     throw new TypeError(

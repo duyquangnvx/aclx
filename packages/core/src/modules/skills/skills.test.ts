@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
 
-import { defineCli } from "../../index.ts";
+import { type Cli, defineCli } from "../../index.ts";
 import { testCli } from "../../testing.ts";
 import { type Files, packageWith, skillMd, tempDir, writeFiles } from "./tests/package.ts";
 
@@ -407,6 +407,31 @@ describe("the self group", () => {
         },
       },
     });
+  });
+
+  test("never builds the app's Dependencies", async () => {
+    const packageRoot = await packageWith({
+      "skills/fixture-use/SKILL.md": skillMd("fixture-use"),
+    });
+    let built = false;
+    const withDeps: Cli = {
+      name: "fixture",
+      commands: {},
+      deps: {
+        errors: ["UNAVAILABLE"],
+        load: async () => ({
+          default: () => {
+            built = true;
+            throw new Error("no network");
+          },
+        }),
+      },
+    };
+
+    const result = await testCli(withDeps, { packageRoot }).run(["self", "skills", "status"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(built).toBe(false);
   });
 
   test("lists its commands when a group is named alone", async () => {

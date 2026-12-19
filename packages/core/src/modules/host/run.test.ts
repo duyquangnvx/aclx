@@ -49,6 +49,13 @@ function fixtureBin(): string {
   return join(built, "modules", "host", "tests", "fixture", "bin.js");
 }
 
+function fixtureModule(urls: readonly string[], name: string): string[] {
+  const module = pathToFileURL(
+    join(realpathSync(built), "modules", "host", "tests", "fixture", name),
+  );
+  return urls.filter((url) => url === module.href);
+}
+
 function commandModules(urls: readonly string[]): string[] {
   const commands = pathToFileURL(
     join(realpathSync(built), "modules", "host", "tests", "fixture", "commands"),
@@ -144,6 +151,7 @@ describe("--context on a real process", () => {
     expect(result.status).toBe(0);
     expect(urls).toContainEqual(expect.stringMatching(/\/fixture\/cli\.js$/u));
     expect(commandModules(urls)).toEqual([]);
+    expect(fixtureModule(urls, "deps.js")).toEqual([]);
   });
 
   test("loads no module of the skills Module and no yaml", () => {
@@ -162,10 +170,11 @@ describe("--context on a real process", () => {
     expect(urls.filter(isYaml)).not.toEqual([]);
   });
 
-  test("the module record sees a command module when a command runs", () => {
+  test("the module record sees a command module and the Dependencies module when a command runs", () => {
     const { urls } = loadedModules(["greet"]);
 
     expect(commandModules(urls)).toHaveLength(1);
+    expect(fixtureModule(urls, "deps.js")).toHaveLength(1);
   });
 
   test("prints the version as text", () => {
