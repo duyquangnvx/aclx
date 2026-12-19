@@ -95,6 +95,24 @@ describe("a t.image() output", () => {
     expect(result.artifacts).toEqual([]);
   });
 
+  test("with --output copies a File reference to the caller's path and keeps its size", async () => {
+    const cwd = await tempDir();
+    await writeFile(join(cwd, "logo.png"), png(12, 6));
+    const command = defineCommand({
+      description: "Export a logo",
+      output: t.image(),
+      execution: { effect: "read" },
+      run: async ({ artifacts }) => artifacts.ref("logo.png"),
+    });
+    const result = await runIn(cwd, command, ["--output", "copy.png"]);
+
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      data: { path: join(cwd, "copy.png"), mimeType: "image/png", width: 12, height: 6 },
+    });
+    expect(new Uint8Array(await readFile(join(cwd, "copy.png")))).toEqual(png(12, 6));
+  });
+
   test.each([
     ["bytes that are not an image", t.image(), new TextEncoder().encode("text")],
     ["an image of another format than the declared one", t.image({ format: "png" }), gif(1, 1)],

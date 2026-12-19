@@ -18,6 +18,7 @@ export type {
   ResourceType,
   TypeDefinition,
 } from "./lib/define-type.ts";
+export { resourceTypeOf } from "./lib/define-type.ts";
 export type { FileSource } from "./lib/file-type.ts";
 export type { ImageFormat } from "./lib/image-header.ts";
 export type { ImageRef, ImageSource } from "./lib/image-type.ts";
@@ -28,6 +29,11 @@ export const t: {
   readonly image: typeof image;
   readonly defineType: typeof defineType;
 } = { file, image, defineType };
+
+/** The delivery flags an output allows a caller: `--output` only when the whole output is one Resource type. */
+export type OutputFlags<O> = [SidesOf<O>] extends [never]
+  ? { readonly output?: never }
+  : { readonly output?: string };
 
 type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
@@ -109,3 +115,26 @@ type OutputProblem<O> =
 
 /** Rejects a Resource type placed in a direction its definition has no side for. */
 export type DirectionChecks<I, O> = InputProblem<I> & OutputProblem<O>;
+
+type Deliver<F> = [SidesOf<F>] extends [never]
+  ? F extends z.ZodOptional<infer G>
+    ? Delivered<G> | undefined
+    : F extends z.ZodNullable<infer G>
+      ? Delivered<G> | null
+      : F extends z.ZodArray<infer G>
+        ? Delivered<G>[]
+        : F extends z.ZodObject<infer S>
+          ? WithOptional<{ [K in keyof S]: Delivered<S[K]> }>
+          : F extends z.ZodUnion<infer O extends readonly z.core.$ZodType[]>
+            ? Delivered<O[number]>
+            : UnsupportedOutput
+  : SidesOf<F> extends { readonly reference: infer R }
+    ? R
+    : never;
+
+/** What `data` holds for an output schema: a reference where it declares a Resource type, the schema's output elsewhere. */
+export type Delivered<F> = F extends z.core.$ZodType
+  ? true extends HidesSource<z.output<F>>
+    ? Deliver<F>
+    : z.output<F>
+  : never;

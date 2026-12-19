@@ -53,7 +53,7 @@ export type ErrorCode = keyof DetailsByCode;
 
 export type Details<C extends ErrorCode> = DetailsByCode[C];
 
-type FrameworkOnlyCode =
+export type FrameworkOnlyCode =
   | "UNKNOWN_COMMAND"
   | "INVALID_INPUT"
   | "CONFIRMATION_REQUIRED"
@@ -173,8 +173,12 @@ function codeRule(code: ErrorCode, declared: DeclaredEffect | undefined): Recove
   return null;
 }
 
-function afterPossibleChange(idempotency: Idempotency | undefined): RecoveryStrategy {
-  return idempotency === "natural" ? "retry" : "reconcile";
+function afterPossibleChange(
+  idempotency: Idempotency | undefined,
+  keyGiven: boolean,
+): RecoveryStrategy {
+  if (idempotency === "natural") return "retry";
+  return idempotency === "keyed" && keyGiven ? "retry_same_key" : "reconcile";
 }
 
 function beforeAnyChange(code: ErrorCode): RecoveryStrategy {
@@ -194,14 +198,20 @@ function beforeAnyChange(code: ErrorCode): RecoveryStrategy {
   }
 }
 
-/** Derives a failure's recovery strategy; a code's own rule wins over the outcome and Idempotency. */
+/**
+ * Derives a failure's recovery strategy from the outcome, the Idempotency and whether the caller gave an
+ * Idempotency key; a code's own rule wins.
+ */
 export function deriveStrategy(
   code: ErrorCode,
   outcome: Outcome,
   declared: DeclaredEffect | undefined,
+  keyGiven = false,
 ): RecoveryStrategy {
   return (
     codeRule(code, declared) ??
-    (mayHaveApplied(outcome) ? afterPossibleChange(declared?.idempotency) : beforeAnyChange(code))
+    (mayHaveApplied(outcome)
+      ? afterPossibleChange(declared?.idempotency, keyGiven)
+      : beforeAnyChange(code))
   );
 }

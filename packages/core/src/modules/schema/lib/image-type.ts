@@ -114,7 +114,8 @@ function imageType<M extends string>(mediaTypes: readonly M[], accept: Accept<M>
       deliver: async (content, io) => {
         if (isFileRef(content)) {
           const opened = io.open(content);
-          return sized(content, await ensure(opened, whereOf(opened)));
+          const accepted = await ensure(opened, whereOf(opened));
+          return sized(await io.existing(content, { mimeType: accepted.mimeType }), accepted);
         }
         const bytes = await bytesOf(content);
         const accepted = await ensure(

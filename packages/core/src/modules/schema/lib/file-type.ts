@@ -1,16 +1,14 @@
-import { Readable } from "node:stream";
-import { ReadableStream } from "node:stream/web";
-
 import { z } from "zod";
 
 import { mediaTypeOf, OCTET_STREAM } from "../../workspace/media-types.ts";
-import type { FileRef, WritableContent } from "../../workspace/workspace.ts";
+import type { FileRef } from "../../workspace/workspace.ts";
 import {
   type FileContent,
   fileRefSchema,
   isContent,
   isFileRef,
   PreparedContent,
+  writable,
 } from "../content.ts";
 import {
   defineType,
@@ -39,12 +37,6 @@ export function fileSource(opened: OpenedFile, mimeType: string): FileSource {
     bytes: async () => opened.bytes(),
     text: async () => new TextDecoder().decode(await opened.bytes()),
   };
-}
-
-function writable(content: Exclude<FileContent, FileRef>): WritableContent {
-  if (content instanceof PreparedContent) return content.bytes;
-  if (content instanceof ReadableStream) return Readable.fromWeb(content);
-  return content;
 }
 
 export function preparedName(content: FileContent): string | undefined {
@@ -77,7 +69,7 @@ export function file<const N extends string = never>(
       accepts: isContent,
       reference: fileRefSchema,
       deliver: async (content, io) => {
-        if (isFileRef(content)) return content;
+        if (isFileRef(content)) return io.existing(content, { mimeType });
         const declared = content instanceof PreparedContent ? content.mimeType : undefined;
         return io.write(writable(content), {
           mimeType: mimeType ?? declared ?? OCTET_STREAM,

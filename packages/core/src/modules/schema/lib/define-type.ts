@@ -55,9 +55,13 @@ export interface ResolveIo {
 
 type WriteOptions = { readonly mimeType: string; readonly name?: string | undefined };
 
-/** What `deliver` may do: read a File reference the handler returned, and write an Artifact, named after the field unless `name` is given. */
+/**
+ * What `deliver` may do: read a File reference the handler returned, hand one on (`existing`, which copies it when the
+ * caller chose `--output`), and write an Artifact, named after the field unless `name` is given.
+ */
 export interface DeliverIo {
   open(ref: FileRef): OpenedFile;
+  existing(ref: FileRef, options?: { readonly mimeType?: string | undefined }): Promise<FileRef>;
   write(content: WritableContent, options: WriteOptions): Promise<FileRef>;
 }
 

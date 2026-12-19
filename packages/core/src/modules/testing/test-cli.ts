@@ -1,54 +1,120 @@
+import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { renderInput, type RenderedCall } from "../binding/binding.ts";
+import { resolveCommand } from "../command-tree/resolve.ts";
 import type { Cli } from "../definition/define.ts";
 import type { DiscoveryEnvelope, Envelope } from "../envelope/envelope.ts";
 import type { FileRef } from "../workspace/workspace.ts";
 import { runnerPackageRoot } from "../host/package-root.ts";
 import { runPipeline } from "../pipeline/run-pipeline.ts";
-import { createFakeHost } from "./lib/fake-host.ts";
+import { createFakeHost, FIXED_TIME } from "./lib/fake-host.ts";
+import type { CommandEnvelope, CommandPath, InputArgs } from "./lib/typed.ts";
 
-export type RunResult = {
+type Result<E> = {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
-  readonly envelope: Envelope | DiscoveryEnvelope | null;
+  readonly envelope: E;
   readonly artifacts: readonly FileRef[];
   readonly thrown?: unknown;
 };
 
-export type TestOptions = {
-  readonly packageRoot?: string;
+export type RunResult = Result<Envelope | DiscoveryEnvelope | null>;
+
+export type CommandResult<P extends CommandPath> = Result<CommandEnvelope<P>>;
+
+export type RunOptions = {
   readonly stdin?: string | Uint8Array;
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string>>;
+  readonly now?: number;
+  readonly tty?: boolean;
 };
 
-export interface TestClient {
-  run(argv: readonly string[]): Promise<RunResult>;
+export type TestOptions = RunOptions & {
+  readonly packageRoot?: string;
+};
+
+export interface TestClient extends AsyncDisposable {
+  readonly run: {
+    (argv: readonly string[], options?: RunOptions): Promise<RunResult>;
+    <P extends CommandPath>(
+      path: P,
+      ...rest: InputArgs<NoInfer<P>, RunOptions>
+    ): Promise<CommandResult<P>>;
+  };
 }
 
-/** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. */
+type Call = { readonly rendered: RenderedCall; readonly options: RunOptions };
+
+async function renderTyped(
+  cli: Cli,
+  path: string,
+  input: Readonly<Record<string, unknown>>,
+): Promise<RenderedCall> {
+  const words = path.split(" ");
+  const resolution = resolveCommand(cli.commands, words);
+  if (resolution.kind === "unknown") {
+    throw new TypeError(`testCli: expected a Command path of the CLI '${cli.name}', got '${path}'`);
+  }
+  const { default: command } = await resolution.load();
+  return renderInput(command.input ?? {}, command.cli, words, input);
+}
+
+const WORKSPACE_PREFIX = "aclx-test-";
+
+/** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. Its working directory is a fresh path in the OS temporary directory, created only by what first writes into it and removed when the client is disposed. A typed run renders its input to argv first, as an agent would type it. */
 export function testCli(cli: Cli, options: TestOptions = {}): TestClient {
   const packageRoot = options.packageRoot ?? runnerPackageRoot();
   let sequence = 0;
   const nextSequence = (): number => sequence++;
-  return {
-    run: async (argv) => {
-      const host = createFakeHost({
-        argv,
-        packageRoot,
-        nextSequence,
-        stdin: options.stdin ?? "",
-        cwd: options.cwd ?? "/",
-        env: options.env ?? {},
-      });
-      const report = await runPipeline(cli, host);
-      const result = {
-        exitCode: host.exitCode(),
-        stdout: host.stdoutText(),
-        stderr: host.stderrText(),
-        envelope: report.envelope,
-        artifacts: report.artifacts,
-      };
-      return "thrown" in report ? { ...result, thrown: report.thrown } : result;
-    },
+  const workspace = join(tmpdir(), `${WORKSPACE_PREFIX}${randomUUID()}`);
+  const execute = async ({ rendered, options: perRun }: Call): Promise<RunResult> => {
+    const stdin = perRun.stdin ?? options.stdin;
+    if (rendered.stdin !== null && stdin !== undefined) {
+      throw new TypeError(
+        "testCli: this input renders as --input - with the document on stdin, so the run cannot also take the stdin option",
+      );
+    }
+    const host = createFakeHost({
+      argv: rendered.argv,
+      packageRoot,
+      nextSequence,
+      stdin: rendered.stdin ?? stdin ?? "",
+      cwd: perRun.cwd ?? options.cwd ?? workspace,
+      env: perRun.env ?? options.env ?? {},
+      now: perRun.now ?? options.now ?? FIXED_TIME,
+      tty: perRun.tty ?? options.tty ?? false,
+    });
+    const report = await runPipeline(cli, host);
+    const result = {
+      exitCode: host.exitCode(),
+      stdout: host.stdoutText(),
+      stderr: host.stderrText(),
+      envelope: report.envelope,
+      artifacts: report.artifacts,
+    };
+    return "thrown" in report ? { ...result, thrown: report.thrown } : result;
   };
+  const run = async (
+    target: readonly string[] | string,
+    second?: RunOptions | Readonly<Record<string, unknown>>,
+    third?: RunOptions,
+  ): Promise<RunResult> => {
+    if (typeof target !== "string") {
+      return execute({ rendered: { argv: target, stdin: null }, options: second ?? {} });
+    }
+    const rendered = await renderTyped(cli, target, second ?? {});
+    return execute({ rendered, options: third ?? {} });
+  };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A typed run's result type comes from the command's declaration, which the pipeline's untyped result cannot prove.
+  return {
+    run,
+    [Symbol.asyncDispose]: async () => {
+      await rm(workspace, { recursive: true, force: true });
+    },
+  } as TestClient;
 }

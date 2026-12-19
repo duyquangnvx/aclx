@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 import { extensionOf } from "../workspace/media-types.ts";
-import type { FileRef, WritableContent, Workspace } from "../workspace/workspace.ts";
+import type { Destination, FileRef, WritableContent } from "../workspace/workspace.ts";
+import { writable } from "./content.ts";
 import { type DefinedType, type DeliverIo, resourceTypeOf } from "./lib/define-type.ts";
 import { assertSafeName } from "./lib/names.ts";
 import { openPath } from "./lib/open.ts";
@@ -24,8 +25,9 @@ export type Delivery =
     };
 
 export type DeliveryOptions = {
-  readonly workspace: Workspace;
+  readonly destination: Destination;
   readonly fallbackName: string;
+  readonly references: "keep" | "copy";
 };
 
 const holdsResourceType = new WeakMap<z.core.$ZodType, boolean>();
@@ -137,7 +139,7 @@ async function deliverAll(
         job.reject(new Aborted());
         continue;
       }
-      const result = await options.workspace
+      const result = await options.destination
         .write(job.name, job.content, job.mimeType)
         .catch((cause: unknown) => ({ ok: false, failure: "content_failed", cause }) as const);
       if (result.ok) {
@@ -168,28 +170,35 @@ async function deliverAll(
     });
   };
 
-  const ioFor = (leaf: number, path: Path): DeliverIo => ({
-    open: (ref) => openPath(ref.path),
-    write: async (content, { mimeType, name }) => {
-      if (failure !== undefined) throw new Aborted();
-      const chosen = name ?? defaultName(path, mimeType, options.fallbackName);
-      assertSafeName(
-        chosen,
-        path.length === 0 ? "The output" : `The output field '${path.join(".")}'`,
-      );
-      if (names.has(chosen)) {
-        throw new Error(
-          `Two outputs name the same Artifact '${chosen}'; give each a distinct name`,
+  const ioFor = (leaf: number, path: Path): DeliverIo => {
+    const io: DeliverIo = {
+      open: (ref) => openPath(ref.path),
+      existing: async (ref, { mimeType } = {}) =>
+        options.references === "keep"
+          ? ref
+          : io.write(writable(ref), { mimeType: mimeType ?? ref.mimeType }),
+      write: async (content, { mimeType, name }) => {
+        if (failure !== undefined) throw new Aborted();
+        const chosen = name ?? defaultName(path, mimeType, options.fallbackName);
+        assertSafeName(
+          chosen,
+          path.length === 0 ? "The output" : `The output field '${path.join(".")}'`,
         );
-      }
-      names.add(chosen);
-      return new Promise<FileRef>((resolve, reject) => {
-        staged.push({ leaf, name: chosen, mimeType, content, resolve, reject });
-        waiting.add(leaf);
-        release();
-      });
-    },
-  });
+        if (names.has(chosen)) {
+          throw new Error(
+            `Two outputs name the same Artifact '${chosen}'; give each a distinct name`,
+          );
+        }
+        names.add(chosen);
+        return new Promise<FileRef>((resolve, reject) => {
+          staged.push({ leaf, name: chosen, mimeType, content, resolve, reject });
+          waiting.add(leaf);
+          release();
+        });
+      },
+    };
+    return io;
+  };
 
   const settled = await Promise.allSettled(
     leaves.map(async ({ content, path, output }, leaf) => {
@@ -236,7 +245,7 @@ export async function deliverContent(
   try {
     delivered = await deliverAll(leaves, options);
   } finally {
-    await options.workspace.removeTemporary();
+    await options.destination.removeTemporary();
   }
   if (!delivered.ok) return delivered;
   let index = 0;

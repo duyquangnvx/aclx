@@ -1,6 +1,6 @@
 interface OutputStream {
   readonly isTTY: boolean;
-  write(text: string): void;
+  write(chunk: string | Uint8Array): void;
 }
 
 interface InputStream {
@@ -20,4 +20,5 @@ export interface Host {
   now(): number;
   runId(): string;
   setExitCode(code: number): void;
+  runHandler<T>(run: () => Promise<T> | T): Promise<T>;
 }

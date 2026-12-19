@@ -32,5 +32,6 @@ export function createRealHost(): Host {
     setExitCode: (code) => {
       process.exitCode = code;
     },
+    runHandler: async (run) => run(),
   };
 }

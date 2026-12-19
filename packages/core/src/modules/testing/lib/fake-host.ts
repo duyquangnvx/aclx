@@ -1,6 +1,9 @@
-import type { Host } from "../../host/host.ts";
+import { Buffer } from "node:buffer";
 
-const FIXED_TIME = Date.UTC(2026, 0, 1);
+import type { Host } from "../../host/host.ts";
+import { catchStrayOutput } from "../../host/stray-output.ts";
+
+export const FIXED_TIME: number = Date.UTC(2026, 0, 1);
 const TIMESTAMP_HEX_DIGITS = 12;
 const SEQUENCE_HEX_DIGITS = 12;
 
@@ -23,6 +26,8 @@ type FakeHostOptions = {
   readonly stdin: string | Uint8Array;
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
+  readonly now: number;
+  readonly tty: boolean;
 };
 
 export function createFakeHost({
@@ -32,9 +37,11 @@ export function createFakeHost({
   stdin,
   cwd,
   env,
+  now,
+  tty,
 }: FakeHostOptions): FakeHost {
-  let stdout = "";
-  let stderr = "";
+  const stdout: Buffer[] = [];
+  const stderr: Buffer[] = [];
   let exitCode = 0;
   return {
     argv,
@@ -42,18 +49,19 @@ export function createFakeHost({
     cwd,
     packageRoot: () => packageRoot,
     stdin: {
-      isTTY: false,
+      isTTY: tty,
       bytes: async () => (typeof stdin === "string" ? new TextEncoder().encode(stdin) : stdin),
     },
-    stdout: { isTTY: false, write: (text) => void (stdout += text) },
-    stderr: { isTTY: false, write: (text) => void (stderr += text) },
-    now: () => FIXED_TIME,
-    runId: () => uuidv7At(FIXED_TIME, nextSequence()),
+    stdout: { isTTY: tty, write: (chunk) => void stdout.push(Buffer.from(chunk)) },
+    stderr: { isTTY: tty, write: (chunk) => void stderr.push(Buffer.from(chunk)) },
+    now: () => now,
+    runId: () => uuidv7At(now, nextSequence()),
     setExitCode: (code) => {
       exitCode = code;
     },
-    stdoutText: () => stdout,
-    stderrText: () => stderr,
+    runHandler: catchStrayOutput,
+    stdoutText: () => Buffer.concat(stdout).toString("utf8"),
+    stderrText: () => Buffer.concat(stderr).toString("utf8"),
     exitCode: () => exitCode,
   };
 }
