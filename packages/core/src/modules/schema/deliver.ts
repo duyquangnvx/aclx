@@ -241,12 +241,7 @@ export async function deliverContent(
   } catch (cause) {
     return { ok: false, failure: "content_failed", cause };
   }
-  let delivered: Awaited<ReturnType<typeof deliverAll>>;
-  try {
-    delivered = await deliverAll(leaves, options);
-  } finally {
-    await options.destination.removeTemporary();
-  }
+  const delivered = await deliverAll(leaves, options);
   if (!delivered.ok) return delivered;
   let index = 0;
   const { references, artifacts } = delivered;
