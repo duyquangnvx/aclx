@@ -1,6 +1,7 @@
 import {
   type Artifacts,
   defineCommand,
+  type Dirs,
   type DryRun,
   type Envelope,
   type IdempotencyKey,
@@ -141,6 +142,8 @@ describe("the handler's keys", () => {
         expect(args).type.toBe<{
           readonly input: Record<string, never>;
           readonly artifacts: Artifacts;
+          readonly warn: (message: string) => void;
+          readonly dirs: Dirs;
         }>();
         return { done: true };
       },

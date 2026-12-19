@@ -11,7 +11,14 @@ import type { FileRef } from "../workspace/workspace.ts";
 import { runnerPackageRoot } from "../host/package-root.ts";
 import { runPipeline } from "../pipeline/run-pipeline.ts";
 import { createFakeHost, FIXED_TIME } from "./lib/fake-host.ts";
-import type { CommandEnvelope, CommandPath, ExactFlags, InputArgs, RunFlags } from "./lib/typed.ts";
+import type {
+  CommandEnvelope,
+  CommandPath,
+  ExactFlags,
+  InputArgs,
+  ReplacementFactory,
+  RunFlags,
+} from "./lib/typed.ts";
 
 export type { RunFlags };
 
@@ -34,9 +41,11 @@ export type CommandResult<P extends CommandPath, R extends boolean = false> = Re
 export type RunOptions = {
   readonly stdin?: string | Uint8Array;
   readonly cwd?: string;
+  readonly tmpdir?: string;
   readonly env?: Readonly<Record<string, string>>;
   readonly now?: number;
   readonly tty?: boolean;
+  readonly deps?: ReplacementFactory;
 };
 
 /** A typed run's options: the Run's own, plus the Framework flags the command offers. */
@@ -78,13 +87,15 @@ async function renderTyped(
 }
 
 const WORKSPACE_PREFIX = "aclx-test-";
+const TEMPORARY_PREFIX = "aclx-test-tmp-";
 
-/** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. Its working directory is a fresh path in the OS temporary directory, created only by what first writes into it and removed when the client is disposed. A typed run renders its input to argv first, as an agent would type it. */
+/** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. Its working directory, and the directory it gives the Run as the OS temporary directory, are fresh paths in the real one, created only by what first writes into them and removed when the client is disposed. A typed run renders its input to argv first, as an agent would type it. */
 export function testCli(cli: Cli, options: TestOptions = {}): TestClient {
   const packageRoot = options.packageRoot ?? runnerPackageRoot();
   let sequence = 0;
   const nextSequence = (): number => sequence++;
   const workspace = join(tmpdir(), `${WORKSPACE_PREFIX}${randomUUID()}`);
+  const temporary = join(tmpdir(), `${TEMPORARY_PREFIX}${randomUUID()}`);
   const execute = async ({ rendered, options: perRun }: Call): Promise<RunResult> => {
     const stdin = perRun.stdin ?? options.stdin;
     if (rendered.stdin !== null && stdin !== undefined) {
@@ -98,11 +109,21 @@ export function testCli(cli: Cli, options: TestOptions = {}): TestClient {
       nextSequence,
       stdin: rendered.stdin ?? stdin ?? "",
       cwd: perRun.cwd ?? options.cwd ?? workspace,
+      tmpdir: perRun.tmpdir ?? options.tmpdir ?? temporary,
+      home: join(workspace, "home"),
       env: perRun.env ?? options.env ?? {},
       now: perRun.now ?? options.now ?? FIXED_TIME,
       tty: perRun.tty ?? options.tty ?? false,
     });
-    const report = await runPipeline(cli, host);
+    const factory = perRun.deps ?? options.deps;
+    const target: Cli =
+      factory === undefined
+        ? cli
+        : {
+            ...cli,
+            deps: { errors: cli.deps?.errors ?? [], load: async () => ({ default: factory }) },
+          };
+    const report = await runPipeline(target, host);
     const result = {
       exitCode: host.exitCode(),
       stdout: host.stdoutText(),
@@ -128,6 +149,7 @@ export function testCli(cli: Cli, options: TestOptions = {}): TestClient {
     run,
     [Symbol.asyncDispose]: async () => {
       await rm(workspace, { recursive: true, force: true });
+      await rm(temporary, { recursive: true, force: true });
     },
   } as TestClient;
 }

@@ -8,8 +8,21 @@ import {
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
 import type { Failed, HandlerOutcome } from "../envelope/fail.ts";
+import {
+  type CollectionArgs,
+  type CollectionChecks,
+  checkCollectionOutput,
+} from "../schema/collection.ts";
 import { checkTypePlacement } from "../schema/placement.ts";
 import type { DirectionChecks, Returned } from "../schema/resource.ts";
+import type { Dirs } from "../workspace/dirs.ts";
+import {
+  checkDeps,
+  type DepsChecks,
+  type DepsDeclaration,
+  type DepsModule,
+  type WithDeps,
+} from "./deps.ts";
 import type { FileRef } from "../workspace/workspace.ts";
 import {
   type BindingOptions,
@@ -60,17 +73,23 @@ export interface Artifacts {
 
 type Input<I extends Shape> = z.output<z.ZodObject<I>>;
 
+type FrameworkArgs = {
+  readonly artifacts: Artifacts;
+  readonly warn: (message: string) => void;
+  readonly dirs: Dirs;
+};
+
 type KeyArgs<X extends DeclaredEffect> = X extends { readonly idempotency: "keyed" }
   ? { readonly idempotencyKey: IdempotencyKey | undefined }
   : unknown;
 
-type PlanArgs<I extends Shape, X extends DeclaredEffect> = {
-  readonly input: Input<I>;
-  readonly artifacts: Artifacts;
-} & KeyArgs<X>;
+type PlanArgs<I extends Shape, O, X extends DeclaredEffect> = WithDeps<
+  { readonly input: Input<I> } & FrameworkArgs & KeyArgs<X> & CollectionArgs<O>
+>;
 
-type RunArgs<I extends Shape, X extends DeclaredEffect, PO extends z.core.$ZodType> = PlanArgs<
+type RunArgs<I extends Shape, O, X extends DeclaredEffect, PO extends z.core.$ZodType> = PlanArgs<
   I,
+  O,
   X
 > &
   ([PO] extends [never] ? unknown : { readonly plan: z.output<PO> });
@@ -95,14 +114,15 @@ export interface Command<
   readonly errors: readonly E[];
   readonly cli?: BindingOptions;
   readonly planOutput?: PO;
-  readonly plan?: (args: PlanArgs<I, X>) => MaybePromise<z.input<PO>>;
-  run(args: RunArgs<I, X, PO>): HandlerReturn<O, X, E>;
+  readonly plan?: (args: PlanArgs<I, O, X>) => MaybePromise<z.input<PO>>;
+  run(args: RunArgs<I, O, X, PO>): HandlerReturn<O, X, E>;
 }
 
 type NoPlan = { readonly planOutput?: never; readonly plan?: never };
 
 type PlanPairing<
   I extends Shape,
+  O,
   X extends DeclaredEffect,
   PO extends z.core.$ZodType,
 > = X extends { readonly effect: "read" }
@@ -112,7 +132,7 @@ type PlanPairing<
     : {
         readonly planOutput: PO;
         readonly plan: (
-          args: PlanArgs<NoInfer<I>, NoInfer<X>>,
+          args: PlanArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>>,
         ) => MaybePromise<z.input<NoInfer<PO>>>;
       };
 
@@ -132,14 +152,16 @@ type CommandDefinition<
     readonly file?: F;
   };
   readonly planOutput?: PO;
-  run(args: RunArgs<NoInfer<I>, NoInfer<X>, NoInfer<PO>>): HandlerReturn<O, X, E>;
-} & PlanPairing<I, X, PO>;
+  run(args: RunArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>, NoInfer<PO>>): HandlerReturn<O, X, E>;
+} & PlanPairing<I, O, X, PO>;
 
-type LoadedArgs = {
+type LoadedArgs = FrameworkArgs & {
   readonly input: Readonly<Record<string, unknown>>;
-  readonly artifacts: Artifacts;
+  readonly deps?: unknown;
   readonly idempotencyKey?: IdempotencyKey | undefined;
   readonly plan?: unknown;
+  readonly fields?: readonly string[];
+  readonly paging?: { readonly limit: number; readonly cursor: string | undefined };
 };
 
 /**
@@ -173,9 +195,14 @@ export type Json =
 /** A path relative to the package root, or `false` to turn the Shipped resource off. */
 export type ShippedPath = `./${string}` | false;
 
-export interface Cli<N extends string = string, C extends Commands = Commands> {
+export interface Cli<
+  N extends string = string,
+  C extends Commands = Commands,
+  E extends DeclarableCode = DeclarableCode,
+> {
   readonly name: N;
   readonly commands: C;
+  readonly deps?: DepsDeclaration<E>;
   readonly docs?: ShippedPath;
   readonly changelog?: ShippedPath;
   readonly context?: () => Json;
@@ -194,7 +221,8 @@ export function defineCommand<
 >(
   definition: CommandDefinition<I, O, X, E, PO, P, F> &
     BindingChecks<I, P, F> &
-    DirectionChecks<I, O>,
+    DirectionChecks<I, O> &
+    CollectionChecks<O, X>,
 ): Command<I, O, X, E, NoInfer<PO>> {
   if ((definition.plan === undefined) !== (definition.planOutput === undefined)) {
     throw new TypeError(
@@ -203,6 +231,7 @@ export function defineCommand<
   }
   checkTypePlacement(definition.input ?? {}, definition.output);
   checkBinding(definition.input ?? {}, definition.cli);
+  checkCollectionOutput(definition.output, definition.execution.effect);
   const errors = definition.errors ?? [];
   const rejected = errors.filter((code: string) => !isDeclarableCode(code));
   if (rejected.length > 0) {
@@ -213,10 +242,19 @@ export function defineCommand<
   return { ...definition, errors };
 }
 
-export function defineCli<const N extends string, const C extends Commands>(
-  definition: Cli<N, C> & CommandNameChecks<C>,
-): Cli<N, C> {
+export function defineCli<
+  const N extends string,
+  const C extends Commands,
+  const E extends DeclarableCode = never,
+  M extends DepsModule = never,
+>(
+  definition: Omit<Cli<N, C, E>, "deps"> & {
+    readonly deps?: DepsDeclaration<E, M>;
+  } & CommandNameChecks<C> &
+    DepsChecks<E, M>,
+): Cli<N, C, E> {
   checkCommandNames(definition.commands);
+  checkDeps(definition.deps);
   const { outputBudget } = definition;
   if (outputBudget !== undefined && !(Number.isSafeInteger(outputBudget) && outputBudget > 0)) {
     throw new TypeError(

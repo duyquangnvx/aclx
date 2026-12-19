@@ -1,10 +1,12 @@
 import {
+  collection,
   content,
   defineCli,
   defineCommand,
   type ErrorCode,
   fail,
   type FileRef,
+  page,
   t,
 } from "@aclx/core";
 import {
@@ -74,6 +76,22 @@ const exported = defineCommand({
   run: () => content.bytes(new Uint8Array()),
 });
 
+const issues = defineCommand({
+  description: "List issues",
+  output: collection(z.object({ id: z.number(), title: z.string() })),
+  execution: { effect: "read" },
+  run: () => page([{ id: 1, title: "First" }]),
+});
+
+const events = defineCommand({
+  description: "List events",
+  output: collection(z.object({ id: z.number() }), {
+    pagination: { defaultLimit: 10, maxLimit: 100 },
+  }),
+  execution: { effect: "read" },
+  run: () => page([{ id: 1 }]),
+});
+
 const cli = defineCli({
   name: "demo",
   commands: {
@@ -84,6 +102,8 @@ const cli = defineCli({
     summary: async () => ({ default: summary }),
     version: async () => ({ default: version }),
     report: async () => ({ default: report }),
+    issues: async () => ({ default: issues }),
+    events: async () => ({ default: events }),
   },
 });
 
@@ -206,7 +226,32 @@ describe("a typed run's flags", () => {
       readonly dryRun?: boolean;
       readonly idempotencyKey?: never;
       readonly output?: never;
+      readonly fields?: never;
+      readonly limit?: never;
+      readonly cursor?: never;
+      readonly all?: never;
     }>();
+  });
+
+  test("take fields of the item only on a Collection", () => {
+    expect(client.run).type.toBeCallableWith("issues", {}, { flags: { fields: ["id", "title"] } });
+    expect(client.run).type.not.toBeCallableWith("issues", {}, { flags: { fields: ["titel"] } });
+    expect(client.run).type.not.toBeCallableWith("summary", {}, { flags: { fields: ["text"] } });
+  });
+
+  test("take limit, cursor and all only on a paginated Collection", () => {
+    expect(client.run).type.toBeCallableWith(
+      "events",
+      {},
+      { flags: { limit: 5, cursor: "c", all: true } },
+    );
+    expect(client.run).type.not.toBeCallableWith("issues", {}, { flags: { limit: 5 } });
+    expect(client.run).type.not.toBeCallableWith("issues", {}, { flags: { cursor: "c" } });
+    expect(client.run).type.not.toBeCallableWith("issues", {}, { flags: { all: true } });
+  });
+
+  test("take output on a Collection", () => {
+    expect(client.run).type.toBeCallableWith("issues", {}, { flags: { output: "issues.jsonl" } });
   });
 
   test("with dryRun: true type the Envelope as the plan", async () => {
@@ -231,6 +276,26 @@ describe("a typed run's flags", () => {
     assertOk(result);
 
     expect(result.envelope.plan).type.toBe<{ remove: string[] } | undefined>();
+  });
+});
+
+describe("a typed run of a Collection", () => {
+  test("types data as the items and meta with the Collection's fields", async () => {
+    const result = await client.run("issues");
+    assertOk(result);
+
+    expect(result.envelope.data).type.toBe<{ id: number; title: string }[]>();
+    expect(result.envelope.meta.count).type.toBe<number>();
+    expect(result.envelope.meta.nextCursor).type.toBe<string | null>();
+    expect(result.envelope.meta.total).type.toBe<number | undefined>();
+    expect(result.envelope.meta.fields).type.toBe<readonly string[]>();
+  });
+
+  test("leaves the Collection's fields out of meta elsewhere", async () => {
+    const result = await client.run("version");
+    assertOk(result);
+
+    expect(result.envelope.meta).type.not.toHaveProperty("count");
   });
 });
 

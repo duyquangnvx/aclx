@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 import type { InputIssue } from "../envelope/catalog.ts";
+import { collectionOf } from "../schema/collection.ts";
 import { chooseDelivery, type DeliveryMode } from "./lib/delivery.ts";
+import { chooseListing, type Listing } from "./lib/listing.ts";
 import {
   type BindingOptions,
   displayName,
@@ -16,6 +18,7 @@ import { formOf, type InputIo, readSources } from "./lib/sources.ts";
 import { type Read, STDIN, tokenize } from "./lib/tokenize.ts";
 
 export type { DeliveryMode } from "./lib/delivery.ts";
+export type { Listing } from "./lib/listing.ts";
 export type { BindingOptions, Shape } from "./lib/plan.ts";
 export type { InputIo } from "./lib/sources.ts";
 export type { RenderedCall } from "./lib/render.ts";
@@ -26,6 +29,7 @@ export type Bound = { readonly framework: FrameworkFlags } & (
       readonly ok: true;
       readonly input: Readonly<Record<string, unknown>>;
       readonly mode: DeliveryMode;
+      readonly listing: Listing | undefined;
     }
   | { readonly ok: false; readonly issues: readonly InputIssue[] }
 );
@@ -60,6 +64,17 @@ function parseIssues(error: z.ZodError, document: unknown, fields: readonly Fiel
     }
     return { path, kind: "invalid", message: `${name}: ${issue.message}` };
   });
+}
+
+function spooling(mode: DeliveryMode, listing: Listing): readonly InputIssue[] {
+  if (mode.kind !== "stdout" || listing.paging === undefined || listing.paging.all) return [];
+  return [
+    {
+      path: [],
+      kind: "invalid",
+      message: "--output - on a paginated Collection needs --all, so that stdout holds every item",
+    },
+  ];
 }
 
 function once<T>(read: () => Promise<T>): () => Promise<T> {
@@ -115,7 +130,16 @@ export async function bindInput(
     stdin: { bytes: stdin },
   });
   const chosen = await chooseDelivery(tokens.delivery, command.output, io.cwd);
-  const issues = [...tokens.issues, ...sourced.issues, ...(chosen.ok ? [] : [chosen.issue])];
+  const spec = collectionOf(command.output);
+  const listed =
+    spec === undefined ? undefined : chooseListing(tokens.listing, framework.all, spec);
+  const issues = [
+    ...tokens.issues,
+    ...sourced.issues,
+    ...(chosen.ok ? [] : [chosen.issue]),
+    ...(listed === undefined || listed.ok ? [] : listed.issues),
+    ...(chosen.ok && listed?.ok === true ? spooling(chosen.mode, listed.listing) : []),
+  ];
   if (!sourced.complete) return { ok: false, issues, framework };
   const { document } = sourced;
   const parsed = z.object(wireShapeOf(input)).safeParse(document);
@@ -126,7 +150,7 @@ export async function bindInput(
       (issue) => !failedKeys.has(issue.path[0]),
     ),
   ];
-  if (all.length > 0 || !parsed.success || !chosen.ok) {
+  if (all.length > 0 || !parsed.success || !chosen.ok || listed?.ok === false) {
     return { ok: false, issues: all, framework };
   }
   const conflict = stdinConflict(tokens.reads, stdinClaimsIn(parsed.data), plan.fields);
@@ -140,7 +164,13 @@ export async function bindInput(
     }));
     return { ok: false, issues: unresolvable, framework };
   }
-  return { ok: true, input: resolved.input, framework, mode: chosen.mode };
+  return {
+    ok: true,
+    input: resolved.input,
+    framework,
+    mode: chosen.mode,
+    listing: listed?.listing,
+  };
 }
 
 /** Renders an Input document after the given leading words (the binary or Command path) and the given Framework flags as the argv that binds back to it; a value with no argv form makes the whole call `--input -` with the document on stdin. Throws a TypeError on a value that is not JSON, and on a flag that is not one of `RenderedFlags` or has the wrong type. */

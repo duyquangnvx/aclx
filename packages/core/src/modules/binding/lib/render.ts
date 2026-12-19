@@ -97,13 +97,38 @@ function isRenderedFlag(key: string): key is keyof typeof RENDERED_FLAGS {
   return Object.hasOwn(RENDERED_FLAGS, key);
 }
 
+const FORM_TYPES: { readonly [T in FlagForm["takes"]]: string } = {
+  switch: "boolean",
+  text: "string",
+  number: "number",
+  list: "list of strings",
+};
+
+const LIST_SEPARATOR = ",";
+
+function formText(form: FlagForm, value: unknown): string | boolean | null {
+  switch (form.takes) {
+    case "switch":
+      return typeof value === "boolean" ? value : null;
+    case "text":
+      return typeof value === "string" ? value : null;
+    case "number":
+      return typeof value === "number" && Number.isFinite(value) ? String(value) : null;
+    case "list":
+      return Array.isArray(value) && value.every((item) => typeof item === "string")
+        ? value.join(LIST_SEPARATOR)
+        : null;
+  }
+}
+
 function formWords(key: string, form: FlagForm, value: unknown): string[] {
-  const expected = form.takes === "switch" ? "boolean" : "string";
-  if (typeof value !== expected) {
+  const text = formText(form, value);
+  if (text === null) {
+    const expected = FORM_TYPES[form.takes];
     throw new TypeError(`Expected flags.${key} to be a ${expected}, got ${JSON.stringify(value)}`);
   }
-  if (typeof value === "string") return valuedWords(form.name, value);
-  return value === true ? [`--${form.name}`] : [];
+  if (typeof text === "string") return valuedWords(form.name, text);
+  return text ? [`--${form.name}`] : [];
 }
 
 function frameworkWords(flags: Readonly<Record<string, unknown>>): string[] {

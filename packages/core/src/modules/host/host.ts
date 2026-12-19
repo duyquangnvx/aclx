@@ -13,6 +13,9 @@ export interface Host {
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
+  readonly tmpdir: string;
+  readonly home: string;
+  readonly platform: NodeJS.Platform;
   packageRoot(): string | null;
   readonly stdin: InputStream;
   readonly stdout: OutputStream;

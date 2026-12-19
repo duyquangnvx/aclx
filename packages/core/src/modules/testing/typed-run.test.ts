@@ -131,6 +131,35 @@ describe("a typed run's flags", () => {
     expect(result.envelope).toMatchObject({ ok: true, data: { title: "x", note: null } });
   });
 
+  test("fields narrow a Collection's items", async () => {
+    const result = await testCli(cli).run("events", {}, { flags: { fields: ["title"] } });
+
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      data: [{ title: "one" }, { title: "two" }],
+      meta: { fields: ["title"] },
+    });
+  });
+
+  test("limit and cursor read one page", async () => {
+    const result = await testCli(cli).run("events", {}, { flags: { limit: 1, cursor: "1" } });
+
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      data: [{ id: 2, title: "two" }],
+      meta: { nextCursor: "2" },
+    });
+  });
+
+  test("all reads every page", async () => {
+    const result = await testCli(cli).run("events", {}, { flags: { all: true } });
+
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      data: [{ id: 1 }, { id: 2 }, { id: 3 }],
+    });
+  });
+
   test("a flag the command does not offer crosses the pipeline and fails there", async () => {
     // @ts-expect-error -- The type rejects dryRun on a command without a plan; the pipeline must reject it too.
     const result = await testCli(cli).run("status", {}, { flags: { dryRun: true } });
@@ -144,7 +173,7 @@ describe("a typed run's flags", () => {
   test("rejects a key that is no Framework flag of a typed run", async () => {
     // @ts-expect-error -- The type rejects an unknown flag; an untyped caller gets the same answer at render.
     await expect(testCli(cli).run("status", {}, { flags: { bogus: true } })).rejects.toThrow(
-      "Expected flags among yes, dryRun, idempotencyKey, output, got 'bogus'",
+      "Expected flags among yes, dryRun, idempotencyKey, output, fields, limit, cursor, all, got 'bogus'",
     );
   });
 

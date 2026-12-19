@@ -8,6 +8,7 @@ export const cli = defineCli({
     clean: async () => import("./commands/clean.ts"),
     pay: async () => import("./commands/pay.ts"),
     export: async () => import("./commands/export.ts"),
+    events: async () => import("./commands/events.ts"),
   },
 });
 
