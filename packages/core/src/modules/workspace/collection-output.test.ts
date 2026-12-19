@@ -41,12 +41,17 @@ function pages(failOn?: string): LoadedCommand {
   });
 }
 
-async function runIn(cwd: string, command: LoadedCommand, argv: readonly string[]) {
+async function runIn(
+  cwd: string,
+  command: LoadedCommand,
+  argv: readonly string[],
+  options: { readonly tmpdir?: string } = {},
+) {
   const cli = defineCli({
     name: "fixture",
     commands: { list: async () => ({ input: command.input, default: command }) },
   });
-  return testCli(cli, { cwd }).run(["list", ...argv]);
+  return testCli(cli, { cwd, ...options }).run(["list", ...argv]);
 }
 
 const JSONL = '{"id":1,"title":"First"}\n{"id":2,"title":"Second"}\n{"id":3,"title":"Third"}\n';
@@ -140,19 +145,33 @@ describe("--output - on a Collection", () => {
     expect(calls).toBe(0);
   });
 
-  test("with --all writes every page after the last one", async () => {
+  test("with --all spools the pages under the OS temporary directory and writes them after the last one", async () => {
     const cwd = await tempDir();
-    const result = await runIn(cwd, pages(), ["--all", "--output", "-"]);
+    const tmpdir = await tempDir();
+    const seen: string[][] = [];
+    const command = listing(paged, async (args) => {
+      seen.push(await readdir(tmpdir));
+      const cursor = cursorOf(args);
+      const start = cursor === undefined ? 0 : Number(cursor);
+      const nextCursor = start + 2 < issues.length ? String(start + 2) : null;
+      return page(issues.slice(start, start + 2), { nextCursor });
+    });
+    const result = await runIn(cwd, command, ["--all", "--output", "-"], { tmpdir });
 
     expect(result).toMatchObject({ stdout: JSONL, stderr: "", exitCode: 0 });
+    expect(seen.map((entries) => entries.length)).toEqual([1, 1]);
+    expect(await readdir(tmpdir)).toEqual([]);
+    expect(await readdir(cwd)).toEqual([]);
   });
 
-  test("with --all leaves stdout empty when a later page fails", async () => {
+  test("with --all leaves stdout empty and removes the spool when a later page fails", async () => {
     const cwd = await tempDir();
-    const result = await runIn(cwd, pages("2"), ["--all", "--output", "-"]);
+    const tmpdir = await tempDir();
+    const result = await runIn(cwd, pages("2"), ["--all", "--output", "-"], { tmpdir });
 
     expect(result.stdout).toBe("");
     expect(result.envelope).toMatchObject({ ok: false, error: { code: "INTERNAL" } });
+    expect(await readdir(tmpdir)).toEqual([]);
     expect(await readdir(cwd)).toEqual([]);
   });
 });

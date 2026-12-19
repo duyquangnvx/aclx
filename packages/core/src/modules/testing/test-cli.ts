@@ -30,6 +30,7 @@ export type CommandResult<P extends CommandPath> = Result<CommandEnvelope<P>>;
 export type RunOptions = {
   readonly stdin?: string | Uint8Array;
   readonly cwd?: string;
+  readonly tmpdir?: string;
   readonly env?: Readonly<Record<string, string>>;
   readonly now?: number;
   readonly tty?: boolean;
@@ -67,8 +68,9 @@ async function renderTyped(
 }
 
 const WORKSPACE_PREFIX = "aclx-test-";
+const TEMPORARY_PREFIX = "aclx-test-tmp-";
 
-/** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. Its working directory is a fresh path in the OS temporary directory, created only by what first writes into it and removed when the client is disposed. A typed run renders its input to argv first, as an agent would type it. */
+/** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. Its working directory, and the directory it gives the Run as the OS temporary directory, are fresh paths in the real one, created only by what first writes into them and removed when the client is disposed. A typed run renders its input to argv first, as an agent would type it. */
 export function testCli<const T extends Cli>(
   cli: T & InputPairChecks<T["commands"]>,
   options: TestOptions = {},
@@ -77,6 +79,7 @@ export function testCli<const T extends Cli>(
   let sequence = 0;
   const nextSequence = (): number => sequence++;
   const workspace = join(tmpdir(), `${WORKSPACE_PREFIX}${randomUUID()}`);
+  const temporary = join(tmpdir(), `${TEMPORARY_PREFIX}${randomUUID()}`);
   const execute = async ({ rendered, options: perRun }: Call): Promise<RunResult> => {
     const stdin = perRun.stdin ?? options.stdin;
     if (rendered.stdin !== null && stdin !== undefined) {
@@ -90,6 +93,7 @@ export function testCli<const T extends Cli>(
       nextSequence,
       stdin: rendered.stdin ?? stdin ?? "",
       cwd: perRun.cwd ?? options.cwd ?? workspace,
+      tmpdir: perRun.tmpdir ?? options.tmpdir ?? temporary,
       home: join(workspace, "home"),
       env: perRun.env ?? options.env ?? {},
       now: perRun.now ?? options.now ?? FIXED_TIME,
@@ -129,6 +133,7 @@ export function testCli<const T extends Cli>(
     run,
     [Symbol.asyncDispose]: async () => {
       await rm(workspace, { recursive: true, force: true });
+      await rm(temporary, { recursive: true, force: true });
     },
   } as TestClient;
 }

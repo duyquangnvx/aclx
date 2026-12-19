@@ -36,7 +36,7 @@ import { type Failed, isFailed } from "../envelope/fail.ts";
 import type { Host } from "../host/host.ts";
 import { misuseOf } from "./lib/misuse.ts";
 import { renderSuggestion } from "./lib/suggest.ts";
-import { type CollectionSpec, collectionOf, Page, projector } from "../schema/collection.ts";
+import { type CollectionSpec, collectionOf } from "../schema/collection.ts";
 import { isContent, writable } from "../schema/content.ts";
 import { type Delivery, deliverContent, type DeliveryOptions } from "../schema/deliver.ts";
 import { resourceTypeOf } from "../schema/resource.ts";
@@ -51,6 +51,8 @@ import {
 } from "../workspace/workspace.ts";
 import { appDirs } from "../workspace/dirs.ts";
 import { type Budget, DEFAULT_OUTPUT_BUDGET, keepOversized, sizeOf } from "./lib/budget.ts";
+import { jsonLines, type Keep, type Listed, walkPages } from "./lib/pages.ts";
+import { withSpool } from "./lib/spool.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
 import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
 
@@ -261,86 +263,54 @@ function writeFailed(running: Running, target: string, cause: unknown): CatalogE
 const JSONL_MEDIA_TYPE = "application/x-ndjson";
 const JSONL_NAME = "items.jsonl";
 
-type Listed = {
-  readonly spec: CollectionSpec;
-  readonly listing: Listing;
-  readonly args: Parameters<LoadedCommand["run"]>[0];
-};
-
 type Gathered =
-  | { readonly ok: true; readonly items: readonly unknown[]; readonly meta: CollectionMeta }
+  | { readonly ok: true; readonly meta: CollectionMeta }
   | { readonly ok: false; readonly settled: Settled };
 
-async function gather(run: Delivered, listed: Listed): Promise<Gathered> {
+async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathered> {
   const { host, running } = run;
   const { command } = running;
-  const { spec, listing, args } = listed;
-  const { fields, paging } = listing;
-  const project = projector(spec, fields);
-  const broken = (thrown: unknown): Gathered => ({
-    ok: false,
-    settled: fault(running, succeededOutcome(command.execution), thrown),
+  const walked = await walkPages({
+    ...listed,
+    call: async (pageArgs) => host.runHandler(() => command.run(pageArgs)),
+    keep,
   });
-  const items: unknown[] = [];
-  const seen = new Set<string>(paging?.cursor === undefined ? [] : [paging.cursor]);
-  let cursor = paging?.cursor;
-  for (;;) {
-    const pageArgs =
-      paging === undefined ? args : { ...args, paging: { limit: paging.limit, cursor } };
-    let returned: unknown;
-    try {
-      returned = await host.runHandler(() => command.run(pageArgs));
-    } catch (thrown) {
-      return { ok: false, settled: fault(running, thrownOutcome(command.execution), thrown) };
-    }
-    if (isFailed(returned)) {
-      return { ok: false, settled: await declaredFailure(running, returned) };
-    }
-    if (!(returned instanceof Page)) {
-      return broken(new TypeError("A Collection handler must return page(items, …)"));
-    }
-    if (paging === undefined && returned.nextCursor !== null) {
-      return broken(new TypeError("An unpaged Collection's page cannot have a nextCursor"));
-    }
-    if (paging !== undefined && returned.items.length > paging.limit) {
-      return broken(
-        new RangeError(
-          `The handler returned ${String(returned.items.length)} items, over the limit of ${String(paging.limit)}`,
-        ),
-      );
-    }
-    for (const item of returned.items) {
-      const parsed = project(item);
-      if (!parsed.success) return broken(parsed.error);
-      items.push(parsed.data);
-    }
-    const { nextCursor, total } = returned;
-    const meta = {
-      count: items.length,
-      nextCursor,
-      ...(total === undefined ? {} : { total }),
-      fields,
-    };
-    if (paging?.all !== true || nextCursor === null) return { ok: true, items, meta };
-    if (seen.has(nextCursor)) {
-      return broken(
-        new Error(`--all: the handler returned the cursor '${nextCursor}' a second time`),
-      );
-    }
-    seen.add(nextCursor);
-    cursor = nextCursor;
+  if (walked.ok) return walked;
+  if (walked.kind === "failed") {
+    return { ok: false, settled: await declaredFailure(running, walked.failed) };
+  }
+  const outcome =
+    walked.kind === "thrown"
+      ? thrownOutcome(command.execution)
+      : succeededOutcome(command.execution);
+  return { ok: false, settled: fault(running, outcome, walked.thrown) };
+}
+
+async function spoolToStdout(run: Delivered, listed: Listed): Promise<Settled> {
+  const { host, running } = run;
+  try {
+    return await withSpool(host.tmpdir, async (spool) => {
+      const gathered = await gather(run, listed, async (items) => spool.append(jsonLines(items)));
+      if (!gathered.ok) return gathered.settled;
+      await spool.drain((chunk) => host.stdout.write(chunk));
+      return { ok: true, printed: true, artifacts: [] };
+    });
+  } catch (thrown) {
+    return fault(running, succeededOutcome(running.command.execution), thrown);
   }
 }
 
-function jsonLines(items: readonly unknown[]): Uint8Array {
-  return new TextEncoder().encode(items.map((item) => `${JSON.stringify(item)}\n`).join(""));
-}
-
 async function list(run: Delivered, listed: Listed): Promise<Settled> {
-  const gathered = await gather(run, listed);
-  if (!gathered.ok) return gathered.settled;
-  const { items, meta } = gathered;
   const { cli, host, runId, running, mode } = run;
+  if (mode.kind === "stdout" && listed.listing.paging?.all === true) {
+    return spoolToStdout(run, listed);
+  }
+  const items: unknown[] = [];
+  const gathered = await gather(run, listed, async (page) => {
+    items.push(...page);
+  });
+  if (!gathered.ok) return gathered.settled;
+  const { meta } = gathered;
   if (mode.kind === "stdout") {
     host.stdout.write(jsonLines(items));
     return { ok: true, printed: true, artifacts: [] };
