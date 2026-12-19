@@ -8,13 +8,15 @@ import {
   planBinding,
   type Shape,
 } from "./lib/plan.ts";
+import type { FrameworkFlags } from "./lib/framework.ts";
 import { tokenize } from "./lib/tokenize.ts";
 
 export type { BindingOptions, Shape } from "./lib/plan.ts";
 
-export type Bound =
+export type Bound = { readonly framework: FrameworkFlags } & (
   | { readonly ok: true; readonly input: Readonly<Record<string, unknown>> }
-  | { readonly ok: false; readonly issues: readonly InputIssue[] };
+  | { readonly ok: false; readonly issues: readonly InputIssue[] }
+);
 
 /** Throws when an input shape and its Binding options break a rule of ADR 0006. */
 export function checkBinding(input: Shape, options?: BindingOptions): void {
@@ -55,7 +57,7 @@ export function bindInput(
   argv: readonly string[],
 ): Bound {
   const plan = planBinding(input, options);
-  const { document, issues } = tokenize(plan, argv);
+  const { document, issues, framework } = tokenize(plan, argv);
   const parsed = z.object(input).safeParse(document);
   const failedKeys = new Set(issues.map((issue) => issue.path[0]));
   const all = [
@@ -64,6 +66,6 @@ export function bindInput(
       (issue) => !failedKeys.has(issue.path[0]),
     ),
   ];
-  if (all.length > 0 || !parsed.success) return { ok: false, issues: all };
-  return { ok: true, input: parsed.data };
+  if (all.length > 0 || !parsed.success) return { ok: false, issues: all, framework };
+  return { ok: true, input: parsed.data, framework };
 }

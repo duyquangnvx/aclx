@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { isReservedFlag, RESERVED_ALIAS } from "../reserved.ts";
 import { type Wire, wireOf } from "./wire.ts";
 
 export type Shape = Readonly<Record<string, z.ZodType>>;
@@ -30,6 +31,7 @@ const ALIAS = /^[A-Za-z]$/v;
 
 const CAPITAL = /\p{Lu}/gv;
 const DOUBLE_CAPITAL = /\p{Lu}{2}/v;
+const LEADING_CAPITAL = /^\p{Lu}/v;
 
 function flagOf(key: string): string {
   return key.replaceAll(CAPITAL, (capital) => `-${capital.toLowerCase()}`);
@@ -40,6 +42,11 @@ export function displayName(field: Field): string {
 }
 
 function checkKey(key: string): void {
+  if (LEADING_CAPITAL.test(key)) {
+    throw new Error(
+      `defineCommand: input key '${key}' must not start with a capital, since each capital binds to '-' plus its lower case`,
+    );
+  }
   if (DOUBLE_CAPITAL.test(key) || key.includes("_") || key.includes("-")) {
     throw new Error(
       `defineCommand: input key '${key}' must not have two capitals in a row, '_' or '-', since each capital binds to '-' plus its lower case`,
@@ -81,21 +88,20 @@ function checkPositionals(input: Shape, positional: readonly string[], fields: F
   });
 }
 
+function checkReserved(fields: readonly Field[]): void {
+  for (const { key, flag, positional } of fields) {
+    if (!positional && isReservedFlag(flag)) {
+      throw new Error(`defineCommand: input key '${key}' binds to --${flag}, a Reserved name`);
+    }
+  }
+}
+
 function flagsOf(fields: readonly Field[]): Map<string, FlagTarget> {
   const flags = new Map<string, FlagTarget>();
-  const add = (flag: string, target: FlagTarget): void => {
-    const taken = flags.get(flag);
-    if (taken !== undefined) {
-      throw new Error(
-        `defineCommand: input keys '${taken.field.key}' and '${target.field.key}' both bind to --${flag}`,
-      );
-    }
-    flags.set(flag, target);
-  };
   for (const field of fields.filter((each) => !each.positional)) {
-    add(field.flag, { field, negated: false });
+    flags.set(field.flag, { field, negated: false });
     if (field.wire.kind === "scalar" && field.wire.scalar === "boolean") {
-      add(`no-${field.flag}`, { field, negated: true });
+      flags.set(`no-${field.flag}`, { field, negated: true });
     }
   }
   return flags;
@@ -110,6 +116,7 @@ function aliasesOf(fields: readonly Field[], alias: BindingOptions["alias"]): Ma
     if (field === undefined) throw new Error(`${at} names no input key`);
     if (field.positional) throw new Error(`${at} names a positional, which has no flag`);
     if (!ALIAS.test(letter)) throw new Error(`${at} must be one letter`);
+    if (letter === RESERVED_ALIAS) throw new Error(`${at} is reserved for -${RESERVED_ALIAS}`);
     const taken = aliases.get(letter);
     if (taken !== undefined) throw new Error(`${at} is also the alias of '${taken.key}'`);
     aliases.set(letter, field);
@@ -122,9 +129,11 @@ export function planBinding(input: Shape, options: BindingOptions = {}): Binding
   for (const key of Object.keys(input)) checkKey(key);
   const positional = options.positional ?? [];
   const fields = fieldsOf(input, positional);
+  const positionals = checkPositionals(input, positional, fields);
+  checkReserved(fields);
   return {
     fields,
-    positionals: checkPositionals(input, positional, fields),
+    positionals,
     flags: flagsOf(fields),
     aliases: aliasesOf(fields, options.alias),
   };

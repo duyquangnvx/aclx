@@ -8,7 +8,8 @@ import {
 } from "../envelope/catalog.ts";
 import type { Failed, HandlerOutcome } from "../envelope/fail.ts";
 import { type BindingOptions, checkBinding, type Shape } from "../binding/binding.ts";
-import type { BindingChecks, Letter } from "../binding/checks.ts";
+import type { AliasLetter, BindingChecks } from "../binding/checks.ts";
+import { checkCommandNames, type CommandNameChecks } from "../command-tree/names.ts";
 
 export type Execution =
   | { readonly effect: "read"; readonly idempotency?: never }
@@ -57,7 +58,7 @@ type CommandDefinition<
   readonly errors?: readonly E[];
   readonly cli?: {
     readonly positional?: P;
-    readonly alias?: { readonly [K in Exclude<keyof I & string, P[number]>]?: Letter };
+    readonly alias?: { readonly [K in Exclude<keyof I & string, P[number]>]?: AliasLetter };
   };
   run(
     args: RunArgs<NoInfer<I>>,
@@ -118,7 +119,8 @@ export function defineCommand<
 }
 
 export function defineCli<const N extends string, const C extends Commands>(
-  definition: Cli<N, C>,
+  definition: Cli<N, C> & CommandNameChecks<C>,
 ): Cli<N, C> {
+  checkCommandNames(definition.commands);
   return definition;
 }

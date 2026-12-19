@@ -1,12 +1,15 @@
 import type { z } from "zod";
 
 import type { Shape } from "./lib/plan.ts";
+import type { RESERVED_ALIAS, ReservedFlag } from "./reserved.ts";
 
 type Chars<S extends string> = S extends `${infer C}${infer R}` ? C | Chars<R> : never;
 
 type Lower = Chars<"abcdefghijklmnopqrstuvwxyz">;
 
 export type Letter = Lower | Uppercase<Lower>;
+
+export type AliasLetter = Exclude<Letter, typeof RESERVED_ALIAS>;
 
 type IsCapital<C extends string> = C extends Lowercase<C> ? false : true;
 
@@ -23,10 +26,28 @@ type IsBadKey<K extends string> = K extends `${string}${"_" | "-"}${string}`
   ? true
   : HasDoubleCapital<K>;
 
-type KeyErrors<I extends Shape> = {
-  readonly [
-    K in keyof I & string as IsBadKey<K> extends true ? K : never
-  ]: `Input key '${K}' must not have two capitals in a row, '_' or '-'; each capital binds to '-' plus its lower case`;
+type StartsWithCapital<K extends string> = K extends `${infer C}${string}` ? IsCapital<C> : false;
+
+type FlagOf<K extends string> = K extends `${infer C}${infer R}`
+  ? `${IsCapital<C> extends true ? `-${Lowercase<C>}` : C}${FlagOf<R>}`
+  : "";
+
+type KeyProblem<K extends string, P extends readonly unknown[]> =
+  StartsWithCapital<K> extends true
+    ? `Input key '${K}' must not start with a capital; each capital binds to '-' plus its lower case`
+    : IsBadKey<K> extends true
+      ? `Input key '${K}' must not have two capitals in a row, '_' or '-'; each capital binds to '-' plus its lower case`
+      : K extends P[number]
+        ? never
+        : FlagOf<K> extends ReservedFlag
+          ? `Input key '${K}' binds to --${FlagOf<K>}, a Reserved name`
+          : never;
+
+type KeyErrors<I extends Shape, P extends readonly unknown[]> = {
+  readonly [K in keyof I & string as [KeyProblem<K, P>] extends [never] ? never : K]: KeyProblem<
+    K,
+    P
+  >;
 };
 
 type ScalarWire = string | number | boolean;
@@ -58,7 +79,7 @@ type BindingError<Problem extends string> = { readonly "Binding error": Problem 
 
 /** Rejects the cheap-to-type Binding mistakes of ADR 0006 with a message on the offending property. */
 export type BindingChecks<I extends Shape, P extends readonly unknown[]> = {
-  readonly input?: KeyErrors<I>;
+  readonly input?: KeyErrors<I, P>;
   readonly cli?: {
     readonly positional?: [PositionalProblem<I, P>] extends [never]
       ? unknown
