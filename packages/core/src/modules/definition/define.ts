@@ -17,7 +17,12 @@ import {
   type Shape,
 } from "../binding/binding.ts";
 import type { AliasLetter, BindingChecks } from "../binding/checks.ts";
-import { checkCommandNames, type CommandNameChecks } from "../command-tree/names.ts";
+import {
+  checkCommandNames,
+  type CommandNameChecks,
+  type GroupNameChecks,
+} from "../command-tree/names.ts";
+import { type Commands, GROUP, type Group } from "../command-tree/tree.ts";
 
 /** What a command does to business state (ADR 0002); `confirm` defaults to true for `destructive`, false for `write`. */
 export type Execution<I = Readonly<Record<string, unknown>>> =
@@ -133,13 +138,12 @@ export type LoadedCommand = {
   readonly execution: LoadedExecution;
   readonly errors: readonly DeclarableCode[];
   readonly cli?: BindingOptions;
+  readonly planOutput?: z.core.$ZodType;
   plan?(args: LoadedArgs): unknown;
   run(args: LoadedArgs): unknown;
 };
 
 export type CommandLoader = () => Promise<{ readonly default: LoadedCommand }>;
-
-export type Commands = Readonly<Record<string, CommandLoader>>;
 
 export type Json =
   | string
@@ -184,10 +188,18 @@ export function defineCommand<
   return { ...definition, errors };
 }
 
+/** Groups commands under one name with a description that `--help` shows without loading them. */
+export function defineGroup<const C extends Commands>(
+  definition: { readonly description: string; readonly commands: C } & GroupNameChecks<C>,
+): Group<C> {
+  checkCommandNames(definition.commands, "defineGroup");
+  return { [GROUP]: true, description: definition.description, commands: definition.commands };
+}
+
 export function defineCli<const N extends string, const C extends Commands>(
   definition: Cli<N, C> & CommandNameChecks<C>,
 ): Cli<N, C> {
-  checkCommandNames(definition.commands);
+  checkCommandNames(definition.commands, "defineCli");
   const { outputBudget } = definition;
   if (outputBudget !== undefined && !(Number.isSafeInteger(outputBudget) && outputBudget > 0)) {
     throw new TypeError(

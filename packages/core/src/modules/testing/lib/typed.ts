@@ -2,7 +2,8 @@ import type { z } from "zod";
 
 import type { Register } from "../../../index.ts";
 import type { Shape } from "../../binding/binding.ts";
-import type { Cli, LoadedCommand } from "../../definition/define.ts";
+import type { Group } from "../../command-tree/tree.ts";
+import type { Cli, CommandLoader, LoadedCommand } from "../../definition/define.ts";
 import type { ErrorCode, FrameworkOnlyCode } from "../../envelope/catalog.ts";
 import type { RunEnvelope } from "../../envelope/envelope.ts";
 import type { Delivered } from "../../schema/resource.ts";
@@ -12,12 +13,19 @@ type RegisterMissing =
 
 type RegisteredCli = Register extends { readonly cli: infer C } ? C : never;
 
-type Leaves<C> =
-  C extends Cli<string, infer K>
-    ? {
-        [P in keyof K & string]: readonly [P, Awaited<ReturnType<K[P]>>["default"]];
-      }[keyof K & string]
-    : never;
+type Joined<Prefix extends string, Name extends string> = Prefix extends ""
+  ? Name
+  : `${Prefix} ${Name}`;
+
+type TreeLeaves<K, Prefix extends string> = {
+  [P in keyof K & string]: K[P] extends Group<infer G>
+    ? TreeLeaves<G, Joined<Prefix, P>>
+    : K[P] extends CommandLoader
+      ? readonly [Joined<Prefix, P>, Awaited<ReturnType<K[P]>>["default"]]
+      : never;
+}[keyof K & string];
+
+type Leaves<C> = C extends Cli<string, infer K> ? TreeLeaves<K, ""> : never;
 
 export type CommandPath = [RegisteredCli] extends [never]
   ? RegisterMissing

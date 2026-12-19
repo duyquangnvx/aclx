@@ -97,3 +97,57 @@ export function valueText(data: unknown, path: ValuePath): string | null {
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   throw new TypeError(`--value expected a scalar at '${path.join(SEPARATOR)}'`);
 }
+
+/** One leaf of `data` as the CLI prints it: its `--value` path (empty for a scalar `data`) and a readable type. */
+export type ValueLeaf = { readonly path: ValuePath; readonly type: string };
+
+type Found = { readonly path: ValuePath; readonly types: readonly string[] };
+
+function scalarName(schema: z.core.$ZodType): string {
+  if (schema instanceof z.ZodEnum) return schema.options.join("|");
+  if (schema instanceof z.ZodLiteral) {
+    return [...schema.values].map((value) => JSON.stringify(value)).join("|");
+  }
+  // oxlint-disable-next-line no-underscore-dangle -- Zod 4 string formats such as z.email() are not ZodString instances; only `_zod.def.type` names their kind.
+  return schema._zod.def.type;
+}
+
+function leavesOf(schema: z.core.$ZodType, path: ValuePath): readonly Found[] {
+  if (resourceTypeOf(schema) !== undefined) return leavesOf(fileRefShape, path);
+  if (schema instanceof z.ZodNullable) {
+    return leavesOf(schema.unwrap(), path).map((found) => ({
+      path: found.path,
+      types: [...found.types, "null"],
+    }));
+  }
+  if (
+    schema instanceof z.ZodOptional ||
+    schema instanceof z.ZodDefault ||
+    schema instanceof z.ZodReadonly
+  ) {
+    return leavesOf(schema.unwrap(), path);
+  }
+  if (schema instanceof z.ZodUnion) {
+    const options: readonly z.core.$ZodType[] = schema.options;
+    return options.flatMap((option) => leavesOf(option, path));
+  }
+  if (schema instanceof z.ZodObject) {
+    const shape: Readonly<Record<string, z.core.$ZodType>> = schema.shape;
+    return Object.entries(shape).flatMap(([key, field]) => leavesOf(field, [...path, key]));
+  }
+  if (schema instanceof z.ZodArray) return [{ path, types: ["array"] }];
+  if (schema instanceof z.ZodRecord) return [{ path, types: ["object"] }];
+  return [{ path, types: [scalarName(schema)] }];
+}
+
+/** Every leaf path of `data` for an output schema, in declaration order; a path reached by several union options lists each type once. */
+export function valueLeaves(schema: z.core.$ZodType): readonly ValueLeaf[] {
+  const merged = new Map<string, { path: ValuePath; types: Set<string> }>();
+  for (const found of leavesOf(schema, [])) {
+    const key = found.path.join(SEPARATOR);
+    const entry = merged.get(key) ?? { path: found.path, types: new Set<string>() };
+    for (const type of found.types) entry.types.add(type);
+    merged.set(key, entry);
+  }
+  return [...merged.values()].map(({ path, types }) => ({ path, type: [...types].join(" or ") }));
+}

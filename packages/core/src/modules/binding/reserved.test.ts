@@ -158,7 +158,6 @@ describe("a Reserved name the command lacks", () => {
     [["--fields=id"], "--fields does not apply to this command: its output is not a Collection"],
     [["--all"], "--all does not apply to this command: its output is not a paginated Collection"],
     [["--stream"], "--stream does not apply to this command: it is reserved for a later version"],
-    [["-h"], "-h does not apply to this command"],
   ])("%j fails as not_applicable", async (argv, message) => {
     expect(await run(input, argv)).toEqual([{ path: [], kind: "not_applicable", message }]);
   });

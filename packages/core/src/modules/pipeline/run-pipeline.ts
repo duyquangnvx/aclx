@@ -347,7 +347,7 @@ function debugWithoutBinding(argv: readonly string[]): boolean {
 /** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. */
 export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
   const flag = findDiscoveryFlag(host.argv);
-  if (flag !== undefined) return { ...discover(flag, cli, host), artifacts: [] };
+  if (flag !== undefined) return { ...(await discover(flag, cli, host)), artifacts: [] };
   const startedAt = host.now();
   const runId = host.runId();
   const settled = await execute(cli, host, runId);

@@ -134,6 +134,10 @@ _Avoid_: sample, usage (the synopsis generated from the schema), demo
 The words a caller types after the binary to reach a command, such as `issue close`; it names the command within its CLI.
 _Avoid_: command name (only the last word), route
 
+**Group**:
+A named set of commands under one word of the Command path, declared with `defineGroup` and its own description, so `--help` can list it without loading its commands.
+_Avoid_: namespace, subcommand set
+
 **Framework flag**:
 A flag the framework provides on a CLI rather than one bound to a command's input field, such as `--output`, `--yes` or a Discovery flag.
 _Avoid_: global option, system flag, built-in flag

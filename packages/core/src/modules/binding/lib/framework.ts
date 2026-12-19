@@ -69,7 +69,7 @@ function never(name: ReservedName, takesValue: boolean, because?: string): Frame
     : { applies: "never", name, takesValue, because };
 }
 
-export const FRAMEWORK_FLAGS: { readonly [N in ReservedName]: FrameworkFlag } = {
+const FRAMEWORK_FLAGS: { readonly [N in ReservedName]: FrameworkFlag } = {
   help: never("help", false),
   schema: never("schema", false),
   context: never("context", false),

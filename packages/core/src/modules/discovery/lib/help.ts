@@ -1,0 +1,224 @@
+import { describeBinding, type FieldBinding } from "../../binding/binding.ts";
+import type { LoadedCommand } from "../../definition/define.ts";
+import { inputJsonSchema, type JsonSchema, VENDOR_PREFIX } from "../../schema/json-schema.ts";
+import { valueLeaves } from "../../schema/value-path.ts";
+import { confirmOf, type Entry } from "./described.ts";
+
+const INDENT = "  ";
+const GAP = "  ";
+const DETAIL_SEPARATOR = "; ";
+const PATH_PLACEHOLDER = "path|-";
+const TYPE_VENDOR_NAME = `${VENDOR_PREFIX}type`;
+
+const FRAMEWORK_FLAGS: readonly (readonly [string, string])[] = [
+  ["--help, -h", "Describe the CLI, a group or a command"],
+  ["--schema", "Describe it as JSON Schemas in an Envelope"],
+  ["--context", "Report the CLI's name, version, docs and changelog"],
+  ["--version", "Print the version"],
+  ["--input <path|->", "Read the Input document from a file or stdin"],
+  ["--yes", "Confirm a command that asks for it"],
+  ["--dry-run", "Preview what a command with a plan would do"],
+  ["--idempotency-key <key>", "Give a keyed command its Idempotency key"],
+  ["--value <path>", "Print one scalar of data bare"],
+  ["--output <path|->", "Write a Resource result to a file, or to stdout with -"],
+  ["--format json", "Choose the output format; json is the only one"],
+  ["--verbose", "Report more on stderr"],
+  ["--debug", "Add an unexpected error's stack on stderr"],
+];
+
+function columns(rows: readonly (readonly string[])[]): string {
+  const widths = rows.reduce<readonly number[]>(
+    (acc, row) => row.map((cell, index) => Math.max(acc[index] ?? 0, cell.length)),
+    [],
+  );
+  return rows
+    .map((row) => {
+      const cells = row.map((cell, index) =>
+        index === row.length - 1 ? cell : cell.padEnd(widths[index] ?? 0),
+      );
+      return `${INDENT}${cells.join(GAP)}`.trimEnd();
+    })
+    .join("\n");
+}
+
+function section(title: string, lines: string): string {
+  return `${title}\n${lines}\n`;
+}
+
+function commandsSection(entries: readonly Entry[]): string {
+  const tagged = entries.some((entry) => entry.kind === "command");
+  const rows = entries.map((entry) => {
+    const tag = entry.kind === "command" ? `[${entry.effect}]` : "";
+    return tagged ? [entry.name, tag, entry.description] : [entry.name, entry.description];
+  });
+  return section("Commands:", columns(rows));
+}
+
+function forDetails(bin: string, path: string): string {
+  return `Run ${[bin, path, "<command>"].filter((word) => word !== "").join(" ")} --help for details.\n`;
+}
+
+/** The root's `--help`: its description, its commands with Effect tags, and the Framework flags. */
+export function rootHelp(
+  bin: string,
+  description: string | null,
+  entries: readonly Entry[],
+): string {
+  const title = description === null ? bin : `${bin}: ${description}`;
+  return [
+    `${title}\n`,
+    commandsSection(entries),
+    forDetails(bin, ""),
+    section("Framework flags:", columns(FRAMEWORK_FLAGS)),
+  ].join("\n");
+}
+
+/** A group's `--help`: its description and its commands with Effect tags. */
+export function groupHelp(
+  bin: string,
+  path: string,
+  description: string,
+  entries: readonly Entry[],
+): string {
+  return [`${description}\n`, commandsSection(entries), forDetails(bin, path)].join("\n");
+}
+
+type Property = Exclude<NonNullable<JsonSchema["properties"]>[string], boolean>;
+
+function nonNull(schema: Property): Property {
+  const { anyOf, ...rest } = schema;
+  const branches = (anyOf ?? []).filter(
+    (branch): branch is Property => typeof branch === "object" && branch.type !== "null",
+  );
+  const [only] = branches;
+  return branches.length === 1 && only !== undefined ? { ...only, ...rest } : schema;
+}
+
+function typeName(schema: Property): string {
+  const core = nonNull(schema);
+  if (core[TYPE_VENDOR_NAME] !== undefined) return PATH_PLACEHOLDER;
+  if (Array.isArray(core.enum)) return core.enum.map(String).join("|");
+  if (typeof core.type === "string") return core.type === "object" ? "json" : core.type;
+  return "json";
+}
+
+function itemsOf(schema: Property): Property {
+  const { items } = nonNull(schema);
+  return typeof items === "object" && !Array.isArray(items) ? items : {};
+}
+
+function range(schema: Property): string | null {
+  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum } = nonNull(schema);
+  if (minimum !== undefined && maximum !== undefined) return `from ${minimum} to ${maximum}`;
+  const parts = [
+    minimum === undefined ? null : `at least ${minimum}`,
+    typeof exclusiveMinimum === "number" ? `above ${exclusiveMinimum}` : null,
+    maximum === undefined ? null : `at most ${maximum}`,
+    typeof exclusiveMaximum === "number" ? `below ${exclusiveMaximum}` : null,
+  ].filter((part) => part !== null);
+  return parts.length === 0 ? null : parts.join(" and ");
+}
+
+function details(field: FieldBinding, schema: Property): string {
+  const { wire } = field;
+  const isArray = wire.kind === "array";
+  const parts = [
+    field.positional === null ? null : typeName(isArray ? itemsOf(schema) : schema),
+    schema.description ?? null,
+    field.positional === null && field.required ? "required" : null,
+    range(isArray ? itemsOf(schema) : schema),
+    schema.default === undefined ? null : `default: ${JSON.stringify(schema.default)}`,
+    field.flag !== null && wire.kind === "scalar" && wire.scalar === "boolean"
+      ? `${field.flag.replace("--", "--no-")} to turn off`
+      : null,
+    field.flag !== null && isArray ? "repeat for more" : null,
+    field.fileFlag === null ? null : `or ${field.fileFlag} <${PATH_PLACEHOLDER}>`,
+    field.flag !== null && typeName(schema) === "json" ? "JSON text" : null,
+  ];
+  return parts.filter((part) => part !== null).join(DETAIL_SEPARATOR);
+}
+
+function optionForm(field: FieldBinding, schema: Property): string {
+  const { wire } = field;
+  const alias = field.alias === null ? "" : `${field.alias}, `;
+  if (wire.kind === "scalar" && wire.scalar === "boolean") return `${alias}${field.flag}`;
+  const placeholder =
+    wire.kind === "array" ? `<${typeName(itemsOf(schema))}>...` : `<${typeName(schema)}>`;
+  return `${alias}${field.flag} ${placeholder}`;
+}
+
+function argumentForm(field: FieldBinding): string {
+  const repeated = field.wire.kind === "array" ? "..." : "";
+  return field.required ? `<${field.key}>${repeated}` : `[${field.key}]${repeated}`;
+}
+
+function executionLine(command: LoadedCommand): string {
+  const { execution } = command;
+  const confirm = confirmOf(execution);
+  const parts = [
+    execution.effect,
+    execution.idempotency === undefined
+      ? null
+      : `idempotency ${execution.idempotency}${execution.idempotency === "keyed" ? " (--idempotency-key <key>)" : ""}`,
+    confirm === "always" ? "requires --yes" : null,
+    confirm === "conditional" ? "requires --yes for some inputs" : null,
+    command.plan === undefined ? null : "supports --dry-run",
+  ];
+  return `Execution: ${parts.filter((part) => part !== null).join(", ")}\n`;
+}
+
+function returnsSection(command: LoadedCommand): string {
+  const rows = valueLeaves(command.output).map((leaf) => [
+    leaf.path.length === 0 ? "(the whole of data)" : leaf.path.join("."),
+    leaf.type,
+  ]);
+  return section("Returns (paths for --value):", columns(rows));
+}
+
+/** A leaf's `--help`: usage, arguments, options, Execution, the paths of what it returns and where the full contract is. */
+export function leafHelp(bin: string, path: string, command: LoadedCommand): string {
+  const input = command.input ?? {};
+  const fields = describeBinding(input, command.cli);
+  const properties = inputJsonSchema(input).properties ?? {};
+  const schemaOf = (field: FieldBinding): Property => {
+    const property = properties[field.key];
+    return typeof property === "object" ? property : {};
+  };
+  const positionals = fields
+    .filter((field) => field.positional !== null)
+    .toSorted((a, b) => (a.positional ?? 0) - (b.positional ?? 0));
+  const options = fields.filter((field) => field.positional === null);
+  const usage = [
+    bin,
+    path,
+    ...positionals.map(argumentForm),
+    ...(options.length === 0 ? [] : ["[options]"]),
+  ].join(" ");
+  const parts = [
+    `${command.description}\n`,
+    `Usage: ${usage}\n`,
+    positionals.length === 0
+      ? null
+      : section(
+          "Arguments:",
+          columns(
+            positionals.map((field) => [argumentForm(field), details(field, schemaOf(field))]),
+          ),
+        ),
+    options.length === 0
+      ? null
+      : section(
+          "Options:",
+          columns(
+            options.map((field) => [
+              optionForm(field, schemaOf(field)),
+              details(field, schemaOf(field)),
+            ]),
+          ),
+        ),
+    executionLine(command),
+    returnsSection(command),
+    `Full contract: ${bin} ${path} --schema\n`,
+  ];
+  return parts.filter((part) => part !== null).join("\n");
+}
