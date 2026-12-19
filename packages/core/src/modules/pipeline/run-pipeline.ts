@@ -41,6 +41,7 @@ import {
   refFile,
 } from "../workspace/workspace.ts";
 import { type Budget, DEFAULT_OUTPUT_BUDGET, keepOversized, sizeOf } from "./lib/budget.ts";
+import { withSpool } from "./lib/spool.ts";
 
 export type RunReport = {
   readonly envelope: Envelope | DiscoveryEnvelope | null;
@@ -284,10 +285,12 @@ type Listed = {
 };
 
 type Gathered =
-  | { readonly ok: true; readonly items: readonly unknown[]; readonly meta: CollectionMeta }
+  | { readonly ok: true; readonly meta: CollectionMeta }
   | { readonly ok: false; readonly settled: Settled };
 
-async function gather(run: Delivered, listed: Listed): Promise<Gathered> {
+type Keep = (items: readonly unknown[]) => Promise<void>;
+
+async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathered> {
   const { host, running } = run;
   const { command } = running;
   const { spec, listing, args } = listed;
@@ -297,7 +300,7 @@ async function gather(run: Delivered, listed: Listed): Promise<Gathered> {
     ok: false,
     settled: fault(running, succeededOutcome(command.execution), thrown),
   });
-  const items: unknown[] = [];
+  let count = 0;
   const seen = new Set<string>(paging?.cursor === undefined ? [] : [paging.cursor]);
   let cursor = paging?.cursor;
   for (;;) {
@@ -323,19 +326,26 @@ async function gather(run: Delivered, listed: Listed): Promise<Gathered> {
         ),
       );
     }
+    const items: unknown[] = [];
     for (const item of returned.items) {
       const parsed = project(item);
       if (!parsed.success) return broken(parsed.error);
       items.push(parsed.data);
     }
+    try {
+      await keep(items);
+    } catch (thrown) {
+      return broken(thrown);
+    }
+    count += items.length;
     const { nextCursor, total } = returned;
     const meta = {
-      count: items.length,
+      count,
       nextCursor,
       ...(total === undefined ? {} : { total }),
       fields,
     };
-    if (paging?.all !== true || nextCursor === null) return { ok: true, items, meta };
+    if (paging?.all !== true || nextCursor === null) return { ok: true, meta };
     if (seen.has(nextCursor)) {
       return broken(
         new Error(`--all: the handler returned the cursor '${nextCursor}' a second time`),
@@ -350,11 +360,31 @@ function jsonLines(items: readonly unknown[]): Uint8Array {
   return new TextEncoder().encode(items.map((item) => `${JSON.stringify(item)}\n`).join(""));
 }
 
+async function spoolToStdout(run: Delivered, listed: Listed): Promise<Settled> {
+  const { host, running } = run;
+  try {
+    return await withSpool(host.tmpdir, async (spool) => {
+      const gathered = await gather(run, listed, async (items) => spool.append(jsonLines(items)));
+      if (!gathered.ok) return gathered.settled;
+      await spool.drain((chunk) => host.stdout.write(chunk));
+      return { ok: true, printed: true, artifacts: [] };
+    });
+  } catch (thrown) {
+    return fault(running, succeededOutcome(running.command.execution), thrown);
+  }
+}
+
 async function list(run: Delivered, listed: Listed): Promise<Settled> {
-  const gathered = await gather(run, listed);
-  if (!gathered.ok) return gathered.settled;
-  const { items, meta } = gathered;
   const { cli, host, runId, running, mode } = run;
+  if (mode.kind === "stdout" && listed.listing.paging?.all === true) {
+    return spoolToStdout(run, listed);
+  }
+  const items: unknown[] = [];
+  const gathered = await gather(run, listed, async (page) => {
+    items.push(...page);
+  });
+  if (!gathered.ok) return gathered.settled;
+  const { meta } = gathered;
   if (mode.kind === "stdout") {
     host.stdout.write(jsonLines(items));
     return { ok: true, printed: true, artifacts: [] };
