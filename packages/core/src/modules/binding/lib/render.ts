@@ -1,5 +1,5 @@
 import type { BindingPlan, Field } from "./plan.ts";
-import { INPUT_FLAG } from "./framework.ts";
+import { type FlagForm, INPUT_FLAG, RENDERED_FLAGS } from "./framework.ts";
 import type { Scalar } from "./wire.ts";
 
 export type RenderedCall = {
@@ -41,10 +41,13 @@ function scalarText(value: unknown, scalar: Scalar): string | null {
   return String(value);
 }
 
+function valuedWords(flag: string, text: string): string[] {
+  return text.startsWith("-") ? [`--${flag}=${text}`] : [`--${flag}`, text];
+}
+
 function flagWords(field: Field, value: unknown): string[] | null {
   const { wire, flag } = field;
-  const valued = (text: string): string[] =>
-    text.startsWith("-") ? [`--${flag}=${text}`] : [`--${flag}`, text];
+  const valued = (text: string): string[] => valuedWords(flag, text);
   if (wire.kind === "json") return value === null ? null : valued(JSON.stringify(value));
   if (wire.kind === "scalar" && wire.scalar === "boolean") {
     if (typeof value !== "boolean") return null;
@@ -90,14 +93,39 @@ function argvOf(plan: BindingPlan, document: Readonly<Record<string, unknown>>):
   return [...flags, ...(guarded ? [END_OF_FLAGS] : []), ...positionals];
 }
 
+function isRenderedFlag(key: string): key is keyof typeof RENDERED_FLAGS {
+  return Object.hasOwn(RENDERED_FLAGS, key);
+}
+
+function formWords(key: string, form: FlagForm, value: unknown): string[] {
+  const expected = form.takes === "switch" ? "boolean" : "string";
+  if (typeof value !== expected) {
+    throw new TypeError(`Expected flags.${key} to be a ${expected}, got ${JSON.stringify(value)}`);
+  }
+  if (typeof value === "string") return valuedWords(form.name, value);
+  return value === true ? [`--${form.name}`] : [];
+}
+
+function frameworkWords(flags: Readonly<Record<string, unknown>>): string[] {
+  return Object.entries(flags).flatMap(([key, value]) => {
+    if (!isRenderedFlag(key)) {
+      const known = Object.keys(RENDERED_FLAGS).join(", ");
+      throw new TypeError(`Expected flags among ${known}, got '${key}'`);
+    }
+    return value === undefined ? [] : formWords(key, RENDERED_FLAGS[key], value);
+  });
+}
+
 /** Renders an Input document as the argv that binds back to it, or as `--input -` with the document on stdin when a value has no argv form. */
 export function renderCall(
   plan: BindingPlan,
   words: readonly string[],
   document: Readonly<Record<string, unknown>>,
+  flags: Readonly<Record<string, unknown>> = {},
 ): RenderedCall {
   checkJson(document, "input");
+  const leading = [...words, ...frameworkWords(flags)];
   const argv = argvOf(plan, document);
-  if (argv !== null) return { argv: [...words, ...argv], stdin: null };
-  return { argv: [...words, INPUT_FLAG, STDIN], stdin: `${JSON.stringify(document)}\n` };
+  if (argv !== null) return { argv: [...leading, ...argv], stdin: null };
+  return { argv: [...leading, INPUT_FLAG, STDIN], stdin: `${JSON.stringify(document)}\n` };
 }

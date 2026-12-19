@@ -11,7 +11,9 @@ import type { FileRef } from "../workspace/workspace.ts";
 import { runnerPackageRoot } from "../host/package-root.ts";
 import { runPipeline } from "../pipeline/run-pipeline.ts";
 import { createFakeHost, FIXED_TIME } from "./lib/fake-host.ts";
-import type { CommandEnvelope, CommandPath, InputArgs } from "./lib/typed.ts";
+import type { CommandEnvelope, CommandPath, ExactFlags, InputArgs, RunFlags } from "./lib/typed.ts";
+
+export type { RunFlags };
 
 type Result<E> = {
   readonly exitCode: number;
@@ -24,7 +26,10 @@ type Result<E> = {
 
 export type RunResult = Result<Envelope | DiscoveryEnvelope | null>;
 
-export type CommandResult<P extends CommandPath> = Result<CommandEnvelope<P>>;
+/** A typed run's result; `R` is whether the run passed `dryRun`, `boolean` when that is only known at runtime. */
+export type CommandResult<P extends CommandPath, R extends boolean = false> = Result<
+  CommandEnvelope<P, R>
+>;
 
 export type RunOptions = {
   readonly stdin?: string | Uint8Array;
@@ -34,6 +39,11 @@ export type RunOptions = {
   readonly tty?: boolean;
 };
 
+/** A typed run's options: the Run's own, plus the Framework flags the command offers. */
+export type TypedRunOptions<P, F, R extends boolean = boolean> = RunOptions & {
+  readonly flags?: ExactFlags<P, F> & { readonly dryRun?: R };
+};
+
 export type TestOptions = RunOptions & {
   readonly packageRoot?: string;
 };
@@ -41,19 +51,22 @@ export type TestOptions = RunOptions & {
 export interface TestClient extends AsyncDisposable {
   readonly run: {
     (argv: readonly string[], options?: RunOptions): Promise<RunResult>;
-    <P extends CommandPath>(
+    <P extends CommandPath, F extends RunFlags<P> = RunFlags<P>, R extends boolean = false>(
       path: P,
-      ...rest: InputArgs<NoInfer<P>, RunOptions>
-    ): Promise<CommandResult<P>>;
+      ...rest: InputArgs<NoInfer<P>, TypedRunOptions<NoInfer<P>, F, R>>
+    ): Promise<CommandResult<P, R>>;
   };
 }
 
 type Call = { readonly rendered: RenderedCall; readonly options: RunOptions };
 
+type FlagOptions = RunOptions & { readonly flags?: Readonly<Record<string, unknown>> };
+
 async function renderTyped(
   cli: Cli,
   path: string,
   input: Readonly<Record<string, unknown>>,
+  flags: Readonly<Record<string, unknown>> | undefined,
 ): Promise<RenderedCall> {
   const words = path.split(" ");
   const resolution = resolveCommand(cli.commands, words);
@@ -61,7 +74,7 @@ async function renderTyped(
     throw new TypeError(`testCli: expected a Command path of the CLI '${cli.name}', got '${path}'`);
   }
   const { default: command } = await resolution.load();
-  return renderInput(command.input ?? {}, command.cli, words, input);
+  return renderInput(command.input ?? {}, command.cli, words, input, flags);
 }
 
 const WORKSPACE_PREFIX = "aclx-test-";
@@ -102,12 +115,12 @@ export function testCli(cli: Cli, options: TestOptions = {}): TestClient {
   const run = async (
     target: readonly string[] | string,
     second?: RunOptions | Readonly<Record<string, unknown>>,
-    third?: RunOptions,
+    third?: FlagOptions,
   ): Promise<RunResult> => {
     if (typeof target !== "string") {
       return execute({ rendered: { argv: target, stdin: null }, options: second ?? {} });
     }
-    const rendered = await renderTyped(cli, target, second ?? {});
+    const rendered = await renderTyped(cli, target, second ?? {}, third?.flags);
     return execute({ rendered, options: third ?? {} });
   };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A typed run's result type comes from the command's declaration, which the pipeline's untyped result cannot prove.

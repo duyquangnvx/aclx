@@ -11,8 +11,8 @@ A command's success Envelope on stdout has an Output budget (16 KiB by default, 
 
 ## Consequences
 
-- The budget applies only to the Envelope of a Run. Discovery flags are outside it, because `--context` must never fail ([ADR 0004](0004-discovery-runs-before-the-app-and-context-never-fails.md)) and a large CLI's `--schema` index may exceed it.
+- The budget applies only to the Envelope of a Run, the `--dry-run` Envelope included, since a large plan floods the agent's context as a large result does. Discovery flags are outside it, because `--context` must never fail ([ADR 0004](0004-discovery-runs-before-the-app-and-context-never-fails.md)) and a large CLI's `--schema` index may exceed it.
 - `--output` and `--value` are outside the budget: the caller chose how to receive the result. `--output <path>` does not change a command's Effect, even though it overwrites the caller's file: the Effect counts business state ([ADR 0002](0002-execution-declares-business-effect-statically-and-confirm-not-risk.md)), and the path is how the caller chose to receive the result.
 - A developer who wants inline-or-file declares `z.union([z.string(), t.file()])` and chooses in the handler; the framework never picks.
 - `meta.truncated` does not exist, since the framework never cuts a result.
-- Recovery depends on the effect, and this rule overrides the one derived from outcome and Idempotency ([ADR 0008](0008-expected-failures-are-returned-from-a-closed-catalog.md)): a `read` command gets `correct_input` (narrow with `--fields`, `--limit`, `--value` or `--output`); a `write` or `destructive` one gets `none`, because the result is already saved and a rerun would repeat the change.
+- Recovery depends on whether anything was applied, and this rule overrides the one derived from outcome and Idempotency ([ADR 0008](0008-expected-failures-are-returned-from-a-closed-catalog.md)): a `read` command and a `--dry-run` get `correct_input` (narrow with `--fields`, `--limit`, `--value` or `--output`, or narrow the input a plan covers); a `write` or `destructive` Run gets `none`, because the result is already saved and a rerun would repeat the change.

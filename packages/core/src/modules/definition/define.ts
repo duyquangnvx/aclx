@@ -69,8 +69,11 @@ type PlanArgs<I extends Shape, X extends DeclaredEffect> = {
   readonly artifacts: Artifacts;
 } & KeyArgs<X>;
 
-type RunArgs<I extends Shape, X extends DeclaredEffect, PV> = PlanArgs<I, X> &
-  ([PV] extends [never] ? unknown : { readonly plan: PV });
+type RunArgs<I extends Shape, X extends DeclaredEffect, PO extends z.core.$ZodType> = PlanArgs<
+  I,
+  X
+> &
+  ([PO] extends [never] ? unknown : { readonly plan: z.output<PO> });
 
 type HandlerReturn<
   O extends z.core.$ZodType,
@@ -83,7 +86,7 @@ export interface Command<
   O extends z.core.$ZodType,
   X extends Execution<Input<I>>,
   E extends DeclarableCode,
-  PV extends Json,
+  PO extends z.core.$ZodType,
 > {
   readonly description: string;
   readonly input?: I;
@@ -91,30 +94,46 @@ export interface Command<
   readonly execution: X;
   readonly errors: readonly E[];
   readonly cli?: BindingOptions;
-  readonly plan?: (args: PlanArgs<I, X>) => MaybePromise<PV>;
-  run(args: RunArgs<I, X, PV>): HandlerReturn<O, X, E>;
+  readonly planOutput?: PO;
+  readonly plan?: (args: PlanArgs<I, X>) => MaybePromise<z.input<PO>>;
+  run(args: RunArgs<I, X, PO>): HandlerReturn<O, X, E>;
 }
+
+type NoPlan = { readonly planOutput?: never; readonly plan?: never };
+
+type PlanPairing<
+  I extends Shape,
+  X extends DeclaredEffect,
+  PO extends z.core.$ZodType,
+> = X extends { readonly effect: "read" }
+  ? NoPlan
+  : [PO] extends [never]
+    ? NoPlan
+    : {
+        readonly planOutput: PO;
+        readonly plan: (
+          args: PlanArgs<NoInfer<I>, NoInfer<X>>,
+        ) => MaybePromise<z.input<NoInfer<PO>>>;
+      };
 
 type CommandDefinition<
   I extends Shape,
   O extends z.core.$ZodType,
   X extends Execution<Input<I>>,
   E extends DeclarableCode,
-  PV extends Json,
+  PO extends z.core.$ZodType,
   P extends readonly string[],
   F extends readonly string[],
-> = Omit<Command<I, O, X, E, PV>, "errors" | "cli" | "plan" | "run"> & {
+> = Omit<Command<I, O, X, E, PO>, "errors" | "cli" | "planOutput" | "plan" | "run"> & {
   readonly errors?: readonly E[];
   readonly cli?: {
     readonly positional?: P;
     readonly alias?: { readonly [K in Exclude<keyof I & string, P[number]>]?: AliasLetter };
     readonly file?: F;
   };
-  readonly plan?: X extends { readonly effect: "read" }
-    ? never
-    : (args: PlanArgs<NoInfer<I>, NoInfer<X>>) => MaybePromise<PV>;
-  run(args: RunArgs<NoInfer<I>, NoInfer<X>, NoInfer<PV>>): HandlerReturn<O, X, E>;
-};
+  readonly planOutput?: PO;
+  run(args: RunArgs<NoInfer<I>, NoInfer<X>, NoInfer<PO>>): HandlerReturn<O, X, E>;
+} & PlanPairing<I, X, PO>;
 
 type LoadedArgs = {
   readonly input: Readonly<Record<string, unknown>>;
@@ -134,6 +153,7 @@ export type LoadedCommand = {
   readonly execution: LoadedExecution;
   readonly errors: readonly DeclarableCode[];
   readonly cli?: BindingOptions;
+  readonly planOutput?: z.core.$ZodType;
   plan?(args: LoadedArgs): unknown;
   run(args: LoadedArgs): unknown;
 };
@@ -170,12 +190,17 @@ export function defineCommand<
   const I extends Shape = Record<never, never>,
   const P extends readonly (keyof I & string)[] = [],
   const F extends readonly (keyof I & string)[] = [],
-  PV extends Json = never,
+  PO extends z.core.$ZodType = never,
 >(
-  definition: CommandDefinition<I, O, X, E, PV, P, F> &
+  definition: CommandDefinition<I, O, X, E, PO, P, F> &
     BindingChecks<I, P, F> &
     DirectionChecks<I, O>,
-): Command<I, O, X, E, PV> {
+): Command<I, O, X, E, NoInfer<PO>> {
+  if ((definition.plan === undefined) !== (definition.planOutput === undefined)) {
+    throw new TypeError(
+      "defineCommand() expected plan and planOutput together, got only one of them",
+    );
+  }
   checkTypePlacement(definition.input ?? {}, definition.output);
   checkBinding(definition.input ?? {}, definition.cli);
   const errors = definition.errors ?? [];

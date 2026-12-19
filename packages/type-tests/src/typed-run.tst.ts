@@ -11,6 +11,7 @@ import {
   assertFail,
   assertOk,
   type CommandResult,
+  type RunFlags,
   type RunResult,
   testCli,
 } from "@aclx/core/testing";
@@ -49,9 +50,36 @@ const report = defineCommand({
   run: () => ({ title: "r", file: content.bytes(new Uint8Array()) }),
 });
 
+const clean = defineCommand({
+  description: "Remove old files",
+  input: { older: z.number() },
+  output: z.object({ removed: z.number() }),
+  execution: { effect: "destructive", idempotency: "natural" },
+  planOutput: z.object({ remove: z.array(z.string()) }),
+  plan: () => ({ remove: ["a"] }),
+  run: ({ plan }) => ({ removed: plan.remove.length }),
+});
+
+const pay = defineCommand({
+  description: "Pay",
+  output: z.object({ paid: z.boolean() }),
+  execution: { effect: "write", idempotency: "keyed" },
+  run: () => ({ paid: true }),
+});
+
+const exported = defineCommand({
+  description: "Export",
+  output: t.file(),
+  execution: { effect: "read" },
+  run: () => content.bytes(new Uint8Array()),
+});
+
 const cli = defineCli({
   name: "demo",
   commands: {
+    clean: async () => ({ default: clean }),
+    pay: async () => ({ default: pay }),
+    export: async () => ({ default: exported }),
     close: async () => ({ default: close }),
     summary: async () => ({ default: summary }),
     version: async () => ({ default: version }),
@@ -126,6 +154,83 @@ describe("a typed run", () => {
       file: FileRef;
       extra?: FileRef | undefined;
     }>();
+  });
+});
+
+describe("a typed run's flags", () => {
+  test("take yes on every command", () => {
+    expect(client.run).type.toBeCallableWith("summary", {}, { flags: { yes: true } });
+    expect(client.run).type.toBeCallableWith(
+      "close",
+      { id: "1", count: 1 },
+      { flags: { yes: false } },
+    );
+  });
+
+  test("take dryRun only on a command with a plan", () => {
+    expect(client.run).type.toBeCallableWith("clean", { older: 1 }, { flags: { dryRun: true } });
+    expect(client.run).type.not.toBeCallableWith(
+      "close",
+      { id: "1", count: 1 },
+      { flags: { dryRun: true } },
+    );
+  });
+
+  test("take idempotencyKey only on a keyed command", () => {
+    expect(client.run).type.toBeCallableWith("pay", {}, { flags: { idempotencyKey: "k-1" } });
+    expect(client.run).type.not.toBeCallableWith(
+      "clean",
+      { older: 1 },
+      { flags: { idempotencyKey: "k-1" } },
+    );
+  });
+
+  test("take output only when the output is one Resource type", () => {
+    expect(client.run).type.toBeCallableWith("export", {}, { flags: { output: "out.bin" } });
+    expect(client.run).type.not.toBeCallableWith("summary", {}, { flags: { output: "out.bin" } });
+  });
+
+  test("reject a flag the command does not offer, beside one it does", () => {
+    expect(client.run).type.not.toBeCallableWith("summary", {}, { flags: { bogus: true } });
+    expect(client.run).type.not.toBeCallableWith(
+      "summary",
+      {},
+      { flags: { yes: true, debug: true } },
+    );
+    expect(client.run).type.not.toBeCallableWith("summary", {}, { flags: { yes: "y" } });
+  });
+
+  test("are typed per command", () => {
+    expect<RunFlags<"clean">>().type.toBe<{
+      readonly yes?: boolean;
+      readonly dryRun?: boolean;
+      readonly idempotencyKey?: never;
+      readonly output?: never;
+    }>();
+  });
+
+  test("with dryRun: true type the Envelope as the plan", async () => {
+    const result = await client.run("clean", { older: 1 }, { flags: { dryRun: true } });
+
+    expect(result).type.toBe<CommandResult<"clean", true>>();
+    assertOk(result);
+    expect(result.envelope.plan).type.toBe<{ remove: string[] }>();
+  });
+
+  test("without dryRun type the Envelope as data", async () => {
+    const result = await client.run("clean", { older: 1 }, { flags: { yes: true } });
+
+    expect(result).type.toBe<CommandResult<"clean">>();
+    assertOk(result);
+    expect(result.envelope.data).type.toBe<{ removed: number }>();
+  });
+
+  test("with a dryRun only known as boolean type the Envelope as either", async () => {
+    const dryRun: boolean = Math.random() > 0.5;
+    const result = await client.run("clean", { older: 1 }, { flags: { dryRun } });
+    assertOk(result);
+
+    expect(result.envelope.plan).type.toBe<{ remove: string[] } | undefined>();
   });
 });
 

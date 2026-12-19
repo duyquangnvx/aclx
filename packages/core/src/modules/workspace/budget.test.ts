@@ -122,6 +122,52 @@ describe("an Envelope over the Output budget", () => {
   });
 });
 
+describe("a --dry-run Envelope over the Output budget", () => {
+  const remove = "x".repeat(DEFAULT_BUDGET);
+  const planned: LoadedCommand = {
+    description: "Remove",
+    output: z.object({ text: z.string() }),
+    execution: { effect: "destructive", idempotency: "none" },
+    errors: [],
+    planOutput: z.object({ remove: z.string() }),
+    plan: () => ({ remove }),
+    run: () => ({ text: "done" }),
+  };
+
+  test("fails OUTPUT_LIMIT_EXCEEDED with nothing applied, advising correct_input", async () => {
+    const cwd = await tempDir();
+    const result = await runIn(cwd, planned, ["--dry-run"]);
+
+    const line = `${JSON.stringify({ ok: true, plan: { remove }, meta: META })}\n`;
+    const size = Buffer.byteLength(line);
+    const saved = {
+      path: join(cwd, ".fixture", "artifacts", RUN_ID, "envelope.json"),
+      mimeType: "application/json",
+      size,
+    };
+    expect(result.envelope).toEqual({
+      ok: false,
+      error: {
+        code: "OUTPUT_LIMIT_EXCEEDED",
+        message: `The Envelope is ${size} bytes, over the Output budget of ${DEFAULT_BUDGET}; the whole Envelope is saved at ${saved.path}`,
+        outcome: "not_applied",
+        recovery: { strategy: "correct_input" },
+        details: { size, limit: DEFAULT_BUDGET, envelope: saved },
+      },
+      meta: META,
+    });
+    expect(result).toMatchObject({ exitCode: 2, stdout: "", artifacts: [saved] });
+    expect(await readFile(saved.path, "utf8")).toBe(line);
+  });
+
+  test("prints within the budget set in defineCli", async () => {
+    const cwd = await tempDir();
+    const result = await runIn(cwd, planned, ["--dry-run"], 2 * DEFAULT_BUDGET);
+
+    expect(result.envelope).toEqual({ ok: true, plan: { remove }, meta: META });
+  });
+});
+
 describe("outside the Output budget", () => {
   test("--value prints its scalar whatever its size", async () => {
     const cwd = await tempDir();

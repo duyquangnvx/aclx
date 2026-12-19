@@ -166,10 +166,8 @@ export function mayHaveApplied(outcome: Outcome): boolean {
 
 export type DeclaredEffect = { readonly effect: Effect; readonly idempotency?: Idempotency };
 
-function codeRule(code: ErrorCode, declared: DeclaredEffect | undefined): RecoveryStrategy | null {
-  if (code === "OUTPUT_LIMIT_EXCEEDED") {
-    return declared === undefined || declared.effect === "read" ? "correct_input" : "none";
-  }
+function codeRule(code: ErrorCode, outcome: Outcome): RecoveryStrategy | null {
+  if (code === "OUTPUT_LIMIT_EXCEEDED") return mayHaveApplied(outcome) ? "none" : "correct_input";
   return null;
 }
 
@@ -209,7 +207,7 @@ export function deriveStrategy(
   keyGiven = false,
 ): RecoveryStrategy {
   return (
-    codeRule(code, declared) ??
+    codeRule(code, outcome) ??
     (mayHaveApplied(outcome)
       ? afterPossibleChange(declared?.idempotency, keyGiven)
       : beforeAnyChange(code))

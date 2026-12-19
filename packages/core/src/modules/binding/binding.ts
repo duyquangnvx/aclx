@@ -143,12 +143,13 @@ export async function bindInput(
   return { ok: true, input: resolved.input, framework, mode: chosen.mode };
 }
 
-/** Renders an Input document after the given leading words (the binary or Command path) as the argv that binds back to it; a value with no argv form makes the whole call `--input -` with the document on stdin. Throws a TypeError on a value that is not JSON. */
+/** Renders an Input document after the given leading words (the binary or Command path) and the given Framework flags as the argv that binds back to it; a value with no argv form makes the whole call `--input -` with the document on stdin. Throws a TypeError on a value that is not JSON, and on a flag that is not one of `RenderedFlags` or has the wrong type. */
 export function renderInput(
   input: Shape,
   options: BindingOptions | undefined,
   words: readonly string[],
   document: Readonly<Record<string, unknown>>,
+  flags?: Readonly<Record<string, unknown>>,
 ): RenderedCall {
-  return renderCall(planBinding(input, options), words, document);
+  return renderCall(planBinding(input, options), words, document, flags);
 }
