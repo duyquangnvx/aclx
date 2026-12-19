@@ -1,64 +1,39 @@
-import { z } from "zod";
+import type { z } from "zod";
 
-import type { FileRef } from "../workspace/workspace.ts";
-import { type FileContent, isContent } from "./content.ts";
-import { assertSafeName, type SafeName } from "./lib/names.ts";
+import {
+  defineType,
+  type InputUnsupported,
+  type OutputUnsupported,
+  type SidesOf,
+  type SourceBrand,
+} from "./lib/define-type.ts";
+import { file } from "./lib/file-type.ts";
+import { image } from "./lib/image-type.ts";
 
-declare const outputSide: unique symbol;
-declare const sourceBrand: unique symbol;
+export type {
+  DeliverIo,
+  OpenedFile,
+  Resolution,
+  ResolveIo,
+  ResourceType,
+  TypeDefinition,
+} from "./lib/define-type.ts";
+export { resourceTypeOf } from "./lib/define-type.ts";
+export type { FileSource } from "./lib/file-type.ts";
+export type { ImageFormat } from "./lib/image-header.ts";
+export type { ImageRef, ImageSource } from "./lib/image-type.ts";
 
-interface Source {
-  readonly [sourceBrand]: true;
-}
-
-type ResourceType<C, R> = z.ZodCustom<Source, string> & {
-  readonly [outputSide]: { readonly content: C; readonly reference: R };
-};
-
-export type ResourceTypeSpec = { readonly name?: string; readonly mimeType?: string };
-
-const specs = new WeakMap<object, ResourceTypeSpec>();
-
-/** The Resource type behind a schema, kept through `.describe()` and `.meta()`, which copy the schema but share its definition. */
-export function resourceTypeOf(schema: z.core.$ZodType): ResourceTypeSpec | undefined {
-  // oxlint-disable-next-line no-underscore-dangle -- Zod 4 core schemas expose their definition only through `_zod`.
-  return specs.get(schema._zod.def);
-}
-
-function makeResourceType<C, R>(
-  spec: ResourceTypeSpec,
-  accepts: (value: unknown) => boolean,
-): ResourceType<C, R> {
-  const schema = z.custom(accepts);
-  // oxlint-disable-next-line no-underscore-dangle -- Zod 4 core schemas expose their definition only through `_zod`.
-  specs.set(schema._zod.def, spec);
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The output side is a type-only marker with no runtime value to check.
-  return schema as unknown as ResourceType<C, R>;
-}
-
-type FileOptions<N extends string> = {
-  readonly mimeType?: string;
-  readonly name?: SafeName<N>;
-};
-
-function file<const N extends string = never>(
-  options: FileOptions<N> = {},
-): ResourceType<FileContent, FileRef> {
-  const { name, mimeType } = options;
-  if (name !== undefined) assertSafeName(name, "t.file()");
-  return makeResourceType(
-    { ...(name === undefined ? {} : { name }), ...(mimeType === undefined ? {} : { mimeType }) },
-    isContent,
-  );
-}
-
-/** Resource types: schemas for files the framework resolves or delivers. */
-export const t: { readonly file: typeof file } = { file };
+/** Resource types: schemas for files the framework resolves or delivers, and `defineType` to make more. */
+export const t: {
+  readonly file: typeof file;
+  readonly image: typeof image;
+  readonly defineType: typeof defineType;
+} = { file, image, defineType };
 
 /** The delivery flags an output allows a caller: `--output` only when the whole output is one Resource type. */
-export type OutputFlags<O> = O extends { readonly [outputSide]: unknown }
-  ? { readonly output?: string }
-  : { readonly output?: never };
+export type OutputFlags<O> = [SidesOf<O>] extends [never]
+  ? { readonly output?: never }
+  : { readonly output?: string };
 
 type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
@@ -70,7 +45,7 @@ type WithOptional<M> = Simplify<
 
 type Opaque = Uint8Array | Date | ((...args: never[]) => unknown);
 
-type HidesSource<T> = T extends Source
+type HidesSource<T> = T extends SourceBrand
   ? true
   : T extends Opaque
     ? false
@@ -84,9 +59,8 @@ interface UnsupportedOutput {
   readonly "aclx: a Resource type in output may sit only in z.object, z.array, z.union, .optional() or .nullable()": never;
 }
 
-type Walk<F> = F extends { readonly [outputSide]: { readonly content: infer C } }
-  ? C
-  : F extends z.ZodOptional<infer G>
+type Walk<F> = [SidesOf<F>] extends [never]
+  ? F extends z.ZodOptional<infer G>
     ? Returned<G> | undefined
     : F extends z.ZodNullable<infer G>
       ? Returned<G> | null
@@ -94,20 +68,56 @@ type Walk<F> = F extends { readonly [outputSide]: { readonly content: infer C } 
         ? readonly Returned<G>[]
         : F extends z.ZodObject<infer S>
           ? WithOptional<{ [K in keyof S]: Returned<S[K]> }>
-          : F extends z.ZodUnion<infer O extends readonly z.ZodType[]>
+          : F extends z.ZodUnion<infer O extends readonly z.core.$ZodType[]>
             ? Returned<O[number]>
-            : UnsupportedOutput;
+            : UnsupportedOutput
+  : SidesOf<F> extends { readonly content: infer C }
+    ? C
+    : never;
 
 /** What a handler returns for an output schema: Content where it declares a Resource type, the schema's input elsewhere. */
-export type Returned<F> = F extends z.ZodType
+export type Returned<F> = F extends z.core.$ZodType
   ? true extends HidesSource<z.output<F>>
     ? Walk<F>
     : z.input<F>
   : never;
 
-type Deliver<F> = F extends { readonly [outputSide]: { readonly reference: infer R } }
-  ? R
-  : F extends z.ZodOptional<infer G>
+type Lacks<F, Side extends "source" | "content", Missing> = [SidesOf<F>] extends [never]
+  ? F extends z.ZodOptional<infer G>
+    ? Lacks<G, Side, Missing>
+    : F extends z.ZodNullable<infer G>
+      ? Lacks<G, Side, Missing>
+      : F extends z.ZodArray<infer G>
+        ? Lacks<G, Side, Missing>
+        : F extends z.ZodObject<infer S>
+          ? true extends { [K in keyof S]-?: Lacks<S[K], Side, Missing> }[keyof S]
+            ? true
+            : false
+          : F extends z.ZodUnion<infer O extends readonly z.core.$ZodType[]>
+            ? Lacks<O[number], Side, Missing>
+            : false
+  : SidesOf<F> extends { readonly [K in Side]: infer X }
+    ? [X] extends [Missing]
+      ? true
+      : false
+    : false;
+
+type InputProblem<I> = true extends {
+  [K in keyof I]-?: Lacks<I[K], "source", InputUnsupported>;
+}[keyof I]
+  ? { readonly "aclx: a Resource type in input has no input side": never }
+  : unknown;
+
+type OutputProblem<O> =
+  true extends Lacks<O, "content", OutputUnsupported>
+    ? { readonly "aclx: a Resource type in output has no output side": never }
+    : unknown;
+
+/** Rejects a Resource type placed in a direction its definition has no side for. */
+export type DirectionChecks<I, O> = InputProblem<I> & OutputProblem<O>;
+
+type Deliver<F> = [SidesOf<F>] extends [never]
+  ? F extends z.ZodOptional<infer G>
     ? Delivered<G> | undefined
     : F extends z.ZodNullable<infer G>
       ? Delivered<G> | null
@@ -115,12 +125,15 @@ type Deliver<F> = F extends { readonly [outputSide]: { readonly reference: infer
         ? Delivered<G>[]
         : F extends z.ZodObject<infer S>
           ? WithOptional<{ [K in keyof S]: Delivered<S[K]> }>
-          : F extends z.ZodUnion<infer O extends readonly z.ZodType[]>
+          : F extends z.ZodUnion<infer O extends readonly z.core.$ZodType[]>
             ? Delivered<O[number]>
-            : UnsupportedOutput;
+            : UnsupportedOutput
+  : SidesOf<F> extends { readonly reference: infer R }
+    ? R
+    : never;
 
-/** What `data` holds for an output schema: a File reference where it declares a Resource type, the schema's output elsewhere. */
-export type Delivered<F> = F extends z.ZodType
+/** What `data` holds for an output schema: a reference where it declares a Resource type, the schema's output elsewhere. */
+export type Delivered<F> = F extends z.core.$ZodType
   ? true extends HidesSource<z.output<F>>
     ? Deliver<F>
     : z.output<F>

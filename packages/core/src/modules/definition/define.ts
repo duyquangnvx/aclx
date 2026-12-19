@@ -8,7 +8,8 @@ import {
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
 import type { Failed, HandlerOutcome } from "../envelope/fail.ts";
-import type { Returned } from "../schema/resource.ts";
+import { checkTypePlacement } from "../schema/placement.ts";
+import type { DirectionChecks, Returned } from "../schema/resource.ts";
 import type { FileRef } from "../workspace/workspace.ts";
 import {
   type BindingOptions,
@@ -72,14 +73,14 @@ type RunArgs<I extends Shape, X extends DeclaredEffect, PV> = PlanArgs<I, X> &
   ([PV] extends [never] ? unknown : { readonly plan: PV });
 
 type HandlerReturn<
-  O extends z.ZodType,
+  O extends z.core.$ZodType,
   X extends DeclaredEffect,
   E extends DeclarableCode,
 > = MaybePromise<NoInfer<Returned<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
 
 export interface Command<
   I extends Shape,
-  O extends z.ZodType,
+  O extends z.core.$ZodType,
   X extends Execution<Input<I>>,
   E extends DeclarableCode,
   PV extends Json,
@@ -96,7 +97,7 @@ export interface Command<
 
 type CommandDefinition<
   I extends Shape,
-  O extends z.ZodType,
+  O extends z.core.$ZodType,
   X extends Execution<Input<I>>,
   E extends DeclarableCode,
   PV extends Json,
@@ -129,7 +130,7 @@ type LoadedArgs = {
 export type LoadedCommand = {
   readonly description: string;
   readonly input?: Shape;
-  readonly output: z.ZodType;
+  readonly output: z.core.$ZodType;
   readonly execution: LoadedExecution;
   readonly errors: readonly DeclarableCode[];
   readonly cli?: BindingOptions;
@@ -162,7 +163,7 @@ export interface Cli<N extends string = string, C extends Commands = Commands> {
 }
 
 export function defineCommand<
-  O extends z.ZodType,
+  O extends z.core.$ZodType,
   const X extends Execution<Input<I>>,
   const E extends DeclarableCode = never,
   // oxlint-disable-next-line typescript/no-generated-empty-object-type -- An omitted input is the empty shape, so the handler input has no keys.
@@ -171,8 +172,11 @@ export function defineCommand<
   const F extends readonly (keyof I & string)[] = [],
   PV extends Json = never,
 >(
-  definition: CommandDefinition<I, O, X, E, PV, P, F> & BindingChecks<I, P, F>,
+  definition: CommandDefinition<I, O, X, E, PV, P, F> &
+    BindingChecks<I, P, F> &
+    DirectionChecks<I, O>,
 ): Command<I, O, X, E, PV> {
+  checkTypePlacement(definition.input ?? {}, definition.output);
   checkBinding(definition.input ?? {}, definition.cli);
   const errors = definition.errors ?? [];
   const rejected = errors.filter((code: string) => !isDeclarableCode(code));

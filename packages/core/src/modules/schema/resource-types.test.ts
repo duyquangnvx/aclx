@@ -1,0 +1,290 @@
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+
+import { afterEach, describe, expect, test } from "vitest";
+import { z } from "zod";
+
+import { content, defineCli, defineCommand, type LoadedCommand, t } from "../../index.ts";
+import { testCli } from "../../testing.ts";
+import { gif, png } from "./tests/images.ts";
+
+const RUN_ID = "019b76da-a800-7000-8000-000000000000";
+
+const made: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(made.splice(0).map(async (dir) => rm(dir, { recursive: true, force: true })));
+});
+
+async function tempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "aclx-types-"));
+  made.push(dir);
+  return dir;
+}
+
+async function runIn(cwd: string, command: LoadedCommand, argv: readonly string[] = []) {
+  const cli = defineCli({ name: "fixture", commands: { cmd: async () => ({ default: command }) } });
+  return testCli(cli, { cwd }).run(["cmd", ...argv]);
+}
+
+function artifactPath(cwd: string, name: string): string {
+  return join(cwd, ".fixture", "artifacts", RUN_ID, name);
+}
+
+function returning(output: z.core.$ZodType, value: unknown): LoadedCommand {
+  return {
+    description: "Return files",
+    output,
+    execution: { effect: "read" },
+    errors: [],
+    run: () => value,
+  };
+}
+
+describe("a t.image() output", () => {
+  test("writes the image with the extension of its format and puts its size in the reference", async () => {
+    const cwd = await tempDir();
+    const image = png(64, 32);
+    const result = await runIn(cwd, returning(z.object({ chart: t.image() }), { chart: image }));
+    const path = artifactPath(cwd, "chart.png");
+
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      data: { chart: { path, mimeType: "image/png", size: image.length, width: 64, height: 32 } },
+    });
+    expect(new Uint8Array(await readFile(path))).toEqual(image);
+  });
+
+  test("accepts a stream and a content.bytes name", async () => {
+    const cwd = await tempDir();
+    const output = z.object({ a: t.image(), b: t.image() });
+    const result = await runIn(
+      cwd,
+      returning(output, {
+        a: Readable.from([gif(3, 4)]),
+        b: content.bytes(png(1, 1), { name: "pixel.png" }),
+      }),
+    );
+
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      data: {
+        a: { path: artifactPath(cwd, "a.gif"), mimeType: "image/gif", width: 3, height: 4 },
+        b: { path: artifactPath(cwd, "pixel.png"), width: 1 },
+      },
+    });
+  });
+
+  test("from a File reference reads its header and leaves the file where it is", async () => {
+    const cwd = await tempDir();
+    await writeFile(join(cwd, "logo.gif"), gif(9, 8));
+    const command = defineCommand({
+      description: "Point at a logo",
+      output: z.object({ logo: t.image() }),
+      execution: { effect: "read" },
+      run: async ({ artifacts }) => ({ logo: await artifacts.ref("logo.gif") }),
+    });
+    const result = await runIn(cwd, command);
+
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      data: { logo: { path: join(cwd, "logo.gif"), mimeType: "image/gif", width: 9, height: 8 } },
+    });
+    expect(result.artifacts).toEqual([]);
+  });
+
+  test("with --output copies a File reference to the caller's path and keeps its size", async () => {
+    const cwd = await tempDir();
+    await writeFile(join(cwd, "logo.png"), png(12, 6));
+    const command = defineCommand({
+      description: "Export a logo",
+      output: t.image(),
+      execution: { effect: "read" },
+      run: async ({ artifacts }) => artifacts.ref("logo.png"),
+    });
+    const result = await runIn(cwd, command, ["--output", "copy.png"]);
+
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      data: { path: join(cwd, "copy.png"), mimeType: "image/png", width: 12, height: 6 },
+    });
+    expect(new Uint8Array(await readFile(join(cwd, "copy.png")))).toEqual(png(12, 6));
+  });
+
+  test.each([
+    ["bytes that are not an image", t.image(), new TextEncoder().encode("text")],
+    ["an image of another format than the declared one", t.image({ format: "png" }), gif(1, 1)],
+  ])("from %s is INTERNAL and writes nothing", async (_, type, value) => {
+    const cwd = await tempDir();
+    const result = await runIn(
+      cwd,
+      returning(z.object({ ok: t.file(), bad: type }), { ok: new Uint8Array([1]), bad: value }),
+    );
+
+    expect(result.envelope).toMatchObject({ ok: false, error: { code: "INTERNAL" } });
+    expect(result.thrown).toBeInstanceOf(TypeError);
+    expect(await readdir(cwd)).toEqual([]);
+  });
+});
+
+const csv = t.defineType({
+  name: "csv",
+  input: {
+    wire: z.string().min(1),
+    resolve: async (wire, io) => {
+      const opened = await io.open(wire);
+      if (!opened.ok) return opened;
+      const text = new TextDecoder().decode(await opened.source.bytes());
+      if (!text.includes(",")) return { ok: false, message: "Expected comma-separated rows" };
+      return {
+        ok: true,
+        source: {
+          rows: text
+            .trim()
+            .split("\n")
+            .map((row) => row.split(",")),
+        },
+      };
+    },
+  },
+});
+
+const report = t.defineType({
+  name: "report",
+  output: {
+    accepts: (value): value is { readonly title: string } =>
+      typeof value === "object" && value !== null && "title" in value,
+    reference: z.object({ path: z.string(), title: z.string() }),
+    deliver: async (value, io) => {
+      const ref = await io.write(new TextEncoder().encode(`# ${value.title}\n`), {
+        mimeType: "text/markdown",
+      });
+      return { path: ref.path, title: value.title };
+    },
+  },
+});
+
+describe("a type made with t.defineType", () => {
+  const rows = defineCommand({
+    description: "Count rows",
+    input: { table: csv },
+    output: z.object({ rows: z.array(z.array(z.string())) }),
+    execution: { effect: "read" },
+    run: ({ input }) => ({ rows: input.table.rows }),
+  });
+
+  test("resolves its input the way the built-in ones do", async () => {
+    const cwd = await tempDir();
+    await writeFile(join(cwd, "t.csv"), "a,b\nc,d\n");
+    const result = await runIn(cwd, rows, ["--table", "t.csv"]);
+
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      data: {
+        rows: [
+          ["a", "b"],
+          ["c", "d"],
+        ],
+      },
+    });
+  });
+
+  test("reports its own resolution failure as unresolvable", async () => {
+    const cwd = await tempDir();
+    await writeFile(join(cwd, "t.csv"), "no commas");
+    const result = await runIn(cwd, rows, ["--table", "t.csv"]);
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "INVALID_INPUT",
+        issues: [
+          {
+            path: ["table"],
+            kind: "unresolvable",
+            message: "--table: Expected comma-separated rows",
+          },
+        ],
+      },
+    });
+  });
+
+  test("delivers its output and puts its own reference in data", async () => {
+    const cwd = await tempDir();
+    const result = await runIn(
+      cwd,
+      returning(z.object({ summary: report }), { summary: { title: "Q3" } }),
+    );
+    const path = artifactPath(cwd, "summary.md");
+
+    expect(result.envelope).toMatchObject({ ok: true, data: { summary: { path, title: "Q3" } } });
+    expect(await readFile(path, "utf8")).toBe("# Q3\n");
+  });
+
+  test("whose deliver returns a value its reference rejects is INTERNAL", async () => {
+    const broken = t.defineType({
+      name: "broken",
+      output: {
+        accepts: (value): value is string => typeof value === "string",
+        reference: z.object({ path: z.string() }),
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The test needs a deliver that breaks its own contract at runtime.
+        deliver: async () => ({ path: 1 }) as unknown as { path: string },
+      },
+    });
+    const cwd = await tempDir();
+    const result = await runIn(cwd, returning(z.object({ x: broken }), { x: "x" }));
+
+    expect(result.envelope).toMatchObject({ ok: false, error: { code: "INTERNAL" } });
+  });
+});
+
+const command = (input: Readonly<Record<string, z.core.$ZodType>>, output: z.core.$ZodType) => () =>
+  defineCommand({
+    description: "Misplace a Resource type",
+    input,
+    output,
+    execution: { effect: "read" },
+    run: () => ({}),
+  });
+
+describe("defineCommand rejects a Resource type", () => {
+  test("in a direction it has no side for", () => {
+    expect(command({ table: report }, z.object({}))).toThrow(
+      "defineCommand: input field 'table' holds the Resource type 'report', which has no input side",
+    );
+    expect(command({}, z.object({ table: csv }))).toThrow(
+      "defineCommand: output field 'table' holds the Resource type 'csv', which has no output side",
+    );
+  });
+
+  test.each([
+    ["z.record", z.record(z.string(), t.file())],
+    ["z.tuple", z.tuple([t.file()])],
+    ["z.lazy", z.lazy(() => t.file())],
+    [".readonly()", z.readonly(t.file())],
+    [
+      ".transform()",
+      z.pipe(
+        t.file(),
+        z.transform(() => 1),
+      ),
+    ],
+  ])("inside %s", (_, schema) => {
+    expect(command({ doc: schema }, z.object({}))).toThrow(
+      "defineCommand: input field 'doc' hides a Resource type in a wrapper other than z.object, z.array, z.union, .optional() or .nullable()",
+    );
+    expect(command({}, z.object({ doc: schema }))).toThrow(
+      "defineCommand: output field 'doc' hides a Resource type in a wrapper other than z.object, z.array, z.union, .optional() or .nullable()",
+    );
+  });
+
+  test("with a refinement", () => {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The type of a Resource type has no .refine(); the test reaches it at runtime.
+    const refined = (t.file() as unknown as z.ZodType).refine(() => true);
+    expect(command({ doc: refined }, z.object({}))).toThrow(
+      "defineCommand: input field 'doc' refines the Resource type 'file'; only .optional(), .nullable(), .describe() and .meta() apply to one",
+    );
+  });
+});
