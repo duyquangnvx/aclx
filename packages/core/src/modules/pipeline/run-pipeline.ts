@@ -157,6 +157,18 @@ function declaredFailure(running: Running, failed: Failed): Settled {
   return { ok: false, error };
 }
 
+const NO_PLAN_OUTPUT = "a command with a plan needs planOutput, the schema of its plan";
+
+function budgetOf(cli: Cli, running: Running, outcome: Outcome): Budget {
+  const { command, keyGiven } = running;
+  return {
+    limit: cli.outputBudget ?? DEFAULT_OUTPUT_BUDGET,
+    outcome,
+    execution: command.execution,
+    keyGiven,
+  };
+}
+
 type Delivered = {
   readonly cli: Cli;
   readonly host: Host;
@@ -167,16 +179,10 @@ type Delivered = {
 
 function settleDelivered(run: Delivered, data: unknown, artifacts: readonly FileRef[]): Settled {
   const { cli, host, running, mode } = run;
-  const { command, keyGiven } = running;
+  const { command } = running;
   if (mode.kind !== "value") {
     const budget =
-      mode.kind === "envelope"
-        ? {
-            limit: cli.outputBudget ?? DEFAULT_OUTPUT_BUDGET,
-            execution: command.execution,
-            keyGiven,
-          }
-        : null;
+      mode.kind === "envelope" ? budgetOf(cli, running, succeededOutcome(command.execution)) : null;
     return { ok: true, printed: false, result: { data }, artifacts, budget };
   }
   let text: string | null;
@@ -341,11 +347,7 @@ async function list(run: Delivered, listed: Listed): Promise<Settled> {
       budget: null,
     };
   }
-  const budget = {
-    limit: cli.outputBudget ?? DEFAULT_OUTPUT_BUDGET,
-    execution: running.command.execution,
-    keyGiven: running.keyGiven,
-  };
+  const budget = budgetOf(cli, running, succeededOutcome(running.command.execution));
   return { ok: true, printed: false, result: { data: items }, meta, artifacts: [], budget };
 }
 
@@ -469,14 +471,22 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
       : base;
   let runArgs: HandlerArgs = args;
   if (command.plan !== undefined) {
-    let plan: unknown;
+    let planned: unknown;
     try {
-      plan = await host.runHandler(async () => command.plan?.(args));
+      planned = await host.runHandler(async () => command.plan?.(args));
     } catch (thrown) {
       return fault(running, "not_applied", thrown);
     }
-    if (dryRun) return { ok: true, printed: false, result: { plan }, artifacts: [], budget: null };
-    runArgs = { ...args, plan };
+    if (command.planOutput === undefined) {
+      return fault(running, "not_applied", new TypeError(NO_PLAN_OUTPUT));
+    }
+    const plan = z.safeParse(command.planOutput, planned);
+    if (!plan.success) return fault(running, "not_applied", plan.error);
+    if (dryRun) {
+      const budget = budgetOf(cli, running, "not_applied");
+      return { ok: true, printed: false, result: { plan: plan.data }, artifacts: [], budget };
+    }
+    runArgs = { ...args, plan: plan.data };
   }
   const delivered: Delivered = { cli, host, runId, running, mode };
   if (spec !== undefined && listing !== undefined) {
@@ -527,8 +537,7 @@ export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
       return { envelope, artifacts };
     }
     const workspace = { cliName: cli.name, env: host.env, cwd: host.cwd, runId };
-    const outcome = succeededOutcome(budget.execution);
-    const kept = await keepOversized(line, budget, outcome, workspace, artifacts);
+    const kept = await keepOversized(line, budget, workspace, artifacts);
     const failure: Envelope = { ok: false, error: kept.error, meta };
     writeEnvelope(failure, host);
     return { envelope: failure, artifacts: kept.artifacts };

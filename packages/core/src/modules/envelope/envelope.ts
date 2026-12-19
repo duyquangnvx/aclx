@@ -49,6 +49,8 @@ export type Envelope<D = unknown, P = unknown> = Success<D> | DryRun<P> | Failur
 
 export type RunEnvelope<D, C extends ErrorCode, M = RunMeta> = Success<D, M> | Failure<RunMeta, C>;
 
+export type DryRunEnvelope<P, C extends ErrorCode> = DryRun<P> | Failure<RunMeta, C>;
+
 /** The Envelope of a Discovery flag: its `meta` carries no `runId`. */
 export type DiscoveryEnvelope<D = unknown> = Success<D, DiscoveryMeta> | Failure<DiscoveryMeta>;
 

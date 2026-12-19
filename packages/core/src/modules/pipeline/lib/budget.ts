@@ -19,6 +19,7 @@ export const DEFAULT_OUTPUT_BUDGET: number = 16 * 1024;
 
 export type Budget = {
   readonly limit: number;
+  readonly outcome: Outcome;
   readonly execution: DeclaredEffect;
   readonly keyGiven: boolean;
 };
@@ -47,7 +48,6 @@ export function sizeOf(line: string): number {
 export async function keepOversized(
   line: string,
   budget: Budget,
-  outcome: Outcome,
   workspace: WorkspaceOptions,
   artifacts: readonly FileRef[],
 ): Promise<Kept> {
@@ -55,7 +55,7 @@ export async function keepOversized(
   const destination = openWorkspace(workspace);
   const written = await destination.write(name, Buffer.from(line), JSON_MEDIA_TYPE);
   await destination.removeTemporary();
-  const { execution, keyGiven, limit } = budget;
+  const { execution, keyGiven, limit, outcome } = budget;
   if (!written.ok) {
     const code = errorCode(written.cause);
     const error = catalogError({

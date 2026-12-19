@@ -35,6 +35,7 @@ describe("handler arguments", () => {
       description: "Save",
       output: z.string(),
       execution: { effect: "write", idempotency: "none" },
+      planOutput: z.string(),
       plan: ({ deps }) => deps.region,
       run: ({ plan }) => plan,
     });

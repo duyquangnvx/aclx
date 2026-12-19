@@ -172,6 +172,7 @@ describe("when the factory runs", () => {
       output: greeting,
       execution: { effect: "write", idempotency: "none" },
       errors: [],
+      planOutput: greeting,
       plan: ({ deps }) => {
         events.push("plan");
         return deps;

@@ -378,6 +378,7 @@ describe("a Collection on a write command", () => {
       output: collection(Issue),
       execution: { effect: "write", idempotency: "natural" },
       errors: [],
+      planOutput: z.null(),
       plan: (args) => {
         seen.push(args);
         return null;

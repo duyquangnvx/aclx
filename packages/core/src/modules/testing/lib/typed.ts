@@ -5,9 +5,14 @@ import type { Shape } from "../../binding/binding.ts";
 import type { Cli, Commands, LoadedCommand } from "../../definition/define.ts";
 import type { Deps, DepsFactory, HostView } from "../../definition/deps.ts";
 import type { ErrorCode, FrameworkOnlyCode } from "../../envelope/catalog.ts";
-import type { CollectionMeta, RunEnvelope, RunMeta } from "../../envelope/envelope.ts";
+import type {
+  CollectionMeta,
+  DryRunEnvelope,
+  RunEnvelope,
+  RunMeta,
+} from "../../envelope/envelope.ts";
 import type { Collection } from "../../schema/collection.ts";
-import type { Delivered } from "../../schema/resource.ts";
+import type { Delivered, OutputFlags } from "../../schema/resource.ts";
 
 type RegisterMissing =
   "Typed runs need the CLI registered: declare module '@aclx/core' { interface Register { cli: typeof cli } }";
@@ -34,7 +39,7 @@ type WireInput<D> = D extends { readonly input?: infer I }
   : never;
 
 export type InputArgs<P, O> = [CommandAt<P>] extends [never]
-  ? readonly unknown[]
+  ? readonly [input?: unknown, options?: O]
   : // oxlint-disable-next-line typescript/no-generated-empty-object-type -- The empty object is assignable exactly when no input field is required.
     Record<never, never> extends WireInput<CommandAt<P>>
     ? readonly [input?: WireInput<CommandAt<P>>, options?: O]
@@ -59,8 +64,44 @@ type MetaOf<D> = D extends { readonly output: Collection<z.ZodObject, boolean> }
   ? RunMeta & CollectionMeta
   : RunMeta;
 
-export type CommandEnvelope<P> = RunEnvelope<
-  DataOf<CommandAt<P>>,
-  ReachableCode<CommandAt<P>>,
-  MetaOf<CommandAt<P>>
+type PlanOf<D> = D extends { readonly planOutput?: infer PO extends z.core.$ZodType }
+  ? z.output<PO>
+  : never;
+
+type Simplify<T> = { [K in keyof T]: T[K] } & {};
+
+type DryRunFlag<D> = [PlanOf<D>] extends [never]
+  ? { readonly dryRun?: never }
+  : { readonly dryRun?: boolean };
+
+type KeyFlag<D> = D extends { readonly execution: { readonly idempotency: "keyed" } }
+  ? { readonly idempotencyKey?: string }
+  : { readonly idempotencyKey?: never };
+
+type OutputFlag<D> = D extends { readonly output: infer O } ? OutputFlags<O> : never;
+
+type PagingFlags<P extends boolean> = true extends P
+  ? { readonly limit?: number; readonly cursor?: string; readonly all?: boolean }
+  : { readonly limit?: never; readonly cursor?: never; readonly all?: never };
+
+type CollectionFlag<D> = D extends {
+  readonly output: Collection<infer I extends z.ZodObject, infer P extends boolean>;
+}
+  ? { readonly fields?: readonly (keyof I["shape"] & string)[] } & PagingFlags<P>
+  : { readonly fields?: never } & PagingFlags<false>;
+
+type FlagsOf<D> = Simplify<
+  { readonly yes?: boolean } & DryRunFlag<D> & KeyFlag<D> & OutputFlag<D> & CollectionFlag<D>
 >;
+
+/** The Framework flags a typed run of the command at `P` may pass, each only where the command offers it. */
+export type RunFlags<P> = FlagsOf<CommandAt<P>>;
+
+/** Flags as a typed run passes them: any key outside `RunFlags<P>` is an error. */
+export type ExactFlags<P, F> = F & { readonly [K in Exclude<keyof F, keyof RunFlags<P>>]: never };
+
+type EnvelopeOf<D, R extends boolean> = R extends true
+  ? DryRunEnvelope<PlanOf<D>, ReachableCode<D>>
+  : RunEnvelope<DataOf<D>, ReachableCode<D>, MetaOf<D>>;
+
+export type CommandEnvelope<P, R extends boolean> = EnvelopeOf<CommandAt<P>, R>;
