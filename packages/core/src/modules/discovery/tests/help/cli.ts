@@ -1,4 +1,4 @@
-import { defineCli, defineGroup } from "../../../../index.ts";
+import { type Cli, defineCli, defineGroup } from "../../../../index.ts";
 
 export const loaded: string[] = [];
 
@@ -28,6 +28,17 @@ export const cli = defineCli({
     status: tracked("status", async () => import("./commands/status.ts")),
   },
 });
+
+export const withDeps: Cli = {
+  ...cli,
+  deps: {
+    errors: ["AUTH_REQUIRED"],
+    load: async () => {
+      loaded.push("deps");
+      return Promise.reject(new Error("never loaded by discovery"));
+    },
+  },
+};
 
 export const broken = defineCli({
   name: "broken",

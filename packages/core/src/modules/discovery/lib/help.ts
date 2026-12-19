@@ -1,6 +1,7 @@
 import { describeBinding, type FieldBinding } from "../../binding/binding.ts";
 import type { LoadedCommand } from "../../definition/define.ts";
 import { inputJsonSchema, type JsonSchema, VENDOR_PREFIX } from "../../schema/json-schema.ts";
+import { collectionOf } from "../../schema/collection.ts";
 import { valueLeaves } from "../../schema/value-path.ts";
 import { confirmOf, type Entry } from "./described.ts";
 
@@ -20,7 +21,11 @@ const FRAMEWORK_FLAGS: readonly (readonly [string, string])[] = [
   ["--dry-run", "Preview what a command with a plan would do"],
   ["--idempotency-key <key>", "Give a keyed command its Idempotency key"],
   ["--value <path>", "Print one scalar of data bare"],
-  ["--output <path|->", "Write a Resource result to a file, or to stdout with -"],
+  ["--output <path|->", "Write a Resource result or a Collection to a file, or to stdout with -"],
+  ["--fields <names>", "Pick a Collection's item fields, joined by commas"],
+  ["--limit <n>", "Set a paginated Collection's page size"],
+  ["--cursor <cursor>", "Continue a paginated Collection from a page's nextCursor"],
+  ["--all", "Fetch every page of a paginated Collection"],
   ["--format json", "Choose the output format; json is the only one"],
   ["--verbose", "Report more on stderr"],
   ["--debug", "Add an unexpected error's stack on stderr"],
@@ -167,7 +172,24 @@ function executionLine(command: LoadedCommand): string {
   return `Execution: ${parts.filter((part) => part !== null).join(", ")}\n`;
 }
 
+function collectionSection(command: LoadedCommand): string | null {
+  const spec = collectionOf(command.output);
+  if (spec === undefined) return null;
+  const rows = valueLeaves(spec.item).map((leaf) => [leaf.path.join("."), leaf.type]);
+  const { pagination } = spec;
+  const paging =
+    pagination === undefined
+      ? ""
+      : `Pages: ${pagination.defaultLimit} items by default, at most ${pagination.maxLimit} (--limit, --cursor, --all)\n`;
+  return [
+    section("Returns a Collection of items (pick fields with --fields):", columns(rows)),
+    `Fields by default: ${spec.fields.join(", ")}\n${paging}`,
+  ].join("\n");
+}
+
 function returnsSection(command: LoadedCommand): string {
+  const listed = collectionSection(command);
+  if (listed !== null) return listed;
   const rows = valueLeaves(command.output).map((leaf) => [
     leaf.path.length === 0 ? "(the whole of data)" : leaf.path.join("."),
     leaf.type,

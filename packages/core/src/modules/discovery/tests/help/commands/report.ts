@@ -5,7 +5,10 @@ import { content, defineCommand, t } from "../../../../../index.ts";
 export default defineCommand({
   description: "Write a report",
   input: { title: z.string().optional(), logo: t.file().optional().describe("A logo") },
-  output: z.object({ report: t.file({ mimeType: "application/pdf" }).describe("The report") }),
+  output: z.object({
+    report: t.file({ mimeType: "application/pdf" }).describe("The report"),
+    preview: t.image().optional(),
+  }),
   execution: { effect: "read" },
   run: () => ({ report: content.bytes(new Uint8Array()) }),
 });

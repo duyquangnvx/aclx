@@ -28,7 +28,11 @@ const FRAMEWORK_FLAGS = `Framework flags:
   --dry-run                Preview what a command with a plan would do
   --idempotency-key <key>  Give a keyed command its Idempotency key
   --value <path>           Print one scalar of data bare
-  --output <path|->        Write a Resource result to a file, or to stdout with -
+  --output <path|->        Write a Resource result or a Collection to a file, or to stdout with -
+  --fields <names>         Pick a Collection's item fields, joined by commas
+  --limit <n>              Set a paginated Collection's page size
+  --cursor <cursor>        Continue a paginated Collection from a page's nextCursor
+  --all                    Fetch every page of a paginated Collection
   --format json            Choose the output format; json is the only one
   --verbose                Report more on stderr
   --debug                  Add an unexpected error's stack on stderr
@@ -148,9 +152,34 @@ Full contract: fixture purge --schema
 Execution: read
 
 Returns (paths for --value):
-  report.path      string
-  report.mimeType  string
-  report.size      number
+  report.path       string
+  report.mimeType   string
+  report.size       number
+  preview.path      string
+  preview.mimeType  image/png|image/jpeg|image/gif|image/webp
+  preview.size      number
+  preview.width     number
+  preview.height    number
+`);
+  });
+});
+
+describe("leaf --help on a Collection", () => {
+  test("lists the item fields, the default fields and the paging", async () => {
+    expect(await help(["issue", "list", "--help"])).toBe(`List issues
+
+Usage: fixture issue list
+
+Execution: read
+
+Returns a Collection of items (pick fields with --fields):
+  id     string
+  title  string
+
+Fields by default: id
+Pages: 20 items by default, at most 100 (--limit, --cursor, --all)
+
+Full contract: fixture issue list --schema
 `);
   });
 });

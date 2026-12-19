@@ -22,10 +22,9 @@ const SCALAR_TYPES: ReadonlySet<string> = new Set([
   "date",
 ]);
 
-const fileRefShape = z.object({ path: z.string(), mimeType: z.string(), size: z.number() });
-
 function reach(schema: z.core.$ZodType, path: ValuePath, at: number): Reached {
-  if (resourceTypeOf(schema) !== undefined) return reach(fileRefShape, path, at);
+  const reference = resourceTypeOf(schema)?.output?.reference;
+  if (reference !== undefined) return reach(reference, path, at);
   if (
     schema instanceof z.ZodOptional ||
     schema instanceof z.ZodNullable ||
@@ -113,7 +112,8 @@ function scalarName(schema: z.core.$ZodType): string {
 }
 
 function leavesOf(schema: z.core.$ZodType, path: ValuePath): readonly Found[] {
-  if (resourceTypeOf(schema) !== undefined) return leavesOf(fileRefShape, path);
+  const reference = resourceTypeOf(schema)?.output?.reference;
+  if (reference !== undefined) return leavesOf(reference, path);
   if (schema instanceof z.ZodNullable) {
     return leavesOf(schema.unwrap(), path).map((found) => ({
       path: found.path,

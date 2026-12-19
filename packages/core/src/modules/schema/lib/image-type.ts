@@ -4,8 +4,14 @@ import { ReadableStream } from "node:stream/web";
 
 import { z } from "zod";
 
-import { type FileRef, isAbsolutePath } from "../../workspace/workspace.ts";
-import { type FileContent, isContent, isFileRef, PreparedContent } from "../content.ts";
+import type { FileRef } from "../../workspace/workspace.ts";
+import {
+  absolutePathSchema,
+  type FileContent,
+  isContent,
+  isFileRef,
+  PreparedContent,
+} from "../content.ts";
 import { defineType, type OpenedFile, type ResourceType } from "./define-type.ts";
 import { type FileSource, fileSource, preparedName, PATH_WIRE } from "./file-type.ts";
 import {
@@ -105,8 +111,8 @@ function imageType<M extends string>(mediaTypes: readonly M[], accept: Accept<M>
     output: {
       accepts: isContent,
       reference: z.object({
-        path: z.custom<FileRef["path"]>((path) => typeof path === "string" && isAbsolutePath(path)),
-        mimeType: z.custom<M>((value) => mediaTypes.some((each) => each === value)),
+        path: absolutePathSchema,
+        mimeType: z.enum(mediaTypes),
         size: z.number(),
         width: z.number(),
         height: z.number(),

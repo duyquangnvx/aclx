@@ -93,7 +93,7 @@ async function answerFor(
       const { default: command } = await located.load();
       return flag === "--help"
         ? { text: leafHelp(cli.name, located.path, command) }
-        : { data: leafContract(located.path, command) };
+        : { data: leafContract(cli, located.path, command) };
     }
     case "group": {
       const entries = await entriesOf(located);

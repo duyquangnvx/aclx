@@ -12,22 +12,14 @@ export const VENDOR_PREFIX = "aclx-";
 
 const TYPE_VENDOR_NAME = `${VENDOR_PREFIX}type`;
 
-const RESOURCE_TYPE_NAME = "file";
-
-const wireSchema = z.string().min(1);
-
-const referenceSchema = z.object({ path: z.string(), mimeType: z.string(), size: z.number() });
-
 type Origins = Map<z.core.$ZodType, { readonly from: z.core.$ZodType; readonly extra: JsonSchema }>;
 
-function standIn(io: Io): z.core.$ZodType {
-  return io === "input" ? wireSchema.clone() : referenceSchema.clone();
-}
-
 function substituted(schema: z.core.$ZodType, io: Io, origins: Origins): z.core.$ZodType {
-  if (resourceTypeOf(schema) !== undefined) {
-    const stand = standIn(io);
-    origins.set(stand, { from: schema, extra: { [TYPE_VENDOR_NAME]: RESOURCE_TYPE_NAME } });
+  const type = resourceTypeOf(schema);
+  const side = io === "input" ? type?.input?.wire : type?.output?.reference;
+  if (type !== undefined && side !== undefined) {
+    const stand = z.core.util.clone(side);
+    origins.set(stand, { from: schema, extra: { [TYPE_VENDOR_NAME]: type.name } });
     return stand;
   }
   const rebuilt = rebuild(schema, io, origins);

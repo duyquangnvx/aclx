@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, test } from "vitest";
 
 import { testCli } from "../../testing.ts";
-import { broken, cli, loaded } from "./tests/help/cli.ts";
+import { broken, cli, loaded, withDeps } from "./tests/help/cli.ts";
 
 const FULL = join(import.meta.dirname, "tests", "packages", "full");
 const DRAFT = "https://json-schema.org/draft/2020-12/schema";
@@ -91,6 +91,7 @@ describe("leaf --schema", () => {
           required: ["closes"],
           additionalProperties: false,
         },
+        collection: null,
       },
       execution: { effect: "write", idempotency: "natural", confirm: "conditional", dryRun: true },
       errors: [
@@ -115,11 +116,56 @@ describe("leaf --schema", () => {
         dryRun: false,
         idempotencyKeyFlag: "--idempotency-key",
       },
-      output: { plan: null },
+      output: { plan: null, collection: null },
     });
     expect(await schema(["status", "--schema"])).toMatchObject({
       execution: { effect: "read", idempotency: null, confirm: "never", dryRun: false },
       errors: ["INVALID_INPUT", "OUTPUT_LIMIT_EXCEEDED", "INTERNAL", "ARTIFACT_WRITE_FAILED"],
+    });
+  });
+
+  test("lists the Dependencies factory's codes after the declared ones, without loading it", async () => {
+    const result = await testCli(withDeps, { packageRoot: FULL }).run([
+      "issue",
+      "close",
+      "--schema",
+    ]);
+
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      data: {
+        errors: [
+          "NOT_FOUND",
+          "CONFLICT",
+          "AUTH_REQUIRED",
+          "INVALID_INPUT",
+          "CONFIRMATION_REQUIRED",
+          "OUTPUT_LIMIT_EXCEEDED",
+          "INTERNAL",
+          "ARTIFACT_WRITE_FAILED",
+        ],
+      },
+    });
+    expect(loaded).toEqual(["close"]);
+  });
+
+  test("publishes a Collection's fields and paging", async () => {
+    expect(await schema(["issue", "list", "--schema"])).toMatchObject({
+      output: {
+        data: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { id: { type: "string" }, title: { type: "string" } },
+          },
+        },
+        plan: null,
+        collection: {
+          fields: ["id", "title"],
+          defaultFields: ["id"],
+          pagination: { defaultLimit: 20, maxLimit: 100, consistency: "live" },
+        },
+      },
     });
   });
 
@@ -149,6 +195,11 @@ describe("leaf --schema", () => {
               required: ["path", "mimeType", "size"],
               description: "The report",
               "aclx-type": "file",
+            },
+            preview: {
+              type: "object",
+              required: ["path", "mimeType", "size", "width", "height"],
+              "aclx-type": "image",
             },
           },
         },

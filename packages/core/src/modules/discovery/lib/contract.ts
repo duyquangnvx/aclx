@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 
 import { describeBinding } from "../../binding/binding.ts";
-import type { LoadedCommand } from "../../definition/define.ts";
+import type { Cli, LoadedCommand } from "../../definition/define.ts";
 import {
   detailsSchemaOf,
   ERROR_CODES,
@@ -18,6 +18,7 @@ import {
   outputJsonSchema,
   VENDOR_PREFIX,
 } from "../../schema/json-schema.ts";
+import { collectionOf } from "../../schema/collection.ts";
 import { type Confirm, confirmOf, type Entry } from "./described.ts";
 
 type ExecutionContract = {
@@ -28,11 +29,25 @@ type ExecutionContract = {
   readonly idempotencyKeyFlag?: string;
 };
 
+type CollectionContract = {
+  readonly fields: readonly string[];
+  readonly defaultFields: readonly string[];
+  readonly pagination: {
+    readonly defaultLimit: number;
+    readonly maxLimit: number;
+    readonly consistency: "live" | "snapshot";
+  } | null;
+};
+
 type LeafContract = {
   readonly command: string;
   readonly description: string;
   readonly input: JsonSchema;
-  readonly output: { readonly data: JsonSchema; readonly plan: JsonSchema | null };
+  readonly output: {
+    readonly data: JsonSchema;
+    readonly plan: JsonSchema | null;
+    readonly collection: CollectionContract | null;
+  };
   readonly execution: ExecutionContract;
   readonly errors: readonly ErrorCode[];
 };
@@ -107,8 +122,15 @@ function executionOf(command: LoadedCommand): ExecutionContract {
   };
 }
 
+function collectionContract(command: LoadedCommand): CollectionContract | null {
+  const spec = collectionOf(command.output);
+  if (spec === undefined) return null;
+  return { fields: spec.keys, defaultFields: spec.fields, pagination: spec.pagination ?? null };
+}
+
 /** A leaf's `--schema` data: the Input document and `data` as JSON Schemas, its Execution and every code it may fail with. Throws on a schema JSON Schema cannot represent. */
-export function leafContract(path: string, command: LoadedCommand): LeafContract {
+export function leafContract(cli: Cli, path: string, command: LoadedCommand): LeafContract {
+  const codes = [...command.errors, ...(cli.deps?.errors ?? []), ...frameworkCodes(command)];
   return {
     command: path,
     description: command.description,
@@ -116,9 +138,10 @@ export function leafContract(path: string, command: LoadedCommand): LeafContract
     output: {
       data: outputJsonSchema(command.output),
       plan: command.planOutput === undefined ? null : outputJsonSchema(command.planOutput),
+      collection: collectionContract(command),
     },
     execution: executionOf(command),
-    errors: [...command.errors, ...frameworkCodes(command)],
+    errors: [...new Set(codes)],
   };
 }
 
