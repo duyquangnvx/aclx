@@ -1,7 +1,8 @@
 import type { Cli, Json } from "../definition/define.ts";
+import { deriveStrategy } from "../envelope/catalog.ts";
 import {
+  catalogError,
   type DiscoveryEnvelope,
-  internalError,
   type Warning,
   writeEnvelope,
 } from "../envelope/envelope.ts";
@@ -39,7 +40,13 @@ function printVersion(host: Host, startedAt: number): DiscoveryReport {
   }
   const envelope: DiscoveryEnvelope = {
     ok: false,
-    error: internalError("--version"),
+    error: catalogError({
+      code: "INTERNAL",
+      message: "Unexpected error in --version",
+      outcome: "not_applied",
+      strategy: deriveStrategy("INTERNAL", "not_applied", undefined),
+      details: null,
+    }),
     meta: { durationMs: host.now() - startedAt, warnings: [] },
   };
   writeEnvelope(envelope, host);
