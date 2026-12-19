@@ -80,6 +80,14 @@ export interface Artifacts {
 
 type Input<I extends Shape> = z.output<z.ZodObject<I>>;
 
+/** A sample call `--help` renders as a command line and `checkCli` parses and round-trips (ADR 0018); input only, never Framework flags. */
+export type Example<D = Readonly<Record<string, unknown>>> = {
+  readonly description: string;
+  readonly input: D;
+};
+
+type ExampleOf<I extends Shape> = Example<z.input<z.ZodObject<I>>>;
+
 type FrameworkArgs = {
   readonly artifacts: Artifacts;
   readonly warn: (message: string) => void;
@@ -120,6 +128,7 @@ export interface Command<
   readonly execution: X;
   readonly errors: readonly E[];
   readonly cli?: BindingOptions;
+  readonly examples?: readonly ExampleOf<I>[];
   readonly planOutput?: PO;
   readonly plan?: (args: PlanArgs<I, O, X>) => MaybePromise<z.input<PO>>;
   run(args: RunArgs<I, O, X, PO>): HandlerReturn<O, X, E>;
@@ -151,8 +160,9 @@ type CommandDefinition<
   PO extends z.core.$ZodType,
   P extends readonly string[],
   F extends readonly string[],
-> = Omit<Command<I, O, X, E, PO>, "errors" | "cli" | "planOutput" | "plan" | "run"> & {
+> = Omit<Command<I, O, X, E, PO>, "errors" | "cli" | "examples" | "planOutput" | "plan" | "run"> & {
   readonly errors?: readonly E[];
+  readonly examples?: readonly ExampleOf<NoInfer<I>>[];
   readonly cli?: {
     readonly positional?: P;
     readonly alias?: { readonly [K in Exclude<keyof I & string, P[number]>]?: AliasLetter };
@@ -182,6 +192,7 @@ export type LoadedCommand = {
   readonly execution: LoadedExecution;
   readonly errors: readonly DeclarableCode[];
   readonly cli?: BindingOptions;
+  readonly examples?: readonly Example[];
   readonly planOutput?: z.core.$ZodType;
   plan?(args: LoadedArgs): unknown;
   run(args: LoadedArgs): unknown;

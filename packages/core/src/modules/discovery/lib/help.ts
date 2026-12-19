@@ -1,4 +1,9 @@
-import { describeBinding, type FieldBinding } from "../../binding/binding.ts";
+import {
+  bashLine,
+  describeBinding,
+  type FieldBinding,
+  renderInput,
+} from "../../binding/binding.ts";
 import type { LoadedCommand } from "../../definition/define.ts";
 import { inputJsonSchema, type JsonSchema, VENDOR_PREFIX } from "../../schema/json-schema.ts";
 import { collectionOf } from "../../schema/collection.ts";
@@ -172,6 +177,17 @@ function executionLine(command: LoadedCommand): string {
   return `Execution: ${parts.filter((part) => part !== null).join(", ")}\n`;
 }
 
+function examplesSection(bin: string, path: string, command: LoadedCommand): string | null {
+  const { examples = [] } = command;
+  if (examples.length === 0) return null;
+  const words = [bin, ...path.split(" ")];
+  const blocks = examples.map((example) => {
+    const rendered = renderInput(command.input ?? {}, command.cli, words, example.input);
+    return `${INDENT}# ${example.description}\n${INDENT}${bashLine(rendered)}`;
+  });
+  return section("Examples:", blocks.join("\n\n"));
+}
+
 function collectionSection(command: LoadedCommand): string | null {
   const spec = collectionOf(command.output);
   if (spec === undefined) return null;
@@ -197,7 +213,7 @@ function returnsSection(command: LoadedCommand): string {
   return section("Returns (paths for --value):", columns(rows));
 }
 
-/** A leaf's `--help`: usage, arguments, options, Execution, the paths of what it returns and where the full contract is. */
+/** A leaf's `--help`: usage, arguments, options, Execution, Examples, the paths of what it returns and where the full contract is. */
 export function leafHelp(bin: string, path: string, command: LoadedCommand): string {
   const input = command.input ?? {};
   const fields = describeBinding(input, command.cli);
@@ -239,6 +255,7 @@ export function leafHelp(bin: string, path: string, command: LoadedCommand): str
           ),
         ),
     executionLine(command),
+    examplesSection(bin, path, command),
     returnsSection(command),
     `Full contract: ${bin} ${path} --schema\n`,
   ];

@@ -103,6 +103,7 @@ describe("leaf --schema", () => {
         "INTERNAL",
         "ARTIFACT_WRITE_FAILED",
       ],
+      examples: [],
     });
     expect(loaded).toEqual(["close"]);
   });

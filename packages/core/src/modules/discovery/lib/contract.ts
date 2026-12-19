@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 
 import { describeBinding } from "../../binding/binding.ts";
-import type { Cli, LoadedCommand } from "../../definition/define.ts";
+import type { Cli, Example, LoadedCommand } from "../../definition/define.ts";
 import {
   detailsSchemaOf,
   ERROR_CODES,
@@ -50,6 +50,7 @@ type LeafContract = {
   };
   readonly execution: ExecutionContract;
   readonly errors: readonly ErrorCode[];
+  readonly examples: readonly Example[];
 };
 
 type GroupContract = {
@@ -128,7 +129,7 @@ function collectionContract(command: LoadedCommand): CollectionContract | null {
   return { fields: spec.keys, defaultFields: spec.fields, pagination: spec.pagination ?? null };
 }
 
-/** A leaf's `--schema` data: the Input document and `data` as JSON Schemas, its Execution and every code it may fail with. Throws on a schema JSON Schema cannot represent. */
+/** A leaf's `--schema` data: the Input document and `data` as JSON Schemas, its Execution, every code it may fail with and its Examples. Throws on a schema JSON Schema cannot represent. */
 export function leafContract(cli: Cli, path: string, command: LoadedCommand): LeafContract {
   const codes = [...command.errors, ...(cli.deps?.errors ?? []), ...frameworkCodes(command)];
   return {
@@ -142,6 +143,7 @@ export function leafContract(cli: Cli, path: string, command: LoadedCommand): Le
     },
     execution: executionOf(command),
     errors: [...new Set(codes)],
+    examples: command.examples ?? [],
   };
 }
 
