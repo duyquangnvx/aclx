@@ -1,31 +1,12 @@
 import type { Host } from "../host/host.ts";
-
-type Outcome = "not_started" | "not_applied" | "applied" | "partial" | "unknown";
-
-type RecoveryStrategy =
-  | "retry"
-  | "retry_same_key"
-  | "reconcile"
-  | "correct_input"
-  | "manual"
-  | "none";
-
-type Recovery = { readonly strategy: RecoveryStrategy };
-
-type Reported = {
-  readonly message: string;
-  readonly outcome: Outcome;
-  readonly recovery: Recovery;
-};
-
-export type CatalogError =
-  | (Reported & {
-      readonly code: "UNKNOWN_COMMAND";
-      readonly details: { readonly candidates: readonly string[] };
-    })
-  | (Reported & { readonly code: "INTERNAL" });
-
-export type ErrorCode = CatalogError["code"];
+import {
+  type CatalogError,
+  type Details,
+  type ErrorCode,
+  exitCodeOf,
+  type Outcome,
+  type RecoveryStrategy,
+} from "./catalog.ts";
 
 type Warning = { readonly code: string; readonly message: string };
 
@@ -41,26 +22,22 @@ export type Failure = { readonly ok: false; readonly error: CatalogError; readon
 
 export type Envelope<D = unknown> = Success<D> | Failure;
 
-const EXIT_CODES: Readonly<Record<ErrorCode, number>> = { UNKNOWN_COMMAND: 2, INTERNAL: 5 };
 const SUCCESS_EXIT_CODE = 0;
 
-export function unknownCommand(message: string, candidates: readonly string[]): CatalogError {
-  return {
-    code: "UNKNOWN_COMMAND",
-    message,
-    outcome: "not_started",
-    recovery: { strategy: "correct_input" },
-    details: { candidates },
-  };
-}
+type ErrorParts<C extends ErrorCode> = {
+  readonly code: C;
+  readonly message: string;
+  readonly outcome: Outcome;
+  readonly strategy: RecoveryStrategy;
+  readonly details: Details<C>;
+};
 
-export function internalError(commandPath: string): CatalogError {
-  return {
-    code: "INTERNAL",
-    message: `Unexpected error in ${commandPath}`,
-    outcome: "not_applied",
-    recovery: { strategy: "none" },
-  };
+/** Builds one catalog error; the cast is sound because `details` is typed by the same `code`. */
+export function catalogError<C extends ErrorCode>(parts: ErrorParts<C>): CatalogError {
+  const { code, message, outcome, strategy, details } = parts;
+  const reported = { code, message, outcome, recovery: { strategy } };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot correlate a generic code with its member of the CatalogError union.
+  return (details === null ? reported : { ...reported, details }) as CatalogError;
 }
 
 export function writeEnvelope(envelope: Envelope, host: Host): void {
@@ -71,5 +48,5 @@ export function writeEnvelope(envelope: Envelope, host: Host): void {
     return;
   }
   host.stderr.write(line);
-  host.setExitCode(EXIT_CODES[envelope.error.code]);
+  host.setExitCode(exitCodeOf(envelope.error.code));
 }

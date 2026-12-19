@@ -10,6 +10,16 @@ export type {
   CommandLoader,
   Commands,
   Execution,
+  LoadedCommand,
 } from "./modules/definition/define.ts";
-export type { Envelope, ErrorCode, Failure, Success } from "./modules/envelope/envelope.ts";
+export type {
+  CatalogError,
+  DeclarableCode,
+  ErrorCode,
+  Outcome,
+  RecoveryStrategy,
+} from "./modules/envelope/catalog.ts";
+export type { Envelope, Failure, Success } from "./modules/envelope/envelope.ts";
+export { fail } from "./modules/envelope/fail.ts";
+export type { Failed } from "./modules/envelope/fail.ts";
 export { run } from "./modules/pipeline/run.ts";
