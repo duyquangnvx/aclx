@@ -319,6 +319,23 @@ describe("a factory that fails", () => {
   });
 });
 
+describe("a handler's fail()", () => {
+  test("may return a code only the Dependencies factory declares", async () => {
+    const cli = cliWith(
+      reading(() => fail("UNAVAILABLE", { cause: "upstream" })),
+      () => ({}),
+    );
+
+    const result = await testCli(cli).run(["cmd"]);
+
+    expect(result.exitCode).toBe(4);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "UNAVAILABLE", outcome: "not_applied", details: { cause: "upstream" } },
+    });
+  });
+});
+
 describe("warnings", () => {
   test("warn() from the factory and the handler adds APP_WARNING entries in order", async () => {
     const command = reading(({ deps, warn }) => {

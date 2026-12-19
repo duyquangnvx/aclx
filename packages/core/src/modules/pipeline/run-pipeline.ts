@@ -131,7 +131,7 @@ function succeededOutcome(execution: DeclaredEffect): Outcome {
 }
 
 async function declaredFailure(running: Running, failed: Failed): Promise<Settled> {
-  const misuse = misuseOf(running.command, failed);
+  const misuse = misuseOf(running.command, running.cli.deps?.errors ?? [], failed);
   if (misuse !== null) {
     return fault(running, thrownOutcome(running.command.execution), new TypeError(misuse));
   }

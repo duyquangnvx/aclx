@@ -22,6 +22,7 @@ import {
   type DepsChecks,
   type DepsDeclaration,
   type DepsModule,
+  type FactoryCode,
   type WithDeps,
 } from "./deps.ts";
 import type { FileRef } from "../workspace/workspace.ts";
@@ -113,7 +114,10 @@ type HandlerReturn<
   O extends z.core.$ZodType,
   X extends DeclaredEffect,
   E extends DeclarableCode,
-> = MaybePromise<NoInfer<Returned<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
+> = MaybePromise<
+  // oxlint-disable-next-line typescript/no-redundant-type-constituents -- FactoryCode is never until the app registers Register['deps'].
+  NoInfer<Returned<O>> | HandlerFailure<NoInfer<E> | FactoryCode, NoInfer<X>>
+>;
 
 export interface Command<
   I extends Shape,

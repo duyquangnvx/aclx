@@ -46,6 +46,36 @@ describe("handler arguments", () => {
   });
 });
 
+describe("a handler's fail()", () => {
+  test("takes the command's declared codes and those the registered factory returns", () => {
+    defineCommand({
+      description: "Close",
+      output: z.string(),
+      execution: { effect: "read" },
+      errors: ["NOT_FOUND"],
+      run: ({ deps }) => (deps.region === "eu" ? fail("AUTH_REQUIRED") : fail("NOT_FOUND")),
+    });
+    defineCommand({
+      description: "Close",
+      output: z.string(),
+      execution: { effect: "read" },
+      run: () => fail("AUTH_REQUIRED"),
+    });
+  });
+
+  test("rejects a code neither declares", () => {
+    expect(
+      defineCommand({
+        description: "Close",
+        output: z.string(),
+        execution: { effect: "read" },
+        errors: ["NOT_FOUND"],
+        run: () => fail("CONFLICT"),
+      }),
+    ).type.toRaiseError();
+  });
+});
+
 describe("defineCli's deps", () => {
   test("a registered CLI without a factory is an error naming the fix", () => {
     expect(defineCli({ name: "x", commands: {} })).type.toRaiseError(

@@ -20,6 +20,9 @@ type RegisteredDeps = Register extends { readonly deps: infer D } ? D : never;
 /** The app's Dependencies as handlers receive them: `Register['deps']` without the factory's `fail()` results. */
 export type Deps = Exclude<RegisteredDeps, Failed>;
 
+/** The codes the registered factory's `fail()` returns, which a handler's `fail()` may return too; read from `Register['deps']` because `Register['cli']` would make every handler's type depend on its own CLI. */
+export type FactoryCode = Extract<RegisteredDeps, Failed>["code"];
+
 /** Adds the `deps` key to handler arguments once the app registers `Register['deps']`. */
 export type WithDeps<T> = [Deps] extends [never] ? T : T & { readonly deps: Deps };
 
