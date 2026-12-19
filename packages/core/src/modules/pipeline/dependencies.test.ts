@@ -5,7 +5,8 @@ import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import { describe, expect, test } from "vitest";
 
-import { type Cli, collection, fail, type LoadedCommand, page } from "../../index.ts";
+import { type Cli, collection, fail, page } from "../../index.ts";
+import type { LoadedCommand } from "../definition/define.ts";
 import { suggestion } from "../envelope/suggestion.ts";
 import { assertOk, testCli } from "../../testing.ts";
 

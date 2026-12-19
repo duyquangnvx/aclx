@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import { z } from "zod";
 
-import { defineCli, defineCommand, type LoadedCommand, t } from "../../index.ts";
+import { defineCli, defineCommand, t } from "../../index.ts";
+import type { LoadedCommand } from "../definition/define.ts";
 import { type TestOptions, testCli } from "../../testing.ts";
 import { gif, jpeg, png, webpExtended, webpLossless, webpLossy } from "./tests/images.ts";
 

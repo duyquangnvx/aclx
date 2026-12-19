@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { describe, expect, test } from "vitest";
 
-import { defineCli, defineCommand, fail, type LoadedCommand } from "../../index.ts";
+import { defineCli, defineCommand, fail } from "../../index.ts";
+import type { LoadedCommand } from "../definition/define.ts";
 import { testCli } from "../../testing.ts";
 
 const RUN_ID = "019b76da-a800-7000-8000-000000000000";

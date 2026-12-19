@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
-import { defineCli, type LoadedCommand } from "../../index.ts";
+import { defineCli } from "../../index.ts";
+import type { LoadedCommand } from "../definition/define.ts";
 import { testCli } from "../../testing.ts";
 
 const issue = z.object({

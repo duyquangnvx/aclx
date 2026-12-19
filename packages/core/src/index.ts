@@ -14,7 +14,6 @@ export type {
   CommandLoader,
   Example,
   Execution,
-  LoadedCommand,
   ShippedPath,
 } from "./modules/definition/define.ts";
 export type { Deps, DepsDeclaration, DepsFactory, HostView } from "./modules/definition/deps.ts";
