@@ -77,40 +77,43 @@ function treeOf(cli: Cli, host: Host): Commands {
   return { ...cli.commands, ...selfCommands(cli, host) };
 }
 
-type Answer = { readonly text: string } | { readonly data: unknown };
+type Answer =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "data"; readonly data: unknown }
+  | { readonly kind: "error"; readonly error: CatalogError };
 
-async function answerFor(
-  flag: "--help" | "--schema",
-  cli: Cli,
-  host: Host,
-): Promise<Answer | CatalogError> {
+async function answerFor(flag: "--help" | "--schema", cli: Cli, host: Host): Promise<Answer> {
   const located = locateCommand(treeOf(cli, host), host.argv);
   switch (located.kind) {
-    case "unknown":
-      return catalogError({
+    case "unknown": {
+      const error = catalogError({
         code: "UNKNOWN_COMMAND",
         message: located.message,
         outcome: "not_started",
         strategy: deriveStrategy("UNKNOWN_COMMAND", "not_started", undefined),
         details: { candidates: located.candidates },
       });
+      return { kind: "error", error };
+    }
     case "leaf": {
       const command = loadedCommand(located.path, (await located.load()).default);
       return flag === "--help"
-        ? { text: leafHelp(cli.name, located.path, command) }
-        : { data: leafContract(cli, located.path, command) };
+        ? { kind: "text", text: leafHelp(cli.name, located.path, command) }
+        : { kind: "data", data: leafContract(cli, located.path, command) };
     }
     case "group": {
       const entries = await entriesOf(located);
       if (located.description !== null) {
         return flag === "--help"
-          ? { text: groupHelp(cli.name, located.path, located.description, entries) }
-          : { data: groupContract(located.path, located.description, entries) };
+          ? { kind: "text", text: groupHelp(cli.name, located.path, located.description, entries) }
+          : { kind: "data", data: groupContract(located.path, located.description, entries) };
       }
       const description = readPackageDescription(host.packageRoot());
-      if (flag === "--help") return { text: rootHelp(cli.name, description, entries) };
+      if (flag === "--help")
+        return { kind: "text", text: rootHelp(cli.name, description, entries) };
       const version = readPackageVersion(host.packageRoot());
       return {
+        kind: "data",
         data: rootContract({
           name: cli.name,
           version: version.ok ? version.version : null,
@@ -128,7 +131,7 @@ async function describe(
   host: Host,
   startedAt: number,
 ): Promise<DiscoveryReport> {
-  let answer: Answer | CatalogError;
+  let answer: Answer;
   try {
     answer = await answerFor(flag, cli, host);
   } catch (thrown) {
@@ -138,8 +141,8 @@ async function describe(
       .join(" ");
     return internal(host, startedAt, where, thrown);
   }
-  if ("code" in answer) return failed(host, startedAt, answer);
-  if ("text" in answer) {
+  if (answer.kind === "error") return failed(host, startedAt, answer.error);
+  if (answer.kind === "text") {
     host.stdout.write(answer.text);
     host.setExitCode(SUCCESS_EXIT_CODE);
     return { envelope: null };
