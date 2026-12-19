@@ -108,6 +108,7 @@ export interface Cli<N extends string = string, C extends Commands = Commands> {
   readonly docs?: ShippedPath;
   readonly changelog?: ShippedPath;
   readonly context?: () => Json;
+  readonly outputBudget?: number;
 }
 
 export function defineCommand<
@@ -134,5 +135,11 @@ export function defineCli<const N extends string, const C extends Commands>(
   definition: Cli<N, C> & CommandNameChecks<C>,
 ): Cli<N, C> {
   checkCommandNames(definition.commands);
+  const { outputBudget } = definition;
+  if (outputBudget !== undefined && !(Number.isSafeInteger(outputBudget) && outputBudget > 0)) {
+    throw new TypeError(
+      `defineCli() expected outputBudget to be a positive whole number of bytes, got ${outputBudget}`,
+    );
+  }
   return definition;
 }

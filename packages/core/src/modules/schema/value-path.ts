@@ -1,0 +1,99 @@
+import { z } from "zod";
+
+import { resourceTypeOf } from "./resource.ts";
+
+export type ValuePath = readonly string[];
+
+type Resolved =
+  | { readonly ok: true; readonly path: ValuePath }
+  | { readonly ok: false; readonly message: string };
+
+type Reached = "scalar" | "object" | "array" | "unknown" | { readonly missing: string };
+
+const SEPARATOR = ".";
+
+const SCALAR_TYPES: ReadonlySet<string> = new Set([
+  "string",
+  "number",
+  "boolean",
+  "enum",
+  "literal",
+  "null",
+  "date",
+]);
+
+const fileRefShape = z.object({ path: z.string(), mimeType: z.string(), size: z.number() });
+
+function reach(schema: z.core.$ZodType, path: ValuePath, at: number): Reached {
+  if (resourceTypeOf(schema) !== undefined) return reach(fileRefShape, path, at);
+  if (
+    schema instanceof z.ZodOptional ||
+    schema instanceof z.ZodNullable ||
+    schema instanceof z.ZodDefault ||
+    schema instanceof z.ZodReadonly
+  ) {
+    return reach(schema.unwrap(), path, at);
+  }
+  if (schema instanceof z.ZodUnion) {
+    const options: readonly z.core.$ZodType[] = schema.options;
+    const reached = options.map((option) => reach(option, path, at));
+    const found = reached.filter((each) => typeof each === "string");
+    if (found.length === 0) return reached[0] ?? "unknown";
+    return found.find((each) => each !== "scalar") ?? "scalar";
+  }
+  const key = path[at];
+  if (key === undefined) {
+    // oxlint-disable-next-line no-underscore-dangle -- Zod 4 string formats such as z.email() are not ZodString instances; only `_zod.def.type` names their kind.
+    if (SCALAR_TYPES.has(schema._zod.def.type)) return "scalar";
+    if (schema instanceof z.ZodObject || schema instanceof z.ZodRecord) return "object";
+    if (schema instanceof z.ZodArray) return "array";
+    return "unknown";
+  }
+  if (schema instanceof z.ZodObject) {
+    const shape: Readonly<Record<string, z.core.$ZodType | undefined>> = schema.shape;
+    const field = Object.hasOwn(shape, key) ? shape[key] : undefined;
+    if (field === undefined) return { missing: path.slice(0, at + 1).join(SEPARATOR) };
+    return reach(field, path, at + 1);
+  }
+  if (schema instanceof z.ZodArray) return "array";
+  return { missing: path.slice(0, at + 1).join(SEPARATOR) };
+}
+
+/** Checks a `--value` path against an output schema, as `data` is printed: a path must end at a scalar. */
+export function resolveValuePath(schema: z.core.$ZodType, text: string): Resolved {
+  const path = text.split(SEPARATOR);
+  if (path.some((key) => key === "")) {
+    return { ok: false, message: `--value expected keys joined by '.', got '${text}'` };
+  }
+  const reached = reach(schema, path, 0);
+  if (typeof reached === "object") {
+    return { ok: false, message: `--value: the output has no field '${reached.missing}'` };
+  }
+  switch (reached) {
+    case "scalar":
+      return { ok: true, path };
+    case "object":
+      return { ok: false, message: `--value: '${text}' is an object; name one of its fields` };
+    case "array":
+      return { ok: false, message: `--value: '${text}' is or goes through an array` };
+    case "unknown":
+      return { ok: false, message: `--value: '${text}' is not declared as a scalar` };
+  }
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The text `--value` prints for `data` (already as JSON prints it), or `null` for a null or absent value. */
+export function valueText(data: unknown, path: ValuePath): string | null {
+  let value: unknown = data;
+  for (const key of path) {
+    if (!isRecord(value)) return null;
+    value = value[key];
+  }
+  if (value === undefined || value === null) return null;
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  throw new TypeError(`--value expected a scalar at '${path.join(SEPARATOR)}'`);
+}

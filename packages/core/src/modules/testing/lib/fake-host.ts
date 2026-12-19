@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+
 import type { Host } from "../../host/host.ts";
 
 const FIXED_TIME = Date.UTC(2026, 0, 1);
@@ -33,8 +35,8 @@ export function createFakeHost({
   cwd,
   env,
 }: FakeHostOptions): FakeHost {
-  let stdout = "";
-  let stderr = "";
+  const stdout: Buffer[] = [];
+  const stderr: Buffer[] = [];
   let exitCode = 0;
   return {
     argv,
@@ -42,15 +44,15 @@ export function createFakeHost({
     cwd,
     packageRoot: () => packageRoot,
     stdin: { isTTY: false, text: async () => stdin },
-    stdout: { isTTY: false, write: (text) => void (stdout += text) },
-    stderr: { isTTY: false, write: (text) => void (stderr += text) },
+    stdout: { isTTY: false, write: (chunk) => void stdout.push(Buffer.from(chunk)) },
+    stderr: { isTTY: false, write: (chunk) => void stderr.push(Buffer.from(chunk)) },
     now: () => FIXED_TIME,
     runId: () => uuidv7At(FIXED_TIME, nextSequence()),
     setExitCode: (code) => {
       exitCode = code;
     },
-    stdoutText: () => stdout,
-    stderrText: () => stderr,
+    stdoutText: () => Buffer.concat(stdout).toString("utf8"),
+    stderrText: () => Buffer.concat(stderr).toString("utf8"),
     exitCode: () => exitCode,
   };
 }

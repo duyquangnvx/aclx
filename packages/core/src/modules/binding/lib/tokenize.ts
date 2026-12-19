@@ -1,6 +1,14 @@
 import type { InputIssue } from "../../envelope/catalog.ts";
 import { isReservedName, RESERVED_ALIAS } from "../reserved.ts";
-import { FORMATS, FRAMEWORK_FLAGS, type FrameworkFlag, type FrameworkFlags } from "./framework.ts";
+import {
+  type DeliveryFlags,
+  FORMATS,
+  FRAMEWORK_FLAGS,
+  type FrameworkFlag,
+  type FrameworkFlags,
+  never,
+  NOT_DELIVERABLE,
+} from "./framework.ts";
 import { type BindingPlan, displayName, type Field, FILE_SUFFIX } from "./plan.ts";
 import { convert, type Converted } from "./wire.ts";
 
@@ -14,7 +22,11 @@ export type Tokens = {
   readonly named: ReadonlyMap<string, string>;
   readonly reads: readonly Read[];
   readonly framework: FrameworkFlags;
+  readonly delivery: DeliveryFlags;
 };
+
+/** Which Framework flags that depend on the command apply to it. */
+export type Applicable = { readonly output: boolean };
 
 const END_OF_FLAGS = "--";
 
@@ -25,6 +37,7 @@ type State = {
   readonly reads: Read[];
   readonly given: Set<string>;
   readonly framework: { yes: boolean; verbose: boolean; debug: boolean };
+  readonly delivery: { value: string | undefined; output: string | undefined };
 };
 
 function put(state: State, field: Field, text: string): void {
@@ -78,7 +91,11 @@ function bindPositionals(state: State, plan: BindingPlan, tokens: readonly strin
 }
 
 /** Reads argv after the Command path into an Input document by the ADR 0006 grammar, leaving every file and stdin read for later. */
-export function tokenize(plan: BindingPlan, argv: readonly string[]): Tokens {
+export function tokenize(
+  plan: BindingPlan,
+  argv: readonly string[],
+  applicable: Applicable,
+): Tokens {
   const state: State = {
     document: {},
     issues: [],
@@ -86,6 +103,7 @@ export function tokenize(plan: BindingPlan, argv: readonly string[]): Tokens {
     reads: [],
     given: new Set(),
     framework: { yes: false, verbose: false, debug: false },
+    delivery: { value: undefined, output: undefined },
   };
   const positionals: string[] = [];
   let index = 0;
@@ -126,7 +144,11 @@ export function tokenize(plan: BindingPlan, argv: readonly string[]): Tokens {
     if (from !== null && claim(state, field, token))
       state.reads.push({ kind: "file", field, from });
   };
-  const framework = (spec: FrameworkFlag, inline: string | undefined, shown: string): void => {
+  const framework = (given: FrameworkFlag, inline: string | undefined, shown: string): void => {
+    const spec =
+      given.applies === "delivery" && given.name === "output" && !applicable.output
+        ? never(given.name, true, NOT_DELIVERABLE)
+        : given;
     const once = (): boolean => {
       if (!state.given.has(shown)) {
         state.given.add(shown);
@@ -167,6 +189,11 @@ export function tokenize(plan: BindingPlan, argv: readonly string[]): Tokens {
         } else {
           once();
         }
+        return;
+      }
+      case "delivery": {
+        const text = valueOf(inline, shown, []);
+        if (text !== null && once()) state.delivery[spec.name] = text;
         return;
       }
       case "input": {
