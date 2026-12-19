@@ -1,8 +1,12 @@
 import { Buffer } from "node:buffer";
 import { basename } from "node:path";
 
-import type { Execution } from "../../definition/define.ts";
-import { type CatalogError, deriveStrategy, type Outcome } from "../../envelope/catalog.ts";
+import {
+  type CatalogError,
+  type DeclaredEffect,
+  deriveStrategy,
+  type Outcome,
+} from "../../envelope/catalog.ts";
 import { catalogError } from "../../envelope/envelope.ts";
 import {
   errorCode,
@@ -13,7 +17,11 @@ import {
 
 export const DEFAULT_OUTPUT_BUDGET: number = 16 * 1024;
 
-export type Budget = { readonly limit: number; readonly execution: Execution };
+export type Budget = {
+  readonly limit: number;
+  readonly execution: DeclaredEffect;
+  readonly keyGiven: boolean;
+};
 
 type Kept = { readonly error: CatalogError; readonly artifacts: readonly FileRef[] };
 
@@ -47,14 +55,14 @@ export async function keepOversized(
   const destination = openWorkspace(workspace);
   const written = await destination.write(name, Buffer.from(line), JSON_MEDIA_TYPE);
   await destination.removeTemporary();
-  const { execution, limit } = budget;
+  const { execution, keyGiven, limit } = budget;
   if (!written.ok) {
     const code = errorCode(written.cause);
     const error = catalogError({
       code: "ARTIFACT_WRITE_FAILED",
       message: `Could not write the Artifact '${name}'${code === undefined ? "" : ` (${code})`}`,
       outcome,
-      strategy: deriveStrategy("ARTIFACT_WRITE_FAILED", outcome, execution),
+      strategy: deriveStrategy("ARTIFACT_WRITE_FAILED", outcome, execution, keyGiven),
       details: null,
     });
     return { error, artifacts };
@@ -65,7 +73,7 @@ export async function keepOversized(
     code: "OUTPUT_LIMIT_EXCEEDED",
     message: `The Envelope is ${size} bytes, over the Output budget of ${limit}; the whole Envelope is saved at ${ref.path}`,
     outcome,
-    strategy: deriveStrategy("OUTPUT_LIMIT_EXCEEDED", outcome, execution),
+    strategy: deriveStrategy("OUTPUT_LIMIT_EXCEEDED", outcome, execution, keyGiven),
     details: { size, limit, envelope: ref },
   });
   return { error, artifacts: [...artifacts, ref] };

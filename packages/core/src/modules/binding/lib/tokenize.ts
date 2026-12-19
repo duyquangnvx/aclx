@@ -5,9 +5,11 @@ import {
   FORMATS,
   FRAMEWORK_FLAGS,
   type FrameworkFlag,
+  frameworkFlag,
   type FrameworkFlags,
-  never,
-  NOT_DELIVERABLE,
+  KEY_RULE,
+  type Offers,
+  parseIdempotencyKey,
 } from "./framework.ts";
 import { type BindingPlan, displayName, type Field, FILE_SUFFIX } from "./plan.ts";
 import { convert, type Converted } from "./wire.ts";
@@ -25,9 +27,6 @@ export type Tokens = {
   readonly delivery: DeliveryFlags;
 };
 
-/** Which Framework flags that depend on the command apply to it. */
-export type Applicable = { readonly output: boolean };
-
 const END_OF_FLAGS = "--";
 
 type State = {
@@ -36,8 +35,8 @@ type State = {
   readonly named: Map<string, string>;
   readonly reads: Read[];
   readonly given: Set<string>;
-  readonly framework: { yes: boolean; verbose: boolean; debug: boolean };
-  readonly delivery: { value: string | undefined; output: string | undefined };
+  readonly framework: { -readonly [K in keyof FrameworkFlags]: FrameworkFlags[K] };
+  readonly delivery: { -readonly [K in keyof DeliveryFlags]: DeliveryFlags[K] };
 };
 
 function put(state: State, field: Field, text: string): void {
@@ -91,18 +90,20 @@ function bindPositionals(state: State, plan: BindingPlan, tokens: readonly strin
 }
 
 /** Reads argv after the Command path into an Input document by the ADR 0006 grammar, leaving every file and stdin read for later. */
-export function tokenize(
-  plan: BindingPlan,
-  argv: readonly string[],
-  applicable: Applicable,
-): Tokens {
+export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Offers): Tokens {
   const state: State = {
     document: {},
     issues: [],
     named: new Map(),
     reads: [],
     given: new Set(),
-    framework: { yes: false, verbose: false, debug: false },
+    framework: {
+      yes: false,
+      verbose: false,
+      debug: false,
+      dryRun: false,
+      idempotencyKey: undefined,
+    },
     delivery: { value: undefined, output: undefined },
   };
   const positionals: string[] = [];
@@ -144,11 +145,7 @@ export function tokenize(
     if (from !== null && claim(state, field, token))
       state.reads.push({ kind: "file", field, from });
   };
-  const framework = (given: FrameworkFlag, inline: string | undefined, shown: string): void => {
-    const spec =
-      given.applies === "delivery" && given.name === "output" && !applicable.output
-        ? never(given.name, true, NOT_DELIVERABLE)
-        : given;
+  const framework = (spec: FrameworkFlag, inline: string | undefined, shown: string): void => {
     const once = (): boolean => {
       if (!state.given.has(shown)) {
         state.given.add(shown);
@@ -172,7 +169,7 @@ export function tokenize(
             message: `${shown}: ${converted.message}`,
           });
         } else if (once()) {
-          state.framework[spec.name] = converted.value === true;
+          state.framework[spec.field] = converted.value === true;
         }
         return;
       }
@@ -199,6 +196,17 @@ export function tokenize(
       case "input": {
         const from = valueOf(inline, shown, []);
         if (from !== null) state.reads.push({ kind: "document", from });
+        return;
+      }
+      case "key": {
+        const text = valueOf(inline, shown, []);
+        if (text === null) return;
+        const key = parseIdempotencyKey(text);
+        if (key === null) {
+          state.issues.push({ path: [], kind: "invalid", message: `${shown}: ${KEY_RULE}` });
+        } else if (once()) {
+          state.framework.idempotencyKey = key;
+        }
         return;
       }
       case "never": {
@@ -231,7 +239,7 @@ export function tokenize(
       if (target?.kind === "file")
         file(target.field, inline, `--${target.field.flag}${FILE_SUFFIX}`);
       else if (target !== undefined) flag(target.field, target.negated, inline, `--${name}`);
-      else if (isReservedName(name)) framework(FRAMEWORK_FLAGS[name], inline, `--${name}`);
+      else if (isReservedName(name)) framework(frameworkFlag(name, offers), inline, `--${name}`);
       else unknown(token);
     } else if (token.startsWith("-") && token.length > 1) {
       const field = token.length === 2 ? plan.aliases.get(token.slice(1)) : undefined;

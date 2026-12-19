@@ -72,7 +72,7 @@ describe("an Envelope over the Output budget", () => {
   ])("advises no recovery after a change, on %j", async (execution) => {
     const cwd = await tempDir();
     const command = returning({ text: "x".repeat(DEFAULT_BUDGET) }, undefined, execution);
-    const result = await runIn(cwd, command);
+    const result = await runIn(cwd, command, ["--yes"]);
 
     expect(result.envelope).toMatchObject({
       error: { code: "OUTPUT_LIMIT_EXCEEDED", outcome: "applied", recovery: { strategy: "none" } },

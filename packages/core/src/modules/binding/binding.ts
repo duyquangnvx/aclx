@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import type { InputIssue } from "../envelope/catalog.ts";
-import { resourceTypeOf } from "../schema/resource.ts";
 import { chooseDelivery, type DeliveryMode } from "./lib/delivery.ts";
 import {
   type BindingOptions,
@@ -10,13 +9,14 @@ import {
   planBinding,
   type Shape,
 } from "./lib/plan.ts";
-import type { FrameworkFlags } from "./lib/framework.ts";
+import type { FrameworkFlags, Offers } from "./lib/framework.ts";
 import { type InputIo, readSources } from "./lib/sources.ts";
 import { tokenize } from "./lib/tokenize.ts";
 
 export type { DeliveryMode } from "./lib/delivery.ts";
 export type { BindingOptions, Shape } from "./lib/plan.ts";
 export type { InputIo } from "./lib/sources.ts";
+export type { IdempotencyKey, Offers } from "./lib/framework.ts";
 
 export type Bound = { readonly framework: FrameworkFlags } & (
   | {
@@ -69,11 +69,12 @@ export type Bindable = {
 export async function bindInput(
   command: Bindable,
   argv: readonly string[],
+  offers: Offers,
   io: InputIo,
 ): Promise<Bound> {
   const input = command.input ?? {};
   const plan = planBinding(input, command.cli);
-  const tokens = tokenize(plan, argv, { output: resourceTypeOf(command.output) !== undefined });
+  const tokens = tokenize(plan, argv, offers);
   const { framework } = tokens;
   const sourced = await readSources(tokens, new Set(Object.keys(input)), io);
   const chosen = await chooseDelivery(tokens.delivery, command.output, io.cwd);
