@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0 # changeset status compares against origin/main
+          fetch-depth: 0 # changeset status compares against the pull request's base branch
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -22,8 +22,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - name: Require a Changeset
-        if: ${{ !startsWith(github.head_ref, 'changeset-release/') }}
-        run: pnpm changeset status --since=origin/main
+        if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/') }}
+        run: pnpm changeset status --since=origin/${{ github.base_ref }}
 
   check-package:
     uses: duyquangnvx/workflows/.github/workflows/check-package.yml@v1
