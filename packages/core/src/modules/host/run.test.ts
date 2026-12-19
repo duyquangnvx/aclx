@@ -34,6 +34,11 @@ beforeAll(() => {
   writeFileSync(join(built, "package.json"), JSON.stringify({ type: "module", version: "1.2.3" }));
   writeFileSync(join(built, "CHANGELOG.md"), "# Changelog\n");
   mkdirSync(join(built, "docs"));
+  mkdirSync(join(built, "skills", "fixture-use"), { recursive: true });
+  writeFileSync(
+    join(built, "skills", "fixture-use", "SKILL.md"),
+    "---\nname: fixture-use\ndescription: Use the fixture\n---\n{{context}}\n",
+  );
 });
 
 afterAll(() => {
@@ -56,6 +61,15 @@ function commandModules(urls: readonly string[]): string[] {
     join(realpathSync(built), "modules", "host", "tests", "fixture", "commands"),
   );
   return urls.filter((url) => url.startsWith(`${commands.href}/`));
+}
+
+function skillModules(urls: readonly string[]): string[] {
+  const skills = pathToFileURL(join(realpathSync(built), "modules", "skills"));
+  return urls.filter((url) => url.startsWith(`${skills.href}/`));
+}
+
+function isYaml(url: string): boolean {
+  return url.includes("/node_modules/yaml/");
 }
 
 const RECORD_MODULES = `
@@ -138,6 +152,22 @@ describe("--context on a real process", () => {
     expect(urls).toContainEqual(expect.stringMatching(/\/fixture\/cli\.js$/u));
     expect(commandModules(urls)).toEqual([]);
     expect(fixtureModule(urls, "deps.js")).toEqual([]);
+  });
+
+  test("loads no module of the skills Module and no yaml", () => {
+    const { result, urls } = loadedModules(["--context"]);
+
+    expect(result.status).toBe(0);
+    expect(skillModules(urls)).toEqual([]);
+    expect(urls.filter(isYaml)).toEqual([]);
+  });
+
+  test("the module record sees the skills Module and yaml when self skills runs", () => {
+    const { result, urls } = loadedModules(["self", "skills", "status"]);
+
+    expect(result.status).toBe(0);
+    expect(skillModules(urls)).not.toEqual([]);
+    expect(urls.filter(isYaml)).not.toEqual([]);
   });
 
   test("the module record sees a command module and the Dependencies module when a command runs", () => {

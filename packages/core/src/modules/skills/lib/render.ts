@@ -1,0 +1,83 @@
+import { z } from "zod";
+
+export const SKILL_FILE = "SKILL.md";
+const MARKER = "{{context}}";
+const FRONTMATTER = /^---\r?\n(?:(?<yaml>[\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/v;
+const ALLOWED_TOOLS = "allowed-tools";
+
+const Frontmatter = z.looseObject({ name: z.string() });
+
+function contextLines(bin: string, ending: string): string {
+  return [
+    `!\`${bin} --context 2>/dev/null || echo '${bin} is not on PATH: install it, or run npx ${bin} --context'\``,
+    "",
+    `If no JSON appears above, run \`${bin} --context\` before anything else.`,
+  ].join(ending);
+}
+
+type Yaml = typeof import("yaml");
+
+function mergeRule(
+  document: ReturnType<Yaml["parseDocument"]>,
+  yaml: Yaml,
+  rule: string,
+  where: string,
+): void {
+  const tools: unknown = document.get(ALLOWED_TOOLS);
+  if (tools === undefined || tools === null) {
+    document.set(ALLOWED_TOOLS, rule);
+  } else if (typeof tools === "string") {
+    if (!tools.includes(rule))
+      document.set(ALLOWED_TOOLS, `${tools}${tools.includes(",") ? ", " : " "}${rule}`);
+  } else if (yaml.isSeq(tools)) {
+    if (!tools.items.some((item) => yaml.isScalar(item) && item.value === rule)) tools.add(rule);
+  } else {
+    throw new TypeError(`Expected ${ALLOWED_TOOLS} in ${where} to be a string or a list`);
+  }
+}
+
+/**
+ * Renders a Skill source's `SKILL.md` for `bin`: checks its frontmatter `name` against the directory and replaces the
+ * one `{{context}}` line, adding the context command to `allowed-tools`. Without the marker the text is unchanged.
+ * Throws on an invalid source.
+ */
+export async function renderSkillFile(
+  text: string,
+  skill: string,
+  bin: string,
+  where: string,
+): Promise<string> {
+  const match = FRONTMATTER.exec(text);
+  if (match === null) {
+    throw new Error(`Expected ${where} to start with YAML frontmatter between --- lines`);
+  }
+  const yaml = await import("yaml");
+  const document = yaml.parseDocument(match.groups?.yaml ?? "");
+  const [problem] = document.errors;
+  if (problem !== undefined) {
+    throw new Error(`Expected valid YAML frontmatter in ${where}: ${problem.message}`);
+  }
+  const parsed = Frontmatter.safeParse(document.toJS());
+  if (!parsed.success) throw new Error(`Expected a string name in the frontmatter of ${where}`);
+  if (parsed.data.name !== skill) {
+    throw new Error(
+      `Expected the name in ${where} to be '${skill}', its directory, got '${parsed.data.name}'`,
+    );
+  }
+  const afterFrontmatter = text.slice(match[0].length);
+  const lines = afterFrontmatter.split("\n");
+  const markers = lines.flatMap((line, index) => (line.trim() === MARKER ? [index] : []));
+  if (markers.length > 1) {
+    throw new Error(
+      `Expected at most one ${MARKER} line in ${where}, got ${String(markers.length)}`,
+    );
+  }
+  const [marker] = markers;
+  if (marker === undefined) return text;
+  const ending = match[0].startsWith("---\r\n") ? "\r\n" : "\n";
+  const markerEnding = lines[marker]?.endsWith("\r") === true ? "\r\n" : "\n";
+  const context = `${contextLines(bin, markerEnding)}${markerEnding === "\r\n" ? "\r" : ""}`;
+  mergeRule(document, yaml, `Bash(${bin} --context)`, where);
+  const frontmatter = document.toString({ lineWidth: 0 }).replaceAll("\n", ending);
+  return `---${ending}${frontmatter}---${ending}${lines.with(marker, context).join("\n")}`;
+}

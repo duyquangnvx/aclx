@@ -10,6 +10,7 @@ import {
   type Listing,
 } from "../binding/binding.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
+import { SELF, selfCommands } from "../command-tree/self.ts";
 import type { Cli, LoadedCommand } from "../definition/define.ts";
 import type { HostView } from "../definition/deps.ts";
 import { discover, findDiscoveryFlag } from "../discovery/discovery.ts";
@@ -357,7 +358,9 @@ async function execute(
   runId: string,
   report: (warning: Warning) => void,
 ): Promise<Settled> {
-  const resolution = resolveCommand(cli.commands, host.argv);
+  const framework = host.argv[0] === SELF;
+  const commands = framework ? selfCommands(cli, host) : cli.commands;
+  const resolution = resolveCommand(commands, host.argv);
   if (resolution.kind === "unknown") {
     const error = catalogError({
       code: "UNKNOWN_COMMAND",
@@ -425,7 +428,7 @@ async function execute(
     dirs,
     ...(listing === undefined ? {} : { fields: listing.fields }),
   };
-  if (cli.deps === undefined) return callHandlers(handling, base);
+  if (cli.deps === undefined || framework) return callHandlers(handling, base);
   const built = await buildDeps(cli.deps, host, view);
   if (!built.ok) return buildFailure(built, running);
   try {

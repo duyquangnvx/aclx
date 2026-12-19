@@ -205,6 +205,7 @@ export interface Cli<
   readonly deps?: DepsDeclaration<E>;
   readonly docs?: ShippedPath;
   readonly changelog?: ShippedPath;
+  readonly skills?: ShippedPath;
   readonly context?: () => Json;
   readonly outputBudget?: number;
 }

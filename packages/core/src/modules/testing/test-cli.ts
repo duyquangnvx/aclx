@@ -41,6 +41,7 @@ export type CommandResult<P extends CommandPath, R extends boolean = false> = Re
 export type RunOptions = {
   readonly stdin?: string | Uint8Array;
   readonly cwd?: string;
+  readonly home?: string;
   readonly tmpdir?: string;
   readonly env?: Readonly<Record<string, string>>;
   readonly now?: number;
@@ -89,7 +90,7 @@ async function renderTyped(
 const WORKSPACE_PREFIX = "aclx-test-";
 const TEMPORARY_PREFIX = "aclx-test-tmp-";
 
-/** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. Its working directory, and the directory it gives the Run as the OS temporary directory, are fresh paths in the real one, created only by what first writes into them and removed when the client is disposed. A typed run renders its input to argv first, as an agent would type it. */
+/** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. Its working directory, its home directory inside it, and the directory it gives the Run as the OS temporary directory, are fresh paths in the real one, created only by what first writes into them and removed when the client is disposed. A typed run renders its input to argv first, as an agent would type it. */
 export function testCli(cli: Cli, options: TestOptions = {}): TestClient {
   const packageRoot = options.packageRoot ?? runnerPackageRoot();
   let sequence = 0;
@@ -110,7 +111,7 @@ export function testCli(cli: Cli, options: TestOptions = {}): TestClient {
       stdin: rendered.stdin ?? stdin ?? "",
       cwd: perRun.cwd ?? options.cwd ?? workspace,
       tmpdir: perRun.tmpdir ?? options.tmpdir ?? temporary,
-      home: join(workspace, "home"),
+      home: perRun.home ?? options.home ?? join(workspace, "home"),
       env: perRun.env ?? options.env ?? {},
       now: perRun.now ?? options.now ?? FIXED_TIME,
       tty: perRun.tty ?? options.tty ?? false,

@@ -1,8 +1,7 @@
 import type { Commands } from "../definition/define.ts";
+import { SELF as RESERVED_ROOT } from "./self.ts";
 
 const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/v;
-
-const RESERVED_ROOT = "self";
 
 type Chars<S extends string> = S extends `${infer C}${infer R}` ? C | Chars<R> : never;
 
