@@ -25,6 +25,7 @@ type FakeHostOptions = {
   readonly nextSequence: () => number;
   readonly stdin: string | Uint8Array;
   readonly cwd: string;
+  readonly home: string;
   readonly env: Readonly<Record<string, string>>;
   readonly now: number;
   readonly tty: boolean;
@@ -36,6 +37,7 @@ export function createFakeHost({
   nextSequence,
   stdin,
   cwd,
+  home,
   env,
   now,
   tty,
@@ -47,6 +49,7 @@ export function createFakeHost({
     argv,
     env,
     cwd,
+    home,
     packageRoot: () => packageRoot,
     stdin: {
       isTTY: tty,

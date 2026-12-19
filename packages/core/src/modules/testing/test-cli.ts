@@ -29,6 +29,7 @@ export type CommandResult<P extends CommandPath> = Result<CommandEnvelope<P>>;
 export type RunOptions = {
   readonly stdin?: string | Uint8Array;
   readonly cwd?: string;
+  readonly home?: string;
   readonly env?: Readonly<Record<string, string>>;
   readonly now?: number;
   readonly tty?: boolean;
@@ -65,13 +66,15 @@ async function renderTyped(
 }
 
 const WORKSPACE_PREFIX = "aclx-test-";
+const HOME_PREFIX = "aclx-test-home-";
 
-/** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. Its working directory is a fresh path in the OS temporary directory, created only by what first writes into it and removed when the client is disposed. A typed run renders its input to argv first, as an agent would type it. */
+/** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. Its working directory and home directory are fresh paths in the OS temporary directory, created only by what first writes into them and removed when the client is disposed. A typed run renders its input to argv first, as an agent would type it. */
 export function testCli(cli: Cli, options: TestOptions = {}): TestClient {
   const packageRoot = options.packageRoot ?? runnerPackageRoot();
   let sequence = 0;
   const nextSequence = (): number => sequence++;
   const workspace = join(tmpdir(), `${WORKSPACE_PREFIX}${randomUUID()}`);
+  const home = join(tmpdir(), `${HOME_PREFIX}${randomUUID()}`);
   const execute = async ({ rendered, options: perRun }: Call): Promise<RunResult> => {
     const stdin = perRun.stdin ?? options.stdin;
     if (rendered.stdin !== null && stdin !== undefined) {
@@ -85,6 +88,7 @@ export function testCli(cli: Cli, options: TestOptions = {}): TestClient {
       nextSequence,
       stdin: rendered.stdin ?? stdin ?? "",
       cwd: perRun.cwd ?? options.cwd ?? workspace,
+      home: perRun.home ?? options.home ?? home,
       env: perRun.env ?? options.env ?? {},
       now: perRun.now ?? options.now ?? FIXED_TIME,
       tty: perRun.tty ?? options.tty ?? false,
@@ -115,6 +119,7 @@ export function testCli(cli: Cli, options: TestOptions = {}): TestClient {
     run,
     [Symbol.asyncDispose]: async () => {
       await rm(workspace, { recursive: true, force: true });
+      await rm(home, { recursive: true, force: true });
     },
   } as TestClient;
 }

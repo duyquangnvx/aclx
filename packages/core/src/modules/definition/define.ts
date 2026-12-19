@@ -166,6 +166,7 @@ export interface Cli<N extends string = string, C extends Commands = Commands> {
   readonly commands: C;
   readonly docs?: ShippedPath;
   readonly changelog?: ShippedPath;
+  readonly skills?: ShippedPath;
   readonly context?: () => Json;
   readonly outputBudget?: number;
 }

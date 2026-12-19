@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { type Bound, bindInput, type DeliveryMode, type Listing } from "../binding/binding.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
+import { SELF, selfCommands } from "../command-tree/self.ts";
 import type { Cli, LoadedCommand } from "../definition/define.ts";
 import { discover, findDiscoveryFlag } from "../discovery/discovery.ts";
 import {
@@ -386,7 +387,8 @@ async function list(run: Delivered, listed: Listed): Promise<Settled> {
 }
 
 async function execute(cli: Cli, host: Host, runId: string): Promise<Settled> {
-  const resolution = resolveCommand(cli.commands, host.argv);
+  const commands = host.argv[0] === SELF ? selfCommands(cli, host) : cli.commands;
+  const resolution = resolveCommand(commands, host.argv);
   if (resolution.kind === "unknown") {
     const error = catalogError({
       code: "UNKNOWN_COMMAND",

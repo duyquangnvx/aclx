@@ -35,6 +35,12 @@ function resolveShipped(
   };
 }
 
+/** The directory of the CLI's Skill sources, or null when it ships none or has turned them off. */
+export function skillsDirectory(cli: Cli, packageRoot: string | null): string | null {
+  if (packageRoot === null) return null;
+  return resolveShipped(packageRoot, cli.skills, "skills", "directory").path;
+}
+
 /** Resolves the CLI's docs and changelog against the package root; a declared resource that is missing adds a warning. */
 export function resolveShippedResources(cli: Cli, packageRoot: string | null): ShippedResources {
   if (packageRoot === null) return { docs: null, changelog: null, warnings: [] };
