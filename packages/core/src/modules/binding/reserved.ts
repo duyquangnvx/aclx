@@ -28,6 +28,8 @@ const RESERVED_PREFIX = "no-";
 
 export const RESERVED_ALIAS = "h";
 
+export const END_OF_FLAGS = "--";
+
 export type ReservedName = (typeof RESERVED_NAMES)[number];
 
 export type ReservedFlag = ReservedName | `${typeof RESERVED_PREFIX}${string}`;

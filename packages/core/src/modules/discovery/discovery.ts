@@ -1,3 +1,4 @@
+import { END_OF_FLAGS } from "../binding/reserved.ts";
 import { locateCommand } from "../command-tree/resolve.ts";
 import { selfCommands } from "../command-tree/self.ts";
 import type { Commands } from "../command-tree/tree.ts";
@@ -17,7 +18,6 @@ import { groupContract, leafContract, rootContract } from "./lib/contract.ts";
 import { groupHelp, leafHelp, rootHelp } from "./lib/help.ts";
 
 const DISCOVERY_FLAGS = ["--help", "-h", "--schema", "--context", "--version"] as const;
-const END_OF_FLAGS = "--";
 const SUCCESS_EXIT_CODE = 0;
 
 type DiscoveryFlag = (typeof DISCOVERY_FLAGS)[number];

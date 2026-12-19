@@ -1,5 +1,5 @@
 import type { InputIssue } from "../../envelope/catalog.ts";
-import { isReservedName } from "../reserved.ts";
+import { END_OF_FLAGS, isReservedName } from "../reserved.ts";
 import {
   type DeliveryFlags,
   FORMATS,
@@ -28,8 +28,6 @@ export type Tokens = {
   readonly delivery: DeliveryFlags;
   readonly listing: ListingFlags;
 };
-
-const END_OF_FLAGS = "--";
 
 export const STDIN = "-";
 

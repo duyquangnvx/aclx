@@ -9,6 +9,7 @@ import {
   type IdempotencyKey,
   type Listing,
 } from "../binding/binding.ts";
+import { END_OF_FLAGS } from "../binding/reserved.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import { SELF, selfCommands } from "../command-tree/self.ts";
 import { type Cli, type LoadedCommand, loadedCommand } from "../definition/define.ts";
@@ -91,7 +92,6 @@ type Settled =
 
 const DEBUG_FLAG = "--debug";
 const APP_WARNING = "APP_WARNING";
-const END_OF_FLAGS = "--";
 
 type Running = {
   readonly cli: Cli;

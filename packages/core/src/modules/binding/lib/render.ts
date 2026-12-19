@@ -1,13 +1,13 @@
 import type { BindingPlan, Field } from "./plan.ts";
 import { type FlagForm, INPUT_FLAG, RENDERED_FLAGS } from "./framework.ts";
 import type { Scalar } from "./wire.ts";
+import { END_OF_FLAGS } from "../reserved.ts";
 
 export type RenderedCall = {
   readonly argv: readonly string[];
   readonly stdin: string | null;
 };
 
-const END_OF_FLAGS = "--";
 const STDIN = "-";
 
 function isPlainObject(value: object): boolean {
