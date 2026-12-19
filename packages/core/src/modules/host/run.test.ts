@@ -1,0 +1,220 @@
+import { type SpawnSyncReturns, spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import process from "node:process";
+
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+
+const FIXTURE = join(import.meta.dirname, "tests", "fixture");
+const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..", "..");
+const TSC = join(
+  dirname(createRequire(import.meta.url).resolve("typescript/package.json")),
+  "bin",
+  "tsc",
+);
+const SUCCESS_LINE =
+  /^\{"ok":true,"data":\{"message":"hello"\},"meta":\{"runId":"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}","durationMs":\d+,"warnings":\[\]\}\}\n$/u;
+
+let built = "";
+
+beforeAll(() => {
+  const cache = join(REPO_ROOT, "node_modules", ".cache");
+  mkdirSync(cache, { recursive: true });
+  built = mkdtempSync(join(cache, "aclx-fixture-"));
+  const build = spawnSync(
+    process.execPath,
+    [TSC, "-p", join(FIXTURE, "tsconfig.json"), "--outDir", built],
+    { encoding: "utf8" },
+  );
+  if (build.status !== 0) {
+    throw new Error(`Expected the fixture CLI to build, tsc said: ${build.stdout}${build.stderr}`);
+  }
+  writeFileSync(join(built, "package.json"), JSON.stringify({ type: "module", version: "1.2.3" }));
+  writeFileSync(join(built, "CHANGELOG.md"), "# Changelog\n");
+  mkdirSync(join(built, "docs"));
+  mkdirSync(join(built, "skills", "fixture-use"), { recursive: true });
+  writeFileSync(
+    join(built, "skills", "fixture-use", "SKILL.md"),
+    "---\nname: fixture-use\ndescription: Use the fixture\n---\n{{context}}\n",
+  );
+});
+
+afterAll(() => {
+  rmSync(built, { recursive: true, force: true });
+});
+
+function fixtureBin(): string {
+  return join(built, "modules", "host", "tests", "fixture", "bin.js");
+}
+
+function fixtureModule(urls: readonly string[], name: string): string[] {
+  const module = pathToFileURL(
+    join(realpathSync(built), "modules", "host", "tests", "fixture", name),
+  );
+  return urls.filter((url) => url === module.href);
+}
+
+function commandModules(urls: readonly string[]): string[] {
+  const commands = pathToFileURL(
+    join(realpathSync(built), "modules", "host", "tests", "fixture", "commands"),
+  );
+  return urls.filter((url) => url.startsWith(`${commands.href}/`));
+}
+
+function skillModules(urls: readonly string[]): string[] {
+  const skills = pathToFileURL(join(realpathSync(built), "modules", "skills"));
+  return urls.filter((url) => url.startsWith(`${skills.href}/`));
+}
+
+function isYaml(url: string): boolean {
+  return url.includes("/node_modules/yaml/");
+}
+
+const RECORD_MODULES = `
+import { registerHooks } from "node:module";
+import { writeFileSync } from "node:fs";
+const urls = [];
+registerHooks({ load: (url, context, nextLoad) => (urls.push(url), nextLoad(url, context)) });
+process.on("exit", () => writeFileSync(process.env.ACLX_LOADED_MODULES, JSON.stringify(urls)));
+`;
+
+function runBuilt(argv: string[]): SpawnSyncReturns<string> {
+  return spawnSync(process.execPath, [fixtureBin(), ...argv], { encoding: "utf8" });
+}
+
+function loadedModules(argv: string[]): { result: SpawnSyncReturns<string>; urls: string[] } {
+  const record = join(built, "loaded-modules.json");
+  const hook = `data:text/javascript,${encodeURIComponent(RECORD_MODULES)}`;
+  const result = spawnSync(process.execPath, ["--import", hook, fixtureBin(), ...argv], {
+    encoding: "utf8",
+    env: { ...process.env, ACLX_LOADED_MODULES: record },
+  });
+  const urls: unknown = JSON.parse(readFileSync(record, "utf8"));
+  if (!Array.isArray(urls) || !urls.every((url) => typeof url === "string")) {
+    throw new Error(`Expected a JSON array of module URLs in ${record}`);
+  }
+  return { result, urls };
+}
+
+describe("run(cli) on a real process", () => {
+  test("writes the success Envelope to stdout, nothing to stderr, and exits 0", () => {
+    const { stdout, stderr, status } = runBuilt(["greet"]);
+
+    expect(stdout).toMatch(SUCCESS_LINE);
+    expect(stderr).toBe("");
+    expect(status).toBe(0);
+  });
+
+  test("writes an INTERNAL failure to stderr only and exits 5", () => {
+    const { stdout, stderr, status } = runBuilt(["throws"]);
+
+    expect(stdout).toBe("");
+    expect(stderr).toMatch(
+      /^\{"ok":false,"error":\{"code":"INTERNAL","message":"Unexpected error in throws",.*\}\n$/u,
+    );
+    expect(stderr).not.toContain("hunter2");
+    expect(status).toBe(5);
+  });
+
+  test("leaves the console alone, so a handler's console.log reaches stdout before the Envelope", () => {
+    const { stdout, status } = runBuilt(["noisy"]);
+
+    const [noise, ...rest] = stdout.split(/(?<=\n)/v);
+    expect(noise).toBe("noise\n");
+    expect(rest.join("")).toMatch(SUCCESS_LINE);
+    expect(status).toBe(0);
+  });
+});
+
+describe("--context on a real process", () => {
+  test("reports paths against the entry file's package root and loads no command module", () => {
+    const root = realpathSync(built);
+
+    const { result, urls } = loadedModules(["greet", "--context"]);
+
+    const envelope: unknown = JSON.parse(result.stdout);
+    expect(envelope).toMatchObject({
+      ok: true,
+      data: {
+        name: "fixture",
+        version: "1.2.3",
+        docs: join(root, "docs"),
+        changelog: join(root, "CHANGELOG.md"),
+        app: null,
+      },
+      meta: { warnings: [] },
+    });
+    expect(envelope).not.toHaveProperty("meta.runId");
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(urls).toContainEqual(expect.stringMatching(/\/fixture\/cli\.js$/u));
+    expect(commandModules(urls)).toEqual([]);
+    expect(fixtureModule(urls, "deps.js")).toEqual([]);
+  });
+
+  test("loads no module of the skills Module and no yaml", () => {
+    const { result, urls } = loadedModules(["--context"]);
+
+    expect(result.status).toBe(0);
+    expect(skillModules(urls)).toEqual([]);
+    expect(urls.filter(isYaml)).toEqual([]);
+  });
+
+  test("the module record sees the skills Module and yaml when self skills runs", () => {
+    const { result, urls } = loadedModules(["self", "skills", "status"]);
+
+    expect(result.status).toBe(0);
+    expect(skillModules(urls)).not.toEqual([]);
+    expect(urls.filter(isYaml)).not.toEqual([]);
+  });
+
+  test("the module record sees a command module and the Dependencies module when a command runs", () => {
+    const { urls } = loadedModules(["greet"]);
+
+    expect(commandModules(urls)).toHaveLength(1);
+    expect(fixtureModule(urls, "deps.js")).toHaveLength(1);
+  });
+
+  test("prints the version as text", () => {
+    const { stdout, stderr, status } = runBuilt(["--version"]);
+
+    expect({ stdout, stderr, status }).toEqual({ stdout: "1.2.3\n", stderr: "", status: 0 });
+  });
+});
+
+type Exit = { readonly stdout: string; readonly exitCode: number | null };
+
+async function runWithOpenStdin(argv: string[], written: string): Promise<Exit> {
+  const child = spawn(process.execPath, [fixtureBin(), ...argv], { stdio: "pipe" });
+  child.stdin.write(written);
+  let stdout = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    stdout += chunk;
+  });
+  return new Promise((resolve) => {
+    child.on("close", (exitCode) => {
+      resolve({ stdout, exitCode });
+    });
+  });
+}
+
+describe("stdin on a real process", () => {
+  test("is never awaited when no argument claims it, even left open", async () => {
+    const { stdout, exitCode } = await runWithOpenStdin(["echo", "Plan"], "{}");
+
+    expect(JSON.parse(stdout)).toMatchObject({ ok: true, data: { title: "Plan" } });
+    expect(exitCode).toBe(0);
+  });
+
+  test("is read for --input -", () => {
+    const { stdout, status } = spawnSync(process.execPath, [fixtureBin(), "echo", "--input", "-"], {
+      encoding: "utf8",
+      input: '{"title":"Plan"}',
+    });
+
+    expect(JSON.parse(stdout)).toMatchObject({ ok: true, data: { title: "Plan" } });
+    expect(status).toBe(0);
+  });
+});

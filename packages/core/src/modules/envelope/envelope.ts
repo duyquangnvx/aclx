@@ -1,0 +1,99 @@
+import type { Host } from "../host/host.ts";
+import {
+  type CatalogError,
+  type Details,
+  type ErrorCode,
+  exitCodeOf,
+  deriveStrategy,
+  type InputIssue,
+  type Outcome,
+  type RecoveryStrategy,
+  type SuggestedCommand,
+} from "./catalog.ts";
+
+export type Warning = { readonly code: string; readonly message: string };
+
+type DiscoveryMeta = { readonly durationMs: number; readonly warnings: readonly Warning[] };
+
+export type RunMeta = DiscoveryMeta & { readonly runId: string };
+
+/** What a Collection's Envelope tells about the rest of the list: the items here, the next page, the total and the fields kept. */
+export type CollectionMeta = {
+  readonly count: number;
+  readonly nextCursor: string | null;
+  readonly total?: number;
+  readonly fields: readonly string[];
+};
+
+export type Success<D = unknown, M = RunMeta & Partial<CollectionMeta>> = {
+  readonly ok: true;
+  readonly data: D;
+  readonly plan?: never;
+  readonly meta: M;
+};
+
+/** The Envelope of a `--dry-run`: the command's plan instead of its result. */
+export type DryRun<P = unknown> = {
+  readonly ok: true;
+  readonly plan: P;
+  readonly data?: never;
+  readonly meta: RunMeta;
+};
+
+export type Failure<M = RunMeta, C extends ErrorCode = ErrorCode> = {
+  readonly ok: false;
+  readonly error: Extract<CatalogError, { readonly code: C }>;
+  readonly meta: M;
+};
+
+export type Envelope<D = unknown, P = unknown> = Success<D> | DryRun<P> | Failure;
+
+export type RunEnvelope<D, C extends ErrorCode, M = RunMeta> = Success<D, M> | Failure<RunMeta, C>;
+
+export type DryRunEnvelope<P, C extends ErrorCode> = DryRun<P> | Failure<RunMeta, C>;
+
+/** The Envelope of a Discovery flag: its `meta` carries no `runId`. */
+export type DiscoveryEnvelope<D = unknown> = Success<D, DiscoveryMeta> | Failure<DiscoveryMeta>;
+
+export const SUCCESS_EXIT_CODE = 0;
+
+type ErrorParts<C extends Exclude<ErrorCode, "INVALID_INPUT">> = {
+  readonly code: C;
+  readonly message: string;
+  readonly outcome: Outcome;
+  readonly strategy: RecoveryStrategy;
+  readonly details: Details<C>;
+  readonly suggested?: SuggestedCommand | undefined;
+};
+
+/** Builds one catalog error; the cast is sound because `details` is typed by the same `code`. */
+export function catalogError<C extends Exclude<ErrorCode, "INVALID_INPUT">>(
+  parts: ErrorParts<C>,
+): CatalogError {
+  const { code, message, outcome, strategy, details, suggested } = parts;
+  const recovery = suggested === undefined ? { strategy } : { strategy, ...suggested };
+  const reported = { code, message, outcome, recovery };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot correlate a generic code with its member of the CatalogError union.
+  return (details === null ? reported : { ...reported, details }) as CatalogError;
+}
+
+export function invalidInput(commandPath: string, issues: readonly InputIssue[]): CatalogError {
+  return {
+    code: "INVALID_INPUT",
+    message: `Invalid input for ${commandPath}`,
+    outcome: "not_started",
+    recovery: { strategy: deriveStrategy("INVALID_INPUT", "not_started", undefined) },
+    issues,
+  };
+}
+
+export function writeEnvelope(envelope: Envelope | DiscoveryEnvelope, host: Host): void {
+  const line = `${JSON.stringify(envelope)}\n`;
+  if (envelope.ok) {
+    host.stdout.write(line);
+    host.setExitCode(SUCCESS_EXIT_CODE);
+    return;
+  }
+  host.stderr.write(line);
+  host.setExitCode(exitCodeOf(envelope.error.code));
+}

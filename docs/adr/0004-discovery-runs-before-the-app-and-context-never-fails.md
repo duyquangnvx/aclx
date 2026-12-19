@@ -10,6 +10,6 @@ Discovery flags (`--help`, `--schema`, `--context`, `--version`) are handled on 
 
 ## Consequences
 
-- A developer's `--context` extension is a synchronous, pure function returning JSON, declared on the CLI definition; if it throws, its field is `null` and the error goes to `meta.warnings`.
+- A developer's `--context` extension is a synchronous, pure function returning JSON, declared on the CLI definition; if it throws, its field is `null` and `meta.warnings` gets a `CONTEXT_FAILED` warning with a fixed message, never the thrown one, which may hold secrets.
 - `--context` reports no Workspace, config or cache directories: it describes the installed CLI and must not depend on the working directory.
 - `update` is a reserved key of the CLI context; update checks come after the MVP.

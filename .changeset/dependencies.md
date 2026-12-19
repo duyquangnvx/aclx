@@ -1,0 +1,7 @@
+---
+"@aclx/core": minor
+---
+
+Add app Dependencies. `defineCli({ deps: { errors?, load: () => import("./deps.js") } })` loads a module whose default export is a factory `(view: HostView) => deps | fail(...)`; it receives `{ env, cwd, dirs, warn }` and runs once per Run that reaches its handler, after input validation and the `--yes` check, never for Discovery flags or invalid input. Handlers receive the result as `deps`, typed by `declare module "@aclx/core" { interface Register { deps: AppDeps } }`; a factory without that registration, a registration without a factory, a factory of another shape and a `fail()` code missing from `deps.errors` are type errors that name the fix. A throwing factory is `INTERNAL`, and `fail()` with a code from `deps.errors` reports that code; both have `outcome: "not_started"`, and typed `testCli` results include those codes. A returned `[Symbol.asyncDispose]` is awaited after the handler, and its failure is a `DISPOSE_FAILED` warning. Every handler and `plan` also receives `warn(message)`, which adds `{ code: "APP_WARNING", message }` to `meta.warnings`, and `dirs`, the CLI's `{ config, cache }` directories (`<BIN>_CONFIG_DIR`/`<BIN>_CACHE_DIR`, else XDG, or `%APPDATA%`/`%LOCALAPPDATA%` on Windows), computed and never created. `testCli(cli, { deps })` and `run(..., { deps })` replace the factory, building it anew for every Run; a test client's `dirs` sit inside its temporary directory.
+
+To upgrade: the `Cli` type takes the factory's declared codes as a third type argument.

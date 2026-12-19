@@ -31,7 +31,14 @@
     "local/no-pass-through": "error",
     "local/require-disable-description": "error",
     "local/no-comments": ["error", { "allowlist": "lint/allowed-comments.json" }],
-    "local/glossary-terms": ["error", { "glossary": "GLOSSARY.md" }],
+    "local/glossary-terms": [
+      "error",
+      // The spec fixes the catalog's Error codes, whose words the glossary avoids elsewhere.
+      {
+        "glossary": "GLOSSARY.md",
+        "allow": ["user action required", "output limit exceeded", "resource type"]
+      }
+    ],
     "local/max-file-tokens": ["error", { "max": 5000 }],
     "typescript/no-explicit-any": "error",
     "typescript/no-unsafe-assignment": "error",

@@ -1,0 +1,267 @@
+import { z } from "zod";
+
+import type { FileRef } from "../workspace/workspace.ts";
+
+export type Outcome = "not_started" | "not_applied" | "applied" | "partial" | "unknown";
+
+export type RecoveryStrategy =
+  | "retry"
+  | "retry_same_key"
+  | "reconcile"
+  | "correct_input"
+  | "manual"
+  | "none";
+
+type Effect = "read" | "write" | "destructive";
+
+export type Idempotency = "natural" | "keyed" | "none";
+
+const ISSUE_KINDS = [
+  "invalid",
+  "missing",
+  "unknown_flag",
+  "not_applicable",
+  "source_conflict",
+  "unresolvable",
+] as const;
+
+type IssueKind = (typeof ISSUE_KINDS)[number];
+
+export type InputIssue = {
+  readonly path: readonly (string | number)[];
+  readonly kind: IssueKind;
+  readonly message: string;
+};
+
+type DetailsByCode = {
+  readonly NOT_FOUND: null;
+  readonly AMBIGUOUS: { readonly candidates: readonly string[] };
+  readonly CONFLICT: null;
+  readonly USER_ACTION_REQUIRED: null;
+  readonly UNKNOWN_COMMAND: { readonly candidates: readonly string[] };
+  readonly INVALID_INPUT: null;
+  readonly CONFIRMATION_REQUIRED: null;
+  readonly OUTPUT_LIMIT_EXCEEDED: {
+    readonly size: number;
+    readonly limit: number;
+    readonly envelope: FileRef;
+  };
+  readonly AUTH_REQUIRED: null;
+  readonly PERMISSION_DENIED: null;
+  readonly RATE_LIMITED: { readonly retryAfterMs: number };
+  readonly UNAVAILABLE: { readonly cause: "timeout" | "network" | "upstream" };
+  readonly INTERNAL: null;
+  readonly ARTIFACT_WRITE_FAILED: null;
+};
+
+export type ErrorCode = keyof DetailsByCode;
+
+export type Details<C extends ErrorCode> = DetailsByCode[C];
+
+export type FrameworkOnlyCode =
+  | "UNKNOWN_COMMAND"
+  | "INVALID_INPUT"
+  | "CONFIRMATION_REQUIRED"
+  | "OUTPUT_LIMIT_EXCEEDED"
+  | "INTERNAL"
+  | "ARTIFACT_WRITE_FAILED";
+
+export type DeclarableCode = Exclude<ErrorCode, FrameworkOnlyCode>;
+
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly Json[]
+  | { readonly [key: string]: Json };
+
+/** A command a failure suggests: a Bash line, the argv starting with the binary's name, and the Input document when it is read through `--input -`. */
+export type SuggestedCommand = {
+  readonly command: string;
+  readonly argv: readonly string[];
+  readonly stdin?: { readonly [key: string]: Json };
+};
+
+type Recovery = { readonly strategy: RecoveryStrategy } & (
+  | { readonly command?: never }
+  | SuggestedCommand
+);
+
+export type CatalogError = {
+  readonly [C in ErrorCode]: {
+    readonly code: C;
+    readonly message: string;
+    readonly outcome: Outcome;
+    readonly recovery: Recovery;
+  } & (C extends "INVALID_INPUT"
+    ? { readonly issues: readonly InputIssue[] }
+    : DetailsByCode[C] extends null
+      ? unknown
+      : { readonly details: DetailsByCode[C] });
+}[ErrorCode];
+
+type FailureClass = "business" | "usage" | "auth" | "transient" | "cli";
+
+const candidates = z.object({ candidates: z.array(z.string()) });
+
+/** The `issues` of an INVALID_INPUT failure, as a schema for `--schema`. */
+export const ISSUES_SCHEMA: z.core.$ZodType = z.array(
+  z.object({
+    path: z.array(z.union([z.string(), z.number()])),
+    kind: z.enum(ISSUE_KINDS),
+    message: z.string(),
+  }),
+);
+
+const CATALOG: {
+  readonly [C in ErrorCode]: {
+    readonly class: FailureClass;
+    readonly message: string;
+    readonly details: DetailsByCode[C] extends null ? null : z.core.$ZodType;
+  };
+} = {
+  NOT_FOUND: { class: "business", message: "The requested item does not exist", details: null },
+  AMBIGUOUS: {
+    class: "business",
+    message: "The request matches more than one item",
+    details: candidates,
+  },
+  CONFLICT: {
+    class: "business",
+    message: "The request conflicts with the current state",
+    details: null,
+  },
+  USER_ACTION_REQUIRED: {
+    class: "business",
+    message: "A person must act before this can go on",
+    details: null,
+  },
+  UNKNOWN_COMMAND: { class: "usage", message: "Unknown command", details: candidates },
+  INVALID_INPUT: { class: "usage", message: "The input is invalid", details: null },
+  CONFIRMATION_REQUIRED: { class: "usage", message: "This command needs --yes", details: null },
+  OUTPUT_LIMIT_EXCEEDED: {
+    class: "usage",
+    message: "The result exceeds the Output budget",
+    details: z.object({
+      size: z.number(),
+      limit: z.number(),
+      envelope: z.object({ path: z.string(), mimeType: z.string(), size: z.number() }),
+    }),
+  },
+  AUTH_REQUIRED: { class: "auth", message: "Authentication is required", details: null },
+  PERMISSION_DENIED: { class: "auth", message: "Permission denied", details: null },
+  RATE_LIMITED: {
+    class: "transient",
+    message: "Rate limited",
+    details: z.object({ retryAfterMs: z.number() }),
+  },
+  UNAVAILABLE: {
+    class: "transient",
+    message: "A service this command needs is unavailable",
+    details: z.object({ cause: z.enum(["timeout", "network", "upstream"]) }),
+  },
+  INTERNAL: { class: "cli", message: "Unexpected error", details: null },
+  ARTIFACT_WRITE_FAILED: {
+    class: "cli",
+    message: "An Artifact could not be written",
+    details: null,
+  },
+};
+
+const EXIT_CODES: Readonly<Record<FailureClass, number>> = {
+  business: 1,
+  usage: 2,
+  auth: 3,
+  transient: 4,
+  cli: 5,
+};
+
+const FRAMEWORK_ONLY_CODES: ReadonlySet<string> = new Set<FrameworkOnlyCode>([
+  "UNKNOWN_COMMAND",
+  "INVALID_INPUT",
+  "CONFIRMATION_REQUIRED",
+  "OUTPUT_LIMIT_EXCEEDED",
+  "INTERNAL",
+  "ARTIFACT_WRITE_FAILED",
+]);
+
+export function isDeclarableCode(code: string): code is DeclarableCode {
+  return Object.hasOwn(CATALOG, code) && !FRAMEWORK_ONLY_CODES.has(code);
+}
+
+export function takesDetails(code: ErrorCode): boolean {
+  return CATALOG[code].details !== null;
+}
+
+/** Every catalog code in catalog order. */
+export const ERROR_CODES: readonly ErrorCode[] = Object.keys(CATALOG).filter(
+  (code): code is ErrorCode => Object.hasOwn(CATALOG, code),
+);
+
+/** The schema of a code's `details`, or null for a code without them. */
+export function detailsSchemaOf(code: ErrorCode): z.core.$ZodType | null {
+  return CATALOG[code].details;
+}
+
+export function exitCodeOf(code: ErrorCode): number {
+  return EXIT_CODES[CATALOG[code].class];
+}
+
+export function defaultMessageOf(code: ErrorCode): string {
+  return CATALOG[code].message;
+}
+
+export function mayHaveApplied(outcome: Outcome): boolean {
+  return outcome === "applied" || outcome === "partial" || outcome === "unknown";
+}
+
+export type DeclaredEffect = { readonly effect: Effect; readonly idempotency?: Idempotency };
+
+function codeRule(code: ErrorCode, outcome: Outcome): RecoveryStrategy | null {
+  if (code === "OUTPUT_LIMIT_EXCEEDED") return mayHaveApplied(outcome) ? "none" : "correct_input";
+  return null;
+}
+
+function afterPossibleChange(
+  idempotency: Idempotency | undefined,
+  keyGiven: boolean,
+): RecoveryStrategy {
+  if (idempotency === "natural") return "retry";
+  return idempotency === "keyed" && keyGiven ? "retry_same_key" : "reconcile";
+}
+
+function beforeAnyChange(code: ErrorCode): RecoveryStrategy {
+  if (code === "AMBIGUOUS") return "correct_input";
+  if (code === "CONFLICT") return "reconcile";
+  if (code === "USER_ACTION_REQUIRED") return "manual";
+  switch (CATALOG[code].class) {
+    case "usage":
+      return "correct_input";
+    case "transient":
+      return "retry";
+    case "auth":
+      return "manual";
+    case "business":
+    case "cli":
+      return "none";
+  }
+}
+
+/**
+ * Derives a failure's recovery strategy from the outcome, the Idempotency and whether the caller gave an
+ * Idempotency key; a code's own rule wins.
+ */
+export function deriveStrategy(
+  code: ErrorCode,
+  outcome: Outcome,
+  declared: DeclaredEffect | undefined,
+  keyGiven = false,
+): RecoveryStrategy {
+  return (
+    codeRule(code, outcome) ??
+    (mayHaveApplied(outcome)
+      ? afterPossibleChange(declared?.idempotency, keyGiven)
+      : beforeAnyChange(code))
+  );
+}
