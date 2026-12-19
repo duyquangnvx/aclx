@@ -182,6 +182,16 @@ describe("--value on a Resource type", () => {
   });
 });
 
+describe("--value on an image", () => {
+  test("accepts the width of its File reference", async () => {
+    const cwd = await tempDir();
+    const { command } = returning({}, z.object({ photo: t.image().optional() }));
+    const result = await runIn(cwd, command, ["--value", "photo.width"]);
+
+    expect(result).toMatchObject({ exitCode: 0, stdout: "", stderr: "" });
+  });
+});
+
 describe("--output -", () => {
   test("writes the Payload to stdout with no Envelope", async () => {
     const cwd = await tempDir();
