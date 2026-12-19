@@ -1,5 +1,0 @@
----
-"@aclx/core": minor
----
-
-Add file outputs: an output field declared `t.file({ mimeType?, name? })` takes bytes, a Node or web stream, a `FileRef` from `artifacts.ref(path)`, or `content.base64(text, { mimeType? })` / `content.bytes(bytes, { name? })`, and the framework writes it as an Artifact at `.<bin>/artifacts/<runId>/<name>` in the Workspace, putting a `FileRef` `{ path, mimeType, size }` with an absolute path in `data`. Resource types nest in `z.object`, `z.array`, `z.union`, `.optional()` and `.nullable()`; a raw string or another wrapper is a type error. The Workspace sits at `<BIN>_WORKSPACE`, else the git root, else the working directory, and is created with a `.gitignore` of `*` only on the first write. Each file is written to the Run's own `tmp/<runId>/`, flushed and renamed into place, retrying the rename on `EPERM`, `EACCES` and `EBUSY`. A failed write is `ARTIFACT_WRITE_FAILED` (exit 5). Handlers now receive `{ artifacts }`. `testCli` takes `cwd` and `env` options, and its result lists the Run's `artifacts`.
