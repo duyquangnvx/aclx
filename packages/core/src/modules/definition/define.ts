@@ -2,24 +2,45 @@ import type { z } from "zod";
 
 import {
   type DeclarableCode,
+  type DeclaredEffect,
   type Idempotency,
   isDeclarableCode,
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
 import type { Failed, HandlerOutcome } from "../envelope/fail.ts";
-import { type BindingOptions, checkBinding, type Shape } from "../binding/binding.ts";
+import {
+  type BindingOptions,
+  checkBinding,
+  type IdempotencyKey,
+  type Shape,
+} from "../binding/binding.ts";
 import type { AliasLetter, BindingChecks } from "../binding/checks.ts";
 import { checkCommandNames, type CommandNameChecks } from "../command-tree/names.ts";
 
-export type Execution =
-  | { readonly effect: "read"; readonly idempotency?: never }
-  | { readonly effect: "write" | "destructive"; readonly idempotency: Idempotency };
+/** What a command does to business state (ADR 0002); `confirm` defaults to true for `destructive`, false for `write`. */
+export type Execution<I = Readonly<Record<string, unknown>>> =
+  | { readonly effect: "read"; readonly idempotency?: never; readonly confirm?: never }
+  | {
+      readonly effect: "write" | "destructive";
+      readonly idempotency: Idempotency;
+      readonly confirm?: boolean | ((input: NoInfer<I>) => boolean);
+    };
+
+type ConfirmMethod = { check(input: Readonly<Record<string, unknown>>): boolean }["check"];
+
+type LoadedExecution =
+  | { readonly effect: "read"; readonly idempotency?: never; readonly confirm?: never }
+  | {
+      readonly effect: "write" | "destructive";
+      readonly idempotency: Idempotency;
+      readonly confirm?: boolean | ConfirmMethod;
+    };
 
 type MayHaveApplied = Exclude<HandlerOutcome, "not_applied">;
 
 type Strategy = RecoveryStrategy | undefined;
 
-type HandlerFailure<E extends DeclarableCode, X extends Execution> = X extends {
+type HandlerFailure<E extends DeclarableCode, X extends DeclaredEffect> = X extends {
   readonly effect: "read";
 }
   ? Failed<E, "not_applied", Strategy>
@@ -31,13 +52,29 @@ type MaybePromise<T> = Promise<T> | T;
 
 type Input<I extends Shape> = z.output<z.ZodObject<I>>;
 
-type RunArgs<I extends Shape> = { readonly input: Input<I> };
+type KeyArgs<X extends DeclaredEffect> = X extends { readonly idempotency: "keyed" }
+  ? { readonly idempotencyKey: IdempotencyKey | undefined }
+  : unknown;
+
+type PlanArgs<I extends Shape, X extends DeclaredEffect> = {
+  readonly input: Input<I>;
+} & KeyArgs<X>;
+
+type RunArgs<I extends Shape, X extends DeclaredEffect, PV> = PlanArgs<I, X> &
+  ([PV] extends [never] ? unknown : { readonly plan: PV });
+
+type Returned<
+  O extends z.ZodType,
+  X extends DeclaredEffect,
+  E extends DeclarableCode,
+> = MaybePromise<NoInfer<z.input<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
 
 export interface Command<
   I extends Shape,
   O extends z.ZodType,
-  X extends Execution,
+  X extends Execution<Input<I>>,
   E extends DeclarableCode,
+  PV extends Json,
 > {
   readonly description: string;
   readonly input?: I;
@@ -45,37 +82,50 @@ export interface Command<
   readonly execution: X;
   readonly errors: readonly E[];
   readonly cli?: BindingOptions;
-  run(args: RunArgs<I>): MaybePromise<NoInfer<z.input<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
+  readonly plan?: (args: PlanArgs<I, X>) => MaybePromise<PV>;
+  run(args: RunArgs<I, X, PV>): Returned<O, X, E>;
 }
 
 type CommandDefinition<
   I extends Shape,
   O extends z.ZodType,
-  X extends Execution,
+  X extends Execution<Input<I>>,
   E extends DeclarableCode,
+  PV extends Json,
   P extends readonly string[],
   F extends readonly string[],
-> = Omit<Command<I, O, X, E>, "errors" | "cli" | "run"> & {
+> = Omit<Command<I, O, X, E, PV>, "errors" | "cli" | "plan" | "run"> & {
   readonly errors?: readonly E[];
   readonly cli?: {
     readonly positional?: P;
     readonly alias?: { readonly [K in Exclude<keyof I & string, P[number]>]?: AliasLetter };
     readonly file?: F;
   };
-  run(
-    args: RunArgs<NoInfer<I>>,
-  ): MaybePromise<NoInfer<z.input<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
+  readonly plan?: X extends { readonly effect: "read" }
+    ? never
+    : (args: PlanArgs<NoInfer<I>, NoInfer<X>>) => MaybePromise<PV>;
+  run(args: RunArgs<NoInfer<I>, NoInfer<X>, NoInfer<PV>>): Returned<O, X, E>;
 };
 
-/** Any command as the pipeline loads it, whatever its input, output, Execution and errors. */
+type LoadedArgs = {
+  readonly input: Readonly<Record<string, unknown>>;
+  readonly idempotencyKey?: IdempotencyKey | undefined;
+  readonly plan?: unknown;
+};
+
+/**
+ * Any command as the pipeline loads it, whatever its input, output, Execution, errors and plan. Its `confirm`,
+ * `plan` and `run` are method types, whose parameters TypeScript compares bivariantly, so every command fits.
+ */
 export type LoadedCommand = {
   readonly description: string;
   readonly input?: Shape;
   readonly output: z.ZodType;
-  readonly execution: Execution;
+  readonly execution: LoadedExecution;
   readonly errors: readonly DeclarableCode[];
   readonly cli?: BindingOptions;
-  run(args: RunArgs<Shape>): unknown;
+  plan?(args: LoadedArgs): unknown;
+  run(args: LoadedArgs): unknown;
 };
 
 export type CommandLoader = () => Promise<{ readonly default: LoadedCommand }>;
@@ -103,13 +153,16 @@ export interface Cli<N extends string = string, C extends Commands = Commands> {
 
 export function defineCommand<
   O extends z.ZodType,
-  const X extends Execution,
+  const X extends Execution<Input<I>>,
   const E extends DeclarableCode = never,
   // oxlint-disable-next-line typescript/no-generated-empty-object-type -- An omitted input is the empty shape, so the handler input has no keys.
   const I extends Shape = Record<never, never>,
   const P extends readonly (keyof I & string)[] = [],
   const F extends readonly (keyof I & string)[] = [],
->(definition: CommandDefinition<I, O, X, E, P, F> & BindingChecks<I, P, F>): Command<I, O, X, E> {
+  PV extends Json = never,
+>(
+  definition: CommandDefinition<I, O, X, E, PV, P, F> & BindingChecks<I, P, F>,
+): Command<I, O, X, E, PV> {
   checkBinding(definition.input ?? {}, definition.cli);
   const errors = definition.errors ?? [];
   const rejected = errors.filter((code: string) => !isDeclarableCode(code));

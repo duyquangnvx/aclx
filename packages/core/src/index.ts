@@ -3,6 +3,7 @@
  */
 export interface Register {}
 
+export type { IdempotencyKey } from "./modules/binding/binding.ts";
 export { defineCli, defineCommand } from "./modules/definition/define.ts";
 export type {
   Cli,
@@ -24,6 +25,7 @@ export type {
 export type { CliContext } from "./modules/discovery/discovery.ts";
 export type {
   DiscoveryEnvelope,
+  DryRun,
   Envelope,
   Failure,
   Success,

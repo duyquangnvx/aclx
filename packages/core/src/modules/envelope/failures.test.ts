@@ -138,6 +138,7 @@ describe("the outcome a handler reports", () => {
         () => fail("UNAVAILABLE", { cause: "timeout", outcome: "unknown" }),
         ["UNAVAILABLE"],
       ),
+      ["--yes"],
     );
 
     expect(result).toMatchObject({
@@ -180,10 +181,13 @@ describe("a failure the framework raises around the handler", () => {
   );
 
   test("from output that breaks the schema after a write succeeded has outcome applied", async () => {
-    const result = await runCommand({
-      ...failing({ effect: "destructive", idempotency: "natural" }, () => ({ count: "1" })),
-      output: z.object({ count: z.number() }),
-    });
+    const result = await runCommand(
+      {
+        ...failing({ effect: "destructive", idempotency: "natural" }, () => ({ count: "1" })),
+        output: z.object({ count: z.number() }),
+      },
+      ["--yes"],
+    );
 
     expect(result.envelope).toMatchObject({
       error: { code: "INTERNAL", outcome: "applied", recovery: { strategy: "retry" } },

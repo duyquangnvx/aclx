@@ -1,6 +1,15 @@
 import type { InputIssue } from "../../envelope/catalog.ts";
 import { isReservedName, RESERVED_ALIAS } from "../reserved.ts";
-import { FORMATS, FRAMEWORK_FLAGS, type FrameworkFlag, type FrameworkFlags } from "./framework.ts";
+import {
+  FORMATS,
+  FRAMEWORK_FLAGS,
+  type FrameworkFlag,
+  frameworkFlag,
+  type FrameworkFlags,
+  KEY_RULE,
+  type Offers,
+  parseIdempotencyKey,
+} from "./framework.ts";
 import { type BindingPlan, displayName, type Field, FILE_SUFFIX } from "./plan.ts";
 import { convert, type Converted } from "./wire.ts";
 
@@ -24,7 +33,7 @@ type State = {
   readonly named: Map<string, string>;
   readonly reads: Read[];
   readonly given: Set<string>;
-  readonly framework: { yes: boolean; verbose: boolean; debug: boolean };
+  readonly framework: { -readonly [K in keyof FrameworkFlags]: FrameworkFlags[K] };
 };
 
 function put(state: State, field: Field, text: string): void {
@@ -78,14 +87,20 @@ function bindPositionals(state: State, plan: BindingPlan, tokens: readonly strin
 }
 
 /** Reads argv after the Command path into an Input document by the ADR 0006 grammar, leaving every file and stdin read for later. */
-export function tokenize(plan: BindingPlan, argv: readonly string[]): Tokens {
+export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Offers): Tokens {
   const state: State = {
     document: {},
     issues: [],
     named: new Map(),
     reads: [],
     given: new Set(),
-    framework: { yes: false, verbose: false, debug: false },
+    framework: {
+      yes: false,
+      verbose: false,
+      debug: false,
+      dryRun: false,
+      idempotencyKey: undefined,
+    },
   };
   const positionals: string[] = [];
   let index = 0;
@@ -150,7 +165,7 @@ export function tokenize(plan: BindingPlan, argv: readonly string[]): Tokens {
             message: `${shown}: ${converted.message}`,
           });
         } else if (once()) {
-          state.framework[spec.name] = converted.value === true;
+          state.framework[spec.field] = converted.value === true;
         }
         return;
       }
@@ -172,6 +187,17 @@ export function tokenize(plan: BindingPlan, argv: readonly string[]): Tokens {
       case "input": {
         const from = valueOf(inline, shown, []);
         if (from !== null) state.reads.push({ kind: "document", from });
+        return;
+      }
+      case "key": {
+        const text = valueOf(inline, shown, []);
+        if (text === null) return;
+        const key = parseIdempotencyKey(text);
+        if (key === null) {
+          state.issues.push({ path: [], kind: "invalid", message: `${shown}: ${KEY_RULE}` });
+        } else if (once()) {
+          state.framework.idempotencyKey = key;
+        }
         return;
       }
       case "never": {
@@ -204,7 +230,7 @@ export function tokenize(plan: BindingPlan, argv: readonly string[]): Tokens {
       if (target?.kind === "file")
         file(target.field, inline, `--${target.field.flag}${FILE_SUFFIX}`);
       else if (target !== undefined) flag(target.field, target.negated, inline, `--${name}`);
-      else if (isReservedName(name)) framework(FRAMEWORK_FLAGS[name], inline, `--${name}`);
+      else if (isReservedName(name)) framework(frameworkFlag(name, offers), inline, `--${name}`);
       else unknown(token);
     } else if (token.startsWith("-") && token.length > 1) {
       const field = token.length === 2 ? plan.aliases.get(token.slice(1)) : undefined;
