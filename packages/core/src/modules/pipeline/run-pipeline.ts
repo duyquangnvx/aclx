@@ -40,19 +40,13 @@ import { misuseOf } from "./lib/misuse.ts";
 import { droppedSuggestion, renderSuggestion } from "./lib/suggest.ts";
 import { type CollectionSpec, collectionOf } from "../schema/collection.ts";
 import { isContent, writable } from "../schema/content.ts";
-import { type Delivery, deliverContent, type DeliveryOptions } from "../schema/deliver.ts";
+import { type Delivery, deliverContent } from "../schema/deliver.ts";
 import { resourceTypeOf } from "../schema/resource.ts";
 import { valueText } from "../schema/value-path.ts";
-import {
-  type Destination,
-  errorCode,
-  type FileRef,
-  openCallerFile,
-  openWorkspace,
-  refFile,
-} from "../workspace/workspace.ts";
+import { errorCode, type FileRef, openCallerFile, refFile } from "../workspace/workspace.ts";
 import { appDirs } from "../workspace/dirs.ts";
 import { type Budget, DEFAULT_OUTPUT_BUDGET, keepOversized, sizeOf } from "./lib/budget.ts";
+import { cleanUp, destinationOf } from "./lib/destination.ts";
 import { jsonLines, type Keep, type Listed, walkPages } from "./lib/pages.ts";
 import { withSpool } from "./lib/spool.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
@@ -199,26 +193,6 @@ function settleDelivered(run: Delivered, data: unknown, artifacts: readonly File
   return printed(running, artifacts);
 }
 
-function destinationOf(run: Delivered): {
-  readonly destination: Destination;
-  readonly references: DeliveryOptions["references"];
-  readonly named: (name: string) => string;
-} {
-  const { cli, host, runId, mode } = run;
-  if (mode.kind === "file") {
-    return {
-      destination: openCallerFile(mode.path, runId),
-      references: "copy",
-      named: () => `--output ${mode.path}`,
-    };
-  }
-  return {
-    destination: openWorkspace({ cliName: cli.name, env: host.env, cwd: host.cwd, runId }),
-    references: "keep",
-    named: (name) => `the Artifact '${name}'`,
-  };
-}
-
 function chunkBytes(chunk: unknown): string | Uint8Array {
   if (typeof chunk === "string" || chunk instanceof Uint8Array) return chunk;
   throw new TypeError("--output - expected the stream to yield bytes or text");
@@ -241,7 +215,7 @@ async function deliver(run: Delivered, data: unknown): Promise<Settled> {
   const { running, mode } = run;
   if (mode.kind === "stdout") return writeToStdout(run, data);
   const { path, command } = running;
-  const { destination, references, named } = destinationOf(run);
+  const { destination, references, named } = destinationOf(run.cli.name, run.host, run.runId, mode);
   const fallbackName = path.replaceAll(" ", "-");
   const outcome = running.outcomes.succeeded;
   let delivered: Delivery;
@@ -253,6 +227,8 @@ async function deliver(run: Delivered, data: unknown): Promise<Settled> {
     });
   } catch (thrown) {
     return fault(running, outcome, thrown);
+  } finally {
+    await cleanUp(destination, running.report);
   }
   if (delivered.ok) {
     return settleDelivered(run, delivered.data, mode.kind === "file" ? [] : delivered.artifacts);
@@ -331,11 +307,9 @@ async function list(run: Delivered, listed: Listed): Promise<Settled> {
     return printed(running, []);
   }
   if (mode.kind === "file") {
-    const written = await openCallerFile(mode.path, runId).write(
-      JSONL_NAME,
-      jsonLines(items),
-      JSONL_MEDIA_TYPE,
-    );
+    const destination = openCallerFile(mode.path, runId);
+    const written = await destination.write(JSONL_NAME, jsonLines(items), JSONL_MEDIA_TYPE);
+    await cleanUp(destination, running.report);
     if (!written.ok) {
       return {
         kind: "failure",
@@ -534,9 +508,10 @@ export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
   const startedAt = host.now();
   const runId = host.runId();
   const warnings: Warning[] = [];
-  const settled = await execute(cli, host, runId, (warning) => {
+  const report = (warning: Warning): void => {
     warnings.push(warning);
-  });
+  };
+  const settled = await execute(cli, host, runId, report);
   const meta = { runId, durationMs: host.now() - startedAt, warnings: [...warnings] };
   const artifacts = settled.artifacts ?? [];
   switch (settled.kind) {
@@ -560,8 +535,8 @@ export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
         return { envelope, artifacts };
       }
       const workspace = { cliName: cli.name, env: host.env, cwd: host.cwd, runId };
-      const kept = await keepOversized(line, budget, workspace, artifacts);
-      const failure: Envelope = { ok: false, error: kept.error, meta };
+      const kept = await keepOversized(line, budget, workspace, artifacts, report);
+      const failure: Envelope = { ok: false, error: kept.error, meta: { ...meta, warnings } };
       writeEnvelope(failure, host);
       return { envelope: failure, artifacts: kept.artifacts };
     }

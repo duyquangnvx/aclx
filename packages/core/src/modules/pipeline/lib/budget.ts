@@ -7,13 +7,14 @@ import {
   deriveStrategy,
   type Outcome,
 } from "../../envelope/catalog.ts";
-import { catalogError } from "../../envelope/envelope.ts";
+import { catalogError, type Warning } from "../../envelope/envelope.ts";
 import {
   errorCode,
   type FileRef,
   openWorkspace,
   type WorkspaceOptions,
 } from "../../workspace/workspace.ts";
+import { cleanUp } from "./destination.ts";
 
 export const DEFAULT_OUTPUT_BUDGET: number = 16 * 1024;
 
@@ -50,11 +51,12 @@ export async function keepOversized(
   budget: Budget,
   workspace: WorkspaceOptions,
   artifacts: readonly FileRef[],
+  report: (warning: Warning) => void,
 ): Promise<Kept> {
   const name = unusedName(artifacts);
   const destination = openWorkspace(workspace);
   const written = await destination.write(name, Buffer.from(line), JSON_MEDIA_TYPE);
-  await destination.removeTemporary();
+  await cleanUp(destination, report);
   const { execution, keyGiven, limit, outcome } = budget;
   if (!written.ok) {
     const code = errorCode(written.cause);

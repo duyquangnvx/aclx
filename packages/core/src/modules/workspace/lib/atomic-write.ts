@@ -59,21 +59,41 @@ async function fill(file: FileHandle, content: WritableContent): Promise<void> {
   }
 }
 
+export type AtomicWrite =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly cause: unknown; readonly temporaryLeft: boolean };
+
 /**
- * Creates `temporary`, writes content to it, flushes it to disk and renames it to `target`.
- * Once it has created `temporary` it removes it again on any failure; when it cannot create it, it leaves the path alone.
+ * Creates `temporary`, writes content to it, flushes it to disk and renames it to `target`; it never throws.
+ * Once it has created `temporary` it removes it again on any failure, and `temporaryLeft` says that removal failed.
  */
 export async function writeAtomically(
   temporary: string,
   target: string,
   content: WritableContent,
-): Promise<void> {
-  const file = await open(temporary, "wx", FILE_MODE);
+): Promise<AtomicWrite> {
+  let file: FileHandle;
+  try {
+    file = await open(temporary, "wx", FILE_MODE);
+  } catch (cause) {
+    return { ok: false, cause, temporaryLeft: false };
+  }
   try {
     await fill(file, content);
     await renameWithRetry(temporary, target);
-  } catch (error) {
-    await rm(temporary, { force: true, maxRetries: REMOVE_RETRIES });
-    throw error;
+    return { ok: true };
+  } catch (cause) {
+    const temporaryLeft = !(await removed(temporary));
+    return { ok: false, cause, temporaryLeft };
+  }
+}
+
+/** Removes `path` if it exists and resolves whether nothing is left there. */
+export async function removed(path: string, recursive = false): Promise<boolean> {
+  try {
+    await rm(path, { recursive, force: true, maxRetries: REMOVE_RETRIES });
+    return true;
+  } catch {
+    return false;
   }
 }
