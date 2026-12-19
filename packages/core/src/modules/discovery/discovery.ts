@@ -67,11 +67,10 @@ function appContext(extension: Cli["context"]): AppContext {
   if (extension === undefined) return { app: null };
   try {
     return { app: extension() };
-  } catch (thrown) {
-    const message = thrown instanceof Error ? thrown.message : String(thrown);
+  } catch {
     return {
       app: null,
-      warning: { code: "CONTEXT_FAILED", message: `The context extension threw: ${message}` },
+      warning: { code: "CONTEXT_FAILED", message: "The context extension threw" },
     };
   }
 }
