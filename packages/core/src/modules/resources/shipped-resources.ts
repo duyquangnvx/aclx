@@ -52,3 +52,13 @@ export function resolveShippedResources(cli: Cli, packageRoot: string | null): S
     warnings: [docs.warning, changelog.warning].filter((warning) => warning !== undefined),
   };
 }
+
+/** A warning for each Shipped resource the CLI declares (docs, changelog, skills) that is missing under the package root. */
+export function missingShippedResources(cli: Cli, packageRoot: string | null): readonly Warning[] {
+  if (packageRoot === null) return [];
+  return [
+    resolveShipped(packageRoot, cli.docs, "docs", "directory").warning,
+    resolveShipped(packageRoot, cli.changelog, "CHANGELOG.md", "file").warning,
+    resolveShipped(packageRoot, cli.skills, "skills", "directory").warning,
+  ].filter((warning) => warning !== undefined);
+}
