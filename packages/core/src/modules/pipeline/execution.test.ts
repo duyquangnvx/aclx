@@ -1,0 +1,346 @@
+import { z } from "zod";
+import { describe, expect, test } from "vitest";
+
+import { defineCli, defineCommand, fail, type LoadedCommand } from "../../index.ts";
+import { testCli } from "../../testing.ts";
+
+const RUN_ID = "019b76da-a800-7000-8000-000000000000";
+const META = { runId: RUN_ID, durationMs: 0, warnings: [] };
+
+async function runCommand(command: LoadedCommand, argv: readonly string[] = []) {
+  const cli = defineCli({ name: "fixture", commands: { cmd: async () => ({ default: command }) } });
+  return testCli(cli).run(["cmd", ...argv]);
+}
+
+const done = z.object({ done: z.boolean() });
+
+function write(confirm?: boolean) {
+  return defineCommand({
+    description: "Save",
+    output: done,
+    execution:
+      confirm === undefined
+        ? { effect: "write", idempotency: "none" }
+        : { effect: "write", idempotency: "none", confirm },
+    run: () => ({ done: true }),
+  });
+}
+
+function keyed(run: () => unknown): LoadedCommand {
+  return {
+    description: "Post",
+    output: done,
+    execution: { effect: "write", idempotency: "keyed" },
+    errors: ["UNAVAILABLE"],
+    run,
+  };
+}
+
+describe("Confirmation", () => {
+  const remove = defineCommand({
+    description: "Remove everything",
+    output: done,
+    execution: { effect: "destructive", idempotency: "natural" },
+    run: () => ({ done: true }),
+  });
+
+  test("a destructive command without --yes fails as CONFIRMATION_REQUIRED before the handler", async () => {
+    const result = await runCommand(remove);
+
+    expect(result).toEqual({
+      exitCode: 2,
+      stdout: "",
+      stderr: `{"ok":false,"error":{"code":"CONFIRMATION_REQUIRED","message":"cmd needs --yes","outcome":"not_started","recovery":{"strategy":"correct_input"}},"meta":{"runId":"${RUN_ID}","durationMs":0,"warnings":[]}}\n`,
+      envelope: {
+        ok: false,
+        error: {
+          code: "CONFIRMATION_REQUIRED",
+          message: "cmd needs --yes",
+          outcome: "not_started",
+          recovery: { strategy: "correct_input" },
+        },
+        meta: META,
+      },
+      artifacts: [],
+    });
+  });
+
+  test("a destructive command with --yes runs", async () => {
+    const result = await runCommand(remove, ["--yes"]);
+
+    expect(result).toMatchObject({ exitCode: 0, envelope: { ok: true, data: { done: true } } });
+  });
+
+  test("a write command runs without --yes unless it sets confirm", async () => {
+    expect((await runCommand(write())).exitCode).toBe(0);
+    expect((await runCommand(write(true))).envelope).toMatchObject({
+      error: { code: "CONFIRMATION_REQUIRED" },
+    });
+    expect((await runCommand(write(false))).exitCode).toBe(0);
+  });
+
+  const sync = defineCommand({
+    description: "Sync files",
+    input: { delete: z.boolean().default(false), count: z.number().optional() },
+    output: done,
+    execution: { effect: "destructive", idempotency: "natural", confirm: (input) => input.delete },
+    run: () => ({ done: true }),
+  });
+
+  test.each([
+    [[], 0],
+    [["--delete"], 2],
+    [["--delete", "--yes"], 0],
+  ])("a confirm function of the input decides for %j (exit %i)", async (argv, exitCode) => {
+    expect((await runCommand(sync, argv)).exitCode).toBe(exitCode);
+  });
+
+  test("is checked after input validation", async () => {
+    const result = await runCommand(sync, ["--delete", "--count", "x"]);
+
+    expect(result.envelope).toMatchObject({ error: { code: "INVALID_INPUT" } });
+  });
+
+  test("a confirm function that throws fails as INTERNAL before anything started", async () => {
+    const boom = new Error("boom");
+    const result = await runCommand(
+      defineCommand({
+        description: "Remove",
+        output: done,
+        execution: {
+          effect: "destructive",
+          idempotency: "none",
+          confirm: () => {
+            throw boom;
+          },
+        },
+        run: () => ({ done: true }),
+      }),
+    );
+
+    expect(result).toMatchObject({
+      exitCode: 5,
+      envelope: {
+        error: { code: "INTERNAL", outcome: "not_started", recovery: { strategy: "none" } },
+      },
+      thrown: boom,
+    });
+  });
+
+  test("--yes is accepted and ignored on a read command", async () => {
+    const result = await runCommand(
+      defineCommand({
+        description: "List",
+        output: done,
+        execution: { effect: "read" },
+        run: () => ({ done: true }),
+      }),
+      ["--yes"],
+    );
+
+    expect(result.exitCode).toBe(0);
+  });
+});
+
+describe("--dry-run", () => {
+  const calls: string[] = [];
+  const clean = defineCommand({
+    description: "Clean old files",
+    input: { older: z.number() },
+    output: z.object({ removed: z.array(z.string()) }),
+    execution: { effect: "destructive", idempotency: "natural" },
+    plan: ({ input }) => {
+      calls.push("plan");
+      return { remove: [`older-than-${input.older}`] };
+    },
+    run: ({ plan }) => {
+      calls.push("run");
+      return { removed: plan.remove };
+    },
+  });
+
+  test("returns the plan without --yes and without running the command", async () => {
+    calls.length = 0;
+    const result = await runCommand(clean, ["--older", "3", "--dry-run"]);
+
+    expect(result).toEqual({
+      exitCode: 0,
+      stdout: `{"ok":true,"plan":{"remove":["older-than-3"]},"meta":{"runId":"${RUN_ID}","durationMs":0,"warnings":[]}}\n`,
+      stderr: "",
+      envelope: { ok: true, plan: { remove: ["older-than-3"] }, meta: META },
+      artifacts: [],
+    });
+    expect(calls).toEqual(["plan"]);
+  });
+
+  test("a real run calls plan, then run with the plan", async () => {
+    calls.length = 0;
+    const result = await runCommand(clean, ["--older", "3", "--yes"]);
+
+    expect(result.envelope).toEqual({
+      ok: true,
+      data: { removed: ["older-than-3"] },
+      meta: META,
+    });
+    expect(calls).toEqual(["plan", "run"]);
+  });
+
+  test("CONFIRMATION_REQUIRED points to --dry-run when the command has a plan", async () => {
+    const result = await runCommand(clean, ["--older", "3"]);
+
+    expect(result.envelope).toMatchObject({
+      error: {
+        code: "CONFIRMATION_REQUIRED",
+        message: "cmd needs --yes; pass --dry-run to preview what it would do",
+      },
+    });
+  });
+
+  test("a plan that throws fails as INTERNAL with nothing applied", async () => {
+    const boom = new Error("boom");
+    const result = await runCommand(
+      defineCommand({
+        description: "Clean",
+        output: done,
+        execution: { effect: "write", idempotency: "none" },
+        plan: () => {
+          throw boom;
+        },
+        run: () => ({ done: true }),
+      }),
+      ["--dry-run"],
+    );
+
+    expect(result).toMatchObject({
+      exitCode: 5,
+      envelope: {
+        error: { code: "INTERNAL", outcome: "not_applied", recovery: { strategy: "none" } },
+      },
+      thrown: boom,
+    });
+  });
+
+  test("on a command without a plan is not_applicable", async () => {
+    const result = await runCommand(
+      defineCommand({
+        description: "Save",
+        output: done,
+        execution: { effect: "write", idempotency: "none" },
+        run: () => ({ done: true }),
+      }),
+      ["--dry-run"],
+    );
+
+    expect(result).toMatchObject({
+      exitCode: 2,
+      envelope: {
+        error: {
+          code: "INVALID_INPUT",
+          issues: [
+            {
+              path: [],
+              kind: "not_applicable",
+              message: "--dry-run does not apply to this command: it has no plan",
+            },
+          ],
+        },
+      },
+    });
+  });
+});
+
+describe("--idempotency-key", () => {
+  const post = defineCommand({
+    description: "Post a payment",
+    output: z.object({ key: z.string().nullable(), planned: z.string().nullable() }),
+    execution: { effect: "write", idempotency: "keyed" },
+    plan: ({ idempotencyKey }) => ({ key: idempotencyKey ?? null }),
+    run: ({ idempotencyKey, plan }) => ({ key: idempotencyKey ?? null, planned: plan.key }),
+  });
+
+  test("hands a keyed command's key to plan and run unchanged", async () => {
+    const result = await runCommand(post, ["--idempotency-key", "pay-2026-12-19:01"]);
+
+    expect(result.envelope).toEqual({
+      ok: true,
+      data: { key: "pay-2026-12-19:01", planned: "pay-2026-12-19:01" },
+      meta: META,
+    });
+  });
+
+  test("is optional, and the handler sees no key without it", async () => {
+    const result = await runCommand(post);
+
+    expect(result.envelope).toMatchObject({ ok: true, data: { key: null, planned: null } });
+  });
+
+  test.each([
+    ["", "--idempotency-key: expected 1 to 255 visible ASCII characters"],
+    ["two words", "--idempotency-key: expected 1 to 255 visible ASCII characters"],
+    ["k".repeat(256), "--idempotency-key: expected 1 to 255 visible ASCII characters"],
+  ])("rejects the key %j as invalid input", async (key, message) => {
+    const result = await runCommand(post, [`--idempotency-key=${key}`]);
+
+    expect(result).toMatchObject({
+      exitCode: 2,
+      envelope: {
+        error: { code: "INVALID_INPUT", issues: [{ path: [], kind: "invalid", message }] },
+      },
+    });
+  });
+
+  test("on a command that is not keyed is not_applicable and consumes its value", async () => {
+    const result = await runCommand(
+      defineCommand({
+        description: "Save",
+        output: done,
+        execution: { effect: "write", idempotency: "natural" },
+        run: () => ({ done: true }),
+      }),
+      ["--idempotency-key", "k1"],
+    );
+
+    expect(result.envelope).toMatchObject({
+      error: {
+        code: "INVALID_INPUT",
+        issues: [
+          {
+            path: [],
+            kind: "not_applicable",
+            message: "--idempotency-key does not apply to this command: it is not keyed",
+          },
+        ],
+      },
+    });
+  });
+
+  test.each([
+    [["--idempotency-key", "k1"], "retry_same_key"],
+    [[], "reconcile"],
+  ])("after a possible change with argv %j advises %s", async (argv, strategy) => {
+    const thrown = await runCommand(
+      keyed(() => {
+        throw new Error("boom");
+      }),
+      argv,
+    );
+    const failed = await runCommand(
+      keyed(() => fail("UNAVAILABLE", { cause: "timeout", outcome: "unknown" })),
+      argv,
+    );
+
+    expect(thrown.envelope).toMatchObject({ error: { code: "INTERNAL", recovery: { strategy } } });
+    expect(failed.envelope).toMatchObject({
+      error: { code: "UNAVAILABLE", recovery: { strategy } },
+    });
+  });
+
+  test("before any change keeps the code's own strategy", async () => {
+    const result = await runCommand(
+      keyed(() => fail("UNAVAILABLE", { cause: "network" })),
+      ["--idempotency-key", "k1"],
+    );
+
+    expect(result.envelope).toMatchObject({ error: { recovery: { strategy: "retry" } } });
+  });
+});

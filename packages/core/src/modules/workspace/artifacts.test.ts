@@ -378,7 +378,7 @@ describe("a failed Artifact write", () => {
       ...returning(z.object({ log: t.file() }), { log: bytes("x") }),
       execution,
     };
-    const result = await runIn(cwd, command);
+    const result = await runIn(cwd, command, ["--yes"]);
 
     expect(result.exitCode).toBe(5);
     expect(result.stdout).toBe("");

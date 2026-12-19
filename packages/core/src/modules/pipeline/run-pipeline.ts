@@ -2,14 +2,17 @@ import { inspect } from "node:util";
 
 import { type Bound, bindInput } from "../binding/binding.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
-import type { Cli, Execution, LoadedCommand } from "../definition/define.ts";
+import type { Cli, LoadedCommand } from "../definition/define.ts";
 import { discover, findDiscoveryFlag } from "../discovery/discovery.ts";
 import {
   type CatalogError,
+  type DeclaredEffect,
   defaultMessageOf,
+  type ErrorCode,
   deriveStrategy,
   mayHaveApplied,
   type Outcome,
+  type RecoveryStrategy,
 } from "../envelope/catalog.ts";
 import {
   catalogError,
@@ -30,7 +33,11 @@ export type RunReport = {
 };
 
 type Settled =
-  | { readonly ok: true; readonly data: unknown; readonly artifacts?: readonly FileRef[] }
+  | {
+      readonly ok: true;
+      readonly result: { readonly data: unknown } | { readonly plan: unknown };
+      readonly artifacts?: readonly FileRef[];
+    }
   | { readonly ok: false; readonly error: CatalogError; readonly artifacts?: readonly FileRef[] }
   | {
       readonly ok: false;
@@ -43,10 +50,17 @@ type Settled =
 const DEBUG_FLAG = "--debug";
 const END_OF_FLAGS = "--";
 
+type Running = {
+  readonly path: string;
+  readonly command: LoadedCommand;
+  readonly keyGiven: boolean;
+  readonly debug: boolean;
+};
+
 function internal(
   path: string,
   outcome: Outcome,
-  execution: Execution | undefined,
+  strategy: RecoveryStrategy,
   thrown: unknown,
   debug: boolean,
 ): Settled {
@@ -54,17 +68,26 @@ function internal(
     code: "INTERNAL",
     message: `Unexpected error in ${path}`,
     outcome,
-    strategy: deriveStrategy("INTERNAL", outcome, execution),
+    strategy,
     details: null,
   });
   return { ok: false, error, thrown, debug };
 }
 
-function thrownOutcome(execution: Execution): Outcome {
+function strategyOf(running: Running, code: ErrorCode, outcome: Outcome): RecoveryStrategy {
+  return deriveStrategy(code, outcome, running.command.execution, running.keyGiven);
+}
+
+function fault(running: Running, outcome: Outcome, thrown: unknown): Settled {
+  const strategy = strategyOf(running, "INTERNAL", outcome);
+  return internal(running.path, outcome, strategy, thrown, running.debug);
+}
+
+function thrownOutcome(execution: DeclaredEffect): Outcome {
   return execution.effect === "read" ? "not_applied" : "unknown";
 }
 
-function succeededOutcome(execution: Execution): Outcome {
+function succeededOutcome(execution: DeclaredEffect): Outcome {
   return execution.effect === "read" ? "not_applied" : "applied";
 }
 
@@ -83,44 +106,53 @@ function misuseOf(command: LoadedCommand, failed: Failed): string | null {
   return null;
 }
 
-function declaredFailure(
-  path: string,
-  command: LoadedCommand,
-  failed: Failed,
-  debug: boolean,
-): Settled {
-  const misuse = misuseOf(command, failed);
+function declaredFailure(running: Running, failed: Failed): Settled {
+  const misuse = misuseOf(running.command, failed);
   if (misuse !== null) {
-    return internal(
-      path,
-      thrownOutcome(command.execution),
-      command.execution,
-      new TypeError(misuse),
-      debug,
-    );
+    return fault(running, thrownOutcome(running.command.execution), new TypeError(misuse));
   }
   const { code, details, message, outcome, strategy } = failed;
   const error = catalogError({
     code,
     message: message ?? defaultMessageOf(code),
     outcome,
-    strategy: strategy ?? deriveStrategy(code, outcome, command.execution),
+    strategy: strategy ?? strategyOf(running, code, outcome),
     details,
   });
   return { ok: false, error };
+}
+
+function needsConfirmation(
+  command: LoadedCommand,
+  input: Readonly<Record<string, unknown>>,
+): boolean {
+  const { execution } = command;
+  if (execution.effect === "read") return false;
+  const { confirm = execution.effect === "destructive" } = execution;
+  return typeof confirm === "boolean" ? confirm : confirm(input);
+}
+
+function confirmationRequired(path: string, command: LoadedCommand): CatalogError {
+  const preview = command.plan === undefined ? "" : "; pass --dry-run to preview what it would do";
+  return catalogError({
+    code: "CONFIRMATION_REQUIRED",
+    message: `${path} needs --yes${preview}`,
+    outcome: "not_started",
+    strategy: deriveStrategy("CONFIRMATION_REQUIRED", "not_started", undefined),
+    details: null,
+  });
 }
 
 type Delivered = {
   readonly cli: Cli;
   readonly host: Host;
   readonly runId: string;
-  readonly path: string;
-  readonly command: LoadedCommand;
-  readonly debug: boolean;
+  readonly running: Running;
 };
 
 async function deliver(run: Delivered, data: unknown): Promise<Settled> {
-  const { cli, host, runId, path, command, debug } = run;
+  const { cli, host, runId, running } = run;
+  const { path, command } = running;
   const workspace = openWorkspace({ cliName: cli.name, env: host.env, cwd: host.cwd, runId });
   const fallbackName = path.replaceAll(" ", "-");
   const outcome = succeededOutcome(command.execution);
@@ -128,18 +160,17 @@ async function deliver(run: Delivered, data: unknown): Promise<Settled> {
   try {
     delivered = await deliverContent(command.output, data, { workspace, fallbackName });
   } catch (thrown) {
-    return internal(path, outcome, command.execution, thrown, debug);
+    return fault(running, outcome, thrown);
   }
-  if (delivered.ok) return delivered;
-  if (delivered.failure === "content_failed") {
-    return internal(path, outcome, command.execution, delivered.cause, debug);
-  }
+  if (delivered.ok)
+    return { ok: true, result: { data: delivered.data }, artifacts: delivered.artifacts };
+  if (delivered.failure === "content_failed") return fault(running, outcome, delivered.cause);
   const code = errorCode(delivered.cause);
   const error = catalogError({
     code: "ARTIFACT_WRITE_FAILED",
     message: `Could not write the Artifact '${delivered.name}'${code === undefined ? "" : ` (${code})`}`,
     outcome,
-    strategy: deriveStrategy("ARTIFACT_WRITE_FAILED", outcome, command.execution),
+    strategy: strategyOf(running, "ARTIFACT_WRITE_FAILED", outcome),
     details: null,
   });
   return { ok: false, error, artifacts: delivered.artifacts };
@@ -162,31 +193,58 @@ async function execute(cli: Cli, host: Host, runId: string): Promise<Settled> {
   let bound: Bound;
   try {
     ({ default: command } = await resolution.load());
-    bound = await bindInput(command.input ?? {}, command.cli, resolution.rest, host);
+    bound = await bindInput(
+      command.input ?? {},
+      command.cli,
+      resolution.rest,
+      {
+        dryRun: command.plan !== undefined,
+        idempotencyKey: command.execution.idempotency === "keyed",
+      },
+      host,
+    );
   } catch (thrown) {
-    return internal(path, "not_started", undefined, thrown, debugWithoutBinding(resolution.rest));
+    const strategy = deriveStrategy("INTERNAL", "not_started", undefined);
+    return internal(path, "not_started", strategy, thrown, debugWithoutBinding(resolution.rest));
   }
-  const { debug } = bound.framework;
   if (!bound.ok) return { ok: false, error: invalidInput(path, bound.issues) };
+  const { debug, dryRun, yes, idempotencyKey } = bound.framework;
+  const running: Running = { path, command, keyGiven: idempotencyKey !== undefined, debug };
+  if (!dryRun) {
+    let needed: boolean;
+    try {
+      needed = needsConfirmation(command, bound.input);
+    } catch (thrown) {
+      return fault(running, "not_started", thrown);
+    }
+    if (needed && !yes) return { ok: false, error: confirmationRequired(path, command) };
+  }
+  const base = {
+    input: bound.input,
+    artifacts: { ref: async (file: string) => refFile(file, host.cwd) },
+  };
+  const args = command.execution.idempotency === "keyed" ? { ...base, idempotencyKey } : base;
+  let runArgs: Parameters<LoadedCommand["run"]>[0] = args;
+  if (command.plan !== undefined) {
+    let plan: unknown;
+    try {
+      plan = await command.plan(args);
+    } catch (thrown) {
+      return fault(running, "not_applied", thrown);
+    }
+    if (dryRun) return { ok: true, result: { plan } };
+    runArgs = { ...args, plan };
+  }
   let returned: unknown;
   try {
-    returned = await command.run({
-      input: bound.input,
-      artifacts: { ref: async (file) => refFile(file, host.cwd) },
-    });
+    returned = await command.run(runArgs);
   } catch (thrown) {
-    return internal(path, thrownOutcome(command.execution), command.execution, thrown, debug);
+    return fault(running, thrownOutcome(command.execution), thrown);
   }
-  if (isFailed(returned)) return declaredFailure(path, command, returned, debug);
+  if (isFailed(returned)) return declaredFailure(running, returned);
   const parsed = command.output.safeParse(returned);
-  if (parsed.success) return deliver({ cli, host, runId, path, command, debug }, parsed.data);
-  return internal(
-    path,
-    succeededOutcome(command.execution),
-    command.execution,
-    parsed.error,
-    debug,
-  );
+  if (parsed.success) return deliver({ cli, host, runId, running }, parsed.data);
+  return fault(running, succeededOutcome(command.execution), parsed.error);
 }
 
 function debugWithoutBinding(argv: readonly string[]): boolean {
@@ -204,7 +262,7 @@ export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
   const meta = { runId, durationMs: host.now() - startedAt, warnings: [] };
   const artifacts = settled.artifacts ?? [];
   if (settled.ok) {
-    const envelope: Envelope = { ok: true, data: settled.data, meta };
+    const envelope: Envelope = { ok: true, ...settled.result, meta };
     writeEnvelope(envelope, host);
     return { envelope, artifacts };
   }
