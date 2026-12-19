@@ -28,7 +28,13 @@ export type RunReport = {
 
 type Settled =
   | { readonly ok: true; readonly data: unknown }
-  | { readonly ok: false; readonly error: CatalogError; readonly thrown?: unknown };
+  | { readonly ok: false; readonly error: CatalogError }
+  | {
+      readonly ok: false;
+      readonly error: CatalogError;
+      readonly thrown: unknown;
+      readonly debug: boolean;
+    };
 
 const DEBUG_FLAG = "--debug";
 const END_OF_FLAGS = "--";
@@ -38,6 +44,7 @@ function internal(
   outcome: Outcome,
   execution: Execution | undefined,
   thrown: unknown,
+  debug: boolean,
 ): Settled {
   const error = catalogError({
     code: "INTERNAL",
@@ -46,7 +53,7 @@ function internal(
     strategy: deriveStrategy("INTERNAL", outcome, execution),
     details: null,
   });
-  return { ok: false, error, thrown };
+  return { ok: false, error, thrown, debug };
 }
 
 function thrownOutcome(execution: Execution): Outcome {
@@ -72,7 +79,12 @@ function misuseOf(command: LoadedCommand, failed: Failed): string | null {
   return null;
 }
 
-function declaredFailure(path: string, command: LoadedCommand, failed: Failed): Settled {
+function declaredFailure(
+  path: string,
+  command: LoadedCommand,
+  failed: Failed,
+  debug: boolean,
+): Settled {
   const misuse = misuseOf(command, failed);
   if (misuse !== null) {
     return internal(
@@ -80,6 +92,7 @@ function declaredFailure(path: string, command: LoadedCommand, failed: Failed): 
       thrownOutcome(command.execution),
       command.execution,
       new TypeError(misuse),
+      debug,
     );
   }
   const { code, details, message, outcome, strategy } = failed;
@@ -110,31 +123,31 @@ async function execute(cli: Cli, host: Host): Promise<Settled> {
   let bound: Bound;
   try {
     ({ default: command } = await resolution.load());
-    bound = await bindInput(command.input ?? {}, command.cli, withoutDebug(resolution.rest), host);
+    bound = await bindInput(command.input ?? {}, command.cli, resolution.rest, host);
   } catch (thrown) {
-    return internal(path, "not_started", undefined, thrown);
+    return internal(path, "not_started", undefined, thrown, debugWithoutBinding(resolution.rest));
   }
+  const { debug } = bound.framework;
   if (!bound.ok) return { ok: false, error: invalidInput(path, bound.issues) };
   let returned: unknown;
   try {
     returned = await command.run({ input: bound.input });
   } catch (thrown) {
-    return internal(path, thrownOutcome(command.execution), command.execution, thrown);
+    return internal(path, thrownOutcome(command.execution), command.execution, thrown, debug);
   }
-  if (isFailed(returned)) return declaredFailure(path, command, returned);
+  if (isFailed(returned)) return declaredFailure(path, command, returned, debug);
   const parsed = command.output.safeParse(returned);
   if (parsed.success) return { ok: true, data: parsed.data };
-  return internal(path, succeededOutcome(command.execution), command.execution, parsed.error);
+  return internal(
+    path,
+    succeededOutcome(command.execution),
+    command.execution,
+    parsed.error,
+    debug,
+  );
 }
 
-function withoutDebug(argv: readonly string[]): readonly string[] {
-  const end = argv.indexOf(END_OF_FLAGS);
-  const flags = end === -1 ? argv : argv.slice(0, end);
-  const rest = end === -1 ? [] : argv.slice(end);
-  return [...flags.filter((token) => token !== DEBUG_FLAG), ...rest];
-}
-
-function wantsDebug(argv: readonly string[]): boolean {
+function debugWithoutBinding(argv: readonly string[]): boolean {
   const end = argv.indexOf(END_OF_FLAGS);
   return (end === -1 ? argv : argv.slice(0, end)).includes(DEBUG_FLAG);
 }
@@ -157,7 +170,7 @@ export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
     writeEnvelope(envelope, host);
     return { envelope };
   }
-  if (wantsDebug(host.argv)) host.stderr.write(`${inspect(settled.thrown)}\n`);
+  if (settled.debug) host.stderr.write(`${inspect(settled.thrown)}\n`);
   writeEnvelope(envelope, host);
   return { envelope, thrown: settled.thrown };
 }

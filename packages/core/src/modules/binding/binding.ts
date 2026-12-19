@@ -8,15 +8,17 @@ import {
   planBinding,
   type Shape,
 } from "./lib/plan.ts";
+import type { FrameworkFlags } from "./lib/framework.ts";
 import { type InputIo, readSources } from "./lib/sources.ts";
 import { tokenize } from "./lib/tokenize.ts";
 
 export type { BindingOptions, Shape } from "./lib/plan.ts";
 export type { InputIo } from "./lib/sources.ts";
 
-export type Bound =
+export type Bound = { readonly framework: FrameworkFlags } & (
   | { readonly ok: true; readonly input: Readonly<Record<string, unknown>> }
-  | { readonly ok: false; readonly issues: readonly InputIssue[] };
+  | { readonly ok: false; readonly issues: readonly InputIssue[] }
+);
 
 /** Throws when an input shape and its Binding options break a rule of ADR 0006. */
 export function checkBinding(input: Shape, options?: BindingOptions): void {
@@ -59,9 +61,10 @@ export async function bindInput(
 ): Promise<Bound> {
   const plan = planBinding(input, options);
   const tokens = tokenize(plan, argv);
+  const { framework } = tokens;
   const sourced = await readSources(tokens, new Set(Object.keys(input)), io);
   const issues = [...tokens.issues, ...sourced.issues];
-  if (!sourced.complete) return { ok: false, issues };
+  if (!sourced.complete) return { ok: false, issues, framework };
   const { document } = sourced;
   const parsed = z.object(input).safeParse(document);
   const failedKeys = new Set(issues.map((issue) => issue.path[0]));
@@ -71,6 +74,6 @@ export async function bindInput(
       (issue) => !failedKeys.has(issue.path[0]),
     ),
   ];
-  if (all.length > 0 || !parsed.success) return { ok: false, issues: all };
-  return { ok: true, input: parsed.data };
+  if (all.length > 0 || !parsed.success) return { ok: false, issues: all, framework };
+  return { ok: true, input: parsed.data, framework };
 }

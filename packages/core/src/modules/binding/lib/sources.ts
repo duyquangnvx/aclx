@@ -4,8 +4,9 @@ import { resolve } from "node:path";
 import { z } from "zod";
 
 import type { InputIssue } from "../../envelope/catalog.ts";
+import { INPUT_FLAG } from "./framework.ts";
 import { FILE_SUFFIX } from "./plan.ts";
-import { INPUT_FLAG, type Read, type Tokens } from "./tokenize.ts";
+import type { Read, Tokens } from "./tokenize.ts";
 
 export type InputIo = {
   readonly cwd: string;

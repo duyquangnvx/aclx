@@ -68,9 +68,9 @@ describe("a key binds to one kebab flag", () => {
     );
   });
 
-  test("rejects two keys that bind to one flag at defineCommand", () => {
-    expect(() => echoCommand({ force: z.boolean(), noForce: z.string() })).toThrow(
-      "defineCommand: input keys 'force' and 'noForce' both bind to --no-force",
+  test("rejects a key that starts with a capital at defineCommand", () => {
+    expect(() => echoCommand({ Due: z.string() })).toThrow(
+      "defineCommand: input key 'Due' must not start with a capital",
     );
   });
 });
@@ -187,6 +187,13 @@ describe("a value-taking flag", () => {
     expect(await delivered({ title: z.string() }, ["--title=a=b"])).toEqual({
       input: { title: "a=b" },
     });
+  });
+
+  test("never consumes '--', which always ends the flags", async () => {
+    expect(await issues({ title: z.string() }, ["--title", "--", "--verbose"])).toEqual([
+      { path: ["title"], kind: "invalid", message: "--title expects a value" },
+      { path: [], kind: "invalid", message: "Unexpected argument '--verbose'" },
+    ]);
   });
 
   test("reports a missing value at the end of argv", async () => {

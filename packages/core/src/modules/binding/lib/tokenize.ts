@@ -1,8 +1,8 @@
 import type { InputIssue } from "../../envelope/catalog.ts";
+import { isReservedName, RESERVED_ALIAS } from "../reserved.ts";
+import { FORMATS, FRAMEWORK_FLAGS, type FrameworkFlag, type FrameworkFlags } from "./framework.ts";
 import { type BindingPlan, displayName, type Field, FILE_SUFFIX } from "./plan.ts";
-import { convert } from "./wire.ts";
-
-export const INPUT_FLAG = "--input";
+import { convert, type Converted } from "./wire.ts";
 
 export type Read =
   | { readonly kind: "document"; readonly from: string }
@@ -13,6 +13,7 @@ export type Tokens = {
   readonly issues: readonly InputIssue[];
   readonly named: ReadonlyMap<string, string>;
   readonly reads: readonly Read[];
+  readonly framework: FrameworkFlags;
 };
 
 const END_OF_FLAGS = "--";
@@ -22,6 +23,8 @@ type State = {
   readonly issues: InputIssue[];
   readonly named: Map<string, string>;
   readonly reads: Read[];
+  readonly given: Set<string>;
+  readonly framework: { yes: boolean; verbose: boolean; debug: boolean };
 };
 
 function put(state: State, field: Field, text: string): void {
@@ -76,12 +79,25 @@ function bindPositionals(state: State, plan: BindingPlan, tokens: readonly strin
 
 /** Reads argv after the Command path into an Input document by the ADR 0006 grammar, leaving every file and stdin read for later. */
 export function tokenize(plan: BindingPlan, argv: readonly string[]): Tokens {
-  const state: State = { document: {}, issues: [], named: new Map(), reads: [] };
+  const state: State = {
+    document: {},
+    issues: [],
+    named: new Map(),
+    reads: [],
+    given: new Set(),
+    framework: { yes: false, verbose: false, debug: false },
+  };
   const positionals: string[] = [];
   let index = 0;
+  const value = (inline: string | undefined): string | undefined => {
+    if (inline !== undefined) return inline;
+    const next = argv[index];
+    if (next === undefined || next === END_OF_FLAGS) return undefined;
+    index += 1;
+    return next;
+  };
   const valueOf = (inline: string | undefined, token: string, path: string[]): string | null => {
-    const text = inline ?? argv[index];
-    if (inline === undefined) index += 1;
+    const text = value(inline);
     if (text !== undefined) return text;
     state.issues.push({ path, kind: "invalid", message: `${token} expects a value` });
     return null;
@@ -110,6 +126,66 @@ export function tokenize(plan: BindingPlan, argv: readonly string[]): Tokens {
     if (from !== null && claim(state, field, token))
       state.reads.push({ kind: "file", field, from });
   };
+  const framework = (spec: FrameworkFlag, inline: string | undefined, shown: string): void => {
+    const once = (): boolean => {
+      if (!state.given.has(shown)) {
+        state.given.add(shown);
+        return true;
+      }
+      state.issues.push({
+        path: [],
+        kind: "source_conflict",
+        message: `${shown} is given more than once; it takes a single value`,
+      });
+      return false;
+    };
+    switch (spec.applies) {
+      case "switch": {
+        const converted: Converted =
+          inline === undefined ? { ok: true, value: true } : convert(inline, "boolean");
+        if (!converted.ok) {
+          state.issues.push({
+            path: [],
+            kind: "invalid",
+            message: `${shown}: ${converted.message}`,
+          });
+        } else if (once()) {
+          state.framework[spec.name] = converted.value === true;
+        }
+        return;
+      }
+      case "format": {
+        const text = valueOf(inline, shown, []);
+        if (text === null) return;
+        if (!(FORMATS as readonly string[]).includes(text)) {
+          const accepted = FORMATS.map((format) => `'${format}'`).join(", ");
+          state.issues.push({
+            path: [],
+            kind: "invalid",
+            message: `${shown} accepts only ${accepted}, got '${text}'`,
+          });
+        } else {
+          once();
+        }
+        return;
+      }
+      case "input": {
+        const from = valueOf(inline, shown, []);
+        if (from !== null) state.reads.push({ kind: "document", from });
+        return;
+      }
+      case "never": {
+        if (spec.takesValue) value(inline);
+        const because = spec.because === undefined ? "" : `: ${spec.because}`;
+        state.issues.push({
+          path: [],
+          kind: "not_applicable",
+          message: `${shown} does not apply to this command${because}`,
+        });
+        return;
+      }
+    }
+  };
   const unknown = (token: string): void => {
     state.issues.push({ path: [], kind: "unknown_flag", message: `Unknown flag '${token}'` });
   };
@@ -125,17 +201,16 @@ export function tokenize(plan: BindingPlan, argv: readonly string[]): Tokens {
       const name = token.slice(2, equals < 0 ? undefined : equals);
       const target = plan.flags.get(name);
       const inline = equals < 0 ? undefined : token.slice(equals + 1);
-      if (`--${name}` === INPUT_FLAG) {
-        const from = valueOf(inline, INPUT_FLAG, []);
-        if (from !== null) state.reads.push({ kind: "document", from });
-      } else if (target === undefined) unknown(token);
-      else if (target.kind === "file")
+      if (target?.kind === "file")
         file(target.field, inline, `--${target.field.flag}${FILE_SUFFIX}`);
-      else flag(target.field, target.negated, inline, `--${name}`);
+      else if (target !== undefined) flag(target.field, target.negated, inline, `--${name}`);
+      else if (isReservedName(name)) framework(FRAMEWORK_FLAGS[name], inline, `--${name}`);
+      else unknown(token);
     } else if (token.startsWith("-") && token.length > 1) {
       const field = token.length === 2 ? plan.aliases.get(token.slice(1)) : undefined;
-      if (field === undefined) unknown(token);
-      else flag(field, false, undefined, token);
+      if (field !== undefined) flag(field, false, undefined, token);
+      else if (token === `-${RESERVED_ALIAS}`) framework(FRAMEWORK_FLAGS.help, undefined, token);
+      else unknown(token);
     } else {
       positionals.push(token);
     }
