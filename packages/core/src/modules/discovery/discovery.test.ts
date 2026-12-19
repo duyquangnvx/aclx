@@ -16,7 +16,13 @@ describe("--version", () => {
   test("prints the package.json version as text and exits 0", async () => {
     const result = await testCli(cli, { packageRoot: FULL }).run(["--version"]);
 
-    expect(result).toEqual({ exitCode: 0, stdout: "1.2.3\n", stderr: "", envelope: null });
+    expect(result).toEqual({
+      exitCode: 0,
+      stdout: "1.2.3\n",
+      stderr: "",
+      artifacts: [],
+      envelope: null,
+    });
   });
 
   test("answers after an unknown command and invalid flags without loading a command", async () => {
@@ -70,6 +76,7 @@ describe("--context", () => {
     };
     expect(result).toEqual({
       exitCode: 0,
+      artifacts: [],
       stdout: `${JSON.stringify(envelope)}\n`,
       stderr: "",
       envelope,

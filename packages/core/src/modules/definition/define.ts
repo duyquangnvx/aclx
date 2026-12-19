@@ -7,6 +7,8 @@ import {
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
 import type { Failed, HandlerOutcome } from "../envelope/fail.ts";
+import type { Returned } from "../schema/resource.ts";
+import type { FileRef } from "../workspace/workspace.ts";
 
 export type Execution =
   | { readonly effect: "read"; readonly idempotency?: never }
@@ -26,12 +28,22 @@ type HandlerFailure<E extends DeclarableCode, X extends Execution> = X extends {
 
 type MaybePromise<T> = Promise<T> | T;
 
+/** Files a handler hands to the framework. */
+export interface Artifacts {
+  ref(path: string): Promise<FileRef>;
+}
+
+/** What the framework passes to a handler. */
+export type RunArgs = { readonly artifacts: Artifacts };
+
 export interface Command<O extends z.ZodType, X extends Execution, E extends DeclarableCode> {
   readonly description: string;
   readonly output: O;
   readonly execution: X;
   readonly errors: readonly E[];
-  readonly run: () => MaybePromise<NoInfer<z.input<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
+  readonly run: (
+    args: RunArgs,
+  ) => MaybePromise<NoInfer<Returned<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
 }
 
 type CommandDefinition<O extends z.ZodType, X extends Execution, E extends DeclarableCode> = Omit<
@@ -45,7 +57,7 @@ export type LoadedCommand = {
   readonly output: z.ZodType;
   readonly execution: Execution;
   readonly errors: readonly DeclarableCode[];
-  readonly run: () => unknown;
+  readonly run: (args: RunArgs) => unknown;
 };
 
 export type CommandLoader = () => Promise<{ readonly default: LoadedCommand }>;

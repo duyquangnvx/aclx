@@ -20,16 +20,19 @@ type FakeHostOptions = {
   readonly argv: readonly string[];
   readonly packageRoot: string | null;
   readonly nextSequence: () => number;
+  readonly cwd: string;
+  readonly env: Readonly<Record<string, string>>;
 };
 
-export function createFakeHost({ argv, packageRoot, nextSequence }: FakeHostOptions): FakeHost {
+export function createFakeHost(options: FakeHostOptions): FakeHost {
+  const { argv, packageRoot, nextSequence, cwd, env } = options;
   let stdout = "";
   let stderr = "";
   let exitCode = 0;
   return {
     argv,
-    env: {},
-    cwd: "/",
+    env,
+    cwd,
     packageRoot: () => packageRoot,
     stdin: { isTTY: false, text: async () => "" },
     stdout: { isTTY: false, write: (text) => void (stdout += text) },

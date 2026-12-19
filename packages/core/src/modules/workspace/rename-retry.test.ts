@@ -1,0 +1,76 @@
+import { readFile, rename } from "node:fs/promises";
+import { join } from "node:path";
+
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { z } from "zod";
+
+import { defineCli, defineCommand, t } from "../../index.ts";
+import { testCli } from "../../testing.ts";
+import { tempDir } from "./tests/temp-dir.ts";
+
+vi.mock(import("node:fs/promises"), async (original) => {
+  const actual = await original();
+  return { ...actual, rename: vi.fn<typeof actual.rename>(actual.rename) };
+});
+
+const RUN_ID = "019b76da-a800-7000-8000-000000000000";
+
+const realRename = vi.mocked(rename).getMockImplementation();
+if (realRename === undefined) throw new Error("Expected the mocked rename to wrap the real one");
+
+function busy(code: string): NodeJS.ErrnoException {
+  return Object.assign(new Error(`${code}: resource busy or locked, rename`), { code });
+}
+
+async function writeLog(cwd: string) {
+  const command = defineCommand({
+    description: "Write a log",
+    output: z.object({ log: t.file({ mimeType: "text/plain" }) }),
+    execution: { effect: "read" },
+    run: () => ({ log: new TextEncoder().encode("done") }),
+  });
+  const cli = defineCli({ name: "fixture", commands: { cmd: async () => ({ default: command }) } });
+  return testCli(cli, { cwd }).run(["cmd"]);
+}
+
+beforeEach(() => {
+  vi.mocked(rename).mockReset().mockImplementation(realRename);
+});
+
+describe("the rename into place", () => {
+  test.each(["EPERM", "EACCES", "EBUSY"])("is retried after %s", async (code) => {
+    vi.mocked(rename).mockRejectedValueOnce(busy(code)).mockRejectedValueOnce(busy(code));
+    const cwd = await tempDir();
+    const result = await writeLog(cwd);
+
+    expect(result.exitCode).toBe(0);
+    expect(vi.mocked(rename)).toHaveBeenCalledTimes(3);
+    expect(await readFile(join(cwd, ".fixture", "artifacts", RUN_ID, "log.txt"), "utf8")).toBe(
+      "done",
+    );
+  });
+
+  test("gives up after a bounded number of attempts as ARTIFACT_WRITE_FAILED", async () => {
+    vi.mocked(rename).mockRejectedValue(busy("EBUSY"));
+    const cwd = await tempDir();
+    const result = await writeLog(cwd);
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "ARTIFACT_WRITE_FAILED",
+        message: "Could not write the Artifact 'log.txt' (EBUSY)",
+      },
+    });
+    expect(vi.mocked(rename)).toHaveBeenCalledTimes(5);
+  });
+
+  test("is not retried after another error", async () => {
+    vi.mocked(rename).mockRejectedValueOnce(busy("ENOSPC"));
+    const cwd = await tempDir();
+    const result = await writeLog(cwd);
+
+    expect(result.envelope).toMatchObject({ ok: false, error: { code: "ARTIFACT_WRITE_FAILED" } });
+    expect(vi.mocked(rename)).toHaveBeenCalledTimes(1);
+  });
+});
