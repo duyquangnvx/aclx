@@ -6,13 +6,13 @@ The MVP publishes a single package, `@aclx/core`, with `zod` as a peer dependenc
 
 - Topical subpaths of core, as the source proposed: more imports for a developer to learn, with no dependency boundary to justify them.
 - `@aclx/skills` as an optional package: every CLI ships a skill, so every CLI needs `self skills`; splitting it only adds an install step.
-- Public direction-A pieces (argv binder, Envelope writer, error-to-exit mapping, skill renderer) in the MVP: no second caller needs them yet, and the plugin and middleware contract that would shape them is still open.
+- Public direction-A pieces (argv binder, Envelope writer, error-to-exit mapping, skill renderer) in the MVP: no second caller needs them yet, and the MVP ships no plugin contract to shape them ([ADR 0019](0019-dependencies-come-from-one-factory-typed-by-their-own-register-key.md)).
 
 ## Consequences
 
 - Every package other than core (`@aclx/dev`, later extensions) takes `@aclx/core` as a peer dependency. Two copies of core break branded types such as `FileRef` (a `unique symbol` per copy) and Resource types recognised by schema identity, for the same reason `zod` is a peer ([ADR 0005](0005-schemas-are-zod-and-resource-types-resolve-after-a-pure-parse.md)).
 - Skill management is internal to core, wired by `defineCli` under `self` and loaded lazily; the discovery fast path ([ADR 0004](0004-discovery-runs-before-the-app-and-context-never-fails.md)) does not import it. The framework's own build must keep such dynamic imports as separate chunks.
-- Direction A will be exposed as `@aclx/core/<piece>` subpaths, decided with the plugin contract; core's internal modules follow those pieces so that opening them needs no rewrite.
+- No Direction-A piece is a public subpath in the MVP ([ADR 0019](0019-dependencies-come-from-one-factory-typed-by-their-own-register-key.md)); a later plugin contract may open them as `@aclx/core/<piece>`, and core's internal modules follow those pieces so that opening them needs no rewrite.
 - Reserved places: tests run commands through the subpath `@aclx/core/testing` (no dependency of its own, [ADR 0014](0014-tests-run-a-command-through-the-whole-pipeline-on-a-fake-host.md)); the whole-CLI check `checkCli` is part of that subpath, and aclx ships no lint rules ([ADR 0017](0017-app-rules-are-enforced-by-types-and-the-test-harness-not-by-lint.md)), so `@aclx/dev` holds only post-MVP tooling with dependencies of its own. There is no `@aclx/workspace`: the Workspace belongs to core ([ADR 0003](0003-one-project-workspace-owned-by-core.md)).
 - The root exports only caller-facing types (such as the input, output and Envelope types of a command, `FileRef`, `ErrorCode`); the conditional and mapped types that compute them stay internal, so they can change without a breaking release.
 - Type tests import `@aclx/core` by its package name and run against the built package, so a fault in the emitted `.d.ts` or the `exports` map fails them.
