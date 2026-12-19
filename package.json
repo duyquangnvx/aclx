@@ -1,0 +1,49 @@
+{
+  "name": "aclx-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare": "lefthook install",
+    "build": "pnpm --filter @aclx/core build",
+    "typecheck": "tsc --noEmit",
+    "typetest": "pnpm build && pnpm --filter @aclx/type-tests typetest",
+    "lint": "oxlint --type-aware --format=agent --ignore-pattern=\"lint/canary/**\"",
+    "canaries": "node scripts/canaries.ts",
+    "skills": "node scripts/check-skills.ts",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "knip": "knip",
+    "test": "vitest run",
+    "fix": "oxfmt && oxlint --type-aware --fix --ignore-pattern=\"lint/canary/**\"",
+    "check:fast": "pnpm typecheck && pnpm lint",
+    "check": "node scripts/check.ts",
+    "stop-check": "node scripts/stop-check.ts"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^3.2.0",
+    "@types/node": "24.19.5",
+    "eslint-import-resolver-typescript": "^4.4.6",
+    "eslint-plugin-boundaries": "^7.4.5",
+    "knip": "^6.56.0",
+    "lefthook": "^2.3.3",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "oxlint-tsgolint": "^7.0.2009",
+    "typescript": "~7.1.2",
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "onFail": "error"
+    },
+    "runtime": {
+      "name": "node",
+      "version": "^24.16.0 || >=26.1.0",
+      "onFail": "warn"
+    }
+  },
+  "packageManager": "pnpm@12.15.0"
+}

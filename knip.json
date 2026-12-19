@@ -1,0 +1,17 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.ts", "lint/rules/*.test.js"],
+      "project": ["scripts/**/*.ts", "lint/**/*.js"]
+    },
+    "packages/core": {
+      "entry": ["src/index.ts"],
+      "project": ["src/**/*.ts"]
+    },
+    "packages/type-tests": {
+      "entry": ["src/**/*.tst.ts"],
+      "project": ["src/**/*.ts"]
+    }
+  }
+}

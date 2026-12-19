@@ -1,0 +1,12 @@
+{
+  "name": "@aclx/type-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typetest": "tstyche"
+  },
+  "devDependencies": {
+    "@aclx/core": "workspace:*",
+    "tstyche": "8.0.0-rc.0"
+  }
+}

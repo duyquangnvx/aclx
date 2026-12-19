@@ -1,0 +1,40 @@
+# Agent instructions
+
+aclx is an agent-first TypeScript CLI framework: developers build CLIs with `@aclx/core`, and agents call those CLIs. The MVP spec is [duyquangnvx/issues#857](https://github.com/duyquangnvx/issues/issues/857).
+
+## Project status
+
+Greenfield with no deployments or users: change code directly. Breaking changes are welcome; no feature flags, shims, or backward compatibility.
+
+## Commands
+
+- `pnpm check`: the merge gate, which CI also runs on a clean Linux install with Node 24.16.0. It runs format check, typecheck, lint, lint canaries, the skills check, knip, Vitest, and TSTyche on TypeScript 5.9, 6.0 and 7.1 against the built package. Its last line is the verdict, `RESULT: PASS` or `RESULT: FAIL (<failed checks>)`; it must pass before work is done.
+- `pnpm check:fast`: typecheck and lint, for a quick pass while working.
+- `pnpm test <file>`: run one test file.
+- `pnpm test --changed`: run only the tests affected by uncommitted changes.
+- `pnpm typetest`: build `@aclx/core`, then run the type tests in `packages/type-tests/` on every supported TypeScript.
+
+## Coding standards
+
+Follow [CODING_STANDARDS.md](CODING_STANDARDS.md).
+
+## Releases
+
+Each user-visible change to `@aclx/core` comes with a Changeset (`pnpm changeset`); a breaking one says how to upgrade. Follow the [Conventions](https://github.com/duyquangnvx/workflows#conventions).
+
+## Autonomy
+
+A: The user approves the spec and every merge.
+
+## Agent skills
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Verify
+
+- `pnpm build`: emits `packages/core/dist/`, one `.js` and one `.d.ts` per source module.
+- `pnpm typetest`: the built package's types as an app on TypeScript 5.9, 6.0 and 7.1 sees them.
+- Pack smoke test: `pnpm build && pnpm --filter @aclx/core pack --pack-destination <dir>`, then install the tarball into a fresh project in `<dir>` and import `@aclx/core` from it.
+- `bash <(gh api 'repos/duyquangnvx/workflows/contents/scripts/setup-consumer.sh?ref=v1' -H 'Accept: application/vnd.github.raw')`: reports which release setup steps on GitHub and npm are still missing; read-only without `--apply`.
