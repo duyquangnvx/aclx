@@ -21,7 +21,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
-      - run: pnpm changeset status --since=origin/main
+      - name: Require a Changeset
+        if: ${{ !startsWith(github.head_ref, 'changeset-release/') }}
+        run: pnpm changeset status --since=origin/main
 
   check-package:
     uses: duyquangnvx/workflows/.github/workflows/check-package.yml@v1
