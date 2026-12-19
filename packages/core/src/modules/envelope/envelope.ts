@@ -14,9 +14,17 @@ export type Warning = { readonly code: string; readonly message: string };
 
 type DiscoveryMeta = { readonly durationMs: number; readonly warnings: readonly Warning[] };
 
-type RunMeta = DiscoveryMeta & { readonly runId: string };
+export type RunMeta = DiscoveryMeta & { readonly runId: string };
 
-export type Success<D = unknown, M = RunMeta> = {
+/** What a Collection's Envelope tells about the rest of the list: the items here, the next page, the total and the fields kept. */
+export type CollectionMeta = {
+  readonly count: number;
+  readonly nextCursor: string | null;
+  readonly total?: number;
+  readonly fields: readonly string[];
+};
+
+export type Success<D = unknown, M = RunMeta & Partial<CollectionMeta>> = {
   readonly ok: true;
   readonly data: D;
   readonly plan?: never;
@@ -39,7 +47,7 @@ export type Failure<M = RunMeta, C extends ErrorCode = ErrorCode> = {
 
 export type Envelope<D = unknown, P = unknown> = Success<D> | DryRun<P> | Failure;
 
-export type RunEnvelope<D, C extends ErrorCode> = Success<D> | Failure<RunMeta, C>;
+export type RunEnvelope<D, C extends ErrorCode, M = RunMeta> = Success<D, M> | Failure<RunMeta, C>;
 
 /** The Envelope of a Discovery flag: its `meta` carries no `runId`. */
 export type DiscoveryEnvelope<D = unknown> = Success<D, DiscoveryMeta> | Failure<DiscoveryMeta>;

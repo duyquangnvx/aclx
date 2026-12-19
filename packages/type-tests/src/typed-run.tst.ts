@@ -1,4 +1,5 @@
 import {
+  collection,
   content,
   defineCli,
   defineCommand,
@@ -6,6 +7,7 @@ import {
   type ErrorCode,
   fail,
   type FileRef,
+  page,
   t,
 } from "@aclx/core";
 import {
@@ -50,6 +52,13 @@ const report = defineCommand({
   run: () => ({ title: "r", file: content.bytes(new Uint8Array()) }),
 });
 
+const issues = defineCommand({
+  description: "List issues",
+  output: collection(z.object({ id: z.number(), title: z.string() })),
+  execution: { effect: "read" },
+  run: () => page([{ id: 1, title: "First" }]),
+});
+
 const cli = defineCli({
   name: "demo",
   commands: {
@@ -67,6 +76,7 @@ const cli = defineCli({
         }),
       },
     }),
+    issues: async () => ({ default: issues }),
   },
 });
 
@@ -145,6 +155,26 @@ describe("a typed run", () => {
       file: FileRef;
       extra?: FileRef | undefined;
     }>();
+  });
+});
+
+describe("a typed run of a Collection", () => {
+  test("types data as the items and meta with the Collection's fields", async () => {
+    const result = await client.run("issues");
+    assertOk(result);
+
+    expect(result.envelope.data).type.toBe<{ id: number; title: string }[]>();
+    expect(result.envelope.meta.count).type.toBe<number>();
+    expect(result.envelope.meta.nextCursor).type.toBe<string | null>();
+    expect(result.envelope.meta.total).type.toBe<number | undefined>();
+    expect(result.envelope.meta.fields).type.toBe<readonly string[]>();
+  });
+
+  test("leaves the Collection's fields out of meta elsewhere", async () => {
+    const result = await client.run("version");
+    assertOk(result);
+
+    expect(result.envelope.meta).type.not.toHaveProperty("count");
   });
 });
 

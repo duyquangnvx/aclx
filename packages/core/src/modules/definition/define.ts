@@ -8,7 +8,21 @@ import {
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
 import type { Failed, HandlerOutcome } from "../envelope/fail.ts";
-import type { Returned } from "../schema/resource.ts";
+import {
+  type CollectionArgs,
+  type CollectionChecks,
+  checkCollectionOutput,
+} from "../schema/collection.ts";
+import { checkTypePlacement } from "../schema/placement.ts";
+import type { DirectionChecks, Returned } from "../schema/resource.ts";
+import type { Dirs } from "../workspace/dirs.ts";
+import {
+  checkDeps,
+  type DepsChecks,
+  type DepsDeclaration,
+  type DepsModule,
+  type WithDeps,
+} from "./deps.ts";
 import type { FileRef } from "../workspace/workspace.ts";
 import {
   type BindingOptions,
@@ -64,27 +78,32 @@ export interface Artifacts {
 
 type Input<I extends Shape> = z.output<z.ZodObject<I>>;
 
+type FrameworkArgs = {
+  readonly artifacts: Artifacts;
+  readonly warn: (message: string) => void;
+  readonly dirs: Dirs;
+};
+
 type KeyArgs<X extends DeclaredEffect> = X extends { readonly idempotency: "keyed" }
   ? { readonly idempotencyKey: IdempotencyKey | undefined }
   : unknown;
 
-type PlanArgs<I extends Shape, X extends DeclaredEffect> = {
-  readonly input: Input<I>;
-  readonly artifacts: Artifacts;
-} & KeyArgs<X>;
+type PlanArgs<I extends Shape, O, X extends DeclaredEffect> = WithDeps<
+  { readonly input: Input<I> } & FrameworkArgs & KeyArgs<X> & CollectionArgs<O>
+>;
 
-type RunArgs<I extends Shape, X extends DeclaredEffect, PV> = PlanArgs<I, X> &
+type RunArgs<I extends Shape, O, X extends DeclaredEffect, PV> = PlanArgs<I, O, X> &
   ([PV] extends [never] ? unknown : { readonly plan: PV });
 
 type HandlerReturn<
-  O extends z.ZodType,
+  O extends z.core.$ZodType,
   X extends DeclaredEffect,
   E extends DeclarableCode,
 > = MaybePromise<NoInfer<Returned<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
 
 export interface Command<
   I extends Shape,
-  O extends z.ZodType,
+  O extends z.core.$ZodType,
   X extends Execution<Input<I>>,
   E extends DeclarableCode,
   PV extends Json,
@@ -95,13 +114,13 @@ export interface Command<
   readonly execution: X;
   readonly errors: readonly E[];
   readonly cli?: BindingOptions;
-  readonly plan?: (args: PlanArgs<I, X>) => MaybePromise<PV>;
-  run(args: RunArgs<I, X, PV>): HandlerReturn<O, X, E>;
+  readonly plan?: (args: PlanArgs<I, O, X>) => MaybePromise<PV>;
+  run(args: RunArgs<I, O, X, PV>): HandlerReturn<O, X, E>;
 }
 
 type CommandDefinition<
   I extends Shape,
-  O extends z.ZodType,
+  O extends z.core.$ZodType,
   X extends Execution<Input<I>>,
   E extends DeclarableCode,
   PV extends Json,
@@ -116,15 +135,17 @@ type CommandDefinition<
   };
   readonly plan?: X extends { readonly effect: "read" }
     ? never
-    : (args: PlanArgs<NoInfer<I>, NoInfer<X>>) => MaybePromise<PV>;
-  run(args: RunArgs<NoInfer<I>, NoInfer<X>, NoInfer<PV>>): HandlerReturn<O, X, E>;
+    : (args: PlanArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>>) => MaybePromise<PV>;
+  run(args: RunArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>, NoInfer<PV>>): HandlerReturn<O, X, E>;
 };
 
-type LoadedArgs = {
+type LoadedArgs = FrameworkArgs & {
   readonly input: Readonly<Record<string, unknown>>;
-  readonly artifacts: Artifacts;
+  readonly deps?: unknown;
   readonly idempotencyKey?: IdempotencyKey | undefined;
   readonly plan?: unknown;
+  readonly fields?: readonly string[];
+  readonly paging?: { readonly limit: number; readonly cursor: string | undefined };
 };
 
 /**
@@ -134,7 +155,7 @@ type LoadedArgs = {
 export type LoadedCommand = {
   readonly description: string;
   readonly input?: Shape;
-  readonly output: z.ZodType;
+  readonly output: z.core.$ZodType;
   readonly execution: LoadedExecution;
   readonly errors: readonly DeclarableCode[];
   readonly cli?: BindingOptions;
@@ -156,9 +177,14 @@ export type Json =
 /** A path relative to the package root, or `false` to turn the Shipped resource off. */
 export type ShippedPath = `./${string}` | false;
 
-export interface Cli<N extends string = string, C extends Commands = Commands> {
+export interface Cli<
+  N extends string = string,
+  C extends Commands = Commands,
+  E extends DeclarableCode = DeclarableCode,
+> {
   readonly name: N;
   readonly commands: C;
+  readonly deps?: DepsDeclaration<E>;
   readonly docs?: ShippedPath;
   readonly changelog?: ShippedPath;
   readonly context?: () => Json;
@@ -166,7 +192,7 @@ export interface Cli<N extends string = string, C extends Commands = Commands> {
 }
 
 export function defineCommand<
-  O extends z.ZodType,
+  O extends z.core.$ZodType,
   const X extends Execution<Input<I>>,
   const E extends DeclarableCode = never,
   // oxlint-disable-next-line typescript/no-generated-empty-object-type -- An omitted input is the empty shape, so the handler input has no keys.
@@ -175,9 +201,14 @@ export function defineCommand<
   const F extends readonly (keyof I & string)[] = [],
   PV extends Json = never,
 >(
-  definition: CommandDefinition<I, O, X, E, PV, P, F> & BindingChecks<I, P, F>,
+  definition: CommandDefinition<I, O, X, E, PV, P, F> &
+    BindingChecks<I, P, F> &
+    DirectionChecks<I, O> &
+    CollectionChecks<O, X>,
 ): Command<I, O, X, E, PV> {
+  checkTypePlacement(definition.input ?? {}, definition.output);
   checkBinding(definition.input ?? {}, definition.cli);
+  checkCollectionOutput(definition.output, definition.execution.effect);
   const errors = definition.errors ?? [];
   const rejected = errors.filter((code: string) => !isDeclarableCode(code));
   if (rejected.length > 0) {
@@ -196,10 +227,19 @@ export function defineGroup<const C extends Commands>(
   return { [GROUP]: true, description: definition.description, commands: definition.commands };
 }
 
-export function defineCli<const N extends string, const C extends Commands>(
-  definition: Cli<N, C> & CommandNameChecks<C>,
-): Cli<N, C> {
+export function defineCli<
+  const N extends string,
+  const C extends Commands,
+  const E extends DeclarableCode = never,
+  M extends DepsModule = never,
+>(
+  definition: Omit<Cli<N, C, E>, "deps"> & {
+    readonly deps?: DepsDeclaration<E, M>;
+  } & CommandNameChecks<C> &
+    DepsChecks<E, M>,
+): Cli<N, C, E> {
   checkCommandNames(definition.commands, "defineCli");
+  checkDeps(definition.deps);
   const { outputBudget } = definition;
   if (outputBudget !== undefined && !(Number.isSafeInteger(outputBudget) && outputBudget > 0)) {
     throw new TypeError(

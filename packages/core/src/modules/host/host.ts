@@ -5,7 +5,7 @@ interface OutputStream {
 
 interface InputStream {
   readonly isTTY: boolean;
-  text(): Promise<string>;
+  bytes(): Promise<Uint8Array>;
 }
 
 /** Everything a Run reads from or writes to outside the CLI's own code. */
@@ -13,6 +13,9 @@ export interface Host {
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
+  readonly tmpdir: string;
+  readonly home: string;
+  readonly platform: NodeJS.Platform;
   packageRoot(): string | null;
   readonly stdin: InputStream;
   readonly stdout: OutputStream;

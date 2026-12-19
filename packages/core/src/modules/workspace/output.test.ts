@@ -14,7 +14,7 @@ const META = { runId: RUN_ID, durationMs: 0, warnings: [] };
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
-function returning(value: unknown, output: z.ZodType = t.file({ mimeType: "text/plain" })) {
+function returning(value: unknown, output: z.core.$ZodType = t.file({ mimeType: "text/plain" })) {
   let calls = 0;
   const command: LoadedCommand = {
     description: "Export a report",
