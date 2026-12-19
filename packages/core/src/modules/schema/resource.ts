@@ -1,5 +1,6 @@
 import type { z } from "zod";
 
+import type { Collection, ReturnedPage } from "./collection.ts";
 import {
   defineType,
   type InputUnsupported,
@@ -30,10 +31,13 @@ export const t: {
   readonly defineType: typeof defineType;
 } = { file, image, defineType };
 
-/** The delivery flags an output allows a caller: `--output` only when the whole output is one Resource type. */
-export type OutputFlags<O> = [SidesOf<O>] extends [never]
-  ? { readonly output?: never }
-  : { readonly output?: string };
+/** The delivery flags an output allows a caller: `--output` only when the whole output is one Resource type or a Collection. */
+export type OutputFlags<O> =
+  O extends Collection<z.ZodObject, boolean>
+    ? { readonly output?: string }
+    : [SidesOf<O>] extends [never]
+      ? { readonly output?: never }
+      : { readonly output?: string };
 
 type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
@@ -75,12 +79,15 @@ type Walk<F> = [SidesOf<F>] extends [never]
     ? C
     : never;
 
-/** What a handler returns for an output schema: Content where it declares a Resource type, the schema's input elsewhere. */
-export type Returned<F> = F extends z.core.$ZodType
-  ? true extends HidesSource<z.output<F>>
-    ? Walk<F>
-    : z.input<F>
-  : never;
+/** What a handler returns for an output schema: a page for a Collection, Content where it declares a Resource type, the schema's input elsewhere. */
+export type Returned<F> =
+  F extends Collection<z.ZodObject, boolean>
+    ? ReturnedPage<F>
+    : F extends z.core.$ZodType
+      ? true extends HidesSource<z.output<F>>
+        ? Walk<F>
+        : z.input<F>
+      : never;
 
 type Lacks<F, Side extends "source" | "content", Missing> = [SidesOf<F>] extends [never]
   ? F extends z.ZodOptional<infer G>

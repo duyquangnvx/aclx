@@ -8,6 +8,11 @@ import {
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
 import type { Failed, HandlerOutcome } from "../envelope/fail.ts";
+import {
+  type CollectionArgs,
+  type CollectionChecks,
+  checkCollectionOutput,
+} from "../schema/collection.ts";
 import { checkTypePlacement } from "../schema/placement.ts";
 import type { DirectionChecks, Returned } from "../schema/resource.ts";
 import type { FileRef } from "../workspace/workspace.ts";
@@ -64,12 +69,13 @@ type KeyArgs<X extends DeclaredEffect> = X extends { readonly idempotency: "keye
   ? { readonly idempotencyKey: IdempotencyKey | undefined }
   : unknown;
 
-type PlanArgs<I extends Shape, X extends DeclaredEffect> = {
+type PlanArgs<I extends Shape, O, X extends DeclaredEffect> = {
   readonly input: Input<I>;
   readonly artifacts: Artifacts;
-} & KeyArgs<X>;
+} & KeyArgs<X> &
+  CollectionArgs<O>;
 
-type RunArgs<I extends Shape, X extends DeclaredEffect, PV> = PlanArgs<I, X> &
+type RunArgs<I extends Shape, O, X extends DeclaredEffect, PV> = PlanArgs<I, O, X> &
   ([PV] extends [never] ? unknown : { readonly plan: PV });
 
 type HandlerReturn<
@@ -91,8 +97,8 @@ export interface Command<
   readonly execution: X;
   readonly errors: readonly E[];
   readonly cli?: BindingOptions;
-  readonly plan?: (args: PlanArgs<I, X>) => MaybePromise<PV>;
-  run(args: RunArgs<I, X, PV>): HandlerReturn<O, X, E>;
+  readonly plan?: (args: PlanArgs<I, O, X>) => MaybePromise<PV>;
+  run(args: RunArgs<I, O, X, PV>): HandlerReturn<O, X, E>;
 }
 
 type CommandDefinition<
@@ -112,8 +118,8 @@ type CommandDefinition<
   };
   readonly plan?: X extends { readonly effect: "read" }
     ? never
-    : (args: PlanArgs<NoInfer<I>, NoInfer<X>>) => MaybePromise<PV>;
-  run(args: RunArgs<NoInfer<I>, NoInfer<X>, NoInfer<PV>>): HandlerReturn<O, X, E>;
+    : (args: PlanArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>>) => MaybePromise<PV>;
+  run(args: RunArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>, NoInfer<PV>>): HandlerReturn<O, X, E>;
 };
 
 type LoadedArgs = {
@@ -121,6 +127,8 @@ type LoadedArgs = {
   readonly artifacts: Artifacts;
   readonly idempotencyKey?: IdempotencyKey | undefined;
   readonly plan?: unknown;
+  readonly fields?: readonly string[];
+  readonly paging?: { readonly limit: number; readonly cursor: string | undefined };
 };
 
 /**
@@ -174,10 +182,12 @@ export function defineCommand<
 >(
   definition: CommandDefinition<I, O, X, E, PV, P, F> &
     BindingChecks<I, P, F> &
-    DirectionChecks<I, O>,
+    DirectionChecks<I, O> &
+    CollectionChecks<O, X>,
 ): Command<I, O, X, E, PV> {
   checkTypePlacement(definition.input ?? {}, definition.output);
   checkBinding(definition.input ?? {}, definition.cli);
+  checkCollectionOutput(definition.output, definition.execution.effect);
   const errors = definition.errors ?? [];
   const rejected = errors.filter((code: string) => !isDeclarableCode(code));
   if (rejected.length > 0) {
