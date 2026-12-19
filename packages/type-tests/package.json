@@ -7,6 +7,7 @@
   },
   "devDependencies": {
     "@aclx/core": "workspace:*",
-    "tstyche": "8.0.0-rc.0"
+    "tstyche": "8.0.0-rc.0",
+    "zod": "^4.6.7"
   }
 }

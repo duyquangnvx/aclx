@@ -1,0 +1,22 @@
+interface OutputStream {
+  readonly isTTY: boolean;
+  write(text: string): void;
+}
+
+interface InputStream {
+  readonly isTTY: boolean;
+  text(): Promise<string>;
+}
+
+/** Everything a Run reads from or writes to outside the CLI's own code. */
+export interface Host {
+  readonly argv: readonly string[];
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly cwd: string;
+  readonly stdin: InputStream;
+  readonly stdout: OutputStream;
+  readonly stderr: OutputStream;
+  now(): number;
+  runId(): string;
+  setExitCode(code: number): void;
+}

@@ -31,7 +31,11 @@
     "local/no-pass-through": "error",
     "local/require-disable-description": "error",
     "local/no-comments": ["error", { "allowlist": "lint/allowed-comments.json" }],
-    "local/glossary-terms": ["error", { "glossary": "GLOSSARY.md" }],
+    "local/glossary-terms": [
+      "error",
+      // The spec names the declaration key and its type execution, while the glossary avoids the word for a Run.
+      { "glossary": "GLOSSARY.md", "allow": ["execution"] }
+    ],
     "local/max-file-tokens": ["error", { "max": 5000 }],
     "typescript/no-explicit-any": "error",
     "typescript/no-unsafe-assignment": "error",
