@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { isReservedFlag, RESERVED_ALIAS } from "../reserved.ts";
 import { type Wire, wireOf } from "./wire.ts";
 
 export type Shape = Readonly<Record<string, z.ZodType>>;
@@ -33,6 +34,7 @@ const ALIAS = /^[A-Za-z]$/v;
 
 const CAPITAL = /\p{Lu}/gv;
 const DOUBLE_CAPITAL = /\p{Lu}{2}/v;
+const LEADING_CAPITAL = /^\p{Lu}/v;
 
 function flagOf(key: string): string {
   return key.replaceAll(CAPITAL, (capital) => `-${capital.toLowerCase()}`);
@@ -45,6 +47,11 @@ export function displayName(field: Field): string {
 }
 
 function checkKey(key: string): void {
+  if (LEADING_CAPITAL.test(key)) {
+    throw new Error(
+      `defineCommand: input key '${key}' must not start with a capital, since each capital binds to '-' plus its lower case`,
+    );
+  }
   if (DOUBLE_CAPITAL.test(key) || key.includes("_") || key.includes("-")) {
     throw new Error(
       `defineCommand: input key '${key}' must not have two capitals in a row, '_' or '-', since each capital binds to '-' plus its lower case`,
@@ -100,6 +107,20 @@ function fileFieldsOf(fields: readonly Field[], file: readonly string[]): Field[
   });
 }
 
+function checkReserved(fields: readonly Field[], fileFields: readonly Field[]): void {
+  for (const { key, flag, positional } of fields) {
+    if (!positional && isReservedFlag(flag)) {
+      throw new Error(`defineCommand: input key '${key}' binds to --${flag}, a Reserved name`);
+    }
+  }
+  for (const { key, flag } of fileFields) {
+    const fileFlag = `${flag}${FILE_SUFFIX}`;
+    if (isReservedFlag(fileFlag)) {
+      throw new Error(`defineCommand: cli.file '${key}' binds to --${fileFlag}, a Reserved name`);
+    }
+  }
+}
+
 function flagsOf(fields: readonly Field[], fileFields: readonly Field[]): Map<string, FlagTarget> {
   const flags = new Map<string, FlagTarget>();
   const add = (flag: string, target: FlagTarget): void => {
@@ -130,6 +151,7 @@ function aliasesOf(fields: readonly Field[], alias: BindingOptions["alias"]): Ma
     if (field === undefined) throw new Error(`${at} names no input key`);
     if (field.positional) throw new Error(`${at} names a positional, which has no flag`);
     if (!ALIAS.test(letter)) throw new Error(`${at} must be one letter`);
+    if (letter === RESERVED_ALIAS) throw new Error(`${at} is reserved for -${RESERVED_ALIAS}`);
     const taken = aliases.get(letter);
     if (taken !== undefined) throw new Error(`${at} is also the alias of '${taken.key}'`);
     aliases.set(letter, field);
@@ -142,10 +164,13 @@ export function planBinding(input: Shape, options: BindingOptions = {}): Binding
   for (const key of Object.keys(input)) checkKey(key);
   const positional = options.positional ?? [];
   const fields = fieldsOf(input, positional);
+  const positionals = checkPositionals(input, positional, fields);
+  const fileFields = fileFieldsOf(fields, options.file ?? []);
+  checkReserved(fields, fileFields);
   return {
     fields,
-    positionals: checkPositionals(input, positional, fields),
-    flags: flagsOf(fields, fileFieldsOf(fields, options.file ?? [])),
+    positionals,
+    flags: flagsOf(fields, fileFields),
     aliases: aliasesOf(fields, options.alias),
   };
 }

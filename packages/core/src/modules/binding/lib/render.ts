@@ -1,5 +1,5 @@
 import type { BindingPlan, Field } from "./plan.ts";
-import { INPUT_FLAG } from "./tokenize.ts";
+import { INPUT_FLAG } from "./framework.ts";
 import type { Scalar } from "./wire.ts";
 
 export type RenderedCall = {

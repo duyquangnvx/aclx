@@ -2,7 +2,10 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { z } from "zod";
 import { describe, expect, test } from "vitest";
+
+import { content, defineCli, defineCommand, t } from "../../index.ts";
 
 import { assertFail, assertOk, type RunOptions, type TestClient, testCli } from "../../testing.ts";
 import { cli } from "./tests/typed/cli.ts";
@@ -52,6 +55,34 @@ describe("a client's working directory", () => {
     expect(await workingDirectoryOf(testCli(cli, { cwd: elsewhere }), { cwd: tmpdir() })).toBe(
       tmpdir(),
     );
+  });
+});
+
+describe("the temporary Workspace", () => {
+  const report = defineCommand({
+    description: "Write a report",
+    output: z.object({ report: t.file({ mimeType: "text/plain" }) }),
+    execution: { effect: "read" },
+    run: () => ({ report: content.bytes(new TextEncoder().encode("done")) }),
+  });
+  const writer = defineCli({
+    name: "writer",
+    commands: { report: async () => ({ default: report }) },
+  });
+
+  test("holds the Artifacts of every Run until the client is disposed", async () => {
+    const client = testCli(writer);
+    const first = await client.run(["report"]);
+    const second = await client.run(["report"]);
+    const paths = [...first.artifacts, ...second.artifacts].map((each) => each.path);
+
+    expect(paths).toHaveLength(2);
+    expect(paths.every((path) => path.startsWith(join(tmpdir(), "aclx-test-")))).toBe(true);
+    expect(paths.every((path) => existsSync(path))).toBe(true);
+
+    await client[Symbol.asyncDispose]();
+
+    expect(paths.some((path) => existsSync(path))).toBe(false);
   });
 });
 

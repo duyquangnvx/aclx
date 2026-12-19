@@ -19,7 +19,16 @@ type RunMeta = DiscoveryMeta & { readonly runId: string };
 export type Success<D = unknown, M = RunMeta> = {
   readonly ok: true;
   readonly data: D;
+  readonly plan?: never;
   readonly meta: M;
+};
+
+/** The Envelope of a `--dry-run`: the command's plan instead of its result. */
+export type DryRun<P = unknown> = {
+  readonly ok: true;
+  readonly plan: P;
+  readonly data?: never;
+  readonly meta: RunMeta;
 };
 
 export type Failure<M = RunMeta, C extends ErrorCode = ErrorCode> = {
@@ -28,9 +37,9 @@ export type Failure<M = RunMeta, C extends ErrorCode = ErrorCode> = {
   readonly meta: M;
 };
 
-export type Envelope<D = unknown, C extends ErrorCode = ErrorCode> =
-  | Success<D>
-  | Failure<RunMeta, C>;
+export type Envelope<D = unknown, P = unknown> = Success<D> | DryRun<P> | Failure;
+
+export type RunEnvelope<D, C extends ErrorCode> = Success<D> | Failure<RunMeta, C>;
 
 /** The Envelope of a Discovery flag: its `meta` carries no `runId`. */
 export type DiscoveryEnvelope<D = unknown> = Success<D, DiscoveryMeta> | Failure<DiscoveryMeta>;

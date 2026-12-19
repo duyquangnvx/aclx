@@ -9,16 +9,19 @@ import {
   type Shape,
 } from "./lib/plan.ts";
 import { type RenderedCall, renderCall } from "./lib/render.ts";
+import type { FrameworkFlags, Offers } from "./lib/framework.ts";
 import { type InputIo, readSources } from "./lib/sources.ts";
 import { tokenize } from "./lib/tokenize.ts";
 
 export type { BindingOptions, Shape } from "./lib/plan.ts";
 export type { InputIo } from "./lib/sources.ts";
 export type { RenderedCall } from "./lib/render.ts";
+export type { IdempotencyKey, Offers } from "./lib/framework.ts";
 
-export type Bound =
+export type Bound = { readonly framework: FrameworkFlags } & (
   | { readonly ok: true; readonly input: Readonly<Record<string, unknown>> }
-  | { readonly ok: false; readonly issues: readonly InputIssue[] };
+  | { readonly ok: false; readonly issues: readonly InputIssue[] }
+);
 
 /** Throws when an input shape and its Binding options break a rule of ADR 0006. */
 export function checkBinding(input: Shape, options?: BindingOptions): void {
@@ -57,13 +60,15 @@ export async function bindInput(
   input: Shape,
   options: BindingOptions | undefined,
   argv: readonly string[],
+  offers: Offers,
   io: InputIo,
 ): Promise<Bound> {
   const plan = planBinding(input, options);
-  const tokens = tokenize(plan, argv);
+  const tokens = tokenize(plan, argv, offers);
+  const { framework } = tokens;
   const sourced = await readSources(tokens, new Set(Object.keys(input)), io);
   const issues = [...tokens.issues, ...sourced.issues];
-  if (!sourced.complete) return { ok: false, issues };
+  if (!sourced.complete) return { ok: false, issues, framework };
   const { document } = sourced;
   const parsed = z.object(input).safeParse(document);
   const failedKeys = new Set(issues.map((issue) => issue.path[0]));
@@ -73,8 +78,8 @@ export async function bindInput(
       (issue) => !failedKeys.has(issue.path[0]),
     ),
   ];
-  if (all.length > 0 || !parsed.success) return { ok: false, issues: all };
-  return { ok: true, input: parsed.data };
+  if (all.length > 0 || !parsed.success) return { ok: false, issues: all, framework };
+  return { ok: true, input: parsed.data, framework };
 }
 
 /** Renders an Input document after the given leading words (the binary or Command path) as the argv that binds back to it; a value with no argv form makes the whole call `--input -` with the document on stdin. Throws a TypeError on a value that is not JSON. */

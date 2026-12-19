@@ -4,7 +4,8 @@ import type { Register } from "../../../index.ts";
 import type { Shape } from "../../binding/binding.ts";
 import type { Cli, LoadedCommand } from "../../definition/define.ts";
 import type { ErrorCode, FrameworkOnlyCode } from "../../envelope/catalog.ts";
-import type { Envelope } from "../../envelope/envelope.ts";
+import type { RunEnvelope } from "../../envelope/envelope.ts";
+import type { Delivered } from "../../schema/resource.ts";
 
 type RegisterMissing =
   "Typed runs need the CLI registered: declare module '@aclx/core' { interface Register { cli: typeof cli } }";
@@ -41,6 +42,6 @@ type ReachableCode<D> =
   | (D extends { readonly errors: readonly (infer E extends ErrorCode)[] } ? E : never)
   | Exclude<FrameworkOnlyCode, "UNKNOWN_COMMAND">;
 
-type DataOf<D> = D extends { readonly output: infer O extends z.ZodType } ? z.output<O> : never;
+type DataOf<D> = D extends { readonly output: infer O } ? Delivered<O> : never;
 
-export type CommandEnvelope<P> = Envelope<DataOf<CommandAt<P>>, ReachableCode<CommandAt<P>>>;
+export type CommandEnvelope<P> = RunEnvelope<DataOf<CommandAt<P>>, ReachableCode<CommandAt<P>>>;

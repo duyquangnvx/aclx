@@ -7,6 +7,7 @@ import { renderInput, type RenderedCall } from "../binding/binding.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import type { Cli } from "../definition/define.ts";
 import type { DiscoveryEnvelope, Envelope } from "../envelope/envelope.ts";
+import type { FileRef } from "../workspace/workspace.ts";
 import { runnerPackageRoot } from "../host/package-root.ts";
 import { runPipeline } from "../pipeline/run-pipeline.ts";
 import { createFakeHost, FIXED_TIME } from "./lib/fake-host.ts";
@@ -17,6 +18,7 @@ type Result<E> = {
   readonly stdout: string;
   readonly stderr: string;
   readonly envelope: E;
+  readonly artifacts: readonly FileRef[];
   readonly thrown?: unknown;
 };
 
@@ -93,6 +95,7 @@ export function testCli(cli: Cli, options: TestOptions = {}): TestClient {
       stdout: host.stdoutText(),
       stderr: host.stderrText(),
       envelope: report.envelope,
+      artifacts: report.artifacts,
     };
     return "thrown" in report ? { ...result, thrown: report.thrown } : result;
   };

@@ -1,4 +1,12 @@
-import { defineCli, defineCommand, type ErrorCode, fail } from "@aclx/core";
+import {
+  content,
+  defineCli,
+  defineCommand,
+  type ErrorCode,
+  fail,
+  type FileRef,
+  t,
+} from "@aclx/core";
 import {
   assertFail,
   assertOk,
@@ -34,12 +42,20 @@ const version = defineCommand({
   run: () => "1",
 });
 
+const report = defineCommand({
+  description: "Write a report",
+  output: z.object({ title: z.string(), file: t.file(), extra: t.file().optional() }),
+  execution: { effect: "read" },
+  run: () => ({ title: "r", file: content.bytes(new Uint8Array()) }),
+});
+
 const cli = defineCli({
   name: "demo",
   commands: {
     close: async () => ({ default: close }),
     summary: async () => ({ default: summary }),
     version: async () => ({ default: version }),
+    report: async () => ({ default: report }),
   },
 });
 
@@ -99,6 +115,17 @@ describe("a typed run", () => {
     if (!envelope.ok) {
       expect(envelope.error.code).type.toBe<FrameworkCode>();
     }
+  });
+
+  test("types a Resource type in data as its File reference", async () => {
+    const result = await client.run("report");
+    assertOk(result);
+
+    expect(result.envelope.data).type.toBe<{
+      title: string;
+      file: FileRef;
+      extra?: FileRef | undefined;
+    }>();
   });
 });
 
