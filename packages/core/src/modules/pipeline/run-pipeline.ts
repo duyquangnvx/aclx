@@ -102,18 +102,26 @@ type Running = {
   readonly idempotencyKey: IdempotencyKey | undefined;
   readonly debug: boolean;
   readonly verbose: boolean;
+  readonly outcomes: Outcomes;
 };
+
+type Outcomes = { readonly succeeded: Outcome; readonly thrown: Outcome };
+
+function outcomesOf(execution: DeclaredEffect): Outcomes {
+  return execution.effect === "read"
+    ? { succeeded: "not_applied", thrown: "not_applied" }
+    : { succeeded: "applied", thrown: "unknown" };
+}
 
 function printed(running: Running, artifacts: readonly FileRef[]): Settled {
   return { kind: "printed", artifacts, verbose: running.verbose };
 }
 
 function internal(
-  path: string,
+  { path, debug }: Pick<Running, "path" | "debug">,
   outcome: Outcome,
   strategy: RecoveryStrategy,
   thrown: unknown,
-  debug: boolean,
 ): Settled {
   const error = catalogError({
     code: "INTERNAL",
@@ -131,21 +139,13 @@ function strategyOf(running: Running, code: ErrorCode, outcome: Outcome): Recove
 
 function fault(running: Running, outcome: Outcome, thrown: unknown): Settled {
   const strategy = strategyOf(running, "INTERNAL", outcome);
-  return internal(running.path, outcome, strategy, thrown, running.debug);
-}
-
-function thrownOutcome(execution: DeclaredEffect): Outcome {
-  return execution.effect === "read" ? "not_applied" : "unknown";
-}
-
-function succeededOutcome(execution: DeclaredEffect): Outcome {
-  return execution.effect === "read" ? "not_applied" : "applied";
+  return internal(running, outcome, strategy, thrown);
 }
 
 async function declaredFailure(running: Running, failed: Failed): Promise<Settled> {
   const misuse = misuseOf(running.command, running.cli.deps?.errors ?? [], failed);
   if (misuse !== null) {
-    return fault(running, thrownOutcome(running.command.execution), new TypeError(misuse));
+    return fault(running, running.outcomes.thrown, new TypeError(misuse));
   }
   const { code, details, message, outcome, strategy, command } = failed;
   const suggested =
@@ -184,17 +184,16 @@ type Delivered = {
 
 function settleDelivered(run: Delivered, data: unknown, artifacts: readonly FileRef[]): Settled {
   const { cli, host, running, mode } = run;
-  const { command } = running;
   if (mode.kind !== "value") {
     const budget =
-      mode.kind === "envelope" ? budgetOf(cli, running, succeededOutcome(command.execution)) : null;
+      mode.kind === "envelope" ? budgetOf(cli, running, running.outcomes.succeeded) : null;
     return { kind: "success", result: { data }, artifacts, budget };
   }
   let text: string | null;
   try {
     text = valueText(JSON.parse(JSON.stringify(data)), mode.path);
   } catch (thrown) {
-    return fault(running, succeededOutcome(command.execution), thrown);
+    return fault(running, running.outcomes.succeeded, thrown);
   }
   if (text !== null) host.stdout.write(`${text}\n`);
   return printed(running, artifacts);
@@ -233,7 +232,7 @@ async function writeToStdout(run: Delivered, data: unknown): Promise<Settled> {
     if (written instanceof Uint8Array) host.stdout.write(written);
     else for await (const chunk of written) host.stdout.write(chunkBytes(chunk));
   } catch (thrown) {
-    return fault(running, succeededOutcome(running.command.execution), thrown);
+    return fault(running, running.outcomes.succeeded, thrown);
   }
   return printed(running, []);
 }
@@ -244,7 +243,7 @@ async function deliver(run: Delivered, data: unknown): Promise<Settled> {
   const { path, command } = running;
   const { destination, references, named } = destinationOf(run);
   const fallbackName = path.replaceAll(" ", "-");
-  const outcome = succeededOutcome(command.execution);
+  const outcome = running.outcomes.succeeded;
   let delivered: Delivery;
   try {
     delivered = await deliverContent(command.output, data, {
@@ -268,7 +267,7 @@ async function deliver(run: Delivered, data: unknown): Promise<Settled> {
 }
 
 function writeFailed(running: Running, target: string, cause: unknown): CatalogError {
-  const outcome = succeededOutcome(running.command.execution);
+  const outcome = running.outcomes.succeeded;
   const code = errorCode(cause);
   return catalogError({
     code: "ARTIFACT_WRITE_FAILED",
@@ -298,10 +297,7 @@ async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathe
   if (walked.kind === "failed") {
     return { ok: false, settled: await declaredFailure(running, walked.failed) };
   }
-  const outcome =
-    walked.kind === "thrown"
-      ? thrownOutcome(command.execution)
-      : succeededOutcome(command.execution);
+  const outcome = walked.kind === "thrown" ? running.outcomes.thrown : running.outcomes.succeeded;
   return { ok: false, settled: fault(running, outcome, walked.thrown) };
 }
 
@@ -315,7 +311,7 @@ async function spoolToStdout(run: Delivered, listed: Listed): Promise<Settled> {
       return printed(running, []);
     });
   } catch (thrown) {
-    return fault(running, succeededOutcome(running.command.execution), thrown);
+    return fault(running, running.outcomes.succeeded, thrown);
   }
 }
 
@@ -354,7 +350,7 @@ async function list(run: Delivered, listed: Listed): Promise<Settled> {
       budget: null,
     };
   }
-  const budget = budgetOf(cli, running, succeededOutcome(running.command.execution));
+  const budget = budgetOf(cli, running, running.outcomes.succeeded);
   return { kind: "success", result: { data: items }, meta, artifacts: [], budget };
 }
 
@@ -399,7 +395,8 @@ async function execute(
     );
   } catch (thrown) {
     const strategy = deriveStrategy("INTERNAL", "not_started", undefined);
-    return internal(path, "not_started", strategy, thrown, debugWithoutBinding(resolution.rest));
+    const debug = debugWithoutBinding(resolution.rest);
+    return internal({ path, debug }, "not_started", strategy, thrown);
   }
   if (!bound.ok) return { kind: "failure", error: invalidInput(path, bound.issues) };
   const { debug, verbose, dryRun, yes, idempotencyKey } = bound.framework;
@@ -412,6 +409,7 @@ async function execute(
     idempotencyKey,
     debug,
     verbose,
+    outcomes: outcomesOf(command.execution),
   };
   if (!dryRun) {
     let needed: boolean;
@@ -514,14 +512,14 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
   try {
     returned = await host.runHandler(() => command.run(runArgs));
   } catch (thrown) {
-    return fault(running, thrownOutcome(command.execution), thrown);
+    return fault(running, running.outcomes.thrown, thrown);
   }
   if (isFailed(returned)) return declaredFailure(running, returned);
   const parsed = z.safeParse(command.output, returned);
   if (parsed.success) {
     return deliver(delivered, parsed.data);
   }
-  return fault(running, succeededOutcome(command.execution), parsed.error);
+  return fault(running, running.outcomes.succeeded, parsed.error);
 }
 
 function debugWithoutBinding(argv: readonly string[]): boolean {
