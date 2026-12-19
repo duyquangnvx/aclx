@@ -99,3 +99,24 @@ export type Returned<F> = F extends z.ZodType
     ? Walk<F>
     : z.input<F>
   : never;
+
+type Deliver<F> = F extends { readonly [outputSide]: { readonly reference: infer R } }
+  ? R
+  : F extends z.ZodOptional<infer G>
+    ? Delivered<G> | undefined
+    : F extends z.ZodNullable<infer G>
+      ? Delivered<G> | null
+      : F extends z.ZodArray<infer G>
+        ? Delivered<G>[]
+        : F extends z.ZodObject<infer S>
+          ? WithOptional<{ [K in keyof S]: Delivered<S[K]> }>
+          : F extends z.ZodUnion<infer O extends readonly z.ZodType[]>
+            ? Delivered<O[number]>
+            : UnsupportedOutput;
+
+/** What `data` holds for an output schema: a File reference where it declares a Resource type, the schema's output elsewhere. */
+export type Delivered<F> = F extends z.ZodType
+  ? true extends HidesSource<z.output<F>>
+    ? Deliver<F>
+    : z.output<F>
+  : never;

@@ -31,13 +31,15 @@ export type DryRun<P = unknown> = {
   readonly meta: RunMeta;
 };
 
-export type Failure<M = RunMeta> = {
+export type Failure<M = RunMeta, C extends ErrorCode = ErrorCode> = {
   readonly ok: false;
-  readonly error: CatalogError;
+  readonly error: Extract<CatalogError, { readonly code: C }>;
   readonly meta: M;
 };
 
 export type Envelope<D = unknown, P = unknown> = Success<D> | DryRun<P> | Failure;
+
+export type RunEnvelope<D, C extends ErrorCode> = Success<D> | Failure<RunMeta, C>;
 
 /** The Envelope of a Discovery flag: its `meta` carries no `runId`. */
 export type DiscoveryEnvelope<D = unknown> = Success<D, DiscoveryMeta> | Failure<DiscoveryMeta>;

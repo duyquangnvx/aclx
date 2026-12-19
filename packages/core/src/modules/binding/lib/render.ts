@@ -1,0 +1,103 @@
+import type { BindingPlan, Field } from "./plan.ts";
+import { INPUT_FLAG } from "./framework.ts";
+import type { Scalar } from "./wire.ts";
+
+export type RenderedCall = {
+  readonly argv: readonly string[];
+  readonly stdin: string | null;
+};
+
+const END_OF_FLAGS = "--";
+const STDIN = "-";
+
+function isPlainObject(value: object): boolean {
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function checkJson(value: unknown, path: string): void {
+  const fault = (what: string): never => {
+    throw new TypeError(`Expected an Input document of JSON values, got ${what} at ${path}`);
+  };
+  if (value === null || typeof value === "string" || typeof value === "boolean") return;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) fault(String(value));
+    return;
+  }
+  if (typeof value !== "object") return fault(typeof value);
+  if (Array.isArray(value)) {
+    value.forEach((item: unknown, index) => checkJson(item, `${path}[${index}]`));
+    return;
+  }
+  if (!isPlainObject(value)) fault(`a ${value.constructor.name}`);
+  for (const [key, item] of Object.entries(value)) {
+    if (item !== undefined) checkJson(item, `${path}.${key}`);
+  }
+}
+
+function scalarText(value: unknown, scalar: Scalar): string | null {
+  if (typeof value !== scalar) return null;
+  if (typeof value === "number") return Object.is(value, -0) ? "-0" : String(value);
+  return String(value);
+}
+
+function flagWords(field: Field, value: unknown): string[] | null {
+  const { wire, flag } = field;
+  const valued = (text: string): string[] =>
+    text.startsWith("-") ? [`--${flag}=${text}`] : [`--${flag}`, text];
+  if (wire.kind === "json") return value === null ? null : valued(JSON.stringify(value));
+  if (wire.kind === "scalar" && wire.scalar === "boolean") {
+    if (typeof value !== "boolean") return null;
+    return [value ? `--${flag}` : `--no-${flag}`];
+  }
+  const items = wire.kind === "array" ? value : [value];
+  if (!Array.isArray(items) || items.length === 0) return null;
+  const texts = items.map((item: unknown) => scalarText(item, wire.scalar));
+  if (texts.some((text) => text === null)) return null;
+  return texts.flatMap((text) => valued(text ?? ""));
+}
+
+function positionalWords(field: Field, value: unknown): string[] | null {
+  const { wire } = field;
+  if (wire.kind === "json") return null;
+  const items = wire.kind === "array" ? value : [value];
+  if (!Array.isArray(items) || items.length === 0) return null;
+  const texts = items.map((item: unknown) => scalarText(item, wire.scalar));
+  return texts.some((text) => text === null) ? null : texts.map((text) => text ?? "");
+}
+
+function argvOf(plan: BindingPlan, document: Readonly<Record<string, unknown>>): string[] | null {
+  const given = new Map(Object.entries(document).filter(([, value]) => value !== undefined));
+  const known = new Set(plan.fields.map((field) => field.key));
+  if ([...given.keys()].some((key) => !known.has(key))) return null;
+  const flags: string[] = [];
+  for (const field of plan.fields.filter((each) => !each.positional && given.has(each.key))) {
+    const words = flagWords(field, given.get(field.key));
+    if (words === null) return null;
+    flags.push(...words);
+  }
+  const positionals: string[] = [];
+  for (const [index, field] of plan.positionals.entries()) {
+    if (!given.has(field.key)) {
+      if (plan.positionals.slice(index).some((later) => given.has(later.key))) return null;
+      break;
+    }
+    const words = positionalWords(field, given.get(field.key));
+    if (words === null) return null;
+    positionals.push(...words);
+  }
+  const guarded = positionals.some((word) => word.startsWith("-"));
+  return [...flags, ...(guarded ? [END_OF_FLAGS] : []), ...positionals];
+}
+
+/** Renders an Input document as the argv that binds back to it, or as `--input -` with the document on stdin when a value has no argv form. */
+export function renderCall(
+  plan: BindingPlan,
+  words: readonly string[],
+  document: Readonly<Record<string, unknown>>,
+): RenderedCall {
+  checkJson(document, "input");
+  const argv = argvOf(plan, document);
+  if (argv !== null) return { argv: [...words, ...argv], stdin: null };
+  return { argv: [...words, INPUT_FLAG, STDIN], stdin: `${JSON.stringify(document)}\n` };
+}

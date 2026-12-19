@@ -8,12 +8,14 @@ import {
   planBinding,
   type Shape,
 } from "./lib/plan.ts";
+import { type RenderedCall, renderCall } from "./lib/render.ts";
 import type { FrameworkFlags, Offers } from "./lib/framework.ts";
 import { type InputIo, readSources } from "./lib/sources.ts";
 import { tokenize } from "./lib/tokenize.ts";
 
 export type { BindingOptions, Shape } from "./lib/plan.ts";
 export type { InputIo } from "./lib/sources.ts";
+export type { RenderedCall } from "./lib/render.ts";
 export type { IdempotencyKey, Offers } from "./lib/framework.ts";
 
 export type Bound = { readonly framework: FrameworkFlags } & (
@@ -78,4 +80,14 @@ export async function bindInput(
   ];
   if (all.length > 0 || !parsed.success) return { ok: false, issues: all, framework };
   return { ok: true, input: parsed.data, framework };
+}
+
+/** Renders an Input document after the given leading words (the binary or Command path) as the argv that binds back to it; a value with no argv form makes the whole call `--input -` with the document on stdin. Throws a TypeError on a value that is not JSON. */
+export function renderInput(
+  input: Shape,
+  options: BindingOptions | undefined,
+  words: readonly string[],
+  document: Readonly<Record<string, unknown>>,
+): RenderedCall {
+  return renderCall(planBinding(input, options), words, document);
 }

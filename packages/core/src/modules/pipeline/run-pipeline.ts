@@ -228,7 +228,7 @@ async function execute(cli: Cli, host: Host, runId: string): Promise<Settled> {
   if (command.plan !== undefined) {
     let plan: unknown;
     try {
-      plan = await command.plan(args);
+      plan = await host.runHandler(async () => command.plan?.(args));
     } catch (thrown) {
       return fault(running, "not_applied", thrown);
     }
@@ -237,7 +237,7 @@ async function execute(cli: Cli, host: Host, runId: string): Promise<Settled> {
   }
   let returned: unknown;
   try {
-    returned = await command.run(runArgs);
+    returned = await host.runHandler(() => command.run(runArgs));
   } catch (thrown) {
     return fault(running, thrownOutcome(command.execution), thrown);
   }

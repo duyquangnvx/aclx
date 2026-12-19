@@ -20,4 +20,5 @@ export interface Host {
   now(): number;
   runId(): string;
   setExitCode(code: number): void;
+  runHandler<T>(run: () => Promise<T> | T): Promise<T>;
 }

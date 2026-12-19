@@ -96,6 +96,15 @@ describe("run(cli) on a real process", () => {
     expect(stderr).not.toContain("hunter2");
     expect(status).toBe(5);
   });
+
+  test("leaves the console alone, so a handler's console.log reaches stdout before the Envelope", () => {
+    const { stdout, status } = runBuilt(["noisy"]);
+
+    const [noise, ...rest] = stdout.split(/(?<=\n)/v);
+    expect(noise).toBe("noise\n");
+    expect(rest.join("")).toMatch(SUCCESS_LINE);
+    expect(status).toBe(0);
+  });
 });
 
 describe("--context on a real process", () => {

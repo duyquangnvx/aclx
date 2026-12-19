@@ -1,6 +1,7 @@
 import type { Host } from "../../host/host.ts";
+import { catchStrayOutput } from "../../host/stray-output.ts";
 
-const FIXED_TIME = Date.UTC(2026, 0, 1);
+export const FIXED_TIME: number = Date.UTC(2026, 0, 1);
 const TIMESTAMP_HEX_DIGITS = 12;
 const SEQUENCE_HEX_DIGITS = 12;
 
@@ -23,6 +24,8 @@ type FakeHostOptions = {
   readonly stdin: string;
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
+  readonly now: number;
+  readonly tty: boolean;
 };
 
 export function createFakeHost({
@@ -32,6 +35,8 @@ export function createFakeHost({
   stdin,
   cwd,
   env,
+  now,
+  tty,
 }: FakeHostOptions): FakeHost {
   let stdout = "";
   let stderr = "";
@@ -41,14 +46,15 @@ export function createFakeHost({
     env,
     cwd,
     packageRoot: () => packageRoot,
-    stdin: { isTTY: false, text: async () => stdin },
-    stdout: { isTTY: false, write: (text) => void (stdout += text) },
-    stderr: { isTTY: false, write: (text) => void (stderr += text) },
-    now: () => FIXED_TIME,
-    runId: () => uuidv7At(FIXED_TIME, nextSequence()),
+    stdin: { isTTY: tty, text: async () => stdin },
+    stdout: { isTTY: tty, write: (text) => void (stdout += text) },
+    stderr: { isTTY: tty, write: (text) => void (stderr += text) },
+    now: () => now,
+    runId: () => uuidv7At(now, nextSequence()),
     setExitCode: (code) => {
       exitCode = code;
     },
+    runHandler: catchStrayOutput,
     stdoutText: () => stdout,
     stderrText: () => stderr,
     exitCode: () => exitCode,
