@@ -12,6 +12,7 @@ export type {
   Cli,
   Command,
   CommandLoader,
+  Example,
   Execution,
   LoadedCommand,
   ShippedPath,
