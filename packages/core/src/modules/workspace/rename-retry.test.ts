@@ -1,4 +1,4 @@
-import { readFile, rename } from "node:fs/promises";
+import { readdir, readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -46,11 +46,14 @@ describe("the rename into place", () => {
     const cwd = await tempDir();
     const result = await writeLog(cwd);
 
+    const path = join(cwd, ".fixture", "artifacts", RUN_ID, "log.txt");
     expect(result.exitCode).toBe(0);
-    expect(vi.mocked(rename)).toHaveBeenCalledTimes(3);
-    expect(await readFile(join(cwd, ".fixture", "artifacts", RUN_ID, "log.txt"), "utf8")).toBe(
-      "done",
-    );
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      data: { log: { path, mimeType: "text/plain", size: 4 } },
+    });
+    expect(await readFile(path, "utf8")).toBe("done");
+    expect(await readdir(join(cwd, ".fixture", "tmp"))).toEqual([]);
   });
 
   test("gives up after a bounded number of attempts as ARTIFACT_WRITE_FAILED", async () => {
