@@ -33,11 +33,8 @@
     "local/no-comments": ["error", { "allowlist": "lint/allowed-comments.json" }],
     "local/glossary-terms": [
       "error",
-      // The spec names the declaration key execution and fixes the catalog's Error codes, while the glossary avoids their words elsewhere.
-      {
-        "glossary": "GLOSSARY.md",
-        "allow": ["execution", "user action required", "output limit exceeded"]
-      }
+      // The spec fixes the catalog's Error codes, whose words the glossary avoids elsewhere.
+      { "glossary": "GLOSSARY.md", "allow": ["user action required", "output limit exceeded"] }
     ],
     "local/max-file-tokens": ["error", { "max": 5000 }],
     "typescript/no-explicit-any": "error",
