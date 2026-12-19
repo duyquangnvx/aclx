@@ -53,7 +53,13 @@ export type ErrorCode = keyof DetailsByCode;
 
 export type Details<C extends ErrorCode> = DetailsByCode[C];
 
-type FrameworkOnlyCode = "INVALID_INPUT" | "INTERNAL" | "OUTPUT_LIMIT_EXCEEDED";
+type FrameworkOnlyCode =
+  | "UNKNOWN_COMMAND"
+  | "INVALID_INPUT"
+  | "CONFIRMATION_REQUIRED"
+  | "OUTPUT_LIMIT_EXCEEDED"
+  | "INTERNAL"
+  | "ARTIFACT_WRITE_FAILED";
 
 export type DeclarableCode = Exclude<ErrorCode, FrameworkOnlyCode>;
 
@@ -130,9 +136,12 @@ const EXIT_CODES: Readonly<Record<FailureClass, number>> = {
 };
 
 const FRAMEWORK_ONLY_CODES: ReadonlySet<string> = new Set<FrameworkOnlyCode>([
+  "UNKNOWN_COMMAND",
   "INVALID_INPUT",
-  "INTERNAL",
+  "CONFIRMATION_REQUIRED",
   "OUTPUT_LIMIT_EXCEEDED",
+  "INTERNAL",
+  "ARTIFACT_WRITE_FAILED",
 ]);
 
 export function isDeclarableCode(code: string): code is DeclarableCode {

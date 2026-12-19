@@ -4,6 +4,14 @@ import { z } from "zod";
 
 const output = z.object({ id: z.string() });
 
+const declaring = <const C extends string>(code: C) => ({
+  description: "Find",
+  output,
+  execution: { effect: "read" } as const,
+  errors: [code] as const,
+  run: () => ({ id: "1" }),
+});
+
 describe("fail", () => {
   test("takes a code's typed details", () => {
     expect(fail("AMBIGUOUS", { candidates: ["a"] }).details).type.toBe<{
@@ -24,6 +32,9 @@ describe("fail", () => {
       limit: 1,
       envelope: { path: "/x", mimeType: "application/json", size: 1 },
     });
+    expect(fail).type.not.toBeCallableWith("UNKNOWN_COMMAND", { candidates: ["a"] });
+    expect(fail).type.not.toBeCallableWith("CONFIRMATION_REQUIRED");
+    expect(fail).type.not.toBeCallableWith("ARTIFACT_WRITE_FAILED");
     expect(fail).type.not.toBeCallableWith("NOPE");
   });
 
@@ -61,13 +72,13 @@ describe("a handler's returned failure", () => {
   });
 
   test("cannot declare a code only the framework raises", () => {
-    expect(defineCommand).type.not.toBeCallableWith({
-      description: "Find",
-      output,
-      execution: { effect: "read" },
-      errors: ["INTERNAL"] as const,
-      run: () => ({ id: "1" }),
-    });
+    expect(defineCommand).type.not.toBeCallableWith(declaring("UNKNOWN_COMMAND"));
+    expect(defineCommand).type.not.toBeCallableWith(declaring("INVALID_INPUT"));
+    expect(defineCommand).type.not.toBeCallableWith(declaring("CONFIRMATION_REQUIRED"));
+    expect(defineCommand).type.not.toBeCallableWith(declaring("OUTPUT_LIMIT_EXCEEDED"));
+    expect(defineCommand).type.not.toBeCallableWith(declaring("INTERNAL"));
+    expect(defineCommand).type.not.toBeCallableWith(declaring("ARTIFACT_WRITE_FAILED"));
+    expect(defineCommand).type.toBeCallableWith(declaring("NOT_FOUND"));
   });
 
   test("on a read command reports only that nothing was applied", () => {
