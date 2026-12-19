@@ -8,7 +8,10 @@ const RUN_ID = "019b76da-a800-7000-8000-000000000000";
 const META = { runId: RUN_ID, durationMs: 0, warnings: [] };
 
 async function runCommand(command: LoadedCommand, argv: readonly string[] = []) {
-  const cli = defineCli({ name: "fixture", commands: { cmd: async () => ({ default: command }) } });
+  const cli = defineCli({
+    name: "fixture",
+    commands: { cmd: async () => ({ input: command.input, default: command }) },
+  });
   return testCli(cli).run(["cmd", ...argv]);
 }
 

@@ -28,7 +28,7 @@ async function run(input: Shape, argv: readonly string[], cli?: Options) {
   const command = echoCommand(input, cli);
   const app = defineCli({
     name: "fixture",
-    commands: { echo: async () => ({ default: command }) },
+    commands: { echo: async () => ({ input: command.input, default: command }) },
   });
   return testCli(app).run(["echo", ...argv]);
 }
@@ -347,7 +347,10 @@ describe("input problems", () => {
       },
     });
     await testCli(
-      defineCli({ name: "fixture", commands: { x: async () => ({ default: command }) } }),
+      defineCli({
+        name: "fixture",
+        commands: { x: async () => ({ input: command.input, default: command }) },
+      }),
     ).run(["x"]);
 
     expect(ran).toBe(false);

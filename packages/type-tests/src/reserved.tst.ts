@@ -9,7 +9,8 @@ const base = {
   run: () => null,
 } as const;
 
-const load = async () => ({ default: defineCommand(base) });
+const command = defineCommand(base);
+const load = async () => ({ input: command.input, default: command });
 
 describe("an input key that binds to a Reserved name", () => {
   test("names the flag in the error", () => {

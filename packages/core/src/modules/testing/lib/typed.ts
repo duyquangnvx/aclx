@@ -1,9 +1,9 @@
 import type { z } from "zod";
 
-import type { Register } from "../../../index.ts";
 import type { Shape } from "../../binding/binding.ts";
 import type { Cli, Commands, LoadedCommand } from "../../definition/define.ts";
 import type { Deps, DepsFactory, HostView } from "../../definition/deps.ts";
+import type { ModuleAt, RegisteredCli, RegisteredPath } from "../../definition/register.ts";
 import type { ErrorCode, FrameworkOnlyCode } from "../../envelope/catalog.ts";
 import type { CollectionMeta, RunEnvelope, RunMeta } from "../../envelope/envelope.ts";
 import type { Collection } from "../../schema/collection.ts";
@@ -12,20 +12,10 @@ import type { Delivered } from "../../schema/resource.ts";
 type RegisterMissing =
   "Typed runs need the CLI registered: declare module '@aclx/core' { interface Register { cli: typeof cli } }";
 
-type RegisteredCli = Register extends { readonly cli: infer C } ? C : never;
+export type CommandPath = RegisteredPath<RegisterMissing>;
 
-type Leaves<C> =
-  C extends Cli<string, infer K>
-    ? {
-        [P in keyof K & string]: readonly [P, Awaited<ReturnType<K[P]>>["default"]];
-      }[keyof K & string]
-    : never;
-
-export type CommandPath = [RegisteredCli] extends [never]
-  ? RegisterMissing
-  : Leaves<RegisteredCli>[0];
-
-type CommandAt<P> = Extract<Leaves<RegisteredCli>, readonly [P, LoadedCommand]>[1];
+type CommandAt<P> =
+  ModuleAt<P> extends { readonly default: infer D extends LoadedCommand } ? D : never;
 
 type WireInput<D> = D extends { readonly input?: infer I }
   ? Exclude<I, undefined> extends infer S extends Shape

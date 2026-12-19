@@ -24,7 +24,10 @@ test("execution takes an inline literal without as const", () => {
 });
 
 test("testCli runs an argv and returns an Envelope, or null for text output", async () => {
-  const cli = defineCli({ name: "fixture", commands: { greet: async () => ({ default: greet }) } });
+  const cli = defineCli({
+    name: "fixture",
+    commands: { greet: async () => ({ input: greet.input, default: greet }) },
+  });
   const result = await testCli(cli).run(["greet"]);
   expect(result.envelope).type.toBe<Envelope | DiscoveryEnvelope | null>();
   expect(result.exitCode).type.toBe<number>();

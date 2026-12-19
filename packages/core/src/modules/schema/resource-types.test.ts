@@ -25,7 +25,10 @@ async function tempDir(): Promise<string> {
 }
 
 async function runIn(cwd: string, command: LoadedCommand, argv: readonly string[] = []) {
-  const cli = defineCli({ name: "fixture", commands: { cmd: async () => ({ default: command }) } });
+  const cli = defineCli({
+    name: "fixture",
+    commands: { cmd: async () => ({ input: command.input, default: command }) },
+  });
   return testCli(cli, { cwd }).run(["cmd", ...argv]);
 }
 

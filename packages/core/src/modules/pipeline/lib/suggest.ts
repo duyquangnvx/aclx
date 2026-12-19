@@ -1,0 +1,58 @@
+import { z } from "zod";
+
+import { bashLine, parsesAsInput, renderInput } from "../../binding/binding.ts";
+import { resolveCommand } from "../../command-tree/resolve.ts";
+import { type Cli, type LoadedCommand, loadedCommand } from "../../definition/define.ts";
+import type { SuggestedCommand } from "../../envelope/catalog.ts";
+import type { Warning } from "../../envelope/envelope.ts";
+import type { Suggestion } from "../../envelope/suggestion.ts";
+
+export type Suggested =
+  | { readonly ok: true; readonly command: SuggestedCommand }
+  | { readonly ok: false; readonly warning: Warning };
+
+const WARNING_CODE = "NEXT_FAILED";
+
+const INPUT_DOCUMENT = z.record(z.string(), z.json());
+
+function dropped(path: string, problem: string): Suggested {
+  return {
+    ok: false,
+    warning: { code: WARNING_CODE, message: `Dropped the suggested command '${path}': ${problem}` },
+  };
+}
+
+/** Loads the one command a failure suggests and renders it for Bash and as argv; any step that fails drops it with a warning that never carries a thrown message. */
+export async function renderSuggestion(cli: Cli, suggestion: Suggestion): Promise<Suggested> {
+  const { path, input } = suggestion;
+  const words = path.split(" ");
+  const resolution = resolveCommand(cli.commands, words);
+  if (resolution.kind === "unknown" || resolution.rest.length > 0) {
+    return dropped(path, `it is not a command of ${cli.name}`);
+  }
+  let module: Awaited<ReturnType<typeof resolution.load>>;
+  let command: LoadedCommand;
+  try {
+    module = await resolution.load();
+    command = loadedCommand(path, module.default);
+  } catch {
+    return dropped(path, "its module could not be loaded");
+  }
+  if (module.input !== command.input) {
+    return dropped(path, "its module's input export is not the input it passes to defineCommand");
+  }
+  const shape = command.input ?? {};
+  if (!parsesAsInput(shape, input)) {
+    return dropped(path, "the suggested input does not pass its input schema");
+  }
+  let rendered: ReturnType<typeof renderInput>;
+  try {
+    rendered = renderInput(shape, command.cli, [cli.name, ...words], input);
+  } catch {
+    return dropped(path, "the suggested input holds a value that is not JSON");
+  }
+  const line = { command: bashLine(rendered), argv: rendered.argv };
+  if (rendered.stdin === null) return { ok: true, command: line };
+  const stdin = INPUT_DOCUMENT.parse(JSON.parse(rendered.stdin));
+  return { ok: true, command: { ...line, stdin } };
+}

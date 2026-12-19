@@ -1,4 +1,5 @@
-import type { Cli, Json } from "../definition/define.ts";
+import type { Cli } from "../definition/define.ts";
+import type { Json } from "../envelope/catalog.ts";
 import { deriveStrategy } from "../envelope/catalog.ts";
 import {
   catalogError,

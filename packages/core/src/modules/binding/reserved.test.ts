@@ -24,7 +24,7 @@ async function run(input: Shape, argv: readonly string[], cli?: Options) {
   const command = echoCommand(input, cli);
   const app = defineCli({
     name: "fixture",
-    commands: { echo: async () => ({ default: command }) },
+    commands: { echo: async () => ({ input: command.input, default: command }) },
   });
   const { envelope } = await testCli(app).run(["echo", ...argv]);
   if (envelope === null) throw new Error("Expected a Run Envelope, got text on stdout");
@@ -63,7 +63,7 @@ describe("an input key that binds to a Reserved name", () => {
     const command = echoCommand({ output: z.string() }, { positional: ["output"] });
     const app = defineCli({
       name: "fixture",
-      commands: { echo: async () => ({ default: command }) },
+      commands: { echo: async () => ({ input: command.input, default: command }) },
     });
 
     const { envelope } = await testCli(app).run(["echo", "out.txt"]);
@@ -186,7 +186,7 @@ describe("--debug", () => {
   });
   const app = defineCli({
     name: "fixture",
-    commands: { boom: async () => ({ default: throwing }) },
+    commands: { boom: async () => ({ input: throwing.input, default: throwing }) },
   });
 
   test("turns on the thrown message at any position before '--'", async () => {
@@ -208,7 +208,7 @@ describe("a Discovery flag before '--'", () => {
     const command = echoCommand({ title: z.string() });
     const app = defineCli({
       name: "fixture",
-      commands: { echo: async () => ({ default: command }) },
+      commands: { echo: async () => ({ input: command.input, default: command }) },
     });
 
     const { envelope } = await testCli(app).run(["echo", "--title", "--context"]);

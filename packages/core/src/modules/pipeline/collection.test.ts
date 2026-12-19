@@ -22,7 +22,7 @@ function listing(output: z.ZodType, run: (args: Args) => unknown): LoadedCommand
 async function list(command: LoadedCommand, argv: readonly string[] = []) {
   const cli = defineCli({
     name: "fixture",
-    commands: { list: async () => ({ default: command }) },
+    commands: { list: async () => ({ input: command.input, default: command }) },
   });
   return testCli(cli).run(["list", ...argv]);
 }

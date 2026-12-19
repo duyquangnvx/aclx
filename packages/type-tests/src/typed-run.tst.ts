@@ -61,11 +61,11 @@ const issues = defineCommand({
 const cli = defineCli({
   name: "demo",
   commands: {
-    close: async () => ({ default: close }),
-    summary: async () => ({ default: summary }),
-    version: async () => ({ default: version }),
-    report: async () => ({ default: report }),
-    issues: async () => ({ default: issues }),
+    close: async () => ({ input: close.input, default: close }),
+    summary: async () => ({ input: summary.input, default: summary }),
+    version: async () => ({ input: version.input, default: version }),
+    report: async () => ({ input: report.input, default: report }),
+    issues: async () => ({ input: issues.input, default: issues }),
   },
 });
 

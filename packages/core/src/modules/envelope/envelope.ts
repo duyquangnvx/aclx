@@ -8,6 +8,7 @@ import {
   type InputIssue,
   type Outcome,
   type RecoveryStrategy,
+  type SuggestedCommand,
 } from "./catalog.ts";
 
 export type Warning = { readonly code: string; readonly message: string };
@@ -60,14 +61,16 @@ type ErrorParts<C extends Exclude<ErrorCode, "INVALID_INPUT">> = {
   readonly outcome: Outcome;
   readonly strategy: RecoveryStrategy;
   readonly details: Details<C>;
+  readonly suggested?: SuggestedCommand | undefined;
 };
 
 /** Builds one catalog error; the cast is sound because `details` is typed by the same `code`. */
 export function catalogError<C extends Exclude<ErrorCode, "INVALID_INPUT">>(
   parts: ErrorParts<C>,
 ): CatalogError {
-  const { code, message, outcome, strategy, details } = parts;
-  const reported = { code, message, outcome, recovery: { strategy } };
+  const { code, message, outcome, strategy, details, suggested } = parts;
+  const recovery = suggested === undefined ? { strategy } : { strategy, ...suggested };
+  const reported = { code, message, outcome, recovery };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot correlate a generic code with its member of the CatalogError union.
   return (details === null ? reported : { ...reported, details }) as CatalogError;
 }
