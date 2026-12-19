@@ -1,7 +1,9 @@
 import { resolveCommand } from "../command-tree/resolve.ts";
 import type { Cli } from "../definition/define.ts";
+import { discover, findDiscoveryFlag } from "../discovery/discovery.ts";
 import {
   type CatalogError,
+  type DiscoveryEnvelope,
   type Envelope,
   internalError,
   unknownCommand,
@@ -9,7 +11,10 @@ import {
 } from "../envelope/envelope.ts";
 import type { Host } from "../host/host.ts";
 
-export type RunReport = { readonly envelope: Envelope; readonly thrown?: unknown };
+export type RunReport = {
+  readonly envelope: Envelope | DiscoveryEnvelope | null;
+  readonly thrown?: unknown;
+};
 
 type Settled =
   | { readonly ok: true; readonly data: unknown }
@@ -32,6 +37,8 @@ async function execute(cli: Cli, argv: readonly string[]): Promise<Settled> {
 
 /** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. */
 export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
+  const flag = findDiscoveryFlag(host.argv);
+  if (flag !== undefined) return discover(flag, cli, host);
   const startedAt = host.now();
   const runId = host.runId();
   const settled = await execute(cli, host.argv);

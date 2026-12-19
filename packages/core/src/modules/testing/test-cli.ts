@@ -1,5 +1,6 @@
 import type { Cli } from "../definition/define.ts";
-import type { Envelope } from "../envelope/envelope.ts";
+import type { DiscoveryEnvelope, Envelope } from "../envelope/envelope.ts";
+import { runnerPackageRoot } from "../host/package-root.ts";
 import { runPipeline } from "../pipeline/run-pipeline.ts";
 import { createFakeHost } from "./lib/fake-host.ts";
 
@@ -7,8 +8,12 @@ export type RunResult = {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
-  readonly envelope: Envelope;
+  readonly envelope: Envelope | DiscoveryEnvelope | null;
   readonly thrown?: unknown;
+};
+
+export type TestOptions = {
+  readonly packageRoot?: string;
 };
 
 export interface TestClient {
@@ -16,12 +21,13 @@ export interface TestClient {
 }
 
 /** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. */
-export function testCli(cli: Cli): TestClient {
+export function testCli(cli: Cli, options: TestOptions = {}): TestClient {
+  const packageRoot = options.packageRoot ?? runnerPackageRoot();
   let sequence = 0;
   const nextSequence = (): number => sequence++;
   return {
     run: async (argv) => {
-      const host = createFakeHost(argv, nextSequence);
+      const host = createFakeHost({ argv, packageRoot, nextSequence });
       const report = await runPipeline(cli, host);
       const result = {
         exitCode: host.exitCode(),

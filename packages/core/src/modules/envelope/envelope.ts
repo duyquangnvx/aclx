@@ -27,19 +27,28 @@ export type CatalogError =
 
 export type ErrorCode = CatalogError["code"];
 
-type Warning = { readonly code: string; readonly message: string };
+export type Warning = { readonly code: string; readonly message: string };
 
-type Meta = {
-  readonly runId: string;
-  readonly durationMs: number;
-  readonly warnings: readonly Warning[];
+type DiscoveryMeta = { readonly durationMs: number; readonly warnings: readonly Warning[] };
+
+type RunMeta = DiscoveryMeta & { readonly runId: string };
+
+export type Success<D = unknown, M = RunMeta> = {
+  readonly ok: true;
+  readonly data: D;
+  readonly meta: M;
 };
 
-export type Success<D = unknown> = { readonly ok: true; readonly data: D; readonly meta: Meta };
-
-export type Failure = { readonly ok: false; readonly error: CatalogError; readonly meta: Meta };
+export type Failure<M = RunMeta> = {
+  readonly ok: false;
+  readonly error: CatalogError;
+  readonly meta: M;
+};
 
 export type Envelope<D = unknown> = Success<D> | Failure;
+
+/** The Envelope of a Discovery flag: its `meta` carries no `runId`. */
+export type DiscoveryEnvelope<D = unknown> = Success<D, DiscoveryMeta> | Failure<DiscoveryMeta>;
 
 const EXIT_CODES: Readonly<Record<ErrorCode, number>> = { UNKNOWN_COMMAND: 2, INTERNAL: 5 };
 const SUCCESS_EXIT_CODE = 0;
@@ -63,7 +72,7 @@ export function internalError(commandPath: string): CatalogError {
   };
 }
 
-export function writeEnvelope(envelope: Envelope, host: Host): void {
+export function writeEnvelope(envelope: Envelope | DiscoveryEnvelope, host: Host): void {
   const line = `${JSON.stringify(envelope)}\n`;
   if (envelope.ok) {
     host.stdout.write(line);

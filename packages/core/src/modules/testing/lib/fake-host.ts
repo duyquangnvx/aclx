@@ -16,7 +16,13 @@ function uuidv7At(time: number, sequence: number): string {
   return `${timestamp.slice(0, 8)}-${timestamp.slice(8)}-7000-8000-${tail}`;
 }
 
-export function createFakeHost(argv: readonly string[], nextSequence: () => number): FakeHost {
+type FakeHostOptions = {
+  readonly argv: readonly string[];
+  readonly packageRoot: string | null;
+  readonly nextSequence: () => number;
+};
+
+export function createFakeHost({ argv, packageRoot, nextSequence }: FakeHostOptions): FakeHost {
   let stdout = "";
   let stderr = "";
   let exitCode = 0;
@@ -24,6 +30,7 @@ export function createFakeHost(argv: readonly string[], nextSequence: () => numb
     argv,
     env: {},
     cwd: "/",
+    packageRoot: () => packageRoot,
     stdin: { isTTY: false, text: async () => "" },
     stdout: { isTTY: false, write: (text) => void (stdout += text) },
     stderr: { isTTY: false, write: (text) => void (stderr += text) },

@@ -1,7 +1,8 @@
 import { type SpawnSyncReturns, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import process from "node:process";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -30,20 +31,55 @@ beforeAll(() => {
   if (build.status !== 0) {
     throw new Error(`Expected the fixture CLI to build, tsc said: ${build.stdout}${build.stderr}`);
   }
+  writeFileSync(join(built, "package.json"), JSON.stringify({ type: "module", version: "1.2.3" }));
+  writeFileSync(join(built, "CHANGELOG.md"), "# Changelog\n");
+  mkdirSync(join(built, "docs"));
 });
 
 afterAll(() => {
   rmSync(built, { recursive: true, force: true });
 });
 
-function runBuilt(...argv: string[]): SpawnSyncReturns<string> {
-  const bin = join(built, "modules", "host", "tests", "fixture", "bin.js");
-  return spawnSync(process.execPath, [bin, ...argv], { encoding: "utf8" });
+function fixtureBin(): string {
+  return join(built, "modules", "host", "tests", "fixture", "bin.js");
+}
+
+function commandModules(urls: readonly string[]): string[] {
+  const commands = pathToFileURL(
+    join(realpathSync(built), "modules", "host", "tests", "fixture", "commands"),
+  );
+  return urls.filter((url) => url.startsWith(`${commands.href}/`));
+}
+
+const RECORD_MODULES = `
+import { registerHooks } from "node:module";
+import { writeFileSync } from "node:fs";
+const urls = [];
+registerHooks({ load: (url, context, nextLoad) => (urls.push(url), nextLoad(url, context)) });
+process.on("exit", () => writeFileSync(process.env.ACLX_LOADED_MODULES, JSON.stringify(urls)));
+`;
+
+function runBuilt(argv: string[]): SpawnSyncReturns<string> {
+  return spawnSync(process.execPath, [fixtureBin(), ...argv], { encoding: "utf8" });
+}
+
+function loadedModules(argv: string[]): { result: SpawnSyncReturns<string>; urls: string[] } {
+  const record = join(built, "loaded-modules.json");
+  const hook = `data:text/javascript,${encodeURIComponent(RECORD_MODULES)}`;
+  const result = spawnSync(process.execPath, ["--import", hook, fixtureBin(), ...argv], {
+    encoding: "utf8",
+    env: { ...process.env, ACLX_LOADED_MODULES: record },
+  });
+  const urls: unknown = JSON.parse(readFileSync(record, "utf8"));
+  if (!Array.isArray(urls) || !urls.every((url) => typeof url === "string")) {
+    throw new Error(`Expected a JSON array of module URLs in ${record}`);
+  }
+  return { result, urls };
 }
 
 describe("run(cli) on a real process", () => {
   test("writes the success Envelope to stdout, nothing to stderr, and exits 0", () => {
-    const { stdout, stderr, status } = runBuilt("greet");
+    const { stdout, stderr, status } = runBuilt(["greet"]);
 
     expect(stdout).toMatch(SUCCESS_LINE);
     expect(stderr).toBe("");
@@ -51,7 +87,7 @@ describe("run(cli) on a real process", () => {
   });
 
   test("writes an INTERNAL failure to stderr only and exits 5", () => {
-    const { stdout, stderr, status } = runBuilt("throws");
+    const { stdout, stderr, status } = runBuilt(["throws"]);
 
     expect(stdout).toBe("");
     expect(stderr).toMatch(
@@ -59,5 +95,43 @@ describe("run(cli) on a real process", () => {
     );
     expect(stderr).not.toContain("hunter2");
     expect(status).toBe(5);
+  });
+});
+
+describe("--context on a real process", () => {
+  test("reports paths against the entry file's package root and loads no command module", () => {
+    const root = realpathSync(built);
+
+    const { result, urls } = loadedModules(["greet", "--context"]);
+
+    const envelope: unknown = JSON.parse(result.stdout);
+    expect(envelope).toMatchObject({
+      ok: true,
+      data: {
+        name: "fixture",
+        version: "1.2.3",
+        docs: join(root, "docs"),
+        changelog: join(root, "CHANGELOG.md"),
+        app: null,
+      },
+      meta: { warnings: [] },
+    });
+    expect(envelope).not.toHaveProperty("meta.runId");
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(urls).toContainEqual(expect.stringMatching(/\/fixture\/cli\.js$/u));
+    expect(commandModules(urls)).toEqual([]);
+  });
+
+  test("the module record sees a command module when a command runs", () => {
+    const { urls } = loadedModules(["greet"]);
+
+    expect(commandModules(urls)).toHaveLength(1);
+  });
+
+  test("prints the version as text", () => {
+    const { stdout, stderr, status } = runBuilt(["--version"]);
+
+    expect({ stdout, stderr, status }).toEqual({ stdout: "1.2.3\n", stderr: "", status: 0 });
   });
 });
