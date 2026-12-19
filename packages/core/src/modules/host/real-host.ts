@@ -1,6 +1,6 @@
 import { randomUUIDv7 } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname } from "node:path";
 import process from "node:process";
 import { buffer } from "node:stream/consumers";
@@ -19,6 +19,8 @@ export function createRealHost(): Host {
     env: process.env,
     cwd: process.cwd(),
     tmpdir: tmpdir(),
+    home: homedir(),
+    platform: process.platform,
     packageRoot: () => {
       const [, entry] = process.argv;
       return entry === undefined ? null : findPackageRoot(dirname(realpathSync(entry)));

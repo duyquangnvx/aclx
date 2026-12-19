@@ -1,6 +1,6 @@
-import { defineCli } from "../../../../index.ts";
+import { type Cli, defineCli } from "../../../../index.ts";
 
-export const cli = defineCli({
+const commands = defineCli({
   name: "fixture",
   commands: {
     echo: async () => import("./commands/echo.ts"),
@@ -9,3 +9,5 @@ export const cli = defineCli({
     throws: async () => import("./commands/throws.ts"),
   },
 });
+
+export const cli: Cli = { ...commands, deps: { load: async () => import("./deps.ts") } };

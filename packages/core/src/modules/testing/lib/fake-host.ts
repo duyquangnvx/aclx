@@ -4,6 +4,7 @@ import type { Host } from "../../host/host.ts";
 import { catchStrayOutput } from "../../host/stray-output.ts";
 
 export const FIXED_TIME: number = Date.UTC(2026, 0, 1);
+const PLATFORM = "linux";
 const TIMESTAMP_HEX_DIGITS = 12;
 const SEQUENCE_HEX_DIGITS = 12;
 
@@ -26,6 +27,7 @@ type FakeHostOptions = {
   readonly stdin: string | Uint8Array;
   readonly cwd: string;
   readonly tmpdir: string;
+  readonly home: string;
   readonly env: Readonly<Record<string, string>>;
   readonly now: number;
   readonly tty: boolean;
@@ -38,6 +40,7 @@ export function createFakeHost({
   stdin,
   cwd,
   tmpdir,
+  home,
   env,
   now,
   tty,
@@ -50,6 +53,8 @@ export function createFakeHost({
     env,
     cwd,
     tmpdir,
+    home,
+    platform: PLATFORM,
     packageRoot: () => packageRoot,
     stdin: {
       isTTY: tty,

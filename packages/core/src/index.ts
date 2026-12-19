@@ -16,6 +16,7 @@ export type {
   LoadedCommand,
   ShippedPath,
 } from "./modules/definition/define.ts";
+export type { Deps, DepsDeclaration, DepsFactory, HostView } from "./modules/definition/deps.ts";
 export type {
   CatalogError,
   DeclarableCode,
@@ -53,4 +54,5 @@ export type {
   ResourceType,
   TypeDefinition,
 } from "./modules/schema/resource.ts";
+export type { Dirs } from "./modules/workspace/dirs.ts";
 export type { FileRef } from "./modules/workspace/workspace.ts";
