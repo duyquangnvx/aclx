@@ -1,0 +1,67 @@
+import type { z } from "zod";
+
+import type { Shape } from "./lib/plan.ts";
+
+type Chars<S extends string> = S extends `${infer C}${infer R}` ? C | Chars<R> : never;
+
+type Lower = Chars<"abcdefghijklmnopqrstuvwxyz">;
+
+export type Letter = Lower | Uppercase<Lower>;
+
+type IsCapital<C extends string> = C extends Lowercase<C> ? false : true;
+
+type HasDoubleCapital<
+  S extends string,
+  Previous extends boolean = false,
+> = S extends `${infer C}${infer R}`
+  ? [Previous, IsCapital<C>] extends [true, true]
+    ? true
+    : HasDoubleCapital<R, IsCapital<C>>
+  : false;
+
+type IsBadKey<K extends string> = K extends `${string}${"_" | "-"}${string}`
+  ? true
+  : HasDoubleCapital<K>;
+
+type KeyErrors<I extends Shape> = {
+  readonly [
+    K in keyof I & string as IsBadKey<K> extends true ? K : never
+  ]: `Input key '${K}' must not have two capitals in a row, '_' or '-'; each capital binds to '-' plus its lower case`;
+};
+
+type ScalarWire = string | number | boolean;
+
+type Wire<I extends Shape, K extends keyof I> = Exclude<z.input<I[K]>, null | undefined>;
+
+type IsOptional<I extends Shape, K extends keyof I> =
+  undefined extends z.input<I[K]> ? true : false;
+
+type PositionalProblem<
+  I extends Shape,
+  P extends readonly unknown[],
+  SeenOptional extends boolean = false,
+> = P extends readonly [infer K extends keyof I & string, ...infer Rest]
+  ? | ([Wire<I, K>] extends [ScalarWire]
+        ? never
+        : [Wire<I, K>] extends [readonly ScalarWire[]]
+          ? Rest extends readonly []
+            ? never
+            : `Positional '${K}' is an array, so it must be the last positional`
+          : `Positional '${K}' must be a scalar field or an array of scalars`)
+    | ([SeenOptional, IsOptional<I, K>] extends [true, false]
+        ? `Positional '${K}' is required, so it must come before every optional positional`
+        : never)
+    | PositionalProblem<I, Rest, SeenOptional extends true ? true : IsOptional<I, K>>
+  : never;
+
+type BindingError<Problem extends string> = { readonly "Binding error": Problem };
+
+/** Rejects the cheap-to-type Binding mistakes of ADR 0006 with a message on the offending property. */
+export type BindingChecks<I extends Shape, P extends readonly unknown[]> = {
+  readonly input?: KeyErrors<I>;
+  readonly cli?: {
+    readonly positional?: [PositionalProblem<I, P>] extends [never]
+      ? unknown
+      : BindingError<PositionalProblem<I, P>>;
+  };
+};

@@ -18,7 +18,19 @@ type Reported = {
   readonly recovery: Recovery;
 };
 
+type InputIssueKind = "invalid" | "missing" | "unknown_flag" | "source_conflict";
+
+export type InputIssue = {
+  readonly path: readonly (string | number)[];
+  readonly kind: InputIssueKind;
+  readonly message: string;
+};
+
 export type CatalogError =
+  | (Reported & {
+      readonly code: "INVALID_INPUT";
+      readonly issues: readonly InputIssue[];
+    })
   | (Reported & {
       readonly code: "UNKNOWN_COMMAND";
       readonly details: { readonly candidates: readonly string[] };
@@ -41,7 +53,11 @@ export type Failure = { readonly ok: false; readonly error: CatalogError; readon
 
 export type Envelope<D = unknown> = Success<D> | Failure;
 
-const EXIT_CODES: Readonly<Record<ErrorCode, number>> = { UNKNOWN_COMMAND: 2, INTERNAL: 5 };
+const EXIT_CODES: Readonly<Record<ErrorCode, number>> = {
+  UNKNOWN_COMMAND: 2,
+  INVALID_INPUT: 2,
+  INTERNAL: 5,
+};
 const SUCCESS_EXIT_CODE = 0;
 
 export function unknownCommand(message: string, candidates: readonly string[]): CatalogError {
@@ -51,6 +67,16 @@ export function unknownCommand(message: string, candidates: readonly string[]): 
     outcome: "not_started",
     recovery: { strategy: "correct_input" },
     details: { candidates },
+  };
+}
+
+export function invalidInput(commandPath: string, issues: readonly InputIssue[]): CatalogError {
+  return {
+    code: "INVALID_INPUT",
+    message: `Invalid input for ${commandPath}`,
+    outcome: "not_started",
+    recovery: { strategy: "correct_input" },
+    issues,
   };
 }
 

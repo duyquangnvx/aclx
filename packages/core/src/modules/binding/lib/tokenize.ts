@@ -1,0 +1,122 @@
+import type { InputIssue } from "../../envelope/envelope.ts";
+import { type BindingPlan, displayName, type Field } from "./plan.ts";
+import { convert } from "./wire.ts";
+
+export type Bound = {
+  readonly document: Readonly<Record<string, unknown>>;
+  readonly issues: readonly InputIssue[];
+};
+
+const END_OF_FLAGS = "--";
+
+type State = {
+  readonly document: Record<string, unknown>;
+  readonly issues: InputIssue[];
+  readonly given: Set<string>;
+};
+
+function put(state: State, field: Field, text: string): void {
+  const { wire, key } = field;
+  const scalar = wire.kind === "json" ? "json" : wire.scalar;
+  const current = state.document[key];
+  const items: readonly unknown[] = Array.isArray(current) ? current : [];
+  const converted = convert(text, scalar);
+  if (!converted.ok) {
+    const path = wire.kind === "array" ? [key, items.length] : [key];
+    state.issues.push({
+      path,
+      kind: "invalid",
+      message: `${displayName(field)}: ${converted.message}`,
+    });
+    return;
+  }
+  state.document[key] = wire.kind === "array" ? [...items, converted.value] : converted.value;
+}
+
+function claim(state: State, field: Field): boolean {
+  if (field.wire.kind === "array") return true;
+  if (state.given.has(field.key)) {
+    state.issues.push({
+      path: [field.key],
+      kind: "source_conflict",
+      message: `--${field.flag} is given more than once; it takes a single value`,
+    });
+    return false;
+  }
+  state.given.add(field.key);
+  return true;
+}
+
+function bindPositionals(state: State, plan: BindingPlan, tokens: readonly string[]): void {
+  plan.positionals.forEach((field, index) => {
+    const taken =
+      field.wire.kind === "array" ? tokens.slice(index) : tokens.slice(index, index + 1);
+    for (const token of taken) put(state, field, token);
+  });
+  const last = plan.positionals.at(-1);
+  const used = last?.wire.kind === "array" ? tokens.length : plan.positionals.length;
+  for (const extra of tokens.slice(used)) {
+    state.issues.push({ path: [], kind: "invalid", message: `Unexpected argument '${extra}'` });
+  }
+}
+
+/** Reads argv after the Command path into an Input document by the ADR 0006 grammar. */
+export function tokenize(plan: BindingPlan, argv: readonly string[]): Bound {
+  const state: State = { document: {}, issues: [], given: new Set() };
+  const positionals: string[] = [];
+  let index = 0;
+  const flag = (
+    field: Field,
+    negated: boolean,
+    inline: string | undefined,
+    token: string,
+  ): void => {
+    const boolean = field.wire.kind === "scalar" && field.wire.scalar === "boolean";
+    if (boolean && inline === undefined) {
+      if (claim(state, field)) state.document[field.key] = !negated;
+      return;
+    }
+    if (negated) {
+      state.issues.push({ path: [field.key], kind: "invalid", message: `${token} takes no value` });
+      return;
+    }
+    const text = inline ?? argv[index];
+    if (inline === undefined) index += 1;
+    if (text === undefined) {
+      state.issues.push({
+        path: [field.key],
+        kind: "invalid",
+        message: `${token} expects a value`,
+      });
+      return;
+    }
+    if (claim(state, field)) put(state, field, text);
+  };
+  const unknown = (token: string): void => {
+    state.issues.push({ path: [], kind: "unknown_flag", message: `Unknown flag '${token}'` });
+  };
+  while (index < argv.length) {
+    const token = argv[index] ?? "";
+    index += 1;
+    if (token === END_OF_FLAGS) {
+      positionals.push(...argv.slice(index));
+      break;
+    }
+    if (token.startsWith("--")) {
+      const equals = token.indexOf("=");
+      const name = token.slice(2, equals < 0 ? undefined : equals);
+      const target = plan.flags.get(name);
+      const inline = equals < 0 ? undefined : token.slice(equals + 1);
+      if (target === undefined) unknown(token);
+      else flag(target.field, target.negated, inline, `--${name}`);
+    } else if (token.startsWith("-") && token.length > 1) {
+      const field = token.length === 2 ? plan.aliases.get(token.slice(1)) : undefined;
+      if (field === undefined) unknown(token);
+      else flag(field, false, undefined, token);
+    } else {
+      positionals.push(token);
+    }
+  }
+  bindPositionals(state, plan, positionals);
+  return { document: state.document, issues: state.issues };
+}
