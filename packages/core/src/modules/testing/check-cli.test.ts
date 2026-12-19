@@ -10,9 +10,9 @@ import {
   defineCommand,
   defineGroup,
   type Example,
-  type LoadedCommand,
   t,
 } from "../../index.ts";
+import type { LoadedCommand } from "../definition/define.ts";
 import { checkCli } from "../../testing.ts";
 
 const PACKAGE_ROOT = join(import.meta.dirname, "tests", "typed");

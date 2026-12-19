@@ -5,7 +5,9 @@ import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import { describe, expect, test } from "vitest";
 
-import { type Cli, collection, fail, type LoadedCommand, page } from "../../index.ts";
+import { type Cli, collection, fail, page } from "../../index.ts";
+import type { LoadedCommand } from "../definition/define.ts";
+import { suggestion } from "../envelope/suggestion.ts";
 import { assertOk, testCli } from "../../testing.ts";
 
 type View = {
@@ -247,6 +249,34 @@ describe("a factory that fails", () => {
     expect(handlerRuns).toEqual([]);
   });
 
+  test("by returning fail() with a command keeps the failure, drops the command and warns", async () => {
+    const forced = fail("UNAVAILABLE", { cause: "network", command: suggestion("cmd", {}) });
+
+    const result = await testCli(cliWith(command, () => forced)).run(["cmd"]);
+
+    expect(result.envelope).toEqual({
+      ok: false,
+      error: {
+        code: "UNAVAILABLE",
+        message: "A service this command needs is unavailable",
+        outcome: "not_started",
+        recovery: { strategy: "retry" },
+        details: { cause: "network" },
+      },
+      meta: {
+        runId: RUN_ID,
+        durationMs: 0,
+        warnings: [
+          {
+            code: "NEXT_FAILED",
+            message:
+              "Dropped the suggested command 'cmd': only a handler may suggest a command, not the Dependencies factory",
+          },
+        ],
+      },
+    });
+  });
+
   test("by returning fail() with an undeclared code is INTERNAL", async () => {
     const result = await testCli(cliWith(command, () => fail("NOT_FOUND"))).run(["cmd"]);
 
@@ -287,6 +317,23 @@ describe("a factory that fails", () => {
     const result = await testCli(cli).run(["cmd"]);
 
     expect(result.envelope).toMatchObject({ error: { code: "INTERNAL", outcome: "not_started" } });
+  });
+});
+
+describe("a handler's fail()", () => {
+  test("may return a code only the Dependencies factory declares", async () => {
+    const cli = cliWith(
+      reading(() => fail("UNAVAILABLE", { cause: "upstream" })),
+      () => ({}),
+    );
+
+    const result = await testCli(cli).run(["cmd"]);
+
+    expect(result.exitCode).toBe(4);
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "UNAVAILABLE", outcome: "not_applied", details: { cause: "upstream" } },
+    });
   });
 });
 

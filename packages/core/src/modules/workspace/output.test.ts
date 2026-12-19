@@ -5,7 +5,8 @@ import { Readable } from "node:stream";
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
-import { content, defineCli, type LoadedCommand, t } from "../../index.ts";
+import { content, defineCli, t } from "../../index.ts";
+import type { LoadedCommand } from "../definition/define.ts";
 import { testCli } from "../../testing.ts";
 import { tempDir } from "./tests/temp-dir.ts";
 

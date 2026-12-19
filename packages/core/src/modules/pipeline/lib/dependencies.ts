@@ -9,9 +9,9 @@ const DISPOSE_FAILED: Warning = {
 };
 
 export type Built =
-  | { readonly ok: true; readonly deps: unknown }
-  | { readonly ok: false; readonly thrown: unknown }
-  | { readonly ok: false; readonly failed: Failed };
+  | { readonly kind: "built"; readonly deps: unknown }
+  | { readonly kind: "thrown"; readonly thrown: unknown }
+  | { readonly kind: "failed"; readonly failed: Failed };
 
 export async function buildDeps(
   declaration: DepsDeclaration,
@@ -23,13 +23,13 @@ export async function buildDeps(
     const { default: factory } = await declaration.load();
     deps = await host.runHandler(async () => factory(view));
   } catch (thrown) {
-    return { ok: false, thrown };
+    return { kind: "thrown", thrown };
   }
-  if (!isFailed(deps)) return { ok: true, deps };
+  if (!isFailed(deps)) return { kind: "built", deps };
   const { code } = deps;
-  if ((declaration.errors ?? []).includes(code)) return { ok: false, failed: deps };
+  if ((declaration.errors ?? []).includes(code)) return { kind: "failed", failed: deps };
   const misuse = `fail('${code}') in the Dependencies factory needs '${code}' in defineCli's deps.errors`;
-  return { ok: false, thrown: new TypeError(misuse) };
+  return { kind: "thrown", thrown: new TypeError(misuse) };
 }
 
 export async function disposeDeps(deps: unknown, host: Host): Promise<Warning | null> {

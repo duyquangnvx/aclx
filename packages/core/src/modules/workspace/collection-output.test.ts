@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
-import { collection, defineCli, type LoadedCommand, page } from "../../index.ts";
+import { collection, defineCli, page } from "../../index.ts";
+import type { LoadedCommand } from "../definition/define.ts";
 import { testCli } from "../../testing.ts";
 import { tempDir } from "./tests/temp-dir.ts";
 

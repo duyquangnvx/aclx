@@ -22,6 +22,7 @@ import {
   type DepsChecks,
   type DepsDeclaration,
   type DepsModule,
+  type FactoryCode,
   type WithDeps,
 } from "./deps.ts";
 import type { FileRef } from "../workspace/workspace.ts";
@@ -58,6 +59,16 @@ type LoadedExecution =
       readonly idempotency: Idempotency;
       readonly confirm?: boolean | ConfirmMethod;
     };
+
+/** Whether a command needs Confirmation: never, always, or as its `confirm` function decides for an input. */
+export type ConfirmationRule = "never" | "always" | ConfirmMethod;
+
+export function confirmationRule(execution: LoadedExecution): ConfirmationRule {
+  if (execution.effect === "read") return "never";
+  const { confirm = execution.effect === "destructive" } = execution;
+  if (typeof confirm === "function") return confirm;
+  return confirm ? "always" : "never";
+}
 
 type MayHaveApplied = Exclude<HandlerOutcome, "not_applied">;
 
@@ -113,7 +124,10 @@ type HandlerReturn<
   O extends z.core.$ZodType,
   X extends DeclaredEffect,
   E extends DeclarableCode,
-> = MaybePromise<NoInfer<Returned<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
+> = MaybePromise<
+  // oxlint-disable-next-line typescript/no-redundant-type-constituents -- FactoryCode is never until the app registers Register['deps'].
+  NoInfer<Returned<O>> | HandlerFailure<NoInfer<E> | FactoryCode, NoInfer<X>>
+>;
 
 export interface Command<
   I extends Shape,

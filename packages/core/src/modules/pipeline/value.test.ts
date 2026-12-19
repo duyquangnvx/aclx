@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
-import { defineCli, type LoadedCommand } from "../../index.ts";
+import { defineCli } from "../../index.ts";
+import type { LoadedCommand } from "../definition/define.ts";
 import { testCli } from "../../testing.ts";
 
 const issue = z.object({
@@ -128,5 +129,32 @@ describe("--value", () => {
         ],
       },
     });
+  });
+});
+
+describe("warnings of a Run that prints no Envelope", () => {
+  const warning: LoadedCommand = {
+    ...returning(shown),
+    run: ({ warn }) => {
+      warn("using a cached token");
+      warn("the index is stale");
+      return shown;
+    },
+  };
+
+  test("go to stderr as one JSON line each under --verbose", async () => {
+    const result = await run(warning, ["--value", "title", "--verbose"]);
+
+    expect(result).toMatchObject({ stdout: "Fix it\n", exitCode: 0, envelope: null });
+    expect(result.stderr).toBe(
+      '{"warning":{"code":"APP_WARNING","message":"using a cached token"}}\n' +
+        '{"warning":{"code":"APP_WARNING","message":"the index is stale"}}\n',
+    );
+  });
+
+  test("are not printed without --verbose", async () => {
+    const result = await run(warning, ["--value", "title"]);
+
+    expect(result).toMatchObject({ stdout: "Fix it\n", stderr: "", envelope: null });
   });
 });

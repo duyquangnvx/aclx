@@ -12,11 +12,15 @@ export type HandlerOutcome = Exclude<Outcome, "not_started">;
 
 const FAILED: unique symbol = Symbol("aclx.failed");
 
-type FailOptions<O extends HandlerOutcome, S extends RecoveryStrategy | undefined> = {
+type FailOptions<
+  O extends HandlerOutcome,
+  S extends RecoveryStrategy | undefined,
+  G extends Suggestion | undefined,
+> = {
   readonly message?: string;
   readonly outcome?: O;
   readonly strategy?: S;
-  readonly command?: Suggestion;
+  readonly command?: G;
 };
 
 /** An Expected failure a handler returns; build it with `fail`. */
@@ -24,6 +28,7 @@ export interface Failed<
   C extends DeclarableCode = DeclarableCode,
   O extends HandlerOutcome = HandlerOutcome,
   S extends RecoveryStrategy | undefined = RecoveryStrategy | undefined,
+  G extends Suggestion | undefined = Suggestion | undefined,
 > {
   readonly [FAILED]: true;
   readonly code: C;
@@ -31,19 +36,24 @@ export interface Failed<
   readonly message: string | undefined;
   readonly outcome: O;
   readonly strategy: S;
-  readonly command: Suggestion | undefined;
+  readonly command: G;
 }
 
 type FailArgs<
   C extends DeclarableCode,
   O extends HandlerOutcome,
   S extends RecoveryStrategy | undefined,
+  G extends Suggestion | undefined,
 > =
   Details<C> extends null
-    ? [options?: FailOptions<O, S>]
-    : [detailsAndOptions: Details<C> & FailOptions<O, S>];
+    ? [options?: FailOptions<O, S, G>]
+    : [detailsAndOptions: Details<C> & FailOptions<O, S, G>];
 
-type FailInput = FailOptions<HandlerOutcome, RecoveryStrategy | undefined> & {
+type FailInput = FailOptions<
+  HandlerOutcome,
+  RecoveryStrategy | undefined,
+  Suggestion | undefined
+> & {
   readonly [detail: string]: unknown;
 };
 
@@ -56,7 +66,8 @@ export function fail<
   const C extends DeclarableCode,
   const O extends HandlerOutcome = "not_applied",
   const S extends RecoveryStrategy | undefined = undefined,
->(code: C, ...args: FailArgs<C, O, S>): Failed<C, O, S>;
+  const G extends Suggestion | undefined = undefined,
+>(code: C, ...args: FailArgs<C, O, S, G>): Failed<C, O, S, G>;
 export function fail(code: DeclarableCode, input: FailInput = {}): Failed {
   if (!isDeclarableCode(code)) {
     throw new TypeError(

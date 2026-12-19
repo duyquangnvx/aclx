@@ -1,5 +1,9 @@
 import type { Register } from "../../index.ts";
-import { type DeclarableCode, isDeclarableCode } from "../envelope/catalog.ts";
+import {
+  type DeclarableCode,
+  isDeclarableCode,
+  type RecoveryStrategy,
+} from "../envelope/catalog.ts";
 import type { Failed } from "../envelope/fail.ts";
 import type { Dirs } from "../workspace/dirs.ts";
 
@@ -16,13 +20,17 @@ type RegisteredDeps = Register extends { readonly deps: infer D } ? D : never;
 /** The app's Dependencies as handlers receive them: `Register['deps']` without the factory's `fail()` results. */
 export type Deps = Exclude<RegisteredDeps, Failed>;
 
+/** The codes the registered factory's `fail()` returns, which a handler's `fail()` may return too; read from `Register['deps']` because `Register['cli']` would make every handler's type depend on its own CLI. */
+export type FactoryCode = Extract<RegisteredDeps, Failed>["code"];
+
 /** Adds the `deps` key to handler arguments once the app registers `Register['deps']`. */
 export type WithDeps<T> = [Deps] extends [never] ? T : T & { readonly deps: Deps };
 
-// oxlint-disable-next-line typescript/no-redundant-type-constituents -- Deps is never until the app registers Register['deps'].
-type FactoryResult<E extends DeclarableCode> = Deps | Failed<E, "not_applied">;
+type FactoryResult<E extends DeclarableCode> =
+  // oxlint-disable-next-line typescript/no-redundant-type-constituents -- Deps is never until the app registers Register['deps'].
+  Deps | Failed<E, "not_applied", RecoveryStrategy | undefined, undefined>;
 
-/** A Dependencies factory: it builds `Register['deps']`, or returns `fail()` with one of the declared codes `E`. */
+/** A Dependencies factory: it builds `Register['deps']`, or returns `fail()` with one of the declared codes `E` and no `command`. */
 export type DepsFactory<E extends DeclarableCode = DeclarableCode> = (
   view: HostView,
 ) => FactoryResult<E> | Promise<FactoryResult<E>>;
@@ -48,10 +56,18 @@ type WrongShape =
 
 type Undeclared<C extends string> = `The deps factory's fail('${C}') needs '${C}' in deps.errors`;
 
-type ValueProblem<E extends DeclarableCode, V> = [Exclude<V, Failed>] extends [Deps]
-  ? [Exclude<Extract<V, Failed>["code"], E>] extends [never]
+type Suggests = "The deps factory's fail() cannot suggest a command; only handlers do";
+
+type FailureProblem<E extends DeclarableCode, F extends Failed> = [Exclude<F["code"], E>] extends [
+  never,
+]
+  ? [Exclude<F["command"], undefined>] extends [never]
     ? never
-    : Undeclared<Exclude<Extract<V, Failed>["code"], E>>
+    : Suggests
+  : Undeclared<Exclude<F["code"], E>>;
+
+type ValueProblem<E extends DeclarableCode, V> = [Exclude<V, Failed>] extends [Deps]
+  ? FailureProblem<E, Extract<V, Failed>>
   : WrongShape;
 
 type FactoryProblem<E extends DeclarableCode, M> = M extends {
