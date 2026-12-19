@@ -61,6 +61,7 @@ describe("Confirmation", () => {
         },
         meta: META,
       },
+      artifacts: [],
     });
   });
 
@@ -167,6 +168,7 @@ describe("--dry-run", () => {
       stdout: `{"ok":true,"plan":{"remove":["older-than-3"]},"meta":{"runId":"${RUN_ID}","durationMs":0,"warnings":[]}}\n`,
       stderr: "",
       envelope: { ok: true, plan: { remove: ["older-than-3"] }, meta: META },
+      artifacts: [],
     });
     expect(calls).toEqual(["plan"]);
   });

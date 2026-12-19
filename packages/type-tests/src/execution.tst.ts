@@ -1,4 +1,10 @@
-import { defineCommand, type DryRun, type Envelope, type IdempotencyKey } from "@aclx/core";
+import {
+  type Artifacts,
+  defineCommand,
+  type DryRun,
+  type Envelope,
+  type IdempotencyKey,
+} from "@aclx/core";
 import { describe, expect, test } from "tstyche";
 import { z } from "zod";
 
@@ -113,7 +119,10 @@ describe("the handler's keys", () => {
       ...command,
       execution: { effect: "write", idempotency: "natural" },
       run: (args) => {
-        expect(args).type.toBe<{ readonly input: Record<string, never> }>();
+        expect(args).type.toBe<{
+          readonly input: Record<string, never>;
+          readonly artifacts: Artifacts;
+        }>();
         return { done: true };
       },
     });

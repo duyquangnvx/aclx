@@ -6,6 +6,7 @@ export interface Register {}
 export type { IdempotencyKey } from "./modules/binding/binding.ts";
 export { defineCli, defineCommand } from "./modules/definition/define.ts";
 export type {
+  Artifacts,
   Cli,
   Command,
   CommandLoader,
@@ -34,3 +35,6 @@ export type {
 export { fail } from "./modules/envelope/fail.ts";
 export type { Failed } from "./modules/envelope/fail.ts";
 export { run } from "./modules/pipeline/run.ts";
+export { content } from "./modules/schema/content.ts";
+export { t } from "./modules/schema/resource.ts";
+export type { FileRef } from "./modules/workspace/workspace.ts";

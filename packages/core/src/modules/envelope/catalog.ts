@@ -1,3 +1,5 @@
+import type { FileRef } from "../workspace/workspace.ts";
+
 export type Outcome = "not_started" | "not_applied" | "applied" | "partial" | "unknown";
 
 export type RecoveryStrategy =
@@ -25,8 +27,6 @@ export type InputIssue = {
   readonly kind: IssueKind;
   readonly message: string;
 };
-
-type FileRef = { readonly path: string; readonly mimeType: string; readonly size: number };
 
 type DetailsByCode = {
   readonly NOT_FOUND: null;

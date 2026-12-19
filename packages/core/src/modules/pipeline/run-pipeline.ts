@@ -23,20 +23,28 @@ import {
 } from "../envelope/envelope.ts";
 import { type Failed, isFailed } from "../envelope/fail.ts";
 import type { Host } from "../host/host.ts";
+import { type Delivery, deliverContent } from "../schema/deliver.ts";
+import { errorCode, type FileRef, openWorkspace, refFile } from "../workspace/workspace.ts";
 
 export type RunReport = {
   readonly envelope: Envelope | DiscoveryEnvelope | null;
+  readonly artifacts: readonly FileRef[];
   readonly thrown?: unknown;
 };
 
 type Settled =
-  | { readonly ok: true; readonly result: { readonly data: unknown } | { readonly plan: unknown } }
-  | { readonly ok: false; readonly error: CatalogError }
+  | {
+      readonly ok: true;
+      readonly result: { readonly data: unknown } | { readonly plan: unknown };
+      readonly artifacts?: readonly FileRef[];
+    }
+  | { readonly ok: false; readonly error: CatalogError; readonly artifacts?: readonly FileRef[] }
   | {
       readonly ok: false;
       readonly error: CatalogError;
       readonly thrown: unknown;
       readonly debug: boolean;
+      readonly artifacts?: readonly FileRef[];
     };
 
 const DEBUG_FLAG = "--debug";
@@ -135,7 +143,40 @@ function confirmationRequired(path: string, command: LoadedCommand): CatalogErro
   });
 }
 
-async function execute(cli: Cli, host: Host): Promise<Settled> {
+type Delivered = {
+  readonly cli: Cli;
+  readonly host: Host;
+  readonly runId: string;
+  readonly running: Running;
+};
+
+async function deliver(run: Delivered, data: unknown): Promise<Settled> {
+  const { cli, host, runId, running } = run;
+  const { path, command } = running;
+  const workspace = openWorkspace({ cliName: cli.name, env: host.env, cwd: host.cwd, runId });
+  const fallbackName = path.replaceAll(" ", "-");
+  const outcome = succeededOutcome(command.execution);
+  let delivered: Delivery;
+  try {
+    delivered = await deliverContent(command.output, data, { workspace, fallbackName });
+  } catch (thrown) {
+    return fault(running, outcome, thrown);
+  }
+  if (delivered.ok)
+    return { ok: true, result: { data: delivered.data }, artifacts: delivered.artifacts };
+  if (delivered.failure === "content_failed") return fault(running, outcome, delivered.cause);
+  const code = errorCode(delivered.cause);
+  const error = catalogError({
+    code: "ARTIFACT_WRITE_FAILED",
+    message: `Could not write the Artifact '${delivered.name}'${code === undefined ? "" : ` (${code})`}`,
+    outcome,
+    strategy: strategyOf(running, "ARTIFACT_WRITE_FAILED", outcome),
+    details: null,
+  });
+  return { ok: false, error, artifacts: delivered.artifacts };
+}
+
+async function execute(cli: Cli, host: Host, runId: string): Promise<Settled> {
   const resolution = resolveCommand(cli.commands, host.argv);
   if (resolution.kind === "unknown") {
     const error = catalogError({
@@ -178,10 +219,11 @@ async function execute(cli: Cli, host: Host): Promise<Settled> {
     }
     if (needed && !yes) return { ok: false, error: confirmationRequired(path, command) };
   }
-  const args =
-    command.execution.idempotency === "keyed"
-      ? { input: bound.input, idempotencyKey }
-      : { input: bound.input };
+  const base = {
+    input: bound.input,
+    artifacts: { ref: async (file: string) => refFile(file, host.cwd) },
+  };
+  const args = command.execution.idempotency === "keyed" ? { ...base, idempotencyKey } : base;
   let runArgs: Parameters<LoadedCommand["run"]>[0] = args;
   if (command.plan !== undefined) {
     let plan: unknown;
@@ -201,7 +243,7 @@ async function execute(cli: Cli, host: Host): Promise<Settled> {
   }
   if (isFailed(returned)) return declaredFailure(running, returned);
   const parsed = command.output.safeParse(returned);
-  if (parsed.success) return { ok: true, result: { data: parsed.data } };
+  if (parsed.success) return deliver({ cli, host, runId, running }, parsed.data);
   return fault(running, succeededOutcome(command.execution), parsed.error);
 }
 
@@ -213,22 +255,23 @@ function debugWithoutBinding(argv: readonly string[]): boolean {
 /** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. */
 export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
   const flag = findDiscoveryFlag(host.argv);
-  if (flag !== undefined) return discover(flag, cli, host);
+  if (flag !== undefined) return { ...discover(flag, cli, host), artifacts: [] };
   const startedAt = host.now();
   const runId = host.runId();
-  const settled = await execute(cli, host);
+  const settled = await execute(cli, host, runId);
   const meta = { runId, durationMs: host.now() - startedAt, warnings: [] };
+  const artifacts = settled.artifacts ?? [];
   if (settled.ok) {
     const envelope: Envelope = { ok: true, ...settled.result, meta };
     writeEnvelope(envelope, host);
-    return { envelope };
+    return { envelope, artifacts };
   }
   const envelope: Envelope = { ok: false, error: settled.error, meta };
   if (!("thrown" in settled)) {
     writeEnvelope(envelope, host);
-    return { envelope };
+    return { envelope, artifacts };
   }
   if (settled.debug) host.stderr.write(`${inspect(settled.thrown)}\n`);
   writeEnvelope(envelope, host);
-  return { envelope, thrown: settled.thrown };
+  return { envelope, artifacts, thrown: settled.thrown };
 }

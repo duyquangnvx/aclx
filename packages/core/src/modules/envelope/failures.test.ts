@@ -26,6 +26,7 @@ describe("a declared failure returned by the handler", () => {
 
     expect(result).toEqual({
       exitCode: 1,
+      artifacts: [],
       stdout: "",
       stderr: `{"ok":false,"error":{"code":"NOT_FOUND","message":"No issue 42","outcome":"not_applied","recovery":{"strategy":"none"}},"meta":{"runId":"${RUN_ID}","durationMs":0,"warnings":[]}}\n`,
       envelope: {

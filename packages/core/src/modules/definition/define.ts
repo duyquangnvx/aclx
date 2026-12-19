@@ -8,6 +8,8 @@ import {
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
 import type { Failed, HandlerOutcome } from "../envelope/fail.ts";
+import type { Returned } from "../schema/resource.ts";
+import type { FileRef } from "../workspace/workspace.ts";
 import {
   type BindingOptions,
   checkBinding,
@@ -50,6 +52,11 @@ type HandlerFailure<E extends DeclarableCode, X extends DeclaredEffect> = X exte
 
 type MaybePromise<T> = Promise<T> | T;
 
+/** Files a handler hands to the framework. */
+export interface Artifacts {
+  ref(path: string): Promise<FileRef>;
+}
+
 type Input<I extends Shape> = z.output<z.ZodObject<I>>;
 
 type KeyArgs<X extends DeclaredEffect> = X extends { readonly idempotency: "keyed" }
@@ -58,16 +65,17 @@ type KeyArgs<X extends DeclaredEffect> = X extends { readonly idempotency: "keye
 
 type PlanArgs<I extends Shape, X extends DeclaredEffect> = {
   readonly input: Input<I>;
+  readonly artifacts: Artifacts;
 } & KeyArgs<X>;
 
 type RunArgs<I extends Shape, X extends DeclaredEffect, PV> = PlanArgs<I, X> &
   ([PV] extends [never] ? unknown : { readonly plan: PV });
 
-type Returned<
+type HandlerReturn<
   O extends z.ZodType,
   X extends DeclaredEffect,
   E extends DeclarableCode,
-> = MaybePromise<NoInfer<z.input<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
+> = MaybePromise<NoInfer<Returned<O>> | HandlerFailure<NoInfer<E>, NoInfer<X>>>;
 
 export interface Command<
   I extends Shape,
@@ -83,7 +91,7 @@ export interface Command<
   readonly errors: readonly E[];
   readonly cli?: BindingOptions;
   readonly plan?: (args: PlanArgs<I, X>) => MaybePromise<PV>;
-  run(args: RunArgs<I, X, PV>): Returned<O, X, E>;
+  run(args: RunArgs<I, X, PV>): HandlerReturn<O, X, E>;
 }
 
 type CommandDefinition<
@@ -104,11 +112,12 @@ type CommandDefinition<
   readonly plan?: X extends { readonly effect: "read" }
     ? never
     : (args: PlanArgs<NoInfer<I>, NoInfer<X>>) => MaybePromise<PV>;
-  run(args: RunArgs<NoInfer<I>, NoInfer<X>, NoInfer<PV>>): Returned<O, X, E>;
+  run(args: RunArgs<NoInfer<I>, NoInfer<X>, NoInfer<PV>>): HandlerReturn<O, X, E>;
 };
 
 type LoadedArgs = {
   readonly input: Readonly<Record<string, unknown>>;
+  readonly artifacts: Artifacts;
   readonly idempotencyKey?: IdempotencyKey | undefined;
   readonly plan?: unknown;
 };

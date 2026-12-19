@@ -59,6 +59,9 @@ importers:
       '@aclx/core':
         specifier: workspace:*
         version: link:../core
+      '@types/node':
+        specifier: 24.19.5
+        version: 24.19.5
       tstyche:
         specifier: 8.0.0-rc.0
         version: 8.0.0-rc.0(typescript@7.1.2)
