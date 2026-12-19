@@ -5,5 +5,5 @@
     "types": ["node"]
   },
   "include": ["src"],
-  "exclude": ["src/unregistered"]
+  "exclude": ["src/unregistered", "src/deps"]
 }

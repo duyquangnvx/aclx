@@ -1,8 +1,9 @@
 import { inspect } from "node:util";
 
-import { type Bound, bindInput } from "../binding/binding.ts";
+import { type Bound, bindInput, type IdempotencyKey } from "../binding/binding.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import type { Cli, LoadedCommand } from "../definition/define.ts";
+import type { DepsDeclaration, HostView } from "../definition/deps.ts";
 import { discover, findDiscoveryFlag } from "../discovery/discovery.ts";
 import {
   type CatalogError,
@@ -19,11 +20,13 @@ import {
   type DiscoveryEnvelope,
   type Envelope,
   invalidInput,
+  type Warning,
   writeEnvelope,
 } from "../envelope/envelope.ts";
 import { type Failed, isFailed } from "../envelope/fail.ts";
 import type { Host } from "../host/host.ts";
 import { type Delivery, deliverContent } from "../schema/deliver.ts";
+import { appDirs } from "../workspace/dirs.ts";
 import { errorCode, type FileRef, openWorkspace, refFile } from "../workspace/workspace.ts";
 
 export type RunReport = {
@@ -48,12 +51,18 @@ type Settled =
     };
 
 const DEBUG_FLAG = "--debug";
+const APP_WARNING = "APP_WARNING";
+const DISPOSE_FAILED: Warning = {
+  code: "DISPOSE_FAILED",
+  message: "Disposing the Dependencies failed",
+};
 const END_OF_FLAGS = "--";
 
 type Running = {
   readonly path: string;
   readonly command: LoadedCommand;
   readonly keyGiven: boolean;
+  readonly idempotencyKey: IdempotencyKey | undefined;
   readonly debug: boolean;
 };
 
@@ -176,7 +185,12 @@ async function deliver(run: Delivered, data: unknown): Promise<Settled> {
   return { ok: false, error, artifacts: delivered.artifacts };
 }
 
-async function execute(cli: Cli, host: Host, runId: string): Promise<Settled> {
+async function execute(
+  cli: Cli,
+  host: Host,
+  runId: string,
+  report: (warning: Warning) => void,
+): Promise<Settled> {
   const resolution = resolveCommand(cli.commands, host.argv);
   if (resolution.kind === "unknown") {
     const error = catalogError({
@@ -209,7 +223,13 @@ async function execute(cli: Cli, host: Host, runId: string): Promise<Settled> {
   }
   if (!bound.ok) return { ok: false, error: invalidInput(path, bound.issues) };
   const { debug, dryRun, yes, idempotencyKey } = bound.framework;
-  const running: Running = { path, command, keyGiven: idempotencyKey !== undefined, debug };
+  const running: Running = {
+    path,
+    command,
+    keyGiven: idempotencyKey !== undefined,
+    idempotencyKey,
+    debug,
+  };
   if (!dryRun) {
     let needed: boolean;
     try {
@@ -219,12 +239,102 @@ async function execute(cli: Cli, host: Host, runId: string): Promise<Settled> {
     }
     if (needed && !yes) return { ok: false, error: confirmationRequired(path, command) };
   }
+  const warn = (message: string): void => {
+    report({ code: APP_WARNING, message });
+  };
+  const { env, cwd, home, platform } = host;
+  const dirs = appDirs({ cliName: cli.name, env, cwd, home, platform });
+  const view: HostView = { env, cwd, dirs, warn };
+  const handling: Handling = { cli, host, runId, running, dryRun };
   const base = {
     input: bound.input,
     artifacts: { ref: async (file: string) => refFile(file, host.cwd) },
+    warn,
+    dirs,
   };
-  const args = command.execution.idempotency === "keyed" ? { ...base, idempotencyKey } : base;
-  let runArgs: Parameters<LoadedCommand["run"]>[0] = args;
+  if (cli.deps === undefined) return callHandlers(handling, base);
+  const built = await buildDeps(cli.deps, running, host, view);
+  if (!built.ok) return built.settled;
+  try {
+    return await callHandlers(handling, { ...base, deps: built.deps });
+  } finally {
+    const failed = await disposeDeps(built.deps, host);
+    if (failed !== null) report(failed);
+  }
+}
+
+type Built =
+  | { readonly ok: true; readonly deps: unknown }
+  | { readonly ok: false; readonly settled: Settled };
+
+async function buildDeps(
+  declaration: DepsDeclaration,
+  running: Running,
+  host: Host,
+  view: HostView,
+): Promise<Built> {
+  let deps: unknown;
+  try {
+    const { default: factory } = await declaration.load();
+    deps = await host.runHandler(async () => factory(view));
+  } catch (thrown) {
+    return { ok: false, settled: fault(running, "not_started", thrown) };
+  }
+  if (!isFailed(deps)) return { ok: true, deps };
+  return { ok: false, settled: factoryFailure(declaration, running, deps) };
+}
+
+function factoryFailure(declaration: DepsDeclaration, running: Running, failed: Failed): Settled {
+  const { code, details, message, strategy } = failed;
+  if (!(declaration.errors ?? []).includes(code)) {
+    const misuse = `fail('${code}') in the Dependencies factory needs '${code}' in defineCli's deps.errors`;
+    return fault(running, "not_started", new TypeError(misuse));
+  }
+  const error = catalogError({
+    code,
+    message: message ?? defaultMessageOf(code),
+    outcome: "not_started",
+    strategy: strategy ?? strategyOf(running, code, "not_started"),
+    details,
+  });
+  return { ok: false, error };
+}
+
+async function disposeDeps(deps: unknown, host: Host): Promise<Warning | null> {
+  if ((typeof deps !== "object" && typeof deps !== "function") || deps === null) return null;
+  if (!(Symbol.asyncDispose in deps)) return null;
+  const dispose: unknown = deps[Symbol.asyncDispose];
+  try {
+    await host.runHandler(async () => {
+      if (typeof dispose !== "function") {
+        throw new TypeError("Expected the Dependencies' [Symbol.asyncDispose] to be a function");
+      }
+      await dispose.call(deps);
+    });
+  } catch {
+    return DISPOSE_FAILED;
+  }
+  return null;
+}
+
+type Handling = {
+  readonly cli: Cli;
+  readonly host: Host;
+  readonly runId: string;
+  readonly running: Running;
+  readonly dryRun: boolean;
+};
+
+type HandlerArgs = Parameters<LoadedCommand["run"]>[0];
+
+async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Settled> {
+  const { cli, host, runId, running, dryRun } = handling;
+  const { command } = running;
+  const args =
+    command.execution.idempotency === "keyed"
+      ? { ...base, idempotencyKey: running.idempotencyKey }
+      : base;
+  let runArgs: HandlerArgs = args;
   if (command.plan !== undefined) {
     let plan: unknown;
     try {
@@ -258,8 +368,11 @@ export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
   if (flag !== undefined) return { ...discover(flag, cli, host), artifacts: [] };
   const startedAt = host.now();
   const runId = host.runId();
-  const settled = await execute(cli, host, runId);
-  const meta = { runId, durationMs: host.now() - startedAt, warnings: [] };
+  const warnings: Warning[] = [];
+  const settled = await execute(cli, host, runId, (warning) => {
+    warnings.push(warning);
+  });
+  const meta = { runId, durationMs: host.now() - startedAt, warnings: [...warnings] };
   const artifacts = settled.artifacts ?? [];
   if (settled.ok) {
     const envelope: Envelope = { ok: true, ...settled.result, meta };

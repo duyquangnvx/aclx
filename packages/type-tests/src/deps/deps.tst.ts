@@ -1,0 +1,117 @@
+import {
+  defineCli,
+  defineCommand,
+  type Dirs,
+  type ErrorCode,
+  fail,
+  type HostView,
+} from "@aclx/core";
+import { testCli } from "@aclx/core/testing";
+import { describe, expect, test } from "tstyche";
+import { z } from "zod";
+
+import { cli } from "./app/cli.ts";
+import type { Api } from "./app/deps.ts";
+
+const closeDeps = async () => import("./app/deps.ts");
+
+describe("handler arguments", () => {
+  test("deps is Register['deps'] without the factory's fail() results, beside warn and dirs", () => {
+    defineCommand({
+      description: "Peek",
+      output: z.string(),
+      execution: { effect: "read" },
+      run: ({ deps, warn, dirs }) => {
+        expect(deps).type.toBe<{ api: Api; region: "eu" }>();
+        expect(warn).type.toBe<(message: string) => void>();
+        expect(dirs).type.toBe<Dirs>();
+        return deps.region;
+      },
+    });
+  });
+
+  test("plan receives deps too", () => {
+    defineCommand({
+      description: "Save",
+      output: z.string(),
+      execution: { effect: "write", idempotency: "none" },
+      plan: ({ deps }) => deps.region,
+      run: ({ plan }) => plan,
+    });
+  });
+});
+
+describe("defineCli's deps", () => {
+  test("a registered CLI without a factory is an error naming the fix", () => {
+    expect(defineCli({ name: "x", commands: {} })).type.toRaiseError(
+      "Register['deps'] needs a factory: defineCli({ deps: { load: () => import('./deps.js') } })",
+    );
+  });
+
+  test("a factory returning another shape is an error naming the fix", () => {
+    expect(
+      defineCli({
+        name: "x",
+        commands: {},
+        deps: { load: async () => ({ default: () => ({ api: 1 }) }) },
+      }),
+    ).type.toRaiseError(
+      "The deps module must default-export a factory (view: HostView) => Register['deps'] | fail(...)",
+    );
+  });
+
+  test("a factory's fail() code missing from deps.errors is an error naming it", () => {
+    expect(defineCli({ name: "x", commands: {}, deps: { load: closeDeps } })).type.toRaiseError(
+      "The deps factory's fail('AUTH_REQUIRED') needs 'AUTH_REQUIRED' in deps.errors",
+    );
+  });
+
+  test("deps.errors takes only codes a handler may return", () => {
+    expect(
+      defineCli({ name: "x", commands: {}, deps: { errors: ["INTERNAL"], load: closeDeps } }),
+    ).type.toRaiseError();
+  });
+
+  test("the factory receives the read-only Host view", () => {
+    expect<HostView>().type.toBe<{
+      readonly env: Readonly<Record<string, string | undefined>>;
+      readonly cwd: string;
+      readonly dirs: Dirs;
+      readonly warn: (message: string) => void;
+    }>();
+  });
+});
+
+describe("testCli", () => {
+  test("a typed run's failures include the factory's declared codes", async () => {
+    const result = await testCli(cli).run("close", { id: "1" });
+
+    if (!result.envelope.ok) {
+      expect(result.envelope.error.code).type.toBe<
+        Extract<
+          ErrorCode,
+          | "NOT_FOUND"
+          | "AUTH_REQUIRED"
+          | "UNAVAILABLE"
+          | "INVALID_INPUT"
+          | "CONFIRMATION_REQUIRED"
+          | "OUTPUT_LIMIT_EXCEEDED"
+          | "INTERNAL"
+          | "ARTIFACT_WRITE_FAILED"
+        >
+      >();
+    }
+  });
+
+  test("the deps option takes a factory of the registered shape, per client or per Run", () => {
+    const api: Api = { close: async () => true };
+
+    expect(testCli).type.toBeCallableWith(cli, { deps: () => ({ api, region: "eu" as const }) });
+    expect(testCli(cli).run).type.toBeCallableWith(["close", "1"], {
+      deps: async () => fail("UNAVAILABLE", { cause: "network" }),
+    });
+    expect(testCli).type.not.toBeCallableWith(cli, { deps: () => ({ api }) });
+    expect(testCli).type.not.toBeCallableWith(cli, { deps: { api, region: "eu" } });
+    expect(testCli).type.not.toBeCallableWith(cli, { deps: () => fail("NOT_FOUND") });
+  });
+});

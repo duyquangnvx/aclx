@@ -10,6 +10,7 @@ import {
   writeAtomically,
 } from "./lib/atomic-write.ts";
 import { mediaTypeOf } from "./media-types.ts";
+import { cliVariable } from "./lib/variable.ts";
 
 declare const absolutePathBrand: unique symbol;
 
@@ -61,12 +62,8 @@ function absolute(path: string): AbsolutePath {
   return resolved;
 }
 
-function workspaceVariable(cliName: string): string {
-  return `${cliName.toUpperCase().replaceAll(/[^A-Z0-9]/gu, "_")}_WORKSPACE`;
-}
-
 function workspaceRoot({ cliName, env, cwd }: WorkspaceOptions): string {
-  const override = env[workspaceVariable(cliName)];
+  const override = env[cliVariable(cliName, "WORKSPACE")];
   if (override !== undefined && override !== "") return resolve(cwd, override);
   return findGitRoot(cwd) ?? cwd;
 }
