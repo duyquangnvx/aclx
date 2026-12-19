@@ -15,24 +15,30 @@ function isPlainObject(value: object): boolean {
   return prototype === Object.prototype || prototype === null;
 }
 
-function checkJson(value: unknown, path: string): void {
-  const fault = (what: string): never => {
-    throw new TypeError(`Expected an Input document of JSON values, got ${what} at ${path}`);
-  };
-  if (value === null || typeof value === "string" || typeof value === "boolean") return;
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) fault(String(value));
-    return;
-  }
-  if (typeof value !== "object") return fault(typeof value);
+function jsonProblemAt(value: unknown, path: string): string | null {
+  const problem = (what: string): string =>
+    `Expected an Input document of JSON values, got ${what} at ${path}`;
+  if (value === null || typeof value === "string" || typeof value === "boolean") return null;
+  if (typeof value === "number") return Number.isFinite(value) ? null : problem(String(value));
+  if (typeof value !== "object") return problem(typeof value);
   if (Array.isArray(value)) {
-    value.forEach((item: unknown, index) => checkJson(item, `${path}[${index}]`));
-    return;
+    for (const [index, item] of value.entries()) {
+      const found = jsonProblemAt(item, `${path}[${index}]`);
+      if (found !== null) return found;
+    }
+    return null;
   }
-  if (!isPlainObject(value)) fault(`a ${value.constructor.name}`);
+  if (!isPlainObject(value)) return problem(`a ${value.constructor.name}`);
   for (const [key, item] of Object.entries(value)) {
-    if (item !== undefined) checkJson(item, `${path}.${key}`);
+    const found = item === undefined ? null : jsonProblemAt(item, `${path}.${key}`);
+    if (found !== null) return found;
   }
+  return null;
+}
+
+/** Names the first value of an Input document that is not JSON, or `null` when every value is. */
+export function jsonProblem(document: Readonly<Record<string, unknown>>): string | null {
+  return jsonProblemAt(document, "input");
 }
 
 function scalarText(value: unknown, scalar: Scalar): string | null {
@@ -148,7 +154,8 @@ export function renderCall(
   document: Readonly<Record<string, unknown>>,
   flags: Readonly<Record<string, unknown>> = {},
 ): RenderedCall {
-  checkJson(document, "input");
+  const problem = jsonProblem(document);
+  if (problem !== null) throw new TypeError(problem);
   const leading = [...words, ...frameworkWords(flags)];
   const argv = argvOf(plan, document);
   if (argv !== null) return { argv: [...leading, ...argv], stdin: null };

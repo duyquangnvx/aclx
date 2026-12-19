@@ -15,6 +15,7 @@ import {
 import { type Path, resolveInput, stdinClaimsIn, wireShapeOf } from "../schema/resolve.ts";
 import { type RenderedCall, renderCall } from "./lib/render.ts";
 export { bashLine } from "./lib/bash.ts";
+export { jsonProblem } from "./lib/render.ts";
 import type { FrameworkFlags, Offers } from "./lib/framework.ts";
 import { formOf, type InputIo, readSources } from "./lib/sources.ts";
 import { type Read, STDIN, tokenize } from "./lib/tokenize.ts";
