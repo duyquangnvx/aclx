@@ -4,14 +4,14 @@
 export interface Register {}
 
 export type { IdempotencyKey } from "./modules/binding/binding.ts";
-export { defineCli, defineCommand } from "./modules/definition/define.ts";
+export type { Commands, Group } from "./modules/command-tree/tree.ts";
+export { defineCli, defineCommand, defineGroup } from "./modules/definition/define.ts";
 export { next } from "./modules/definition/next.ts";
 export type {
   Artifacts,
   Cli,
   Command,
   CommandLoader,
-  Commands,
   Execution,
   LoadedCommand,
   ShippedPath,

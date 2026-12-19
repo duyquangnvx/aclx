@@ -35,8 +35,13 @@ export type FileContent =
   | FileRef
   | PreparedContent;
 
+/** An absolute path the framework issued, checked as a refined string so that JSON Schema can describe it. */
+export const absolutePathSchema: z.ZodType<FileRef["path"], string> = z
+  .string()
+  .refine(isAbsolutePath);
+
 export const fileRefSchema: z.ZodType<FileRef> = z.object({
-  path: z.custom<FileRef["path"]>((path) => typeof path === "string" && isAbsolutePath(path)),
+  path: absolutePathSchema,
   mimeType: z.string(),
   size: z.number(),
 });

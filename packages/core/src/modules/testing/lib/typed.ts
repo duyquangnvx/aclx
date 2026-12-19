@@ -1,7 +1,8 @@
 import type { z } from "zod";
 
 import type { Shape } from "../../binding/binding.ts";
-import type { Cli, Commands, LoadedCommand } from "../../definition/define.ts";
+import type { Commands } from "../../command-tree/tree.ts";
+import type { Cli, LoadedCommand } from "../../definition/define.ts";
 import type { Deps, DepsFactory, HostView } from "../../definition/deps.ts";
 import type { ModuleAt, RegisteredCli, RegisteredPath } from "../../definition/register.ts";
 import type { ErrorCode, FrameworkOnlyCode } from "../../envelope/catalog.ts";

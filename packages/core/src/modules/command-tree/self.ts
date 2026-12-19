@@ -1,15 +1,16 @@
-import type { Cli, Commands } from "../definition/define.ts";
+import type { Cli } from "../definition/define.ts";
 import type { Host } from "../host/host.ts";
+import { type Commands, GROUP } from "./tree.ts";
 
 const SKILL_COMMANDS = ["install", "status", "uninstall"] as const;
 
 export const SELF = "self";
 
-/** The framework's own commands under `self`, keyed by Command path; each loads the skills Module only when it runs. */
+/** The framework's own `self` group, as a root command tree; each skills command loads the skills Module only when it runs. */
 export function selfCommands(cli: Cli, host: Host): Commands {
-  return Object.fromEntries(
+  const skills = Object.fromEntries(
     SKILL_COMMANDS.map((name) => [
-      `${SELF} skills ${name}`,
+      name,
       async () => {
         const { skillCommand } = await import("../skills/commands.ts");
         const command = skillCommand(name, { cli, host });
@@ -17,4 +18,17 @@ export function selfCommands(cli: Cli, host: Host): Commands {
       },
     ]),
   );
+  return {
+    [SELF]: {
+      [GROUP]: true,
+      description: "The framework's own commands",
+      commands: {
+        skills: {
+          [GROUP]: true,
+          description: "Install this CLI's skills into every agent harness",
+          commands: skills,
+        },
+      },
+    },
+  };
 }

@@ -1,4 +1,4 @@
-import type { Commands } from "./define.ts";
+import type { Commands, Group, PathJoin } from "../command-tree/tree.ts";
 
 type ModuleOf<L> = L extends () => Promise<infer M> ? M : never;
 
@@ -6,8 +6,12 @@ type SameType<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 
 type DefinedInput<D> = D extends { readonly input?: infer I } ? Exclude<I, undefined> : never;
 
-type MissingInput<C extends Commands> = {
-  [K in keyof C & string]: ModuleOf<C[K]> extends { readonly input: unknown } ? never : K;
+type MissingInput<C, Prefix extends string = ""> = {
+  [K in keyof C & string]: C[K] extends Group<infer G>
+    ? MissingInput<G, PathJoin<Prefix, K>>
+    : ModuleOf<C[K]> extends { readonly input: unknown }
+      ? never
+      : PathJoin<Prefix, K>;
 }[keyof C & string];
 
 type PairsItsInput<M> = [M] extends [never]
@@ -16,8 +20,12 @@ type PairsItsInput<M> = [M] extends [never]
     ? SameType<Exclude<I, undefined>, DefinedInput<D>>
     : true;
 
-type DifferentInput<C extends Commands> = {
-  [K in keyof C & string]: PairsItsInput<ModuleOf<C[K]>> extends true ? never : K;
+type DifferentInput<C, Prefix extends string = ""> = {
+  [K in keyof C & string]: C[K] extends Group<infer G>
+    ? DifferentInput<G, PathJoin<Prefix, K>>
+    : PairsItsInput<ModuleOf<C[K]>> extends true
+      ? never
+      : PathJoin<Prefix, K>;
 }[keyof C & string];
 
 /**

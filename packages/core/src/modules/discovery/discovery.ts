@@ -1,6 +1,8 @@
-import type { Cli } from "../definition/define.ts";
-import type { Json } from "../envelope/catalog.ts";
-import { deriveStrategy } from "../envelope/catalog.ts";
+import { locateCommand } from "../command-tree/resolve.ts";
+import { selfCommands } from "../command-tree/self.ts";
+import type { Commands } from "../command-tree/tree.ts";
+import { type Cli, loadedCommand } from "../definition/define.ts";
+import { type CatalogError, deriveStrategy, type Json } from "../envelope/catalog.ts";
 import {
   catalogError,
   type DiscoveryEnvelope,
@@ -8,10 +10,13 @@ import {
   writeEnvelope,
 } from "../envelope/envelope.ts";
 import type { Host } from "../host/host.ts";
-import { readPackageVersion } from "../resources/package-version.ts";
+import { readPackageDescription, readPackageVersion } from "../resources/package-version.ts";
 import { resolveShippedResources } from "../resources/shipped-resources.ts";
+import { entriesOf } from "./lib/described.ts";
+import { groupContract, leafContract, rootContract } from "./lib/contract.ts";
+import { groupHelp, leafHelp, rootHelp } from "./lib/help.ts";
 
-const DISCOVERY_FLAGS = ["--context", "--version"] as const;
+const DISCOVERY_FLAGS = ["--help", "-h", "--schema", "--context", "--version"] as const;
 const END_OF_FLAGS = "--";
 const SUCCESS_EXIT_CODE = 0;
 
@@ -32,6 +37,32 @@ export function findDiscoveryFlag(argv: readonly string[]): DiscoveryFlag | unde
   return (end === -1 ? argv : argv.slice(0, end)).find(isDiscoveryFlag);
 }
 
+function failed(
+  host: Host,
+  startedAt: number,
+  error: CatalogError,
+  thrown?: unknown,
+): DiscoveryReport {
+  const envelope: DiscoveryEnvelope = {
+    ok: false,
+    error,
+    meta: { durationMs: host.now() - startedAt, warnings: [] },
+  };
+  writeEnvelope(envelope, host);
+  return thrown === undefined ? { envelope } : { envelope, thrown };
+}
+
+function internal(host: Host, startedAt: number, where: string, thrown: unknown): DiscoveryReport {
+  const error = catalogError({
+    code: "INTERNAL",
+    message: `Unexpected error in ${where}`,
+    outcome: "not_applied",
+    strategy: deriveStrategy("INTERNAL", "not_applied", undefined),
+    details: null,
+  });
+  return failed(host, startedAt, error, thrown);
+}
+
 function printVersion(host: Host, startedAt: number): DiscoveryReport {
   const version = readPackageVersion(host.packageRoot());
   if (version.ok) {
@@ -39,19 +70,87 @@ function printVersion(host: Host, startedAt: number): DiscoveryReport {
     host.setExitCode(SUCCESS_EXIT_CODE);
     return { envelope: null };
   }
+  return internal(host, startedAt, "--version", new Error(version.problem));
+}
+
+function treeOf(cli: Cli, host: Host): Commands {
+  return { ...cli.commands, ...selfCommands(cli, host) };
+}
+
+type Answer = { readonly text: string } | { readonly data: unknown };
+
+async function answerFor(
+  flag: "--help" | "--schema",
+  cli: Cli,
+  host: Host,
+): Promise<Answer | CatalogError> {
+  const located = locateCommand(treeOf(cli, host), host.argv);
+  switch (located.kind) {
+    case "unknown":
+      return catalogError({
+        code: "UNKNOWN_COMMAND",
+        message: located.message,
+        outcome: "not_started",
+        strategy: deriveStrategy("UNKNOWN_COMMAND", "not_started", undefined),
+        details: { candidates: located.candidates },
+      });
+    case "leaf": {
+      const command = loadedCommand(located.path, (await located.load()).default);
+      return flag === "--help"
+        ? { text: leafHelp(cli.name, located.path, command) }
+        : { data: leafContract(cli, located.path, command) };
+    }
+    case "group": {
+      const entries = await entriesOf(located);
+      if (located.description !== null) {
+        return flag === "--help"
+          ? { text: groupHelp(cli.name, located.path, located.description, entries) }
+          : { data: groupContract(located.path, located.description, entries) };
+      }
+      const description = readPackageDescription(host.packageRoot());
+      if (flag === "--help") return { text: rootHelp(cli.name, description, entries) };
+      const version = readPackageVersion(host.packageRoot());
+      return {
+        data: rootContract({
+          name: cli.name,
+          version: version.ok ? version.version : null,
+          description,
+          entries,
+        }),
+      };
+    }
+  }
+}
+
+async function describe(
+  flag: "--help" | "--schema",
+  cli: Cli,
+  host: Host,
+  startedAt: number,
+): Promise<DiscoveryReport> {
+  let answer: Answer | CatalogError;
+  try {
+    answer = await answerFor(flag, cli, host);
+  } catch (thrown) {
+    const path = locateCommand(treeOf(cli, host), host.argv);
+    const where = [cli.name, path.kind === "unknown" ? "" : path.path, flag]
+      .filter((word) => word !== "")
+      .join(" ");
+    return internal(host, startedAt, where, thrown);
+  }
+  if ("code" in answer) return failed(host, startedAt, answer);
+  if ("text" in answer) {
+    host.stdout.write(answer.text);
+    host.setExitCode(SUCCESS_EXIT_CODE);
+    return { envelope: null };
+  }
   const envelope: DiscoveryEnvelope = {
-    ok: false,
-    error: catalogError({
-      code: "INTERNAL",
-      message: "Unexpected error in --version",
-      outcome: "not_applied",
-      strategy: deriveStrategy("INTERNAL", "not_applied", undefined),
-      details: null,
-    }),
+    ok: true,
+    data: answer.data,
     meta: { durationMs: host.now() - startedAt, warnings: [] },
   };
   writeEnvelope(envelope, host);
-  return { envelope, thrown: new Error(version.problem) };
+  return { envelope };
 }
 
 export type CliContext = {
@@ -103,9 +202,18 @@ function reportContext(cli: Cli, host: Host, startedAt: number): DiscoveryReport
 }
 
 /** Answers a Discovery flag on the fast path: no command loads and no other argument is validated. */
-export function discover(flag: DiscoveryFlag, cli: Cli, host: Host): DiscoveryReport {
+export async function discover(
+  flag: DiscoveryFlag,
+  cli: Cli,
+  host: Host,
+): Promise<DiscoveryReport> {
   const startedAt = host.now();
   switch (flag) {
+    case "--help":
+    case "-h":
+      return describe("--help", cli, host, startedAt);
+    case "--schema":
+      return describe("--schema", cli, host, startedAt);
     case "--context":
       return reportContext(cli, host, startedAt);
     case "--version":

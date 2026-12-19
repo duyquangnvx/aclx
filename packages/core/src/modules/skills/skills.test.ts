@@ -484,10 +484,17 @@ describe("the self group", () => {
     expect(built).toBe(false);
   });
 
-  test("lists its commands when a group is named alone", async () => {
+  test("lists its children when a group is named alone", async () => {
     const { client } = await setup();
 
     expect((await client.run(["self"])).envelope).toMatchObject({
+      error: {
+        code: "UNKNOWN_COMMAND",
+        message: "Expected a command after 'self'",
+        details: { candidates: ["self skills"] },
+      },
+    });
+    expect((await client.run(["self", "skills"])).envelope).toMatchObject({
       error: {
         code: "UNKNOWN_COMMAND",
         details: {

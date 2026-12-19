@@ -8,8 +8,10 @@ import close from "./app/commands/close.ts";
 
 describe("next()", () => {
   test("takes a leaf Command path of the registered CLI and returns a Suggestion", () => {
-    expect(next("reopen", { id: "1" })).type.toBe<Suggestion>();
+    expect(next("issue reopen", { id: "1" })).type.toBe<Suggestion>();
     expect(next).type.not.toBeCallableWith("open", { id: "1" });
+    expect(next).type.not.toBeCallableWith("reopen", { id: "1" });
+    expect(next).type.not.toBeCallableWith("issue", { id: "1" });
   });
 
   test("types the input through the target's input export", () => {

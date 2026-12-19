@@ -24,3 +24,23 @@ export function readPackageVersion(packageRoot: string | null): PackageVersion {
     return { ok: false, problem: `${problem}: ${message}` };
   }
 }
+
+const PackageDescription = z.object({ description: z.string() });
+
+function isMissingFile(thrown: unknown): boolean {
+  return thrown instanceof Error && "code" in thrown && thrown.code === "ENOENT";
+}
+
+/** Reads `description` from the `package.json` at the package root; null when the root, file or field is missing. Throws on a file that is not JSON. */
+export function readPackageDescription(packageRoot: string | null): string | null {
+  if (packageRoot === null) return null;
+  let text: string;
+  try {
+    text = readFileSync(join(packageRoot, "package.json"), "utf8");
+  } catch (thrown) {
+    if (isMissingFile(thrown)) return null;
+    throw thrown;
+  }
+  const parsed = PackageDescription.safeParse(JSON.parse(text));
+  return parsed.success ? parsed.data.description : null;
+}

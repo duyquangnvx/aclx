@@ -8,6 +8,7 @@ import {
   type BindingOptions,
   displayName,
   type Field,
+  FILE_SUFFIX,
   planBinding,
   type Shape,
 } from "./lib/plan.ts";
@@ -17,6 +18,7 @@ export { bashLine } from "./lib/bash.ts";
 import type { FrameworkFlags, Offers } from "./lib/framework.ts";
 import { formOf, type InputIo, readSources } from "./lib/sources.ts";
 import { type Read, STDIN, tokenize } from "./lib/tokenize.ts";
+import type { Wire } from "./lib/wire.ts";
 
 export type { DeliveryMode } from "./lib/delivery.ts";
 export type { Listing } from "./lib/listing.ts";
@@ -188,4 +190,42 @@ export function renderInput(
   flags?: Readonly<Record<string, unknown>>,
 ): RenderedCall {
   return renderCall(planBinding(input, options), words, document, flags);
+}
+
+/** How one input field binds to argv: its flag (null for a positional), its place among the positionals, alias and file flag, all with their dashes. */
+export type FieldBinding = {
+  readonly key: string;
+  readonly flag: string | null;
+  readonly positional: number | null;
+  readonly alias: string | null;
+  readonly fileFlag: string | null;
+  readonly wire: Wire;
+  readonly required: boolean;
+};
+
+/** The argv form of every field of an input shape, in declaration order. */
+export function describeBinding(
+  input: Shape,
+  options: BindingOptions | undefined,
+): readonly FieldBinding[] {
+  const plan = planBinding(input, options);
+  const fileFields = new Set(
+    [...plan.flags.values()]
+      .filter((target) => target.kind === "file")
+      .map((target) => target.field),
+  );
+  const aliases = new Map([...plan.aliases].map(([letter, field]) => [field, letter]));
+  return plan.fields.map((field) => {
+    const index = plan.positionals.indexOf(field);
+    const alias = aliases.get(field);
+    return {
+      key: field.key,
+      flag: field.positional ? null : `--${field.flag}`,
+      positional: index === -1 ? null : index,
+      alias: alias === undefined ? null : `-${alias}`,
+      fileFlag: fileFields.has(field) ? `--${field.flag}${FILE_SUFFIX}` : null,
+      wire: field.wire,
+      required: field.required,
+    };
+  });
 }

@@ -1,9 +1,8 @@
 import type { InputIssue } from "../../envelope/catalog.ts";
-import { isReservedName, RESERVED_ALIAS } from "../reserved.ts";
+import { isReservedName } from "../reserved.ts";
 import {
   type DeliveryFlags,
   FORMATS,
-  FRAMEWORK_FLAGS,
   type FrameworkFlag,
   frameworkFlag,
   type FrameworkFlags,
@@ -259,7 +258,6 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
     } else if (token.startsWith("-") && token.length > 1) {
       const field = token.length === 2 ? plan.aliases.get(token.slice(1)) : undefined;
       if (field !== undefined) flag(field, false, undefined, token);
-      else if (token === `-${RESERVED_ALIAS}`) framework(FRAMEWORK_FLAGS.help, undefined, token);
       else unknown(token);
     } else {
       positionals.push(token);

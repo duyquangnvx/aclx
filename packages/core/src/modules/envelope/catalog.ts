@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import type { FileRef } from "../workspace/workspace.ts";
 
 export type Outcome = "not_started" | "not_applied" | "applied" | "partial" | "unknown";
@@ -14,13 +16,16 @@ type Effect = "read" | "write" | "destructive";
 
 export type Idempotency = "natural" | "keyed" | "none";
 
-type IssueKind =
-  | "invalid"
-  | "missing"
-  | "unknown_flag"
-  | "not_applicable"
-  | "source_conflict"
-  | "unresolvable";
+const ISSUE_KINDS = [
+  "invalid",
+  "missing",
+  "unknown_flag",
+  "not_applicable",
+  "source_conflict",
+  "unresolvable",
+] as const;
+
+type IssueKind = (typeof ISSUE_KINDS)[number];
 
 export type InputIssue = {
   readonly path: readonly (string | number)[];
@@ -98,50 +103,69 @@ export type CatalogError = {
 
 type FailureClass = "business" | "usage" | "auth" | "transient" | "cli";
 
+const candidates = z.object({ candidates: z.array(z.string()) });
+
+/** The `issues` of an INVALID_INPUT failure, as a schema for `--schema`. */
+export const ISSUES_SCHEMA: z.core.$ZodType = z.array(
+  z.object({
+    path: z.array(z.union([z.string(), z.number()])),
+    kind: z.enum(ISSUE_KINDS),
+    message: z.string(),
+  }),
+);
+
 const CATALOG: {
   readonly [C in ErrorCode]: {
     readonly class: FailureClass;
     readonly message: string;
-    readonly details: DetailsByCode[C] extends null ? false : true;
+    readonly details: DetailsByCode[C] extends null ? null : z.core.$ZodType;
   };
 } = {
-  NOT_FOUND: { class: "business", message: "The requested item does not exist", details: false },
+  NOT_FOUND: { class: "business", message: "The requested item does not exist", details: null },
   AMBIGUOUS: {
     class: "business",
     message: "The request matches more than one item",
-    details: true,
+    details: candidates,
   },
   CONFLICT: {
     class: "business",
     message: "The request conflicts with the current state",
-    details: false,
+    details: null,
   },
   USER_ACTION_REQUIRED: {
     class: "business",
     message: "A person must act before this can go on",
-    details: false,
+    details: null,
   },
-  UNKNOWN_COMMAND: { class: "usage", message: "Unknown command", details: true },
-  INVALID_INPUT: { class: "usage", message: "The input is invalid", details: false },
-  CONFIRMATION_REQUIRED: { class: "usage", message: "This command needs --yes", details: false },
+  UNKNOWN_COMMAND: { class: "usage", message: "Unknown command", details: candidates },
+  INVALID_INPUT: { class: "usage", message: "The input is invalid", details: null },
+  CONFIRMATION_REQUIRED: { class: "usage", message: "This command needs --yes", details: null },
   OUTPUT_LIMIT_EXCEEDED: {
     class: "usage",
     message: "The result exceeds the Output budget",
-    details: true,
+    details: z.object({
+      size: z.number(),
+      limit: z.number(),
+      envelope: z.object({ path: z.string(), mimeType: z.string(), size: z.number() }),
+    }),
   },
-  AUTH_REQUIRED: { class: "auth", message: "Authentication is required", details: false },
-  PERMISSION_DENIED: { class: "auth", message: "Permission denied", details: false },
-  RATE_LIMITED: { class: "transient", message: "Rate limited", details: true },
+  AUTH_REQUIRED: { class: "auth", message: "Authentication is required", details: null },
+  PERMISSION_DENIED: { class: "auth", message: "Permission denied", details: null },
+  RATE_LIMITED: {
+    class: "transient",
+    message: "Rate limited",
+    details: z.object({ retryAfterMs: z.number() }),
+  },
   UNAVAILABLE: {
     class: "transient",
     message: "A service this command needs is unavailable",
-    details: true,
+    details: z.object({ cause: z.enum(["timeout", "network", "upstream"]) }),
   },
-  INTERNAL: { class: "cli", message: "Unexpected error", details: false },
+  INTERNAL: { class: "cli", message: "Unexpected error", details: null },
   ARTIFACT_WRITE_FAILED: {
     class: "cli",
     message: "An Artifact could not be written",
-    details: false,
+    details: null,
   },
 };
 
@@ -167,6 +191,16 @@ export function isDeclarableCode(code: string): code is DeclarableCode {
 }
 
 export function takesDetails(code: ErrorCode): boolean {
+  return CATALOG[code].details !== null;
+}
+
+/** Every catalog code in catalog order. */
+export const ERROR_CODES: readonly ErrorCode[] = Object.keys(CATALOG).filter(
+  (code): code is ErrorCode => Object.hasOwn(CATALOG, code),
+);
+
+/** The schema of a code's `details`, or null for a code without them. */
+export function detailsSchemaOf(code: ErrorCode): z.core.$ZodType | null {
   return CATALOG[code].details;
 }
 

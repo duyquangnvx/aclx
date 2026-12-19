@@ -1,49 +1,73 @@
-import type { CommandLoader, Commands } from "../definition/define.ts";
+import type { CommandLoader } from "../definition/define.ts";
 import { didYouMean } from "./did-you-mean.ts";
+import { type Commands, isGroup } from "./tree.ts";
 
-export type Resolution =
-  | {
-      readonly kind: "leaf";
-      readonly path: string;
-      readonly load: CommandLoader;
-      readonly rest: readonly string[];
+type Unknown = {
+  readonly kind: "unknown";
+  readonly message: string;
+  readonly candidates: readonly string[];
+};
+
+type Leaf = {
+  readonly kind: "leaf";
+  readonly path: string;
+  readonly load: CommandLoader;
+  readonly rest: readonly string[];
+};
+
+export type Branch = {
+  readonly kind: "group";
+  readonly path: string;
+  readonly description: string | null;
+  readonly commands: Commands;
+};
+
+export type Resolution = Leaf | Unknown;
+
+export type Location = Leaf | Branch | Unknown;
+
+const FLAG_PREFIX = "-";
+
+/** The Command path of a child named `name` under the group at `path` (the root is ""). */
+export function joined(path: string, name: string): string {
+  return path === "" ? name : `${path} ${name}`;
+}
+
+function childPaths(branch: Branch): readonly string[] {
+  return Object.keys(branch.commands)
+    .toSorted()
+    .map((name) => joined(branch.path, name));
+}
+
+/** Walks the leading words of argv down the tree without loading any command: to a leaf, to the group where the words stop (the root for none), or to an unknown word. */
+export function locateCommand(commands: Commands, argv: readonly string[]): Location {
+  let branch: Branch = { kind: "group", path: "", description: null, commands };
+  for (const [index, word] of argv.entries()) {
+    if (word.startsWith(FLAG_PREFIX)) break;
+    const node = Object.hasOwn(branch.commands, word) ? branch.commands[word] : undefined;
+    const path = joined(branch.path, word);
+    if (node === undefined) {
+      const names = Object.keys(branch.commands);
+      return {
+        kind: "unknown",
+        message: `Unknown command '${path}'`,
+        candidates: didYouMean(word, names).map((name) => joined(branch.path, name)),
+      };
     }
-  | { readonly kind: "unknown"; readonly message: string; readonly candidates: readonly string[] };
-
-function wordsOf(path: string): readonly string[] {
-  return path.split(" ");
+    if (!isGroup(node)) return { kind: "leaf", path, load: node, rest: argv.slice(index + 1) };
+    branch = { kind: "group", path, description: node.description, commands: node.commands };
+  }
+  return branch;
 }
 
-function startsWith(argv: readonly string[], words: readonly string[]): boolean {
-  return words.every((word, index) => argv[index] === word);
-}
-
-function candidatesFor(typed: readonly string[], names: readonly string[]): readonly string[] {
-  const extending = names.filter(
-    (name) => wordsOf(name).length > typed.length && startsWith(wordsOf(name), typed),
-  );
-  return extending.length > 0 ? extending.toSorted() : didYouMean(typed.join(" "), names);
-}
-
-/** Finds the leaf an argv names without loading any command module; a Command path of several words matches them in order. */
+/** Finds the leaf an argv names without loading any command module. */
 export function resolveCommand(commands: Commands, argv: readonly string[]): Resolution {
-  const names = Object.keys(commands);
-  if (argv.length === 0) {
-    return { kind: "unknown", message: "Expected a command", candidates: names.toSorted() };
-  }
-  const path = names
-    .filter((name) => startsWith(argv, wordsOf(name)))
-    .toSorted((a, b) => wordsOf(b).length - wordsOf(a).length)
-    .at(0);
-  const load = path === undefined ? undefined : commands[path];
-  if (path === undefined || load === undefined) {
-    const depth = Math.max(...names.map((name) => wordsOf(name).length), 1);
-    const typed = argv.slice(0, depth);
-    return {
-      kind: "unknown",
-      message: `Unknown command '${typed.join(" ")}'`,
-      candidates: candidatesFor(typed, names),
-    };
-  }
-  return { kind: "leaf", path, load, rest: argv.slice(wordsOf(path).length) };
+  const located = locateCommand(commands, argv);
+  if (located.kind !== "group") return located;
+  return {
+    kind: "unknown",
+    message:
+      located.path === "" ? "Expected a command" : `Expected a command after '${located.path}'`,
+    candidates: childPaths(located),
+  };
 }

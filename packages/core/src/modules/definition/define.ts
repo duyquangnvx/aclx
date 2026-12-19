@@ -32,8 +32,13 @@ import {
   type Shape,
 } from "../binding/binding.ts";
 import type { AliasLetter, BindingChecks } from "../binding/checks.ts";
+import {
+  checkCommandNames,
+  type CommandNameChecks,
+  type GroupNameChecks,
+} from "../command-tree/names.ts";
+import { type Commands, GROUP, type Group } from "../command-tree/tree.ts";
 import type { InputExportChecks } from "./input-export.ts";
-import { checkCommandNames, type CommandNameChecks } from "../command-tree/names.ts";
 
 /** What a command does to business state (ADR 0002); `confirm` defaults to true for `destructive`, false for `write`. */
 export type Execution<I = Readonly<Record<string, unknown>>> =
@@ -185,8 +190,6 @@ export type LoadedCommand = {
 /** A command module as its loader resolves it; `input` is typed `unknown` here so that the check of `defineCli` stays off the command tree. */
 export type CommandLoader = () => Promise<{ readonly default: unknown; readonly input?: unknown }>;
 
-export type Commands = Readonly<Record<string, CommandLoader>>;
-
 const loadedCommandSchema = () =>
   z.looseObject({
     description: z.string(),
@@ -261,6 +264,14 @@ export function defineCommand<
   return { ...definition, errors };
 }
 
+/** Groups commands under one name with a description that `--help` shows without loading them. */
+export function defineGroup<const C extends Commands>(
+  definition: { readonly description: string; readonly commands: C } & GroupNameChecks<C>,
+): Group<C> {
+  checkCommandNames(definition.commands, "defineGroup");
+  return { [GROUP]: true, description: definition.description, commands: definition.commands };
+}
+
 export function defineCli<
   const N extends string,
   const C extends Commands,
@@ -273,7 +284,7 @@ export function defineCli<
     InputExportChecks<C> &
     DepsChecks<E, M>,
 ): Cli<N, C, E> {
-  checkCommandNames(definition.commands);
+  checkCommandNames(definition.commands, "defineCli");
   checkDeps(definition.deps);
   const { outputBudget } = definition;
   if (outputBudget !== undefined && !(Number.isSafeInteger(outputBudget) && outputBudget > 0)) {

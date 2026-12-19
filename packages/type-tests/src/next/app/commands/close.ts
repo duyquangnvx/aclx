@@ -10,7 +10,7 @@ export default defineCommand({
   execution: { effect: "write", idempotency: "natural" },
   errors: ["NOT_FOUND", "CONFLICT"],
   run: ({ input: { id } }) => {
-    if (id === "closed") return fail("CONFLICT", { command: next("reopen", { id }) });
+    if (id === "closed") return fail("CONFLICT", { command: next("issue reopen", { id }) });
     if (id === "dup") return fail("CONFLICT", { command: next("close", { id, reason: "dup" }) });
     if (id === "") return fail("NOT_FOUND", { command: next("status") });
     return { id, closed: true };

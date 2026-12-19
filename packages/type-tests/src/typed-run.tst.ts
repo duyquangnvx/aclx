@@ -3,6 +3,7 @@ import {
   content,
   defineCli,
   defineCommand,
+  defineGroup,
   type ErrorCode,
   fail,
   type FileRef,
@@ -104,6 +105,16 @@ const cli = defineCli({
     report: async () => ({ input: report.input, default: report }),
     issues: async () => ({ input: issues.input, default: issues }),
     events: async () => ({ input: events.input, default: events }),
+    issue: defineGroup({
+      description: "Work with issues",
+      commands: {
+        reopen: async () => ({ input: close.input, default: close }),
+        label: defineGroup({
+          description: "Labels",
+          commands: { add: async () => ({ input: version.input, default: version }) },
+        }),
+      },
+    }),
   },
 });
 
@@ -126,6 +137,14 @@ describe("a typed run", () => {
   test("takes a Command path of the registered CLI", () => {
     expect(client.run).type.toBeCallableWith("close", { id: "1", count: 1 });
     expect(client.run).type.not.toBeCallableWith("open", { id: "1" });
+  });
+
+  test("takes a leaf's space-separated Command path through groups, never a group's", () => {
+    expect(client.run).type.toBeCallableWith("issue reopen", { id: "1", count: 1 });
+    expect(client.run).type.toBeCallableWith("issue label add");
+    expect(client.run).type.not.toBeCallableWith("issue");
+    expect(client.run).type.not.toBeCallableWith("issue label");
+    expect(client.run).type.not.toBeCallableWith("reopen", { id: "1", count: 1 });
   });
 
   test("takes the Input document's wire type", () => {
