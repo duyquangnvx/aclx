@@ -15,11 +15,13 @@ const WARNING_CODE = "NEXT_FAILED";
 
 const INPUT_DOCUMENT = z.record(z.string(), z.json());
 
+/** The warning that replaces a suggested command the framework drops. */
+export function droppedSuggestion(path: string, problem: string): Warning {
+  return { code: WARNING_CODE, message: `Dropped the suggested command '${path}': ${problem}` };
+}
+
 function dropped(path: string, problem: string): Suggested {
-  return {
-    ok: false,
-    warning: { code: WARNING_CODE, message: `Dropped the suggested command '${path}': ${problem}` },
-  };
+  return { ok: false, warning: droppedSuggestion(path, problem) };
 }
 
 /** Loads the one command a failure suggests and renders it for Bash and as argv; any step that fails drops it with a warning that never carries a thrown message. */

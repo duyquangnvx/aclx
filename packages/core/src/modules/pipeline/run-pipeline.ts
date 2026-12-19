@@ -36,7 +36,7 @@ import {
 import { type Failed, isFailed } from "../envelope/fail.ts";
 import type { Host } from "../host/host.ts";
 import { misuseOf } from "./lib/misuse.ts";
-import { renderSuggestion } from "./lib/suggest.ts";
+import { droppedSuggestion, renderSuggestion } from "./lib/suggest.ts";
 import { type CollectionSpec, collectionOf } from "../schema/collection.ts";
 import { isContent, writable } from "../schema/content.ts";
 import { type Delivery, deliverContent, type DeliveryOptions } from "../schema/deliver.ts";
@@ -433,9 +433,12 @@ async function execute(
   }
 }
 
+const FACTORY_SUGGESTS = "only a handler may suggest a command, not the Dependencies factory";
+
 function buildFailure(built: Exclude<Built, { readonly ok: true }>, running: Running): Settled {
   if ("thrown" in built) return fault(running, "not_started", built.thrown);
-  const { code, details, message, strategy } = built.failed;
+  const { code, details, message, strategy, command } = built.failed;
+  if (command !== undefined) running.report(droppedSuggestion(command.path, FACTORY_SUGGESTS));
   const error = catalogError({
     code,
     message: message ?? defaultMessageOf(code),

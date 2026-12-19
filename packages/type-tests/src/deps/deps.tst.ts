@@ -1,10 +1,12 @@
 import {
   defineCli,
   defineCommand,
+  type DepsFactory,
   type Dirs,
   type ErrorCode,
   fail,
   type HostView,
+  next,
 } from "@aclx/core";
 import { testCli } from "@aclx/core/testing";
 import { describe, expect, test } from "tstyche";
@@ -14,6 +16,8 @@ import { cli } from "./app/cli.ts";
 import type { Api } from "./app/deps.ts";
 
 const closeDeps = async () => import("./app/deps.ts");
+
+const suggesting = () => fail("AUTH_REQUIRED", { command: next("close", { id: "1" }) });
 
 describe("handler arguments", () => {
   test("deps is Register['deps'] without the factory's fail() results, beside warn and dirs", () => {
@@ -65,6 +69,18 @@ describe("defineCli's deps", () => {
     expect(defineCli({ name: "x", commands: {}, deps: { load: closeDeps } })).type.toRaiseError(
       "The deps factory's fail('AUTH_REQUIRED') needs 'AUTH_REQUIRED' in deps.errors",
     );
+  });
+
+  test("a factory's fail() cannot suggest a command", () => {
+    expect<DepsFactory<"AUTH_REQUIRED">>().type.not.toBeAssignableFrom(suggesting);
+    expect<DepsFactory<"AUTH_REQUIRED">>().type.toBeAssignableFrom(() => fail("AUTH_REQUIRED"));
+    expect(
+      defineCli({
+        name: "x",
+        commands: {},
+        deps: { errors: ["AUTH_REQUIRED"], load: async () => ({ default: suggesting }) },
+      }),
+    ).type.toRaiseError("The deps factory's fail() cannot suggest a command; only handlers do");
   });
 
   test("deps.errors takes only codes a handler may return", () => {

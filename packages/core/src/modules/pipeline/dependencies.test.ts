@@ -6,6 +6,7 @@ import { z } from "zod";
 import { describe, expect, test } from "vitest";
 
 import { type Cli, collection, fail, type LoadedCommand, page } from "../../index.ts";
+import { suggestion } from "../envelope/suggestion.ts";
 import { assertOk, testCli } from "../../testing.ts";
 
 type View = {
@@ -245,6 +246,34 @@ describe("a factory that fails", () => {
       },
     });
     expect(handlerRuns).toEqual([]);
+  });
+
+  test("by returning fail() with a command keeps the failure, drops the command and warns", async () => {
+    const forced = fail("UNAVAILABLE", { cause: "network", command: suggestion("cmd", {}) });
+
+    const result = await testCli(cliWith(command, () => forced)).run(["cmd"]);
+
+    expect(result.envelope).toEqual({
+      ok: false,
+      error: {
+        code: "UNAVAILABLE",
+        message: "A service this command needs is unavailable",
+        outcome: "not_started",
+        recovery: { strategy: "retry" },
+        details: { cause: "network" },
+      },
+      meta: {
+        runId: RUN_ID,
+        durationMs: 0,
+        warnings: [
+          {
+            code: "NEXT_FAILED",
+            message:
+              "Dropped the suggested command 'cmd': only a handler may suggest a command, not the Dependencies factory",
+          },
+        ],
+      },
+    });
   });
 
   test("by returning fail() with an undeclared code is INTERNAL", async () => {
