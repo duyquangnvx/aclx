@@ -1,11 +1,11 @@
 interface OutputStream {
   readonly isTTY: boolean;
-  write(text: string): void;
+  write(chunk: string | Uint8Array): void;
 }
 
 interface InputStream {
   readonly isTTY: boolean;
-  text(): Promise<string>;
+  bytes(): Promise<Uint8Array>;
 }
 
 /** Everything a Run reads from or writes to outside the CLI's own code. */

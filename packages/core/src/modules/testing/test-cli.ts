@@ -27,7 +27,7 @@ export type RunResult = Result<Envelope | DiscoveryEnvelope | null>;
 export type CommandResult<P extends CommandPath> = Result<CommandEnvelope<P>>;
 
 export type RunOptions = {
-  readonly stdin?: string;
+  readonly stdin?: string | Uint8Array;
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string>>;
   readonly now?: number;

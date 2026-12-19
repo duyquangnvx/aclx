@@ -1,9 +1,10 @@
 import { z } from "zod";
 
+import { claimsStdin, wireShapeOf } from "../../schema/resolve.ts";
 import { isReservedFlag, RESERVED_ALIAS } from "../reserved.ts";
 import { type Wire, wireOf } from "./wire.ts";
 
-export type Shape = Readonly<Record<string, z.ZodType>>;
+export type Shape = Readonly<Record<string, z.core.$ZodType>>;
 
 export type BindingOptions = {
   readonly positional?: readonly string[];
@@ -17,6 +18,7 @@ export type Field = {
   readonly wire: Wire;
   readonly required: boolean;
   readonly positional: boolean;
+  readonly claimsStdin: boolean;
 };
 
 type FlagTarget =
@@ -60,14 +62,18 @@ function checkKey(key: string): void {
 }
 
 function fieldsOf(input: Shape, positional: readonly string[]): Field[] {
-  const schema = z.toJSONSchema(z.object(input), { io: "input", unrepresentable: "any" });
+  const schema = z.toJSONSchema(z.object(wireShapeOf(input)), {
+    io: "input",
+    unrepresentable: "any",
+  });
   const required = new Set(schema.required ?? []);
-  return Object.keys(input).map((key) => ({
+  return Object.entries(input).map(([key, field]) => ({
     key,
     flag: flagOf(key),
     wire: wireOf(schema.properties?.[key] ?? {}),
     required: required.has(key),
     positional: positional.includes(key),
+    claimsStdin: claimsStdin(field),
   }));
 }
 

@@ -1,10 +1,11 @@
 import { Buffer } from "node:buffer";
+import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
 import { ReadableStream } from "node:stream/web";
 
 import { z } from "zod";
 
-import { type FileRef, isAbsolutePath } from "../workspace/workspace.ts";
+import { type FileRef, isAbsolutePath, type WritableContent } from "../workspace/workspace.ts";
 import { assertSafeName, type SafeName } from "./lib/names.ts";
 
 /** Bytes a handler returns through `content.base64` or `content.bytes`, with an optional media type and Artifact name. */
@@ -34,14 +35,22 @@ export type FileContent =
   | FileRef
   | PreparedContent;
 
-const fileRefSchema = z.object({
-  path: z.custom<string>((path) => typeof path === "string" && isAbsolutePath(path)),
+export const fileRefSchema: z.ZodType<FileRef> = z.object({
+  path: z.custom<FileRef["path"]>((path) => typeof path === "string" && isAbsolutePath(path)),
   mimeType: z.string(),
   size: z.number(),
 });
 
 export function isFileRef(value: unknown): value is FileRef {
   return fileRefSchema.safeParse(value).success;
+}
+
+/** The bytes of one Content value, a File reference's read from its file. */
+export function writable(content: FileContent): WritableContent {
+  if (isFileRef(content)) return createReadStream(content.path);
+  if (content instanceof PreparedContent) return content.bytes;
+  if (content instanceof ReadableStream) return Readable.fromWeb(content);
+  return content;
 }
 
 export function isContent(value: unknown): value is FileContent {

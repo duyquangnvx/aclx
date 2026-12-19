@@ -44,7 +44,7 @@ export type RunEnvelope<D, C extends ErrorCode> = Success<D> | Failure<RunMeta, 
 /** The Envelope of a Discovery flag: its `meta` carries no `runId`. */
 export type DiscoveryEnvelope<D = unknown> = Success<D, DiscoveryMeta> | Failure<DiscoveryMeta>;
 
-const SUCCESS_EXIT_CODE = 0;
+export const SUCCESS_EXIT_CODE = 0;
 
 type ErrorParts<C extends Exclude<ErrorCode, "INVALID_INPUT">> = {
   readonly code: C;

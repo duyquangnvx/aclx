@@ -1,5 +1,5 @@
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { findGitRoot } from "../host/package-root.ts";
 import {
@@ -34,7 +34,8 @@ type WriteResult =
       readonly cause: unknown;
     };
 
-export interface Workspace {
+/** Where delivered Content is written: the Run's Artifact directory, or the caller's `--output` path. */
+export interface Destination {
   write(name: string, content: WritableContent, mimeType: string): Promise<WriteResult>;
   removeTemporary(): Promise<void>;
 }
@@ -93,7 +94,7 @@ async function create({ root, temporary, artifacts }: ReturnType<typeof runDirec
 }
 
 /** The Workspace of one Run; nothing on disk exists until the first `write`. */
-export function openWorkspace(options: WorkspaceOptions): Workspace {
+export function openWorkspace(options: WorkspaceOptions): Destination {
   let directories: RunDirectories | undefined;
   let created: Promise<void> | undefined;
   return {
@@ -108,14 +109,39 @@ export function openWorkspace(options: WorkspaceOptions): Workspace {
         const { size } = await stat(target);
         return { ok: true, ref: { path: absolute(target), mimeType, size } };
       } catch (cause) {
-        const failure = cause instanceof ContentStreamError ? "content_failed" : "write_failed";
-        return { ok: false, failure, cause };
+        return failed(cause);
       }
     },
     removeTemporary: async () => {
       if (directories === undefined) return;
       await rm(directories.temporary, { recursive: true, force: true, maxRetries: REMOVE_RETRIES });
     },
+  };
+}
+
+function failed(cause: unknown): WriteResult {
+  const failure = cause instanceof ContentStreamError ? "content_failed" : "write_failed";
+  return { ok: false, failure, cause };
+}
+
+/** The caller's `--output` file: every write replaces it atomically through a temporary file beside it, whatever the name. */
+export function openCallerFile(path: AbsolutePath, runId: string): Destination {
+  const temporary = join(dirname(path), `.${basename(path)}.${runId}.tmp`);
+  const removeTemporary = async (): Promise<void> => {
+    await rm(temporary, { force: true, maxRetries: REMOVE_RETRIES });
+  };
+  return {
+    write: async (_name, content, mimeType) => {
+      try {
+        await writeAtomically(temporary, path, content);
+        const { size } = await stat(path);
+        return { ok: true, ref: { path, mimeType, size } };
+      } catch (cause) {
+        await removeTemporary();
+        return failed(cause);
+      }
+    },
+    removeTemporary,
   };
 }
 

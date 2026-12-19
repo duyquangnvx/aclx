@@ -1,6 +1,7 @@
 import type { InputIssue } from "../../envelope/catalog.ts";
 import { isReservedName, RESERVED_ALIAS } from "../reserved.ts";
 import {
+  type DeliveryFlags,
   FORMATS,
   FRAMEWORK_FLAGS,
   type FrameworkFlag,
@@ -15,7 +16,8 @@ import { convert, type Converted } from "./wire.ts";
 
 export type Read =
   | { readonly kind: "document"; readonly from: string }
-  | { readonly kind: "file"; readonly field: Field; readonly from: string };
+  | { readonly kind: "file"; readonly field: Field; readonly from: string }
+  | { readonly kind: "resource"; readonly field: Field; readonly from: typeof STDIN };
 
 export type Tokens = {
   readonly document: Readonly<Record<string, unknown>>;
@@ -23,9 +25,12 @@ export type Tokens = {
   readonly named: ReadonlyMap<string, string>;
   readonly reads: readonly Read[];
   readonly framework: FrameworkFlags;
+  readonly delivery: DeliveryFlags;
 };
 
 const END_OF_FLAGS = "--";
+
+export const STDIN = "-";
 
 type State = {
   readonly document: Record<string, unknown>;
@@ -34,6 +39,7 @@ type State = {
   readonly reads: Read[];
   readonly given: Set<string>;
   readonly framework: { -readonly [K in keyof FrameworkFlags]: FrameworkFlags[K] };
+  readonly delivery: { -readonly [K in keyof DeliveryFlags]: DeliveryFlags[K] };
 };
 
 function put(state: State, field: Field, text: string): void {
@@ -52,6 +58,8 @@ function put(state: State, field: Field, text: string): void {
     return;
   }
   state.document[key] = wire.kind === "array" ? [...items, converted.value] : converted.value;
+  if (field.claimsStdin && text === STDIN)
+    state.reads.push({ kind: "resource", field, from: STDIN });
 }
 
 function claim(state: State, field: Field, form: string): boolean {
@@ -101,6 +109,7 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
       dryRun: false,
       idempotencyKey: undefined,
     },
+    delivery: { value: undefined, output: undefined },
   };
   const positionals: string[] = [];
   let index = 0;
@@ -182,6 +191,11 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
         } else {
           once();
         }
+        return;
+      }
+      case "delivery": {
+        const text = valueOf(inline, shown, []);
+        if (text !== null && once()) state.delivery[spec.name] = text;
         return;
       }
       case "input": {
