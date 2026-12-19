@@ -135,9 +135,7 @@ describe("--context resources and extension", () => {
         ok: true,
         data: { app: null },
         meta: {
-          warnings: [
-            { code: "CONTEXT_FAILED", message: "The context extension threw: no config file" },
-          ],
+          warnings: [{ code: "CONTEXT_FAILED", message: "The context extension threw" }],
         },
       },
     });

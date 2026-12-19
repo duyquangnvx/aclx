@@ -13,7 +13,6 @@ export type {
   Execution,
   Json,
   LoadedCommand,
-  RunArgs,
   ShippedPath,
 } from "./modules/definition/define.ts";
 export type {
