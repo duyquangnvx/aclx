@@ -120,6 +120,10 @@ _Avoid_: environment, status, manifest
 A file or directory the CLI's package carries for agents to read, such as its documentation, changelog or skills, declared on the CLI definition and reported by absolute path, never printed.
 _Avoid_: asset, bundled file, static resource
 
+**Example**:
+A sample call of one command that its developer declares: what the call is for and the input it passes. The framework shows it as a runnable command line and checks it before release.
+_Avoid_: sample, usage (the synopsis generated from the schema), demo
+
 ### Names
 
 **Command path**:
