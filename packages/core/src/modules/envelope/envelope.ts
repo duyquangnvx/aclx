@@ -29,7 +29,7 @@ export type ErrorCode = CatalogError["code"];
 
 export type Warning = { readonly code: string; readonly message: string };
 
-export type DiscoveryMeta = { readonly durationMs: number; readonly warnings: readonly Warning[] };
+type DiscoveryMeta = { readonly durationMs: number; readonly warnings: readonly Warning[] };
 
 type RunMeta = DiscoveryMeta & { readonly runId: string };
 
