@@ -1,4 +1,4 @@
-import { defineCli, defineCommand, type Envelope } from "@aclx/core";
+import { defineCli, defineCommand, type DiscoveryEnvelope, type Envelope } from "@aclx/core";
 import { testCli } from "@aclx/core/testing";
 import { expect, test } from "tstyche";
 import { z } from "zod";
@@ -23,9 +23,9 @@ test("execution takes an inline literal without as const", () => {
   expect(greet.execution).type.toBe<{ readonly effect: "read" }>();
 });
 
-test("testCli runs an argv and returns an Envelope", async () => {
+test("testCli runs an argv and returns an Envelope, or null for text output", async () => {
   const cli = defineCli({ name: "fixture", commands: { greet: async () => ({ default: greet }) } });
   const result = await testCli(cli).run(["greet"]);
-  expect(result.envelope).type.toBe<Envelope>();
+  expect(result.envelope).type.toBe<Envelope | DiscoveryEnvelope | null>();
   expect(result.exitCode).type.toBe<number>();
 });

@@ -13,9 +13,23 @@ export type CommandLoader = () => Promise<{ readonly default: Command }>;
 
 export type Commands = Readonly<Record<string, CommandLoader>>;
 
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly Json[]
+  | { readonly [key: string]: Json };
+
+/** A path relative to the package root, or `false` to turn the Shipped resource off. */
+export type ShippedPath = `./${string}` | false;
+
 export interface Cli<N extends string = string, C extends Commands = Commands> {
   readonly name: N;
   readonly commands: C;
+  readonly docs?: ShippedPath;
+  readonly changelog?: ShippedPath;
+  readonly context?: () => Json;
 }
 
 export function defineCommand<O extends z.ZodType>(definition: Command<O>): Command<O> {

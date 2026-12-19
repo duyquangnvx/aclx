@@ -1,9 +1,12 @@
 import { randomUUIDv7 } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { dirname } from "node:path";
 import process from "node:process";
 import { text } from "node:stream/consumers";
 import { isatty } from "node:tty";
 
 import type { Host } from "./host.ts";
+import { findPackageRoot } from "./package-root.ts";
 
 const STDIN_FD = 0;
 const STDOUT_FD = 1;
@@ -14,6 +17,10 @@ export function createRealHost(): Host {
     argv: process.argv.slice(2),
     env: process.env,
     cwd: process.cwd(),
+    packageRoot: () => {
+      const [, entry] = process.argv;
+      return entry === undefined ? null : findPackageRoot(dirname(realpathSync(entry)));
+    },
     stdin: { isTTY: isatty(STDIN_FD), text: async () => text(process.stdin) },
     stdout: { isTTY: isatty(STDOUT_FD), write: (chunk) => void process.stdout.write(chunk) },
     stderr: { isTTY: isatty(STDERR_FD), write: (chunk) => void process.stderr.write(chunk) },

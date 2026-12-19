@@ -37,7 +37,9 @@ describe("a read command with a Value output", () => {
     await client.run(["greet"]);
     const second = await client.run(["greet"]);
 
-    expect(second.envelope.meta.runId).toBe("019b76da-a800-7000-8000-000000000001");
+    expect(second.envelope).toMatchObject({
+      meta: { runId: "019b76da-a800-7000-8000-000000000001" },
+    });
   });
 });
 
