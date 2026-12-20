@@ -178,7 +178,7 @@
     <div id="log"></div>
   </section>
   <details>
-    <summary>Proposed shell rules and assumptions</summary>
+    <summary>Recovery decisions and simulation assumptions</summary>
     <p>
       Compare two designs with the switch above. The same rules apply to both. The selected design
       uses <code>self operations</code> for lookup and recovery. Inspect <code>data.needs</code> to
@@ -192,7 +192,9 @@
       <li>
         Root help directs the agent to <code>self operations</code>. Group schemas list children.
         The original command’s <code>--schema</code> supplies static capabilities, input schema and
-        command limit. The root schema supplies error details and exit classes.
+        command limit. Use <code>show</code> for <code>data.actions</code> on one Operation. The
+        action states reflect a local snapshot. The current credentials are checked only when
+        continuing. The root schema supplies error details and exit classes.
         <code>--context</code> stays offline and installation-only. No Discovery flag opens history.
       </li>
       <li>
@@ -228,8 +230,9 @@
       <li>
         Success goes to stdout. Failure goes to stderr. The transcript can expand the single JSON
         line for readability. The Run outcome belongs to attempted work. The Operation outcome
-        includes prior Steps. Inspect the structured target even when protected fields rule out a
-        suggested command. Never infer safety from an exit code alone.
+        includes prior Steps. Read <code>strategy</code> and <code>target.action</code> together.
+        The target names the Operation when applicable. The CLI omits the entire invocation when
+        rendering it would expose protected information. Never infer safety from an exit code alone.
       </li>
       <li>
         Keep the first ordinary Step failure primary, with all Step errors in execution order. Use
@@ -241,9 +244,10 @@
       </li>
       <li>
         The fictional shop command illustrates a keyed publish with a plan. Shell variables stand
-        for caller-held material. A new secret protects future comparisons only. Deletion is
-        logical. Clearing a Tombstone removes the local guard against reuse. Never infer absence of
-        remote work from missing history.
+        for caller-held material. Use <code>self operations rotate-secret</code> for future
+        comparisons. Both <code>delete</code> and <code>clear</code> require <code>--yes</code>.
+        Deletion is logical. Clearing a Tombstone removes the local guard against reuse. Never infer
+        absence of remote work from missing history.
       </li>
     </ul>
     <p>
@@ -402,8 +406,7 @@
     function guidance(s) {
       if (blocked(s)) return advice(s, "retry", "show", true);
       if (outcome(s.steps) === "applied") return advice(s, "none", "stop");
-      if (!s.supported || !s.compare || !s.secret || !s.scope)
-        return advice(s, "manual", "inspect");
+      if (!s.supported || !s.compare || !s.secret) return advice(s, "manual", "inspect");
       if (canResume(s)) return advice(s, "resume", "resume");
       if (canCheck(s) && !s.exhausted) return advice(s, "reconcile", "reconcile", true);
       return advice(s, "manual", "inspect");
@@ -671,7 +674,7 @@
       const repeat = ["same", "finish", "changed"].includes(a);
       const admin = ["delete", "confirmDelete", "clear", "confirmClear", "rotate"].includes(a);
       const listing = a === "list" || a === "narrow";
-      const inspect = listing || a === "show";
+      const selectedAction = !listing && !repeat && a !== "rotate";
       const suffix = {
         yes: " --yes",
         facts: " --input privacy.json",
@@ -724,7 +727,7 @@
         case "own":
           return fixture(
             { scope: a === "own" },
-            "Only the credential changed. The recorded scope remains account A.",
+            "Only the credential changed. Offline inspection cannot verify the account. Resume checks it again.",
           );
         case "expired":
           return fixture({ protectedKey: false }, "Remote deduplication is no longer guaranteed.");
@@ -863,8 +866,8 @@
           "HISTORY_UNAVAILABLE",
           "A trustworthy snapshot is unavailable.",
           s.history === "busy"
-            ? advice(s, "retry", "list", true, false)
-            : advice(s, "manual", "inspect", false, false),
+            ? advice(s, "retry", selectedAction ? "show" : "list", true, selectedAction)
+            : advice(s, "manual", "inspect", false, selectedAction),
           { details: { cause: s.history === "busy" ? "busy" : "corrupt", recorded: "none" } },
           "not_started",
           s,
@@ -933,7 +936,20 @@
         return emit(
           { ...s, history: "cleared" },
           "stdout · exit 0",
-          { ok: true, data: { cleared: s.id }, meta },
+          {
+            ok: true,
+            data: { cleared: s.id },
+            meta: {
+              ...meta,
+              warnings: [
+                {
+                  code: "PROTECTION_REMOVED",
+                  message:
+                    "The original key could start a new Operation. Remote effects may still exist.",
+                },
+              ],
+            },
+          },
           "Logical removal only. A keyed invocation can now create another Operation.",
         );
       }
@@ -949,6 +965,23 @@
           "A Tombstone blocks execution. No old input or key is shown.",
           "tombstone",
         );
+      if (repeat && (s.history === "missing" || s.history === "cleared")) {
+        const created = {
+          ...s,
+          id: "new" + rid,
+          history: "ready",
+          selected: true,
+          owner: "released",
+          steps: [step("main", "applied")],
+          runs: [{ runId: rid, action: "execute", status: "succeeded" }],
+        };
+        return emit(
+          created,
+          "stdout · exit 0",
+          { ok: true, data: "offer-2", meta: { ...meta, operation: current(created) } },
+          "Simulation only. With no remaining local guard, this request started new work. It could duplicate an earlier change.",
+        );
+      }
       if (s.history !== "ready")
         return fail(
           "NOT_FOUND",
