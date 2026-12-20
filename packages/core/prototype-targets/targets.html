@@ -139,7 +139,7 @@
     <details>
       <summary>Compare the app code</summary>
       <pre>
-for (const copy of required("copy")) {
+for (const copy of targets("copy")) {
   const result = await step(copy, { prepare, perform })
   if (result.kind === "done") use(result.data.verifiedRevision)
 }

@@ -87,11 +87,11 @@ command({
       );
     },
   },
-  async run({ required, step, ...shared }) {
+  async run({ targets, step, ...shared }) {
     if (!(await shared.deps.checkRoot(shared.input.project, shared.signal)))
       return { kind: "blocked", cause: "Root unavailable" };
     const receipts: string[] = [];
-    for (const ref of required("copy")) {
+    for (const ref of targets("copy")) {
       const result = await step(ref, {
         prepare: ({ target, input, deps, signal }) => deps.checkTarget(target, input.force, signal),
         perform: ({ target, evidence, input, deps, signal }) =>

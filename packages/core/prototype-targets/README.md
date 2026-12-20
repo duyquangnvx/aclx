@@ -20,8 +20,8 @@ Look up the original entry when executing a Step. Reject an unselected reference
 
 [RFC 8259 §4](https://www.rfc-editor.org/rfc/rfc8259.html#section-4) recommends unique names in JSON objects (SHOULD) and documents differing duplicate handling. [Section 5](https://www.rfc-editor.org/rfc/rfc8259.html#section-5) defines arrays. An array preserves duplicate candidates for validation if the selection crosses JSON. Rejecting duplicate Step IDs as an app defect and choosing the TypeScript interface are aclx design choices.
 
-## Interface under discussion
+## Why two queries
 
-The sample overloads `required` to show the cost. `required("playlist")` yields a boolean and `required("copy")` yields a list. That preserves the upload example and adds no handler method, but an empty array is truthy in an `if`.
+Use `for (const ref of targets("copy")) await step(ref, callbacks)` to visit the saved copies, including completed ones. Each callback receives the validated target and only the input fields it needs. A completed copy supplies its saved recovery data without calling the installer.
 
-An alternative is to reserve `required` for fixed names and add `targets("copy")` only for declarations with a target schema. Then the author writes `for (const ref of targets("copy")) await step(ref, callbacks)`. A single list interface for every declaration would instead make the upload author extract a reference or loop even for one optional Playlist.
+Fixed names keep `if (required("playlist")) await step("playlist", callbacks)`. Separate queries prevent a subtle bug with an overloaded `required`. An empty array is truthy in a JavaScript condition. A list for every declaration would make the upload author extract a reference or loop even for a single optional Playlist.

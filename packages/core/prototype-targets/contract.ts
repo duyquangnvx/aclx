@@ -36,11 +36,16 @@ type Call<I, S extends Spec<I>, D> = {
 };
 type Progress<D> = { kind: "done"; data: D } | Blocked | { kind: "failed" };
 type Name<R> = R extends { name: infer K } ? K : R;
-export type Steps<I, T extends Specs<I>, D> = {
-  required<K extends keyof T>(
-    this: void,
-    name: K,
-  ): T[K] extends { target: z.ZodType } ? readonly Entry<K, T[K]>[] : boolean;
+type Repeated<T> = {
+  [K in keyof T]: T[K] extends { target: z.ZodType } ? K : never;
+}[keyof T];
+type Targets<T> = [Repeated<T>] extends [never]
+  ? unknown
+  : {
+      targets<K extends Repeated<T>>(this: void, name: K): readonly Entry<K, T[K]>[];
+    };
+export type Steps<I, T extends Specs<I>, D> = Targets<T> & {
+  required(this: void, name: Exclude<keyof T, Repeated<T>>): boolean;
   step<const R extends Selection<T>, S extends T[Name<R> & keyof T] = T[Name<R> & keyof T]>(
     this: void,
     ref: R,
