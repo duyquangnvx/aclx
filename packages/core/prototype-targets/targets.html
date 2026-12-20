@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <link rel="icon" href="data:," />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>One skill, several targets · aclx prototype</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      max-width: 980px;
+      padding: 32px 5%;
+      font: 16px/1.5 system-ui;
+      color: #18372f;
+      background: #f7f9f6;
+    }
+    small,
+    strong,
+    h2 {
+      color: #11624d;
+    }
+    small {
+      letter-spacing: 0.11em;
+      font-weight: 700;
+    }
+    h1 {
+      font-size: clamp(26px, 5vw, 40px);
+      letter-spacing: -0.04em;
+      margin: 6px 0;
+    }
+    h2 {
+      font-size: 18px;
+      margin: 18px 0 6px;
+    }
+    p {
+      margin: 6px 0 12px;
+    }
+    section {
+      background: white;
+      border: 1px solid #d7e5dc;
+      border-radius: 14px;
+      padding: 16px 20px;
+      margin: 16px 0;
+    }
+    #note {
+      background: #e3f3ea;
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-top: 12px;
+    }
+    button {
+      font: inherit;
+      font-size: 14px;
+      padding: 7px 11px;
+      color: #12503d;
+      border: 1px solid #a7c5b6;
+      border-radius: 8px;
+      background: white;
+      margin: 3px 5px 3px 0;
+      cursor: pointer;
+    }
+    button:hover,
+    button[aria-pressed="true"],
+    button.next {
+      background: #11624d;
+      color: white;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    table {
+      width: 100%;
+      font-size: 14px;
+      border-collapse: collapse;
+      text-align: left;
+    }
+    td,
+    th {
+      border-bottom: 1px solid #e0e9e4;
+      padding: 8px 12px 8px 0;
+      white-space: nowrap;
+    }
+    #grid {
+      overflow: auto;
+    }
+    #facts {
+      display: flex;
+      gap: 6px 22px;
+      flex-wrap: wrap;
+      font-size: 15px;
+    }
+    #guide {
+      margin-top: 10px;
+    }
+    code,
+    pre {
+      font-size: 14px;
+    }
+    pre {
+      overflow: auto;
+    }
+  </style>
+  <main>
+    <small>ACLX &nbsp; / &nbsp; THROWAWAY PROTOTYPE</small>
+    <h1>One skill, several targets</h1>
+    <p>
+      Can one copy declaration install <b>review</b> in several directories and still resume the
+      original set after the targets change? Each copy has its own Step. Everything runs in memory.
+    </p>
+    <section aria-live="polite">
+      <div id="facts"></div>
+      <div id="grid">
+        <table>
+          <thead>
+            <tr>
+              <th>Saved Step ID</th>
+              <th>Evidence</th>
+              <th>Writes</th>
+              <th>Receipt</th>
+              <th>Last Step event</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div id="note"></div>
+    </section>
+    <h2>Try any action</h2>
+    <div id="free"></div>
+    <h2>Walkthroughs</h2>
+    <section>
+      <div id="tabs"></div>
+      <p id="guide"></p>
+      <div id="sequence"></div>
+    </section>
+    <details>
+      <summary>Compare the app code</summary>
+      <pre>
+for (const copy of required("copy")) {
+  const result = await step(copy, { prepare, perform })
+  if (result.kind === "done") use(result.data.verifiedRevision)
+}
+
+if (required("playlist")) await step("playlist", { prepare, perform })</pre>
+      <p>
+        The initial selector alone reads the validated plan. Each saved reference binds a public
+        Step ID to a private, validated target. The app chooses order and checks prerequisites. A
+        completed copy skips both callbacks.
+      </p>
+    </details>
+    <p>
+      Assumptions for this demo include a stable project, a verified source revision and simulated
+      conditional writes. The extra directory is hypothetical. Write counts show what happened in
+      the simulation, even when the Run lost its reply.
+    </p>
+  </main>
+  <script>
+    function initial() {
+      return {
+        operation: null,
+        available: ["agents", "claude"],
+        root: true,
+        message: "Choose a walkthrough or try a command.",
+        plans: 0,
+      };
+    }
+    function outcome(rows) {
+      if (rows.every((row) => row.outcome === "applied")) return "applied";
+      if (
+        rows.some((row) => row.outcome === "applied") &&
+        rows.some((row) => row.outcome === "not_started")
+      )
+        return "partial";
+      return rows.some((row) => row.outcome === "unknown") ? "unknown" : "not_started";
+    }
+    function start(state, mode, force) {
+      if (state.operation)
+        return { ...state, message: "Reset to try a new Operation. Resume continues this one." };
+      if (!state.root)
+        return { ...state, message: "The original project root is unavailable. Nothing selected." };
+      const plan = mode === "duplicate" ? [...state.available, "agents"] : state.available;
+      const rows = plan.map((harness) => ({
+        id: "review:" + harness,
+        harness,
+        outcome: "not_started",
+        writes: 0,
+        receipt: "—",
+        note: "Waiting",
+      }));
+      const plans = state.plans + 1;
+      if (new Set(rows.map((row) => row.id)).size !== rows.length)
+        return {
+          ...state,
+          plans,
+          message:
+            "INTERNAL · Duplicate review:agents rejected before recording an Operation or writing a copy.",
+        };
+      return execute({ ...state, plans, operation: { force, rows, runs: 0 } }, force, mode);
+    }
+    function execute(state, yes, mode = "normal") {
+      if (!state.operation) return { ...state, message: "Start an installation first." };
+      const op = { ...state.operation, runs: state.operation.runs + 1 };
+      const report = (message) => ({ ...state, operation: op, message });
+      if (outcome(op.rows) !== "applied" && op.force && !yes)
+        return report(
+          "CONFIRMATION_REQUIRED · Original force is true. This Run needs its own --yes. No checks or writes followed.",
+        );
+      if (!state.root)
+        return report(
+          "Shared check failed. Restore access to the original project root. No callbacks ran.",
+        );
+      if (outcome(op.rows) === "applied")
+        return report("Already complete. No handler, selection or writes.");
+      const rows = op.rows.map((row, index) => {
+        if (mode === "stop" && index > 0) return row;
+        if (row.outcome === "applied") return { ...row, note: "Skipped · receipt reused" };
+        if (!state.available.includes(row.harness))
+          return { ...row, note: "Blocked · target unavailable" };
+        if (mode === "lose" && index === op.rows.length - 1)
+          return {
+            ...row,
+            writes: row.writes + 1,
+            outcome: "unknown",
+            note: "Reply lost after write",
+          };
+        const current = row.writes > 0;
+        return {
+          ...row,
+          writes: row.writes + (current ? 0 : 1),
+          outcome: "applied",
+          receipt: "review v1",
+          note: current ? "Verified · already current" : "Checked and installed",
+        };
+      });
+      const message =
+        mode === "stop" && rows.length > 1
+          ? "Interrupted after the first copy. Change today's targets and resume."
+          : mode === "lose"
+            ? "Last reply lost. Check the owned copy against its saved revision."
+            : outcome(rows) === "applied"
+              ? "Complete. Only unfinished targets were checked."
+              : "RESUME_BLOCKED · Restore the original target. New targets cannot replace it.";
+      return { ...state, operation: { ...op, rows }, message };
+    }
+    function check(state) {
+      if (!state.operation?.rows.some((row) => row.outcome === "unknown"))
+        return { ...state, message: "No uncertain Step to reconcile." };
+      if (!state.root)
+        return {
+          ...state,
+          operation: { ...state.operation, runs: state.operation.runs + 1 },
+          message: "Access denied. Evidence unchanged.",
+        };
+      const rows = state.operation.rows.map((row) => {
+        if (row.outcome !== "unknown") return row;
+        if (!state.available.includes(row.harness))
+          return { ...row, note: "Inconclusive · insufficient evidence" };
+        return {
+          ...row,
+          outcome: "applied",
+          note: "Verified · owner and revision match",
+        };
+      });
+      return {
+        ...state,
+        operation: { ...state.operation, rows, runs: state.operation.runs + 1 },
+        message:
+          outcome(rows) === "applied"
+            ? "Read-only check confirmed the goal. No new write."
+            : "The check was inconclusive. The original target is unavailable.",
+      };
+    }
+    const actions = {
+      Install: (s) => start(s, "normal", false),
+      "Stop after first copy": (s) => start(s, "stop", false),
+      "Stop with --force --yes": (s) => start(s, "stop", true),
+      "Lose last reply": (s) => start(s, "lose", false),
+      "Duplicate an ID": (s) => start(s, "duplicate", false),
+      "Reverse order": (s) => ({
+        ...s,
+        available: s.available.toReversed(),
+        message: "Only today's order changed.",
+      }),
+      "Add extra": (s) => ({
+        ...s,
+        available: [...new Set([...s.available, "extra"])],
+        message: "Extra is available to new installations.",
+      }),
+      "Lose Claude": (s) => ({
+        ...s,
+        available: s.available.filter((h) => h !== "claude"),
+        message:
+          "Cannot verify the original Claude directory. This differs from a missing copy inside a known directory.",
+      }),
+      "Restore Claude": (s) => ({
+        ...s,
+        available: [...new Set([...s.available, "claude"])],
+        message: "Original Claude directory accessible again.",
+      }),
+      "Toggle project access": (s) => ({ ...s, root: !s.root, message: "Project access changed." }),
+      Resume: (s) => execute(s, false),
+      "Resume --yes": (s) => execute(s, true),
+      Reconcile: check,
+      Reset: initial,
+    };
+  </script>
+  <script>
+    const scenarios = [
+      [
+        "Changed list",
+        "After the first copy, reverse the list and add a new directory. Watch the saved IDs and write counts.",
+        ["Stop after first copy", "Reverse order", "Add extra", "Resume", "Resume"],
+      ],
+      [
+        "Missing target",
+        "Losing a destination blocks its Step. A new destination cannot take its place.",
+        ["Stop after first copy", "Lose Claude", "Add extra", "Resume", "Restore Claude", "Resume"],
+      ],
+      [
+        "Confirmation",
+        "The choice of force survives. Confirmation must be given again. Shared checks happen before individual writes.",
+        [
+          "Stop with --force --yes",
+          "Toggle project access",
+          "Resume",
+          "Resume --yes",
+          "Toggle project access",
+          "Resume --yes",
+        ],
+      ],
+      [
+        "Lost reply",
+        "A failed observation is inconclusive. Verify the owned copy later without writing again.",
+        ["Lose last reply", "Lose Claude", "Reconcile", "Restore Claude", "Reconcile"],
+      ],
+      [
+        "Duplicate",
+        "Two entries with the same Step ID invalidate selection before any write.",
+        ["Duplicate an ID", "Install"],
+      ],
+    ];
+    let state = initial(),
+      active = 0,
+      cursor = 0;
+    const el = (id) => document.getElementById(id);
+    function button(label, click) {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.onclick = click;
+      return b;
+    }
+    function render() {
+      const op = state.operation;
+      el("facts").replaceChildren(
+        ...[
+          "Available now · " + state.available.join(", "),
+          "Project · " + (state.root ? "accessible" : "unavailable"),
+          "Plans · " + state.plans,
+          "Runs · " + (op?.runs ?? 0),
+          "Original force · " + (op?.force ?? "—"),
+          "Outcome · " + (op ? outcome(op.rows) : "no Operation"),
+        ].map((label) => {
+          const field = document.createElement("strong");
+          field.textContent = label;
+          return field;
+        }),
+      );
+      const body = document.querySelector("tbody");
+      body.replaceChildren();
+      for (const row of op?.rows ?? []) {
+        const tr = body.insertRow();
+        for (const val of [row.id, row.outcome, row.writes, row.receipt, row.note])
+          tr.insertCell().textContent = val;
+      }
+      el("note").textContent = state.message;
+      el("tabs").replaceChildren(
+        ...scenarios.map(([title], i) => {
+          const b = button(title, () => {
+            state = initial();
+            active = i;
+            cursor = 0;
+            render();
+          });
+          b.setAttribute("aria-pressed", String(active === i));
+          return b;
+        }),
+      );
+      el("sequence").replaceChildren();
+      if (active < 0) {
+        el("guide").textContent = "Choose a tab to restart from a clean state.";
+        return;
+      }
+      const [, text, steps] = scenarios[active];
+      el("guide").textContent = text;
+      steps.forEach((name, i) => {
+        const b = button((i < cursor ? "✓ " : String(i + 1) + ". ") + name, () => {
+          state = actions[name](state);
+          cursor++;
+          render();
+        });
+        b.disabled = i !== cursor;
+        if (!b.disabled) b.className = "next";
+        el("sequence").append(b);
+      });
+    }
+    for (const [name, act] of Object.entries(actions)) {
+      el("free").append(
+        button(name, () => {
+          state = act(state);
+          active = -1;
+          render();
+        }),
+      );
+    }
+    render();
+  </script>
+</html>
