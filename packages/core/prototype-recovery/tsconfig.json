@@ -1,0 +1,9 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": { "@aclx/core": ["./.probe/index.d.ts"] },
+    "allowImportingTsExtensions": true
+  },
+  "include": ["*.ts"]
+}

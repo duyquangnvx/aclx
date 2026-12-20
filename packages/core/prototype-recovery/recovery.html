@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <title>aclx · Recovery prototype</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      max-width: 940px;
+      padding: 4vh 24px;
+      color: #172825;
+      background: #f7f8f4;
+      font: 16px/1.5 system-ui;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0 0 12px;
+    }
+    h1 {
+      font: 500 clamp(30px, 5vw, 46px)/1.15 Georgia;
+    }
+    h2,
+    small,
+    dt {
+      font: 600 12px/1.4 system-ui;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #45635c;
+    }
+    small {
+      display: block;
+      margin-bottom: 14px;
+    }
+    section {
+      background: white;
+      border: 1px solid #dce4de;
+      border-radius: 14px;
+      margin: 16px 0;
+      padding: 20px;
+    }
+    nav,
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    button {
+      background: white;
+      color: #22574b;
+      border: 1px solid #b8ccc7;
+      border-radius: 8px;
+      padding: 9px 13px;
+      cursor: pointer;
+      font: 500 14px system-ui;
+    }
+    button:hover {
+      background: #e6f1ea;
+    }
+    button[aria-pressed="true"],
+    #go {
+      background: #135f50;
+      color: white;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+      gap: 12px;
+    }
+    dd {
+      margin: 4px 0;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+    li {
+      margin: 5px 0;
+    }
+    #note {
+      padding: 14px;
+      background: #ebf5ef;
+      border-left: 3px solid #135f50;
+      margin: 0;
+    }
+    #guide {
+      margin: 14px 0;
+    }
+    #actions {
+      margin-bottom: 20px;
+    }
+    footer {
+      color: #496259;
+      font-size: 14px;
+    }
+    ol {
+      padding-left: 22px;
+    }
+    code {
+      font-size: 0.94em;
+    }
+  </style>
+  <small>aclx &nbsp; / &nbsp; Execution &amp; Recovery &nbsp; / &nbsp; Throwaway prototype</small>
+  <h1>Which work can safely continue?</h1>
+  <p>
+    Can one command handle a first attempt and Resume when only verified Step data survives? The app
+    checks business facts. aclx decides which callbacks can run and reports the outcome.
+  </p>
+  <section>
+    <h2>Guided cases · choose one to reset</h2>
+    <nav id="tabs"></nav>
+    <p id="guide"></p>
+    <button id="go"></button> <button id="reset">Restart case</button>
+  </section>
+  <section aria-live="polite">
+    <h2 id="title"></h2>
+    <dl id="facts"></dl>
+    <p id="note"></p>
+    <ol id="trail"></ol>
+  </section>
+  <h2>Free play · same Operation</h2>
+  <div class="row" id="actions"></div>
+  <footer>
+    Simulated outcomes in memory. No calls to a live provider. Each case assumes an authorized
+    caller and available local history. The receipt and key examples use hypothetical providers.
+  </footer>
+  <script>
+    const Model = (() => {
+      const verdict = (steps) => {
+        const values = Object.values(steps);
+        if (values.every((v) => v === "applied")) return "applied";
+        const missing = values.some((v) => v === "not_started" || v === "not_applied");
+        if (values.includes("applied") && missing) return "partial";
+        if (values.includes("unknown")) return "unknown";
+        return values.every((v) => v === "not_started") ? "not_started" : "not_applied";
+      };
+      const initial = (kind) => ({
+        kind,
+        run: 0,
+        status: "No Run",
+        writes: 0,
+        steps:
+          kind === "upload"
+            ? { video: "not_started", thumbnail: "not_started", playlist: "not_started" }
+            : { [kind]: "not_started" },
+        id: false,
+        original: true,
+        covered: false,
+        note: "No dispatch yet.",
+        history: [],
+      });
+      const valid = (targets, findings) =>
+        Array.isArray(findings) &&
+        findings.length === targets.length &&
+        targets.every((id) => findings.filter((f) => f?.stepId === id).length === 1) &&
+        findings.every((f) =>
+          f.verdict === "inconclusive"
+            ? [
+                "pending",
+                "not_visible",
+                "ambiguous",
+                "insufficient_evidence",
+                "conflicting_evidence",
+              ].includes(f.cause)
+            : ["applied", "not_applied"].includes(f.verdict),
+        );
+      const advance = (s, a) => {
+        const outcome = verdict(s.steps);
+        const inform = (note) => ({ ...s, note });
+        const finish = (status, changes, note) => ({
+          ...s,
+          ...changes,
+          run: s.run + 1,
+          status,
+          note,
+          history: [...s.history, "Run " + (s.run + 1) + " · " + status + " · " + note],
+        });
+        if (outcome === "applied")
+          return inform("Goal already met. No additional write or output replay.");
+        if (a === "change" || a === "restore")
+          return {
+            ...s,
+            original: a === "restore",
+            note:
+              a === "restore"
+                ? "Original thumbnail supplied again."
+                : "Different bytes at the same path. Only the thumbnail is affected.",
+          };
+        if (a === "protect" && !s.run) return inform("Start a request first.");
+        if (a === "protect")
+          return {
+            ...s,
+            covered: true,
+            note: "The provider verified actor, target, namespace, request and validity at dispatch.",
+          };
+        if (["start", "lost", "late", "complete"].includes(a)) {
+          if (s.run)
+            return inform("This Operation has already started. Choose an explicit continuation.");
+          if (a === "late")
+            return finish(
+              "failed · CANCELLED",
+              { steps: { issue: "applied" }, writes: 1 },
+              "Handler returned a confirmed creation after Cancellation. Record it and recommend no action.",
+            );
+          if (a === "complete")
+            return finish(
+              "succeeded",
+              {
+                steps: { video: "applied", thumbnail: "applied", playlist: "applied" },
+                id: true,
+                writes: 3,
+              },
+              "All three callbacks completed. Deliver the original output.",
+            );
+          if (a === "start")
+            return finish(
+              "failed",
+              {
+                steps: { video: "applied", thumbnail: "not_applied", playlist: "unknown" },
+                writes: 3,
+              },
+              "Creation confirmed. The next Run cannot decode the old Video ID. Thumbnail refused. Playlist reply lost.",
+            );
+          return finish(
+            "failed",
+            { steps: { [s.kind]: "unknown" }, writes: 1 },
+            "Reply lost after dispatch. Omitted failure outcome defaults to unknown.",
+          );
+        }
+        if (!s.run) return inform("Start the Operation first.");
+        if (a === "resume") {
+          if (s.kind === "issue")
+            return finish(
+              "failed",
+              {},
+              "No independent protection. A second create could duplicate the issue.",
+            );
+          if (s.kind === "publish")
+            return s.covered
+              ? finish(
+                  "succeeded",
+                  { writes: s.writes + 1, steps: { publish: "applied" } },
+                  "Reused the exact stored Step key with current coverage.",
+                )
+              : finish("failed", {}, "Unknown effect and no verified protection. Do not dispatch.");
+          if (!s.id)
+            return finish(
+              "failed",
+              {},
+              "Read-only lookup could not recover the ID. No upload or dependent write.",
+            );
+          const thumbnail = s.steps.thumbnail !== "applied" && s.original;
+          const playlist = s.steps.playlist === "not_applied";
+          const steps = {
+            ...s.steps,
+            thumbnail: thumbnail ? "applied" : s.steps.thumbnail,
+            playlist: playlist ? "applied" : s.steps.playlist,
+          };
+          return finish(
+            verdict(steps) === "applied" ? "succeeded" : "failed",
+            { steps, writes: s.writes + Number(thumbnail) + Number(playlist) },
+            "Skipped upload. " +
+              (thumbnail
+                ? "Thumbnail set. "
+                : s.steps.thumbnail === "applied"
+                  ? "Skipped thumbnail. "
+                  : "Thumbnail changed. ") +
+              (playlist
+                ? "Added playlist entry. "
+                : s.steps.playlist === "applied"
+                  ? "Skipped playlist. "
+                  : "Playlist uncertain. ") +
+              "No original output needed.",
+          );
+        }
+        if (a === "lookup") {
+          if (s.id) return inform("The verified ID is already available.");
+          return finish(
+            "failed",
+            { id: true },
+            "Resume recovered the Video ID by a verified read. No original file needed. Other prerequisites unavailable this Run.",
+          );
+        }
+        const targets = Object.keys(s.steps).filter((k) => s.steps[k] === "unknown");
+        if (!targets.length) return inform("No uncertain Step to reconcile.");
+        const findings =
+          a === "bad"
+            ? [
+                { stepId: "playlist", verdict: "not_applied" },
+                { stepId: "outside", verdict: "applied" },
+              ]
+            : a === "title"
+              ? [{ stepId: "issue", verdict: "inconclusive", cause: "insufficient_evidence" }]
+              : a === "proof"
+                ? [{ stepId: "issue", verdict: "applied" }]
+                : [{ stepId: "playlist", verdict: "not_applied" }];
+        if (!valid(targets, findings))
+          return finish(
+            "failed · INTERNAL",
+            {},
+            "Rejected the whole set of findings. Previous evidence survives.",
+          );
+        const changes = Object.fromEntries(
+          findings.filter((f) => f.verdict !== "inconclusive").map((f) => [f.stepId, f.verdict]),
+        );
+        return finish(
+          "succeeded",
+          { steps: { ...s.steps, ...changes } },
+          a === "title"
+            ? "One title match proves no association. Seek evidence before writing."
+            : a === "proof"
+              ? "A trusted receipt connects this request to the candidate."
+              : "Final rollback covers all attempts. No playlist insertion can still take effect.",
+        );
+      };
+      return { initial, advance, verdict };
+    })();
+  </script>
+  <script>
+    const cases = [
+      [
+        "Missing Video ID",
+        "upload",
+        "Lose the Video ID after a partial upload. Resume must skip creation and let an independent thumbnail proceed.",
+        ["start", "resume", "lookup", "resume", "bad", "rollback", "resume"],
+      ],
+      [
+        "Changed thumbnail",
+        "upload",
+        "Use a replacement file and watch the verified playlist progress independently.",
+        ["start", "lookup", "change", "rollback", "resume", "restore", "resume"],
+      ],
+      [
+        "Lost issue reply",
+        "issue",
+        "A matching title and a trusted receipt establish different things.",
+        ["lost", "title", "resume", "proof"],
+      ],
+      [
+        "Late success",
+        "issue",
+        "Cancel while the handler is in flight, then receive confirmation.",
+        ["late", "resume"],
+      ],
+      [
+        "Keyed Step",
+        "publish",
+        "The command has no Idempotency guarantee. This particular Step has its own key.",
+        ["lost", "resume", "protect", "resume"],
+      ],
+      [
+        "Clean upload",
+        "upload",
+        "Complete every requested Step and attempt to repeat the work.",
+        ["complete", "resume"],
+      ],
+    ];
+    const labels = {
+      start: "Upload with two failures",
+      complete: "Upload successfully",
+      resume: "Request Resume",
+      lookup: "Resume with verified ID lookup",
+      change: "Replace thumbnail",
+      restore: "Supply original image",
+      bad: "Check with an invalid finding",
+      rollback: "Verify final playlist rollback",
+      lost: "Lose write reply",
+      late: "Cancel before success arrives",
+      title: "Check a title match",
+      proof: "Verify a linked receipt",
+      protect: "Verify current key protection",
+    };
+    const free = {
+      upload: ["start", "complete", "resume", "lookup", "change", "restore", "bad", "rollback"],
+      issue: ["lost", "late", "title", "proof", "resume"],
+      publish: ["lost", "protect", "resume"],
+    };
+    const by = (id) => document.getElementById(id);
+    const element = (tag, value) => {
+      const item = document.createElement(tag);
+      item.textContent = value;
+      return item;
+    };
+    const button = (name, action) => {
+      const b = element("button", name);
+      b.onclick = action;
+      return b;
+    };
+    let selected, index, state;
+    function select(n) {
+      selected = n;
+      index = 0;
+      state = Model.initial(cases[n][1]);
+      render();
+    }
+    function act(action, guided) {
+      state = Model.advance(state, action);
+      index = guided ? index + 1 : -1;
+      render();
+    }
+    function render() {
+      const [title, kind, guide, steps] = cases[selected];
+      by("tabs").replaceChildren(
+        ...cases.map(([name], n) => {
+          const b = button(name, () => select(n));
+          b.setAttribute("aria-pressed", String(n === selected));
+          return b;
+        }),
+      );
+      by("guide").textContent = guide;
+      const next = steps[index];
+      by("go").disabled = !next;
+      by("go").textContent = next
+        ? index + 1 + " / " + steps.length + " · " + labels[next]
+        : index < 0
+          ? "Free play"
+          : "Case complete";
+      by("go").onclick = () => act(next, true);
+      by("reset").onclick = () => select(selected);
+      by("title").textContent = title + " · " + state.run + " Runs";
+      const facts = {
+        "Last Run": state.status,
+        Outcome: Model.verdict(state.steps),
+        "Write calls": state.writes,
+        ...state.steps,
+        ...(kind === "upload"
+          ? {
+              "Video ID": state.id ? "Verified" : "Missing",
+              Image: state.original ? "Original" : "Changed",
+            }
+          : kind === "publish"
+            ? { "Key protection": state.covered ? "Verified" : "Unverified" }
+            : {}),
+      };
+      by("facts").replaceChildren(
+        ...Object.entries(facts).map(([name, value]) => {
+          const box = document.createElement("div");
+          box.append(element("dt", name), element("dd", value));
+          return box;
+        }),
+      );
+      by("note").textContent = state.note;
+      by("trail").replaceChildren(...state.history.slice(0, -1).map((line) => element("li", line)));
+      by("actions").replaceChildren(
+        ...free[kind].map((key) => button(labels[key], () => act(key, false))),
+      );
+    }
+    select(0);
+  </script>
+</html>
