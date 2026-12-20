@@ -56,6 +56,7 @@
       margin: 3px 0;
       overflow-wrap: anywhere;
     }
+    input:not([type="checkbox"]),
     button,
     select {
       background: white;
@@ -151,6 +152,18 @@
       ><button id="reset">Restart</button>
     </div>
   </section>
+  <section id="duration" hidden>
+    <h2>Try a Timeout</h2>
+    <p class="muted">
+      Compare the requested duration with the command ceiling. This calculation runs locally and
+      starts no Run.
+    </p>
+    <div class="row">
+      <label>--timeout <input id="value" value="500ms" size="20" autocomplete="off" /></label>
+      <label><input type="checkbox" id="twice" /> Add --timeout 1s</label>
+    </div>
+    <p id="budget" aria-live="polite"></p>
+  </section>
   <section>
     <h2>Try another action</h2>
     <div class="row" id="play"></div>
@@ -169,8 +182,8 @@
     <p>
       Compare two designs with the switch above. The same rules apply to both. The selected design
       uses <code>self operations</code> for lookup and recovery. Inspect <code>data.needs</code> to
-      see which missing inputs affect the whole Run and which affect individual Steps. The remaining
-      error mappings and duration syntax are proposals.
+      see which missing inputs affect the whole Run and which affect individual Steps. Try the
+      selected duration syntax in Deadlines. Other error mappings remain proposals.
     </p>
     <ul>
       <li>
@@ -205,8 +218,9 @@
         <code>ms</code>, <code>s</code>, <code>m</code> or <code>h</code>. Require a safe integer
         after conversion to milliseconds. Reject bare, zero, signed, fractional, compound, repeated
         or overflowing durations with <code>INVALID_INPUT</code> and exit 2. Use the shorter of the
-        command ceiling and requested duration. Null means no declared ceiling. Each continuation
-        has a new cooperative budget. Discovery ignores it.
+        command ceiling and requested duration. <code>data.execution.timeoutMs</code> in the command
+        schema is null without a declared ceiling. Each continuation has a new cooperative budget.
+        Discovery ignores it.
       </li>
       <li>
         Success goes to stdout. Failure goes to stderr. The transcript can expand the single JSON
@@ -467,7 +481,17 @@
         name: "Deadlines",
         tool: "ztask",
         text: "Compare a bad duration, a local Deadline and an upstream timeout during a check. A cancelled check adds no evidence.",
-        route: ["list", "show", "invalid", "deadline", "upstream", "cancel", "show"],
+        route: [
+          "help",
+          "schema",
+          "list",
+          "show",
+          "invalid",
+          "deadline",
+          "upstream",
+          "cancel",
+          "show",
+        ],
       },
       {
         name: "Late completion",
@@ -541,6 +565,24 @@
         ],
       },
     ];
+    const limits = { ztask: 30000, yt: null, shop: null };
+    const seconds = 1000;
+    const minutes = 60 * seconds;
+    const hours = 60 * minutes;
+    function timeout(values, ceiling) {
+      if (!values.length) return { ok: true, limitMs: ceiling };
+      if (values.length > 1) return { ok: false, message: "Pass --timeout only once." };
+      const parsed = /^([0-9]+)(ms|s|m|h)$/u.exec(values[0]);
+      if (!parsed)
+        return { ok: false, message: "Expected a positive integer followed by ms, s, m or h." };
+      const unit = parsed[2];
+      const amount =
+        Number(parsed[1]) *
+        (unit === "h" ? hours : unit === "m" ? minutes : unit === "s" ? seconds : 1);
+      if (!Number.isSafeInteger(amount) || amount <= 0)
+        return { ok: false, message: "Expected a positive safe integer in milliseconds." };
+      return { ok: true, limitMs: ceiling === null ? amount : Math.min(amount, ceiling) };
+    }
     const issue = (field, message, kind = "missing") => ({
       issues: [{ path: [field], kind, message }],
     });
@@ -634,10 +676,6 @@
         withImage: " --input complete.json --yes",
         dryResume: " --dry-run",
         candidate: " --candidate ZT-42",
-        invalid: " --timeout 0",
-        deadline: " --timeout 500ms",
-        upstream: " --timeout 20s",
-        late: " --timeout 1s",
         supply: " --input image.json",
         interrupt: " --input image.json",
         errors: " --input image.json",
@@ -656,11 +694,16 @@
         confirmClear: op + "clear " + prev.id + " --yes",
         rotate: op + "rotate-secret",
       };
+      const durations = { invalid: "0", deadline: "500ms", upstream: "20s", late: "1s" };
+      const duration = durations[a];
+      const budget = timeout(duration ? [duration] : [], limits[bin]);
       const cmd =
         fmt[a] ??
         (repeat
           ? keyed + ' --idempotency-key "$ORIGINAL_KEY"'
-          : (check ? p.reconcile : p.resume) + (suffix[a] ?? ""));
+          : (check ? p.reconcile : p.resume) +
+            (suffix[a] ?? "") +
+            (duration ? " --timeout " + duration : ""));
       const emit = (s, channel, body, note = "", command = cmd) => ({
         s,
         line: { cmd: command, channel, body, note },
@@ -710,7 +753,7 @@
             "stdout · exit 0 · excerpt",
             "self operations    Find and inspect local Operations offline.\nRun " +
               op +
-              "--help for filters and action syntax.\n--timeout <duration>    Limit work in this Run. Discovery ignores it.",
+              "--help for filters and action syntax.\n--timeout <duration>    Positive integer with ms, s, m or h. Discovery ignores it.",
           );
         case "schema":
           return emit(
@@ -722,7 +765,7 @@
               confirm: prev.conditional ? "conditional" : "never",
               dryRun: bin !== "ztask",
               ...(bin === "shop" ? { idempotencyKeyFlag: "--idempotency-key" } : {}),
-              timeoutMs: bin === "ztask" ? 30000 : null,
+              timeoutMs: limits[bin],
               recovery: {
                 tracked: true,
                 resume: true,
@@ -810,13 +853,13 @@
           correct,
           issue("idempotencyKey", "Required outside dry runs."),
         );
-      if (a === "invalid" || a === "dryResume")
+      if (!budget.ok || a === "dryResume")
         return fail(
           "INVALID_INPUT",
           "Invalid framework flag.",
           correct,
-          a === "invalid"
-            ? issue("timeout", "Expected a positive integer followed by ms, s, m or h.", "invalid")
+          !budget.ok
+            ? issue("timeout", budget.message, "invalid")
             : issue("dryRun", "Resume has no plan preview.", "not_applicable"),
         );
       if (s.history === "busy" || s.history === "damaged")
@@ -1355,7 +1398,22 @@
       );
       if (lines.length && !toggle("ordered")) node("log").replaceChildren(...lines.toReversed());
     }
+    function preview() {
+      const value = node("value");
+      if (!(value instanceof HTMLInputElement)) throw Error("Expected the Timeout field.");
+      const ceiling = limits[s.tool];
+      const result = timeout(toggle("twice") ? [value.value, "1s"] : [value.value], ceiling);
+      node("budget").textContent =
+        "Command ceiling " +
+        (ceiling === null ? "none" : ceiling + " ms") +
+        " · " +
+        (result.ok
+          ? "Effective Timeout " + result.limitMs + " ms"
+          : "INVALID_INPUT · exit 2 · " + result.message);
+    }
     function render() {
+      node("duration").hidden = !g.route.includes("schema");
+      preview();
       node("tabs").replaceChildren(
         ...guides.map((guide) => {
           const b = element("button", guide.name);
@@ -1489,6 +1547,8 @@
     };
     node("reset").onclick = () => begin(g);
     node("flags").onchange = () => begin(g);
+    node("value").oninput = preview;
+    node("twice").onchange = preview;
     node("pretty").onchange = transcript;
     node("ordered").onchange = transcript;
     render();
