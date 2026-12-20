@@ -1,0 +1,1494 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <title>aclx · Recovery transcript prototype</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      max-width: 1140px;
+      margin: auto;
+      padding: 28px 4vw;
+      color: #192e30;
+      background: #f6f7f4;
+      font:
+        15px/1.5 system-ui,
+        sans-serif;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0 0 0.65rem;
+    }
+    h1 {
+      font-size: clamp(22px, 3vw, 34px);
+      letter-spacing: -0.03em;
+    }
+    h2 {
+      font-size: 16px;
+    }
+    small,
+    dt {
+      font-size: 12px;
+      font-weight: 650;
+      color: #176454;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    section,
+    details {
+      background: white;
+      border: 1px solid #d6dfdb;
+      border-radius: 10px;
+      padding: 16px;
+      margin-top: 14px;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 12px;
+      margin: 0;
+    }
+    dd {
+      margin: 3px 0;
+      overflow-wrap: anywhere;
+    }
+    button,
+    select {
+      background: white;
+      border: 1px solid #b6c5c1;
+      border-radius: 6px;
+      padding: 7px 11px;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover,
+    button:focus,
+    select:focus {
+      border-color: #14755e;
+      background: #eaf7ef;
+    }
+    button[aria-pressed="true"],
+    #next {
+      color: white;
+      background: #166452;
+      border-color: #166452;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    nav,
+    .row {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    nav {
+      margin: 18px 0 10px;
+    }
+    #walk {
+      padding-top: 12px;
+    }
+    .muted {
+      color: #536663;
+      font-size: 14px;
+    }
+    pre {
+      background: #152b2b;
+      color: #edf8f5;
+      border-radius: 8px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      max-height: 480px;
+      overflow: auto;
+      padding: 16px;
+      font:
+        13px/1.5 ui-monospace,
+        monospace;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    label {
+      display: inline-block;
+    }
+    code {
+      font-size: 0.94em;
+    }
+    a {
+      color: #125d50;
+    }
+  </style>
+  <small>aclx · Execution &amp; Recovery · Throwaway prototype</small>
+  <h1>What can the next agent safely do?</h1>
+  <p>
+    Start without a conversation or an Operation ID. Find a candidate, inspect what survived and
+    choose whether to check, resume or stop. Compare the latest Run with the evidence for the whole
+    Operation.
+  </p>
+  <p class="muted">
+    Simulated shell only. No disk, network or real commands. Short IDs and invented accounts. A
+    trusted receipt or a final rollback is a hypothetical provider guarantee. Reload to forget
+    everything.
+  </p>
+  <label
+    ><input type="checkbox" id="flags" /> Compare with --resume and --reconcile on the original
+    command (resets this walkthrough)</label
+  >
+  <nav id="tabs" aria-label="Walkthroughs"></nav>
+  <section>
+    <p id="intro"></p>
+    <dl id="state" aria-live="polite"></dl>
+    <div class="row" id="walk">
+      <button id="next"></button><button id="all">Show full walkthrough</button
+      ><button id="reset">Restart</button>
+    </div>
+  </section>
+  <section>
+    <h2>Try another action</h2>
+    <div class="row" id="play"></div>
+    <p class="muted" id="hint"></p>
+  </section>
+  <section>
+    <div class="row">
+      <h2>Shell transcript</h2>
+      <label><input type="checkbox" id="pretty" checked /> Expand JSON</label
+      ><label><input type="checkbox" id="ordered" /> Oldest first</label>
+    </div>
+    <div id="log"></div>
+  </section>
+  <details>
+    <summary>Proposed shell rules and assumptions</summary>
+    <p>
+      Compare two designs with the switch above. The same rules apply to both. All command names,
+      field names, refusal mappings and durations shown here are proposals for aclx.
+    </p>
+    <ul>
+      <li>
+        Root help directs the agent to <code>self operations</code>. Group schemas list children.
+        The original command’s <code>--schema</code> supplies static capabilities, input schema and
+        command limit. The root schema supplies error details and exit classes.
+        <code>--context</code> stays offline and installation-only. No Discovery flag opens history.
+      </li>
+      <li>
+        List newest first across Workspaces. Filter by <code>--command</code>,
+        <code>--directory</code>, <code>--server</code>, <code>--account</code> or
+        <code>--project</code>. Use the Collection flags for fields and paging. A caller must verify
+        the intended account and target. If the candidates remain indistinguishable, stop and ask.
+        Never pick the latest by default.
+      </li>
+      <li>
+        Inspection reports committed evidence, observed Liveness and action prerequisites. Only a
+        current check can grant access. Show and list leave history unchanged. Scope, authority,
+        Confirmation, Step prerequisites and protection are evaluated again before writes. No force
+        or Step selector. A failed check never grants permission to replay a write.
+      </li>
+      <li>
+        Use one <code>--input path</code> or <code>--input -</code> for needed original fields. The
+        demo uses <code>image.json</code> with thumbnail, <code>privacy.json</code> with privacy,
+        and <code>facts.json</code> with privacy and account. Each file contains only the named
+        fields. Compare supplied values before use. The alternate flag design also checks the
+        original Command path. <code>--candidate</code> supplies a reference for verification only.
+      </li>
+      <li>
+        Accept one <code>--timeout</code> with a positive decimal integer and one lowercase suffix
+        <code>ms</code>, <code>s</code>, <code>m</code> or <code>h</code>. Require a safe integer
+        after conversion to milliseconds. Reject bare, zero, signed, fractional, compound, repeated
+        or overflowing durations with <code>INVALID_INPUT</code> and exit 2. Use the shorter of the
+        command ceiling and requested duration. Null means no declared ceiling. Each continuation
+        has a new cooperative budget. Discovery ignores it.
+      </li>
+      <li>
+        Success goes to stdout. Failure goes to stderr. The transcript can expand the single JSON
+        line for readability. The Run outcome belongs to attempted work. The Operation outcome
+        includes prior Steps. Inspect the structured target even when protected fields rule out a
+        suggested command. Never infer safety from an exit code alone.
+      </li>
+      <li>
+        Keep the first ordinary Step failure primary, with all Step errors in execution order. Use
+        <code>USER_ACTION_REQUIRED</code> when unresolved work blocks completion with no new error.
+        The first cancellation cause takes precedence over ordinary failures. Preserve confirmed
+        late effects. A history recording failure uses <code>HISTORY_UNAVAILABLE</code> and reports
+        the durable record under ADR 0031.
+      </li>
+      <li>
+        The fictional shop command illustrates a keyed publish with a plan. Shell variables stand
+        for caller-held material. A new secret protects future comparisons only. Deletion is
+        logical. Clearing a Tombstone removes the local guard against reuse. Never infer absence of
+        remote work from missing history.
+      </li>
+    </ul>
+    <p>
+      <a href="https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2">RFC 9110 §9.2.2</a> gives
+      SHOULD NOT guidance for automatic HTTP retries. The
+      <a
+        href="https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-idempotency-key-header-09#section-2.2"
+        >Idempotency-Key draft §§2.2–2.5</a
+      >
+      discusses key lifetime and request equivalence. The shell syntax, local lookup, exit codes and
+      action targets are aclx choices. The examples simulate evidence, including hypothetical
+      provider receipts. They make no claims about real provider support.
+    </p>
+  </details>
+  <script>
+    "use strict";
+    const exits = {
+      INVALID_INPUT: 2,
+      CONFIRMATION_REQUIRED: 2,
+      CONFLICT: 1,
+      NOT_FOUND: 1,
+      PERMISSION_DENIED: 3,
+      USER_ACTION_REQUIRED: 1,
+      INPUT_COMPATIBILITY_UNKNOWN: 1,
+      UNAVAILABLE: 4,
+      HISTORY_UNAVAILABLE: 5,
+      CANCELLED: 6,
+      OUTPUT_LIMIT_EXCEEDED: 2,
+      RATE_LIMITED: 4,
+    };
+    const labels = {
+      help: "Find history",
+      schema: "Read capabilities",
+      list: "List candidates",
+      narrow: "Filter by account",
+      show: "Inspect offline",
+      check: "Check once",
+      candidate: "Verify a linked receipt",
+      network: "Lose the check reply",
+      rollback: "Verify final rollback",
+      resume: "Resume",
+      supply: "Supply original image",
+      dryResume: "Try a dry run",
+      yes: "Pass --yes alone",
+      facts: "Supply Confirmation input",
+      full: "Supply both facts and --yes",
+      other: "Switch account",
+      own: "Restore account",
+      race: "Agent B acquires ownership",
+      unverified: "Deny process visibility",
+      kill: "Confirm owner death",
+      interrupt: "Kill during insertion",
+      cancel: "Press Ctrl+C",
+      late: "Confirm success after expiry",
+      deadline: "Exceed the Run limit",
+      upstream: "Hit the upstream limit",
+      invalid: "Try zero timeout",
+      errors: "Fail two Steps",
+      oversize: "Exceed the output budget",
+      noKey: "Omit required key",
+      plan: "Preview without key",
+      same: "Repeat equivalent input",
+      changed: "Change business input",
+      lost: "Lose the original secret",
+      expired: "Let protection expire",
+      delete: "Review deletion",
+      confirmDelete: "Delete with --yes",
+      clear: "Review clearing",
+      confirmClear: "Clear with --yes",
+      rotate: "Rotate the secret",
+      empty: "Open with no local traces",
+      damage: "Find an orphaned WAL",
+      busy: "Exhaust the storage wait",
+      restore: "Restore the intact database",
+      old: "Load unsupported data",
+      noCheck: "Use a CLI without a check",
+      unverifiable: "Lose Confirmation evidence",
+      finish: "Retry with original key",
+      scopeFacts: "Confirm without scope input",
+    };
+    const step = (stepId, outcome) => ({ stepId, outcome });
+    const uploaded = step("video", "applied");
+    const playlist = step("playlist", "not_started");
+    const cover = step("thumbnail", "not_applied");
+    const unknownList = step("playlist", "unknown");
+    const start = (g, flags) => ({
+      tool: g.tool,
+      command: { ztask: "issue create", yt: "video upload", shop: "offer publish" }[g.tool],
+      id: { ztask: "op7", yt: "op8", shop: "op9" }[g.tool],
+      selected: false,
+      listed: false,
+      owner: "dead",
+      history: "ready",
+      steps: g.tool === "yt" ? [uploaded, cover, unknownList] : [step("main", "unknown")],
+      runs: [{ runId: "r01", action: "execute", status: "running" }],
+      n: 1,
+      check: g.tool !== "shop",
+      exhausted: false,
+      scope: true,
+      protectedKey: true,
+      secret: true,
+      supported: true,
+      conditional: false,
+      compare: true,
+      flags,
+      active: false,
+      ...g.initial,
+    });
+    function outcome(steps) {
+      if (steps.every((x) => x.outcome === "applied")) return "applied";
+      if (
+        steps.some((x) => x.outcome === "applied") &&
+        steps.some((x) => ["not_started", "not_applied"].includes(x.outcome))
+      )
+        return "partial";
+      if (steps.some((x) => x.outcome === "unknown")) return "unknown";
+      return steps.every((x) => x.outcome === "not_started") ? "not_started" : "not_applied";
+    }
+    const blocked = (s) => s.owner === "alive" || s.owner === "unknown";
+    const canCheck = (s) => s.check && s.steps.some((x) => x.outcome === "unknown");
+    const eligible = (s, x) =>
+      x.outcome !== "applied" &&
+      (x.outcome !== "unknown" ||
+        x.stepId === "thumbnail" ||
+        (s.tool === "shop" && s.protectedKey));
+    const canResume = (s) =>
+      s.supported && s.compare && s.secret && s.steps.some((x) => eligible(s, x));
+    function observe(s) {
+      return s.runs.map((r) =>
+        r.status === "running" && s.owner === "dead" ? { ...r, status: "interrupted" } : r,
+      );
+    }
+    function paths(s) {
+      const root = s.tool + " self operations ";
+      const route = (verb) =>
+        s.flags ? s.tool + " " + s.command + " --" + verb + " " + s.id : root + verb + " " + s.id;
+      return {
+        show: root + "show " + s.id,
+        list: root + "list",
+        resume: route("resume"),
+        reconcile: route("reconcile"),
+      };
+    }
+    function advice(s, strategy, action, exact = false, known = true) {
+      const cmd =
+        exact && (action === "show" || action === "reconcile" || action === "list")
+          ? paths(s)[action]
+          : undefined;
+      return {
+        strategy,
+        target: { action, ...(known ? { operationId: s.id } : {}) },
+        ...(cmd ? { command: cmd, argv: cmd.split(" ") } : {}),
+      };
+    }
+    function guidance(s) {
+      if (blocked(s)) return advice(s, "retry", "show", true);
+      if (outcome(s.steps) === "applied") return advice(s, "none", "stop");
+      if (!s.supported || !s.compare || !s.secret || !s.scope)
+        return advice(s, "manual", "inspect");
+      if (canResume(s)) return advice(s, "resume", "resume");
+      if (canCheck(s) && !s.exhausted) return advice(s, "reconcile", "reconcile", true);
+      return advice(s, "manual", "inspect");
+    }
+    const lookup = ["help", "schema", "list", "narrow", "show"];
+    const guides = [
+      {
+        name: "Lost issue",
+        tool: "ztask",
+        text: "Two interrupted creates belong to different accounts. The caller knows account A. One matching title is insufficient. Stop unless a trusted receipt links the candidate to this request.",
+        route: [...lookup, "network", "check", "resume", "candidate", "show"],
+      },
+      {
+        name: "Missing thumbnail",
+        tool: "yt",
+        text: "The caller knows Channel A. The Video exists. The thumbnail is missing and the Playlist reply was lost. Watch the Operation outcome when only the thumbnail succeeds.",
+        route: [...lookup, "supply", "resume", "check", "rollback", "resume", "show"],
+      },
+      {
+        name: "Interrupted Resume",
+        tool: "yt",
+        text: "No Video file remains. After the thumbnail is saved, the process dies during Playlist insertion. A new agent finds the committed evidence.",
+        initial: { steps: [uploaded, cover, playlist] },
+        route: [
+          "list",
+          "narrow",
+          "show",
+          "interrupt",
+          "list",
+          "show",
+          "resume",
+          "rollback",
+          "resume",
+        ],
+      },
+      {
+        name: "Ownership",
+        tool: "yt",
+        text: "Two agents try to continue one upload. Only one can own it. The observer then loses permission to identify the process.",
+        initial: { steps: [uploaded, playlist] },
+        route: [
+          "list",
+          "show",
+          "race",
+          "resume",
+          "unverified",
+          "resume",
+          "show",
+          "kill",
+          "other",
+          "resume",
+          "own",
+          "resume",
+        ],
+      },
+      {
+        name: "Confirmation",
+        tool: "yt",
+        text: "Example declaration requires the original privacy for conditional Confirmation and account for scope. Neither value was retained. The Video file is gone.",
+        initial: { conditional: true, steps: [uploaded, playlist] },
+        route: ["list", "show", "dryResume", "yes", "facts", "scopeFacts", "show", "full", "show"],
+      },
+      {
+        name: "Missing evidence",
+        tool: "yt",
+        text: "Even --yes cannot establish the original privacy. A failed attempt is visible in history.",
+        initial: { conditional: true, steps: [uploaded, playlist] },
+        route: ["list", "show", "unverifiable", "full", "show"],
+      },
+      {
+        name: "Deadlines",
+        tool: "ztask",
+        text: "Compare a bad duration, a local Deadline and an upstream timeout during a check. A cancelled check adds no evidence.",
+        route: ["list", "show", "invalid", "deadline", "upstream", "cancel", "show"],
+      },
+      {
+        name: "Late completion",
+        tool: "yt",
+        text: "The Playlist insertion finishes after the Deadline. No further write is needed.",
+        initial: { steps: [uploaded, playlist] },
+        route: ["list", "show", "late", "show", "resume"],
+      },
+      {
+        name: "Step errors",
+        tool: "yt",
+        text: "The thumbnail fails first. The Playlist call then times out. Both errors survive. A later Resume can leave only an uncertain Step.",
+        initial: { steps: [uploaded, cover, playlist] },
+        route: ["list", "show", "errors", "supply", "resume", "noCheck", "check"],
+      },
+      {
+        name: "Output budget",
+        tool: "yt",
+        text: "A successful Resume report exceeds the budget. The full Envelope is saved. The change is already complete.",
+        initial: { steps: [uploaded, playlist] },
+        route: ["list", "show", "oversize", "show"],
+      },
+      {
+        name: "Keyed repeat",
+        tool: "shop",
+        text: "A fictional keyed offer command has a plan. The same package content can come from another path. A lost reply leaves the original request protected only for a limited time.",
+        route: ["schema", "noKey", "plan", "changed", "same", "finish", "finish", "show"],
+      },
+      {
+        name: "Expired protection",
+        tool: "shop",
+        text: "The key still identifies the Operation after its remote protection expires. A new secret cannot verify an old fingerprint.",
+        route: ["list", "show", "expired", "same", "check", "lost", "rotate", "same"],
+      },
+      {
+        name: "Storage",
+        tool: "yt",
+        text: "An absent database cannot distinguish a fresh install from total loss. An orphaned WAL signals damage. A busy database identifies no owner.",
+        route: [
+          "empty",
+          "list",
+          "damage",
+          "list",
+          "busy",
+          "list",
+          "restore",
+          "list",
+          "show",
+          "old",
+          "resume",
+          "show",
+        ],
+      },
+      {
+        name: "Deletion",
+        tool: "shop",
+        text: "Deletion leaves a Tombstone. Clearing that last guard permits new work with the same key. Neither command undoes remote effects.",
+        route: [
+          "list",
+          "show",
+          "race",
+          "confirmDelete",
+          "kill",
+          "delete",
+          "confirmDelete",
+          "same",
+          "clear",
+          "confirmClear",
+          "show",
+          "rotate",
+        ],
+      },
+    ];
+    const issue = (field, message, kind = "missing") => ({
+      issues: [{ path: [field], kind, message }],
+    });
+    const missing = (s) => [
+      ...(s.conditional ? ["privacy", "account"] : []),
+      ...(s.steps.some((x) => x.stepId === "thumbnail" && x.outcome !== "applied")
+        ? ["thumbnail"]
+        : []),
+      ...(s.tool === "shop" && outcome(s.steps) !== "applied" ? ["pack"] : []),
+    ];
+    const current = (s) => ({
+      operationId: s.id,
+      command: s.command,
+      outcome: outcome(s.steps),
+      steps: s.steps,
+      blockers: [
+        ...(blocked(s) ? ["owner_" + s.owner] : []),
+        ...(!s.supported ? ["unsupported_recovery_data"] : []),
+        ...(!s.compare ? ["missing_evidence"] : []),
+        ...(!s.secret ? ["missing_secret"] : []),
+        ...(s.tool === "shop" && !s.protectedKey && outcome(s.steps) === "unknown"
+          ? ["protection_expired"]
+          : []),
+        ...(!s.check && s.steps.some((x) => x.outcome === "unknown") ? ["unsupported_check"] : []),
+        ...(s.exhausted && canCheck(s) ? ["insufficient_evidence"] : []),
+      ],
+      ...(s.owner !== "released"
+        ? {
+            owner: {
+              runId: s.runs.at(-1)?.runId,
+              liveness: s.owner,
+              reason: {
+                alive: "identity_match",
+                unknown: "access_denied",
+                dead: "termination_confirmed",
+              }[s.owner],
+            },
+          }
+        : {}),
+      actions: {
+        reconcile: blocked(s)
+          ? "owner_blocked"
+          : !s.check
+            ? "unsupported"
+            : canCheck(s)
+              ? "requires_checks"
+              : "unnecessary",
+        resume: blocked(s)
+          ? "owner_blocked"
+          : outcome(s.steps) === "applied"
+            ? "complete"
+            : canResume(s)
+              ? "requires_checks"
+              : "blocked",
+        needs: missing(s),
+      },
+    });
+    function drive(prev, a) {
+      const p = paths(prev),
+        bin = prev.tool,
+        op = bin + " self operations ",
+        original = bin + " " + prev.command;
+      const keyed =
+        original + " --project ZT --pack " + (a === "changed" ? "changed.zip" : "copy.zip");
+      const check = [
+        "check",
+        "network",
+        "candidate",
+        "rollback",
+        "deadline",
+        "upstream",
+        "cancel",
+        "invalid",
+      ].includes(a);
+      const repeat = ["same", "finish", "changed"].includes(a);
+      const admin = ["delete", "confirmDelete", "clear", "confirmClear", "rotate"].includes(a);
+      const listing = a === "list" || a === "narrow";
+      const inspect = listing || a === "show";
+      const suffix = {
+        yes: " --yes",
+        facts: " --input privacy.json",
+        scopeFacts: " --input privacy.json --yes",
+        full: " --input facts.json --yes",
+        dryResume: " --dry-run",
+        candidate: " --candidate ZT-42",
+        invalid: " --timeout 0",
+        deadline: " --timeout 500ms",
+        upstream: " --timeout 20s",
+        late: " --timeout 1s",
+        supply: " --input image.json",
+        interrupt: " --input image.json",
+        errors: " --input image.json",
+      };
+      const fmt = {
+        help: bin + " --help",
+        schema: original + " --schema | jq .data.execution",
+        list: p.list,
+        narrow: p.list + ' --account A --command "' + prev.command + '"',
+        show: p.show,
+        plan: keyed + " --dry-run",
+        noKey: keyed,
+        delete: op + "delete " + prev.id,
+        confirmDelete: op + "delete " + prev.id + " --yes",
+        clear: op + "clear " + prev.id,
+        confirmClear: op + "clear " + prev.id + " --yes",
+        rotate: op + "rotate-secret",
+      };
+      const cmd =
+        fmt[a] ??
+        (repeat
+          ? keyed + ' --idempotency-key "$ORIGINAL_KEY"'
+          : (check ? p.reconcile : p.resume) + (suffix[a] ?? ""));
+      const emit = (s, channel, body, note = "", command = cmd) => ({
+        s,
+        line: { cmd: command, channel, body, note },
+      });
+      const fixture = (patch, note) => emit({ ...prev, ...patch }, "Evidence", note, "", labels[a]);
+      const storage = { empty: "missing", busy: "busy", restore: "ready", damage: "damaged" };
+      if (storage[a])
+        return fixture(
+          { history: storage[a], listed: false, selected: false },
+          "Simulated storage condition. No automatic repair or initialization.",
+        );
+      switch (a) {
+        case "other":
+        case "own":
+          return fixture(
+            { scope: a === "own" },
+            "Only the credential changed. The recorded scope remains account A.",
+          );
+        case "expired":
+          return fixture({ protectedKey: false }, "Remote deduplication is no longer guaranteed.");
+        case "old":
+          return fixture(
+            { supported: false },
+            "The installed CLI cannot interpret the retained Video ID. Dependent Steps must wait.",
+          );
+        case "noCheck":
+          return fixture({ check: false }, "The installed command declares no Reconciliation.");
+        case "lost":
+          return fixture(
+            { secret: false },
+            "The old fingerprint generation is missing. Scoped key lookup still works.",
+          );
+        case "unverifiable":
+          return fixture(
+            { compare: false },
+            "No comparable evidence for the original privacy choice survives.",
+          );
+        case "kill":
+        case "unverified":
+          return fixture(
+            { owner: a === "kill" ? "dead" : "unknown" },
+            "This observation changes no committed record.",
+          );
+        case "help":
+          return emit(
+            prev,
+            "stdout · exit 0 · excerpt",
+            "self operations    Find and inspect local Operations offline.\nRun " +
+              op +
+              "--help for filters and action syntax.\n--timeout <duration>    Limit work in this Run. Discovery ignores it.",
+          );
+        case "schema":
+          return emit(
+            prev,
+            "stdout · exit 0 · jq projection",
+            {
+              effect: "write",
+              idempotency: bin === "shop" ? "keyed" : "none",
+              confirm: prev.conditional ? "conditional" : "never",
+              dryRun: bin !== "ztask",
+              ...(bin === "shop" ? { idempotencyKeyFlag: "--idempotency-key" } : {}),
+              timeoutMs: bin === "ztask" ? 30000 : null,
+              recovery: {
+                tracked: true,
+                resume: true,
+                reconcile: prev.check,
+                lookup: "self operations list",
+              },
+            },
+            "Static capabilities only. No history or credentials are read.",
+          );
+      }
+      const s = { ...prev, n: prev.n + 1 };
+      const rid = "r" + String(s.n).padStart(2, "0");
+      const meta = { runId: rid, durationMs: 8, warnings: [] };
+      const action = check ? "reconcile" : repeat ? "repeat" : "resume";
+      const settle = (state, code, cause) => ({
+        ...state,
+        selected: true,
+        owner: "released",
+        runs: [
+          ...observe(state),
+          { runId: rid, action, status: code ? "failed" : "succeeded", code, cause },
+        ],
+      });
+      const fail = (
+        code,
+        message,
+        recovery,
+        extra = {},
+        run = "not_started",
+        state = s,
+        attach = false,
+        note = "",
+      ) => {
+        const fields = typeof extra === "object" && extra !== null ? extra : {};
+        return emit(
+          state,
+          "stderr · exit " + exits[code],
+          {
+            ok: false,
+            error: { code, message, outcome: run, recovery, ...fields },
+            meta: {
+              ...meta,
+              ...(attach
+                ? {
+                    operation: current(state),
+                    refusal:
+                      state.runs.at(-1)?.runId === rid
+                        ? state.runs.at(-1)?.cause
+                        : blocked(state)
+                          ? "owner_" + state.owner
+                          : undefined,
+                  }
+                : {}),
+              ...(s.history === "deleted" ? { history: "tombstone" } : {}),
+              ...(a === "busy" || s.history === "busy"
+                ? { durationMs: 1000 }
+                : a === "deadline"
+                  ? { durationMs: 505 }
+                  : a === "late"
+                    ? { durationMs: 1040 }
+                    : {}),
+            },
+          },
+          note,
+        );
+      };
+      const correct = advice(
+        s,
+        "correct_input",
+        check ? "reconcile" : repeat || a === "noKey" ? "execute" : "resume",
+        false,
+        a !== "noKey",
+      );
+      if (a === "plan")
+        return emit(
+          s,
+          "stdout · exit 0",
+          { ok: true, plan: { publish: true }, meta },
+          "No key, Confirmation or history write.",
+        );
+      if (a === "noKey")
+        return fail(
+          "INVALID_INPUT",
+          "Supply the original key for execution.",
+          correct,
+          issue("idempotencyKey", "Required outside dry runs."),
+        );
+      if (a === "invalid" || a === "dryResume")
+        return fail(
+          "INVALID_INPUT",
+          "Invalid framework flag.",
+          correct,
+          a === "invalid"
+            ? issue("timeout", "Expected a positive integer followed by ms, s, m or h.", "invalid")
+            : issue("dryRun", "Resume has no plan preview.", "not_applicable"),
+        );
+      if (s.history === "busy" || s.history === "damaged")
+        return fail(
+          "HISTORY_UNAVAILABLE",
+          "A trustworthy snapshot is unavailable.",
+          s.history === "busy"
+            ? advice(s, "retry", "list", true, false)
+            : advice(s, "manual", "inspect", false, false),
+          { details: { cause: s.history === "busy" ? "busy" : "corrupt", recorded: "none" } },
+          "not_started",
+          s,
+          false,
+          "A storage wait proves nothing about ownership. Preserve damaged files.",
+        );
+      if (listing) {
+        const row = {
+          operationId: s.id,
+          command: s.command,
+          account: "A",
+          createdAt: "2026-12-12T11:02:00Z",
+          outcome: outcome(s.steps),
+        };
+        const rows =
+          s.history !== "ready"
+            ? []
+            : a === "list"
+              ? [
+                  row,
+                  { ...row, account: "B", operationId: "op2", createdAt: "2026-12-12T09:37:00Z" },
+                ]
+              : [row];
+        return emit(
+          { ...s, listed: true },
+          "stdout · exit 0",
+          {
+            ok: true,
+            data: rows,
+            meta: {
+              ...meta,
+              fields: Object.keys(row),
+              count: rows.length,
+              nextCursor: null,
+              history: s.history === "missing" ? "absent" : "present",
+              warnings:
+                s.history === "missing"
+                  ? [
+                      {
+                        code: "HISTORY_ABSENT",
+                        message: "No local traces. Remote changes may exist.",
+                      },
+                    ]
+                  : [],
+            },
+          },
+          rows.length
+            ? "Confirm account A with the caller before selecting its ID. Even one row is only a candidate."
+            : "No match cannot rule out a remote change.",
+        );
+      }
+      if (a === "rotate" && s.history !== "missing")
+        return emit(
+          s,
+          "stdout · exit 0",
+          { ok: true, data: { rotated: true }, meta },
+          "Keep all referenced generations. Rotation cannot recreate a lost secret.",
+        );
+      if (s.history === "deleted" && (a === "clear" || a === "confirmClear")) {
+        if (a === "clear")
+          return fail(
+            "CONFIRMATION_REQUIRED",
+            "Clearing removes local protection against duplicate writes. Use --yes only after review.",
+            advice(s, "manual", "clear"),
+          );
+        return emit(
+          { ...s, history: "cleared" },
+          "stdout · exit 0",
+          { ok: true, data: { cleared: s.id }, meta },
+          "Logical removal only. A keyed invocation can now create another Operation.",
+        );
+      }
+      if (s.history === "deleted")
+        return fail(
+          "CONFLICT",
+          "The Operation was deleted. Its effect is unknown.",
+          advice(s, "manual", "inspect"),
+          {},
+          "not_started",
+          s,
+          false,
+          "A Tombstone blocks execution. No old input or key is shown.",
+        );
+      if (s.history !== "ready")
+        return fail(
+          "NOT_FOUND",
+          "No local record. Remote changes are possible.",
+          advice(s, "manual", "inspect"),
+          {},
+          "not_started",
+          s,
+          false,
+          "Do not infer that any earlier write was absent.",
+        );
+      if (a === "show")
+        return emit(
+          { ...s, selected: true },
+          "stdout · exit 0",
+          { ok: true, data: { ...current(s), runs: observe(s), recovery: guidance(s) }, meta },
+          "Read-only snapshot. A dead owner appears interrupted. Inspection never appends a Run or grants permission.",
+        );
+      if (repeat && (!s.secret || a === "changed"))
+        return !s.secret
+          ? fail(
+              "INPUT_COMPATIBILITY_UNKNOWN",
+              "Original input cannot be verified.",
+              advice(s, "manual", "inspect"),
+              { details: { cause: "missing_secret" } },
+            )
+          : fail(
+              "CONFLICT",
+              "Business input differs. Restore the original input.",
+              correct,
+              {},
+              "not_started",
+              s,
+              true,
+            );
+      if (blocked(s))
+        return fail(
+          "CONFLICT",
+          "Another Run owns this Operation or its Liveness is unverified.",
+          advice(s, "retry", "show", true),
+          {},
+          "not_started",
+          s,
+          true,
+          "No queue, takeover or new owner. Inspect again.",
+        );
+      if (admin) {
+        if (a === "clear" || a === "confirmClear")
+          return fail(
+            "CONFLICT",
+            "Delete the Operation before clearing its Tombstone.",
+            advice(s, "manual", "inspect"),
+          );
+        if (a === "delete")
+          return fail(
+            "CONFIRMATION_REQUIRED",
+            "Deleting loses recovery evidence. Remote effects and Artifacts remain. Review before --yes.",
+            advice(s, "manual", "delete"),
+            {},
+            "not_started",
+            s,
+            true,
+          );
+        return emit(
+          { ...s, history: "deleted", runs: [], steps: [], owner: "released" },
+          "stdout · exit 0",
+          {
+            ok: true,
+            data: { deleted: s.id, tombstone: true },
+            meta: {
+              ...meta,
+              warnings: [
+                {
+                  code: "EVIDENCE_REMOVED",
+                  message: "Recovery evidence is gone. Remote effects remain.",
+                },
+              ],
+            },
+          },
+          "Maintenance creates no Operation.",
+        );
+      }
+      const refuse = (code, message, cause, recovery, extra = {}, run = "not_started") =>
+        fail(
+          code,
+          message,
+          recovery,
+          extra,
+          run,
+          settle(s, code, cause),
+          true,
+          "This Run is recorded. Earlier business evidence survives.",
+        );
+      if (check && !canCheck(s))
+        return refuse(
+          "CONFLICT",
+          s.check ? "No uncertain effect needs checking." : "This command cannot check its effect.",
+          s.check ? "unnecessary" : "unsupported",
+          guidance(s),
+        );
+      if (s.conditional && !check && outcome(s.steps) !== "applied") {
+        if (!["facts", "scopeFacts", "full"].includes(a))
+          return refuse(
+            "INVALID_INPUT",
+            "Supply the original privacy choice.",
+            "missing_input",
+            correct,
+            issue("privacy", "Needed to evaluate Confirmation."),
+          );
+        if (!s.compare)
+          return refuse(
+            "INPUT_COMPATIBILITY_UNKNOWN",
+            "Cannot verify privacy even with --yes.",
+            "missing_evidence",
+            advice(s, "manual", "inspect"),
+            { details: { cause: "missing_evidence" } },
+          );
+        if (a === "facts")
+          return refuse(
+            "CONFIRMATION_REQUIRED",
+            "Inspect progress before confirming this Run.",
+            "confirmation",
+            advice(s, "correct_input", "show", true),
+          );
+      }
+      if (s.conditional && a !== "full" && outcome(s.steps) !== "applied")
+        return refuse(
+          "INVALID_INPUT",
+          "Supply the original account for scope.",
+          "missing_input",
+          correct,
+          issue("account", "Needed for scope."),
+        );
+      if (!s.scope)
+        return refuse(
+          "PERMISSION_DENIED",
+          "Restore the original account and current authority.",
+          "scope_mismatch",
+          advice(s, "manual", "inspect"),
+        );
+      if (a === "race")
+        return emit(
+          {
+            ...s,
+            owner: "alive",
+            runs: [...observe(s), { runId: rid, action, status: "running" }],
+          },
+          "Agent B · still running",
+          null,
+          "Agent B wins the ownership transaction before dispatch.",
+          cmd,
+        );
+      if (check) {
+        if (a === "network" || a === "deadline" || a === "upstream")
+          return refuse(
+            "UNAVAILABLE",
+            "The check failed. Retry only the check.",
+            a,
+            advice(s, "retry", "reconcile", true),
+            {
+              details:
+                a === "network"
+                  ? { cause: "network" }
+                  : { cause: "timeout", source: a === "deadline" ? "run" : "upstream" },
+            },
+            "not_applied",
+          );
+        if (a === "cancel")
+          return refuse(
+            "CANCELLED",
+            "The check was cancelled.",
+            "cancelled",
+            advice(s, "reconcile", "reconcile", true),
+            { details: { source: "SIGINT" } },
+            "not_applied",
+          );
+        const verdict =
+          a === "candidate" ? "applied" : a === "rollback" ? "not_applied" : "inconclusive";
+        const findings = s.steps
+          .filter((x) => x.outcome === "unknown")
+          .map((x) => ({
+            stepId: x.stepId,
+            verdict,
+            ...(verdict === "inconclusive" ? { reason: "insufficient_evidence" } : {}),
+          }));
+        const done = settle({
+          ...s,
+          exhausted: verdict === "inconclusive",
+          steps: s.steps.map((x) =>
+            x.outcome === "unknown" && verdict !== "inconclusive" ? step(x.stepId, verdict) : x,
+          ),
+        });
+        return emit(
+          done,
+          "stdout · exit 0",
+          {
+            ok: true,
+            data: { findings, recovery: guidance(done) },
+            meta: { ...meta, operation: current(done) },
+          },
+          verdict === "inconclusive"
+            ? "The check succeeded. The effect remains uncertain. A title match alone proves no link."
+            : "The provider supplied conclusive evidence. The candidate ID alone proves nothing.",
+        );
+      }
+      if (s.tool === "shop" && !s.secret && outcome(s.steps) !== "applied")
+        return refuse(
+          "INPUT_COMPATIBILITY_UNKNOWN",
+          "The original secret is missing.",
+          "missing_secret",
+          advice(s, "manual", "inspect"),
+          { details: { cause: "missing_secret" } },
+        );
+      if (!s.supported)
+        return refuse(
+          "USER_ACTION_REQUIRED",
+          "Use a CLI that understands this recovery data.",
+          "unsupported_recovery_data",
+          advice(s, "manual", "inspect"),
+        );
+      if (outcome(s.steps) === "applied") {
+        const done = settle(s);
+        return emit(
+          done,
+          "stdout · exit 0",
+          {
+            ok: true,
+            data: { kind: "completion", attempted: [] },
+            meta: { ...meta, operation: current(done) },
+          },
+          "Access was checked. No write, original result or source file is needed.",
+        );
+      }
+      if (!canResume(s))
+        return refuse(
+          "USER_ACTION_REQUIRED",
+          "No Step can safely proceed.",
+          bin === "shop" ? "protection_expired" : "uncertain_effect",
+          guidance(s),
+        );
+      if (bin === "shop" && !repeat)
+        return refuse(
+          "INVALID_INPUT",
+          "Supply the original package for comparison.",
+          "missing_input",
+          correct,
+          issue("pack", "The implicit Step needs verified input."),
+        );
+      if (
+        s.steps.some((x) => x.stepId === "thumbnail" && eligible(s, x)) &&
+        !["supply", "interrupt", "errors"].includes(a) &&
+        !s.steps.some((x) => x.stepId === "playlist" && eligible(s, x))
+      )
+        return refuse(
+          "INVALID_INPUT",
+          "Supply the original thumbnail.",
+          "missing_input",
+          correct,
+          issue("thumbnail", "The original image is required."),
+        );
+      const attempted = s.steps
+        .filter(
+          (x) =>
+            eligible(s, x) &&
+            (x.stepId !== "thumbnail" || ["supply", "interrupt", "errors"].includes(a)),
+        )
+        .map((x) => x.stepId);
+      const earlier = s.steps.filter((x) => x.outcome === "applied").map((x) => x.stepId);
+      const nextSteps = s.steps.map((x) =>
+        !attempted.includes(x.stepId)
+          ? x
+          : step(
+              x.stepId,
+              a === "errors" && x.stepId === "thumbnail"
+                ? "not_applied"
+                : (a === "interrupt" && x.stepId === "playlist") ||
+                    a === "errors" ||
+                    (a === "same" && s.active === false)
+                  ? "unknown"
+                  : "applied",
+            ),
+      );
+      if (a === "interrupt")
+        return emit(
+          {
+            ...s,
+            owner: "dead",
+            steps: nextSteps,
+            selected: false,
+            listed: false,
+            runs: [...observe(s), { runId: rid, action, status: "running" }],
+          },
+          "SIGKILL · no Envelope",
+          null,
+          "The thumbnail result committed before the Playlist dispatch. No final status was written. A fresh agent starts without an ID.",
+        );
+      const partial = outcome(nextSteps) !== "applied";
+      const errors =
+        a === "errors"
+          ? [
+              {
+                stepId: "thumbnail",
+                code: "CONFLICT",
+                outcome: "not_applied",
+                message: "Thumbnail rejected.",
+              },
+              {
+                stepId: "playlist",
+                code: "UNAVAILABLE",
+                message: "Insertion reply lost.",
+                details: { cause: "timeout", source: "upstream" },
+                outcome: "unknown",
+              },
+            ]
+          : [];
+      const code =
+        a === "errors"
+          ? "CONFLICT"
+          : a === "same"
+            ? "UNAVAILABLE"
+            : a === "late"
+              ? "UNAVAILABLE"
+              : a === "oversize"
+                ? "OUTPUT_LIMIT_EXCEEDED"
+                : partial
+                  ? "USER_ACTION_REQUIRED"
+                  : undefined;
+      const done = settle({ ...s, steps: nextSteps, active: true }, code);
+      const report = {
+        earlier,
+        attempted,
+        errors,
+        blocked: nextSteps
+          .filter((x) => !attempted.includes(x.stepId) && x.outcome !== "applied")
+          .map((x) => ({
+            stepId: x.stepId,
+            cause: x.outcome === "unknown" ? "uncertain_effect" : "missing_input",
+          })),
+      };
+      const result = { ...meta, operation: current(done) };
+      if (a === "oversize")
+        return fail(
+          "OUTPUT_LIMIT_EXCEEDED",
+          "Read the saved Envelope.",
+          advice(done, "none", "stop"),
+          {
+            details: {
+              size: 19043,
+              limit: 16384,
+              envelope: {
+                path: "/work/.yt/artifacts/" + rid + "/envelope.json",
+                size: 19043,
+                mimeType: "application/json",
+              },
+            },
+          },
+          "applied",
+          done,
+          false,
+          "Synthetic size for a long report. The full Envelope lives in the Artifact. Do not repeat the write.",
+        );
+      if (code) {
+        const recovery = a === "same" ? advice(done, "retry_same_key", "execute") : guidance(done);
+        const details =
+          a === "late"
+            ? { cause: "timeout", source: "run" }
+            : a === "same"
+              ? { cause: "network" }
+              : undefined;
+        return emit(
+          done,
+          "stderr · exit " + exits[code],
+          {
+            ok: false,
+            error: {
+              code,
+              message:
+                a === "errors"
+                  ? "Thumbnail rejected."
+                  : a === "late"
+                    ? "Deadline passed."
+                    : a === "same"
+                      ? "Reply lost."
+                      : "Some work remains blocked.",
+              details,
+              outcome:
+                a === "late"
+                  ? "applied"
+                  : a === "errors"
+                    ? "unknown"
+                    : a === "same"
+                      ? "unknown"
+                      : "applied",
+              recovery,
+            },
+            meta: { ...result, durationMs: a === "late" ? 1040 : 8, report },
+          },
+          a === "errors"
+            ? "First ordinary error wins. Inspect both Step errors."
+            : a === "late"
+              ? "A late acknowledgement proves completion. The Run still failed."
+              : a === "same"
+                ? "The original key still protects this exact request. Suggested commands omit the key."
+                : "The attempted change succeeded. The Operation still has unresolved work.",
+        );
+      }
+      return emit(
+        done,
+        "stdout · exit 0",
+        { ok: true, data: { kind: "recovery", ...report }, meta: result },
+        "Only eligible work was attempted. Previously completed Steps were preserved.",
+      );
+    }
+    function node(id) {
+      const el = document.getElementById(id);
+      if (!el) throw Error(id);
+      return el;
+    }
+    function element(tag, text) {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      return el;
+    }
+    function toggle(id) {
+      const el = node(id);
+      return el instanceof HTMLInputElement && el.checked;
+    }
+    let g = guides[0];
+    let s = start(g, false);
+    let index = 0;
+    let entries = [];
+    function begin(guide) {
+      g = guide;
+      s = start(g, toggle("flags"));
+      index = 0;
+      entries = [];
+      render();
+    }
+    function apply(a) {
+      const result = drive(s, a);
+      s = result.s;
+      entries = [...entries, result.line];
+    }
+    function play(a) {
+      apply(a);
+      index = a === g.route[index] ? index + 1 : -1;
+      render();
+    }
+    function transcript() {
+      const lines = entries.map((e, i) => {
+        const box = element("div", "");
+        const heading = element("small", String(i + 1) + " · " + e.channel);
+        const result =
+          e.body === null
+            ? ""
+            : typeof e.body === "string"
+              ? e.body
+              : JSON.stringify(e.body, null, toggle("pretty") ? 2 : 0);
+        const shell = element(
+          "pre",
+          (e.channel === "Evidence" ? "# " : "$ ") + e.cmd + "\n" + result,
+        );
+        box.append(heading, shell, element("p", e.note));
+        return box;
+      });
+      node("log").replaceChildren(
+        ...(lines.length
+          ? lines
+          : [element("p", "Choose the first action above or show the full walkthrough.")]),
+      );
+      if (lines.length && !toggle("ordered")) node("log").replaceChildren(...lines.toReversed());
+    }
+    function render() {
+      node("tabs").replaceChildren(
+        ...guides.map((guide) => {
+          const b = element("button", guide.name);
+          b.setAttribute("aria-pressed", String(g === guide));
+          b.onclick = () => begin(guide);
+          return b;
+        }),
+      );
+      node("intro").textContent = g.text;
+      const seen = s.selected && s.history === "ready";
+      const last = observe(s).at(-1);
+      const fields = [
+        ["CLI", s.tool],
+        ["Operation", seen ? s.id : s.listed ? "Review candidates" : "No ID selected"],
+        ["Local history", s.history],
+        ["Account", s.scope ? "A" : "B"],
+        ...(seen
+          ? [
+              [
+                "Latest recorded Run",
+                last?.runId + " · " + last?.status + (last?.code ? " · " + last.code : ""),
+              ],
+              ["Owner", s.owner],
+              ["Operation outcome", outcome(s.steps)],
+              ...s.steps.map((x) => [x.stepId, x.outcome]),
+              ["Guidance", guidance(s).strategy + " → " + guidance(s).target.action],
+              ["Stored Runs", String(s.runs.length)],
+            ]
+          : []),
+        ...(s.tool === "shop"
+          ? [
+              ["Key protection", s.protectedKey ? "In force" : "Expired"],
+              ["Original secret", s.secret ? "Available" : "Lost"],
+            ]
+          : []),
+      ];
+      node("state").replaceChildren(
+        ...fields.map(([name, value]) => {
+          const d = element("div", "");
+          d.append(element("dt", name), element("dd", value));
+          return d;
+        }),
+      );
+      const next = g.route[index];
+      node("next").textContent = next
+        ? index + 1 + " / " + g.route.length + " · " + labels[next]
+        : index === -1
+          ? "Restart guided walkthrough"
+          : "Walkthrough complete · restart";
+      node("next").onclick = () => (next ? play(next) : begin(g));
+      const common = ["list", "show", "check", "resume"];
+      const options = [...new Set([...common, ...g.route])];
+      node("play").replaceChildren(
+        ...options.map((a) => {
+          const b = element("button", labels[a]);
+          b.disabled =
+            (!s.listed &&
+              !s.selected &&
+              ![
+                "help",
+                "schema",
+                "list",
+                "narrow",
+                "empty",
+                "damage",
+                "busy",
+                "restore",
+                "plan",
+                "noKey",
+                "changed",
+                "same",
+                "finish",
+              ].includes(a)) ||
+            (!s.selected &&
+              [
+                "check",
+                "resume",
+                "candidate",
+                "supply",
+                "rollback",
+                "interrupt",
+                "race",
+                "errors",
+                "late",
+                "deadline",
+                "cancel",
+                "upstream",
+                "network",
+                "dryResume",
+                "facts",
+                "scopeFacts",
+                "yes",
+                "full",
+                "oversize",
+              ].includes(a)) ||
+            (["kill", "unverified"].includes(a) && s.owner === "released") ||
+            (a === "finish" && !s.active) ||
+            (a === "same" && s.active) ||
+            (a === "race" && (blocked(s) || outcome(s.steps) === "applied")) ||
+            (a === "interrupt" &&
+              !s.steps.some((x) => x.stepId === "playlist" && eligible(s, x))) ||
+            (a === "rollback" && s.tool !== "yt") ||
+            (a === "errors" &&
+              s.steps.some((x) => x.stepId === "thumbnail" && x.outcome === "applied")) ||
+            (a === "restore" && s.history !== "busy" && s.history !== "damaged");
+          if (a === "finish" && outcome(s.steps) === "applied")
+            b.textContent = "Repeat after completion";
+          b.onclick = () => play(a);
+          return b;
+        }),
+      );
+      node("hint").textContent =
+        entries.at(-1)?.note ||
+        "Walkthroughs reset the simulated history. Free play uses the current state.";
+      transcript();
+    }
+    node("all").onclick = () => {
+      s = start(g, toggle("flags"));
+      entries = [];
+      for (const a of g.route) apply(a);
+      index = g.route.length;
+      render();
+    };
+    node("reset").onclick = () => begin(g);
+    node("flags").onchange = () => begin(g);
+    node("pretty").onchange = transcript;
+    node("ordered").onchange = transcript;
+    render();
+  </script>
+</html>
