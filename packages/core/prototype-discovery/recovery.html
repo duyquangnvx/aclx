@@ -167,8 +167,10 @@
   <details>
     <summary>Proposed shell rules and assumptions</summary>
     <p>
-      Compare two designs with the switch above. The same rules apply to both. All command names,
-      field names, refusal mappings and durations shown here are proposals for aclx.
+      Compare two designs with the switch above. The same rules apply to both. The selected design
+      uses <code>self operations</code> for lookup and recovery. Inspect <code>data.needs</code> to
+      see which missing inputs affect the whole Run and which affect individual Steps. Error
+      mappings and duration syntax are proposals.
     </p>
     <ul>
       <li>
@@ -193,9 +195,10 @@
       <li>
         Use one <code>--input path</code> or <code>--input -</code> for needed original fields. The
         demo uses <code>image.json</code> with thumbnail, <code>privacy.json</code> with privacy,
-        and <code>facts.json</code> with privacy and account. Each file contains only the named
-        fields. Compare supplied values before use. The alternate flag design also checks the
-        original Command path. <code>--candidate</code> supplies a reference for verification only.
+        <code>facts.json</code> with privacy and account, and <code>complete.json</code> with those
+        two fields and thumbnail. Each file contains only the named fields. Compare supplied values
+        before use. The alternate flag design also checks the original Command path.
+        <code>--candidate</code> supplies a reference for verification only.
       </li>
       <li>
         Accept one <code>--timeout</code> with a positive decimal integer and one lowercase suffix
@@ -269,6 +272,7 @@
       yes: "Pass --yes alone",
       facts: "Supply Confirmation input",
       full: "Supply both facts and --yes",
+      withImage: "Include the original thumbnail",
       other: "Switch account",
       own: "Restore account",
       race: "Agent B acquires ownership",
@@ -399,6 +403,13 @@
         tool: "yt",
         text: "The caller knows Channel A. The Video exists. The thumbnail is missing and the Playlist reply was lost. Watch the Operation outcome when only the thumbnail succeeds.",
         route: [...lookup, "supply", "resume", "check", "rollback", "resume", "show"],
+      },
+      {
+        name: "Independent Playlist",
+        tool: "yt",
+        text: "The Video is confirmed. Check which fields the Run needs. Supply privacy and account without the image. The Playlist insertion can finish. Supply the original image in the next Run to finish the thumbnail.",
+        initial: { conditional: true, steps: [uploaded, cover, playlist] },
+        route: ["list", "narrow", "show", "yes", "full", "show", "withImage", "show"],
       },
       {
         name: "Interrupted Resume",
@@ -532,13 +543,20 @@
     const issue = (field, message, kind = "missing") => ({
       issues: [{ path: [field], kind, message }],
     });
-    const missing = (s) => [
-      ...(s.conditional ? ["privacy", "account"] : []),
-      ...(s.steps.some((x) => x.stepId === "thumbnail" && x.outcome !== "applied")
-        ? ["thumbnail"]
-        : []),
-      ...(s.tool === "shop" && outcome(s.steps) !== "applied" ? ["pack"] : []),
-    ];
+    function missing(s) {
+      const pending = s.steps.filter((x) => x.outcome !== "applied");
+      const fields = (id) => {
+        if (id === "thumbnail") return ["thumbnail"];
+        if (s.tool === "shop") return ["pack"];
+        if (s.tool === "ztask") return ["title"];
+        return [];
+      };
+      return {
+        confirmation: s.conditional && pending.length ? ["privacy"] : [],
+        scope: s.conditional ? ["account"] : [],
+        steps: Object.fromEntries(pending.map((x) => [x.stepId, fields(x.stepId)])),
+      };
+    }
     const current = (s) => ({
       operationId: s.id,
       command: s.command,
@@ -568,6 +586,7 @@
             },
           }
         : {}),
+      needs: missing(s),
       actions: {
         reconcile: blocked(s)
           ? "owner_blocked"
@@ -583,7 +602,6 @@
             : canResume(s)
               ? "requires_checks"
               : "blocked",
-        needs: missing(s),
       },
     });
     function drive(prev, a) {
@@ -612,6 +630,7 @@
         facts: " --input privacy.json",
         scopeFacts: " --input privacy.json --yes",
         full: " --input facts.json --yes",
+        withImage: " --input complete.json --yes",
         dryResume: " --dry-run",
         candidate: " --candidate ZT-42",
         invalid: " --timeout 0",
@@ -990,7 +1009,7 @@
           guidance(s),
         );
       if (s.conditional && !check && outcome(s.steps) !== "applied") {
-        if (!["facts", "scopeFacts", "full"].includes(a))
+        if (!["facts", "scopeFacts", "full", "withImage"].includes(a))
           return refuse(
             "INVALID_INPUT",
             "Supply the original privacy choice.",
@@ -1014,7 +1033,7 @@
             advice(s, "correct_input", "show", true),
           );
       }
-      if (s.conditional && a !== "full" && outcome(s.steps) !== "applied")
+      if (s.conditional && !["full", "withImage"].includes(a))
         return refuse(
           "INVALID_INPUT",
           "Supply the original account for scope.",
@@ -1139,7 +1158,7 @@
         );
       if (
         s.steps.some((x) => x.stepId === "thumbnail" && eligible(s, x)) &&
-        !["supply", "interrupt", "errors"].includes(a) &&
+        !["supply", "interrupt", "errors", "withImage"].includes(a) &&
         !s.steps.some((x) => x.stepId === "playlist" && eligible(s, x))
       )
         return refuse(
@@ -1153,7 +1172,8 @@
         .filter(
           (x) =>
             eligible(s, x) &&
-            (x.stepId !== "thumbnail" || ["supply", "interrupt", "errors"].includes(a)),
+            (x.stepId !== "thumbnail" ||
+              ["supply", "interrupt", "errors", "withImage"].includes(a)),
         )
         .map((x) => x.stepId);
       const earlier = s.steps.filter((x) => x.outcome === "applied").map((x) => x.stepId);
@@ -1292,7 +1312,9 @@
               ? "A late acknowledgement proves completion. The Run still failed."
               : a === "same"
                 ? "The original key still protects this exact request. Suggested commands omit the key."
-                : "The attempted change succeeded. The Operation still has unresolved work.",
+                : attempted.includes("playlist")
+                  ? "Playlist insertion succeeded. Supply the original image to finish the thumbnail."
+                  : "The thumbnail update succeeded. The Playlist insertion remains uncertain.",
         );
       }
       return emit(
@@ -1373,6 +1395,7 @@
       node("intro").textContent = g.text;
       const seen = s.selected && s.history === "ready";
       const last = observe(s).at(-1);
+      const needs = missing(s);
       const fields = [
         ["CLI", s.tool],
         ["Operation", seen ? s.id : s.listed ? "Review candidates" : "No ID selected"],
@@ -1389,6 +1412,12 @@
               ...s.steps.map((x) => [x.stepId, x.outcome]),
               ["Guidance", guidance(s).strategy + " → " + guidance(s).target.action],
               ["Stored Runs", String(s.runs.length)],
+              ["Confirmation input", needs.confirmation.join(", ") || "None"],
+              ["Scope input", needs.scope.join(", ") || "None"],
+              ...Object.entries(needs.steps).map(([id, fields]) => [
+                id + " input",
+                fields.join(", ") || "None",
+              ]),
             ]
           : []),
         ...(s.tool === "shop"
@@ -1455,6 +1484,7 @@
                 "scopeFacts",
                 "yes",
                 "full",
+                "withImage",
                 "oversize",
               ].includes(a)) ||
             (["kill", "unverified"].includes(a) && s.owner === "released") ||
