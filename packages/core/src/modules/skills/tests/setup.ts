@@ -17,9 +17,16 @@ description: Use the fixture CLI
 Run \`fixture greet\`.
 `;
 
+type Setup = {
+  readonly packageRoot: string;
+  readonly home: string;
+  readonly cwd: string;
+  readonly client: ReturnType<typeof testCli<typeof cli>>;
+};
+
 export async function setup(
   files: Files = { "skills/fixture-use/SKILL.md": skillMd("fixture-use") },
-) {
+): Promise<Setup> {
   const packageRoot = await packageWith(files);
   const home = await tempDir();
   const cwd = await tempDir();
@@ -32,7 +39,7 @@ export function dirsOf(home: string, skill = "fixture-use"): readonly string[] {
 
 export async function statesOf(client: {
   run: (argv: readonly string[]) => Promise<{ envelope: unknown }>;
-}) {
+}): Promise<readonly string[]> {
   const { envelope } = await client.run(["self", "skills", "status"]);
   if (
     typeof envelope !== "object" ||

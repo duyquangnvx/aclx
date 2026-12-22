@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "file": "oxlint.config.ts",
+    "comment": "local/no-process covers more under src/, and these two name an env Module where aclx has the Host (ADR 0016).",
+    "reason": "A rule that is off needs its reason beside it."
+  },
+  {
+    "file": "oxlint.config.ts",
+    "comment": "Oxlint ships no types for the rule API, so the rule context is `any` here.",
+    "reason": "A limitation of Oxlint."
+  }
+]

@@ -13,12 +13,14 @@ const base = oxlintConfig({
     },
   ],
   rules: {
+    // local/no-process covers more under src/, and these two name an env Module where aclx has the Host (ADR 0016).
     "no-restricted-properties": "off",
     "no-restricted-imports": "off",
   },
   overrides: [
     { files: ["**/src/**"], rules: { "local/no-process": "error" } },
     {
+      // Oxlint ships no types for the rule API, so the rule context is `any` here.
       files: ["lint/**/*.js"],
       rules: {
         "typescript/no-unsafe-assignment": "off",
