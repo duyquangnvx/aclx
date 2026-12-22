@@ -1,0 +1,46 @@
+import { join } from "node:path";
+
+import { defineCli } from "../../../index.ts";
+import { testCli } from "../../../testing.ts";
+import { type Files, packageWith, skillMd, tempDir } from "./package.ts";
+
+const cli = defineCli({ name: "fixture", commands: {} });
+
+export const MARKED = `---
+name: fixture-use
+description: Use the fixture CLI
+---
+# Fixture
+
+{{context}}
+
+Run \`fixture greet\`.
+`;
+
+export async function setup(
+  files: Files = { "skills/fixture-use/SKILL.md": skillMd("fixture-use") },
+) {
+  const packageRoot = await packageWith(files);
+  const home = await tempDir();
+  const cwd = await tempDir();
+  return { packageRoot, home, cwd, client: testCli(cli, { packageRoot, home, cwd }) };
+}
+
+export function dirsOf(home: string, skill = "fixture-use"): readonly string[] {
+  return [".agents", ".claude"].map((harness) => join(home, harness, "skills", skill));
+}
+
+export async function statesOf(client: {
+  run: (argv: readonly string[]) => Promise<{ envelope: unknown }>;
+}) {
+  const { envelope } = await client.run(["self", "skills", "status"]);
+  if (
+    typeof envelope !== "object" ||
+    envelope === null ||
+    !("data" in envelope) ||
+    !Array.isArray(envelope.data)
+  ) {
+    throw new Error("Expected a status Collection");
+  }
+  return envelope.data.map((row: { state: string }) => row.state);
+}

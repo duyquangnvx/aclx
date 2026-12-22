@@ -2,31 +2,16 @@ import { inspect } from "node:util";
 
 import { z } from "zod";
 
-import {
-  type Bound,
-  bindInput,
-  type DeliveryMode,
-  type IdempotencyKey,
-  type Listing,
-} from "../binding/binding.ts";
+import { type Bound, bindInput, type DeliveryMode, type Listing } from "../binding/binding.ts";
 import { END_OF_FLAGS } from "../binding/reserved.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import { SELF, selfCommands } from "../command-tree/self.ts";
 import { type Cli, type LoadedCommand, loadedCommand } from "../definition/define.ts";
 import type { HostView } from "../definition/deps.ts";
 import { discover, findDiscoveryFlag } from "../discovery/discovery.ts";
-import {
-  type CatalogError,
-  type DeclaredEffect,
-  defaultMessageOf,
-  type ErrorCode,
-  deriveStrategy,
-  type Outcome,
-  type RecoveryStrategy,
-} from "../envelope/catalog.ts";
+import { defaultMessageOf, deriveStrategy } from "../envelope/catalog.ts";
 import {
   catalogError,
-  type CollectionMeta,
   type DiscoveryEnvelope,
   type Envelope,
   invalidInput,
@@ -34,21 +19,24 @@ import {
   type Warning,
   writeEnvelope,
 } from "../envelope/envelope.ts";
-import { type Failed, isFailed } from "../envelope/fail.ts";
+import { isFailed } from "../envelope/fail.ts";
 import type { Host } from "../host/host.ts";
-import { misuseOf } from "./lib/misuse.ts";
-import { droppedSuggestion, renderSuggestion } from "./lib/suggest.ts";
+import { droppedSuggestion } from "./lib/suggest.ts";
 import { type CollectionSpec, collectionOf } from "../schema/collection.ts";
-import { isContent, writable } from "../schema/content.ts";
-import { type Delivery, deliverContent } from "../schema/deliver.ts";
 import { resourceTypeOf } from "../schema/resource.ts";
-import { valueText } from "../schema/value-path.ts";
-import { errorCode, type FileRef, openCallerFile, refFile } from "../workspace/workspace.ts";
+import { type FileRef, refFile } from "../workspace/workspace.ts";
 import { appDirs } from "../workspace/dirs.ts";
-import { type Budget, DEFAULT_OUTPUT_BUDGET, keepOversized, sizeOf } from "./lib/budget.ts";
-import { cleanUp, destinationOf } from "./lib/destination.ts";
-import { jsonLines, type Keep, type Listed, walkPages } from "./lib/pages.ts";
-import { withSpool } from "./lib/spool.ts";
+import { keepOversized, sizeOf } from "./lib/budget.ts";
+import { budgetOf, deliver, type Delivered, list } from "./lib/delivery.ts";
+import {
+  declaredFailure,
+  fault,
+  internal,
+  outcomesOf,
+  type Running,
+  type Settled,
+  strategyOf,
+} from "./lib/settled.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
 import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
 
@@ -58,275 +46,10 @@ export type RunReport = {
   readonly thrown?: unknown;
 };
 
-type Settled =
-  | {
-      readonly kind: "success";
-      readonly result: { readonly data: unknown } | { readonly plan: unknown };
-      readonly meta?: CollectionMeta;
-      readonly artifacts: readonly FileRef[];
-      readonly budget: Budget | null;
-    }
-  | {
-      readonly kind: "printed";
-      readonly artifacts: readonly FileRef[];
-      readonly verbose: boolean;
-    }
-  | {
-      readonly kind: "failure";
-      readonly error: CatalogError;
-      readonly artifacts?: readonly FileRef[];
-    }
-  | {
-      readonly kind: "fault";
-      readonly error: CatalogError;
-      readonly thrown: unknown;
-      readonly debug: boolean;
-      readonly artifacts?: readonly FileRef[];
-    };
-
 const DEBUG_FLAG = "--debug";
 const APP_WARNING = "APP_WARNING";
 
-type Running = {
-  readonly cli: Cli;
-  readonly report: (warning: Warning) => void;
-  readonly path: string;
-  readonly command: LoadedCommand;
-  readonly keyGiven: boolean;
-  readonly idempotencyKey: IdempotencyKey | undefined;
-  readonly debug: boolean;
-  readonly verbose: boolean;
-  readonly outcomes: Outcomes;
-};
-
-type Outcomes = { readonly succeeded: Outcome; readonly thrown: Outcome };
-
-function outcomesOf(execution: DeclaredEffect): Outcomes {
-  return execution.effect === "read"
-    ? { succeeded: "not_applied", thrown: "not_applied" }
-    : { succeeded: "applied", thrown: "unknown" };
-}
-
-function printed(running: Running, artifacts: readonly FileRef[]): Settled {
-  return { kind: "printed", artifacts, verbose: running.verbose };
-}
-
-function internal(
-  { path, debug }: Pick<Running, "path" | "debug">,
-  outcome: Outcome,
-  strategy: RecoveryStrategy,
-  thrown: unknown,
-): Settled {
-  const error = catalogError({
-    code: "INTERNAL",
-    message: `Unexpected error in ${path}`,
-    outcome,
-    strategy,
-    details: null,
-  });
-  return { kind: "fault", error, thrown, debug };
-}
-
-function strategyOf(running: Running, code: ErrorCode, outcome: Outcome): RecoveryStrategy {
-  return deriveStrategy(code, outcome, running.command.execution, running.keyGiven);
-}
-
-function fault(running: Running, outcome: Outcome, thrown: unknown): Settled {
-  const strategy = strategyOf(running, "INTERNAL", outcome);
-  return internal(running, outcome, strategy, thrown);
-}
-
-async function declaredFailure(running: Running, failed: Failed): Promise<Settled> {
-  const misuse = misuseOf(running.command, running.cli.deps?.errors ?? [], failed);
-  if (misuse !== null) {
-    return fault(running, running.outcomes.thrown, new TypeError(misuse));
-  }
-  const { code, details, message, outcome, strategy, command } = failed;
-  const suggested =
-    command === undefined ? undefined : await renderSuggestion(running.cli, command);
-  if (suggested?.ok === false) running.report(suggested.warning);
-  const error = catalogError({
-    code,
-    message: message ?? defaultMessageOf(code),
-    outcome,
-    strategy: strategy ?? strategyOf(running, code, outcome),
-    details,
-    suggested: suggested?.ok === true ? suggested.command : undefined,
-  });
-  return { kind: "failure", error };
-}
-
 const NO_PLAN_OUTPUT = "a command with a plan needs planOutput, the schema of its plan";
-
-function budgetOf(cli: Cli, running: Running, outcome: Outcome): Budget {
-  const { command, keyGiven } = running;
-  return {
-    limit: cli.outputBudget ?? DEFAULT_OUTPUT_BUDGET,
-    outcome,
-    execution: command.execution,
-    keyGiven,
-  };
-}
-
-type Delivered = {
-  readonly cli: Cli;
-  readonly host: Host;
-  readonly runId: string;
-  readonly running: Running;
-  readonly mode: DeliveryMode;
-};
-
-function settleDelivered(run: Delivered, data: unknown, artifacts: readonly FileRef[]): Settled {
-  const { cli, host, running, mode } = run;
-  if (mode.kind !== "value") {
-    const budget =
-      mode.kind === "envelope" ? budgetOf(cli, running, running.outcomes.succeeded) : null;
-    return { kind: "success", result: { data }, artifacts, budget };
-  }
-  let text: string | null;
-  try {
-    text = valueText(JSON.parse(JSON.stringify(data)), mode.path);
-  } catch (thrown) {
-    return fault(running, running.outcomes.succeeded, thrown);
-  }
-  if (text !== null) host.stdout.write(`${text}\n`);
-  return printed(running, artifacts);
-}
-
-function chunkBytes(chunk: unknown): string | Uint8Array {
-  if (typeof chunk === "string" || chunk instanceof Uint8Array) return chunk;
-  throw new TypeError("--output - expected the stream to yield bytes or text");
-}
-
-async function writeToStdout(run: Delivered, data: unknown): Promise<Settled> {
-  const { host, running } = run;
-  try {
-    if (!isContent(data)) throw new TypeError("--output - expected the output to be Content");
-    const written = writable(data);
-    if (written instanceof Uint8Array) host.stdout.write(written);
-    else for await (const chunk of written) host.stdout.write(chunkBytes(chunk));
-  } catch (thrown) {
-    return fault(running, running.outcomes.succeeded, thrown);
-  }
-  return printed(running, []);
-}
-
-async function deliver(run: Delivered, data: unknown): Promise<Settled> {
-  const { running, mode } = run;
-  if (mode.kind === "stdout") return writeToStdout(run, data);
-  const { path, command } = running;
-  const { destination, references, named } = destinationOf(run.cli.name, run.host, run.runId, mode);
-  const fallbackName = path.replaceAll(" ", "-");
-  const outcome = running.outcomes.succeeded;
-  let delivered: Delivery;
-  try {
-    delivered = await deliverContent(command.output, data, {
-      destination,
-      fallbackName,
-      references,
-    });
-  } catch (thrown) {
-    return fault(running, outcome, thrown);
-  } finally {
-    await cleanUp(destination, running.report);
-  }
-  if (delivered.ok) {
-    return settleDelivered(run, delivered.data, mode.kind === "file" ? [] : delivered.artifacts);
-  }
-  if (delivered.failure === "content_failed") return fault(running, outcome, delivered.cause);
-  const artifacts = mode.kind === "file" ? [] : delivered.artifacts;
-  return {
-    kind: "failure",
-    error: writeFailed(running, named(delivered.name), delivered.cause),
-    artifacts,
-  };
-}
-
-function writeFailed(running: Running, target: string, cause: unknown): CatalogError {
-  const outcome = running.outcomes.succeeded;
-  const code = errorCode(cause);
-  return catalogError({
-    code: "ARTIFACT_WRITE_FAILED",
-    message: `Could not write ${target}${code === undefined ? "" : ` (${code})`}`,
-    outcome,
-    strategy: strategyOf(running, "ARTIFACT_WRITE_FAILED", outcome),
-    details: null,
-  });
-}
-
-const JSONL_MEDIA_TYPE = "application/x-ndjson";
-const JSONL_NAME = "items.jsonl";
-
-type Gathered =
-  | { readonly ok: true; readonly meta: CollectionMeta }
-  | { readonly ok: false; readonly settled: Settled };
-
-async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathered> {
-  const { host, running } = run;
-  const { command } = running;
-  const walked = await walkPages({
-    ...listed,
-    call: async (pageArgs) => host.runHandler(() => command.run(pageArgs)),
-    keep,
-  });
-  if (walked.ok) return walked;
-  if (walked.kind === "failed") {
-    return { ok: false, settled: await declaredFailure(running, walked.failed) };
-  }
-  const outcome = walked.kind === "thrown" ? running.outcomes.thrown : running.outcomes.succeeded;
-  return { ok: false, settled: fault(running, outcome, walked.thrown) };
-}
-
-async function spoolToStdout(run: Delivered, listed: Listed): Promise<Settled> {
-  const { host, running } = run;
-  try {
-    return await withSpool(host.tmpdir, async (spool) => {
-      const gathered = await gather(run, listed, async (items) => spool.append(jsonLines(items)));
-      if (!gathered.ok) return gathered.settled;
-      await spool.drain((chunk) => host.stdout.write(chunk));
-      return printed(running, []);
-    });
-  } catch (thrown) {
-    return fault(running, running.outcomes.succeeded, thrown);
-  }
-}
-
-async function list(run: Delivered, listed: Listed): Promise<Settled> {
-  const { cli, host, runId, running, mode } = run;
-  if (mode.kind === "stdout" && listed.listing.paging?.all === true) {
-    return spoolToStdout(run, listed);
-  }
-  const items: unknown[] = [];
-  const gathered = await gather(run, listed, async (page) => {
-    items.push(...page);
-  });
-  if (!gathered.ok) return gathered.settled;
-  const { meta } = gathered;
-  if (mode.kind === "stdout") {
-    host.stdout.write(jsonLines(items));
-    return printed(running, []);
-  }
-  if (mode.kind === "file") {
-    const destination = openCallerFile(mode.path, runId);
-    const written = await destination.write(JSONL_NAME, jsonLines(items), JSONL_MEDIA_TYPE);
-    await cleanUp(destination, running.report);
-    if (!written.ok) {
-      return {
-        kind: "failure",
-        error: writeFailed(running, `--output ${mode.path}`, written.cause),
-      };
-    }
-    return {
-      kind: "success",
-      result: { data: written.ref },
-      meta,
-      artifacts: [],
-      budget: null,
-    };
-  }
-  const budget = budgetOf(cli, running, running.outcomes.succeeded);
-  return { kind: "success", result: { data: items }, meta, artifacts: [], budget };
-}
 
 async function execute(
   cli: Cli,
