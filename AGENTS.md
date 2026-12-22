@@ -2,6 +2,13 @@
 
 aclx is an agent-first TypeScript CLI framework: developers build CLIs with `@aclx/core`, and agents call those CLIs. The MVP spec is [duyquangnvx/issues#857](https://github.com/duyquangnvx/issues/issues/857).
 
+## Direction
+
+- aclx defines the contract and every CLI built on it conforms. An existing CLI is a test case for the contract, never a reason to bend it.
+- Ground each contract decision in published technical standards, and cite the provision. Where none applies, follow established published practice backed by agent evaluation evidence. Label each decision as normative, guidance, draft or aclx choice.
+- Order the roadmap by dependency within the contract: a direction starts once the directions its contract builds on are settled. One map is open at a time, and it is specified and implemented before the next opens. The order and its reasons are in the [roadmap](https://github.com/duyquangnvx/issues/issues/1070).
+- Keep seams internal to `@aclx/core`. Open one to the outside only when something outside core has to plug into it and a declaration on `defineCli` cannot carry it.
+
 ## Project status
 
 Greenfield with no deployments or users: change code directly. Breaking changes are welcome; no feature flags, shims, or backward compatibility.
