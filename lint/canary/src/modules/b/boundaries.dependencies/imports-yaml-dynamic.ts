@@ -1,1 +1,2 @@
-export const yaml: typeof import("yaml") = await import("yaml");
+// oxlint-disable-next-line boundaries/dependencies
+export const yaml: unknown = await import("yaml");

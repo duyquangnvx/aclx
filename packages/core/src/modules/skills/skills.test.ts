@@ -4,18 +4,10 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
 
-import { type Cli, defineCli } from "../../index.ts";
+import type { Cli } from "../../index.ts";
 import { testCli } from "../../testing.ts";
-import { type Files, packageWith, skillMd, tempDir, writeFiles } from "./tests/package.ts";
-
-const cli = defineCli({ name: "fixture", commands: {} });
-
-async function setup(files: Files = { "skills/fixture-use/SKILL.md": skillMd("fixture-use") }) {
-  const packageRoot = await packageWith(files);
-  const home = await tempDir();
-  const cwd = await tempDir();
-  return { packageRoot, home, cwd, client: testCli(cli, { packageRoot, home, cwd }) };
-}
+import { packageWith, skillMd, writeFiles } from "./tests/package.ts";
+import { dirsOf, MARKED, setup, statesOf } from "./tests/setup.ts";
 
 describe("self skills status", () => {
   test("reports every skill as missing in both directories before an install", async () => {
@@ -41,17 +33,6 @@ describe("self skills status", () => {
     expect(result.exitCode).toBe(0);
   });
 });
-
-const MARKED = `---
-name: fixture-use
-description: Use the fixture CLI
----
-# Fixture
-
-{{context}}
-
-Run \`fixture greet\`.
-`;
 
 const RENDERED = `---
 name: fixture-use
@@ -95,25 +76,6 @@ describe("self skills install", () => {
     });
   });
 });
-
-function dirsOf(home: string, skill = "fixture-use"): readonly string[] {
-  return [".agents", ".claude"].map((harness) => join(home, harness, "skills", skill));
-}
-
-async function statesOf(client: {
-  run: (argv: readonly string[]) => Promise<{ envelope: unknown }>;
-}) {
-  const { envelope } = await client.run(["self", "skills", "status"]);
-  if (
-    typeof envelope !== "object" ||
-    envelope === null ||
-    !("data" in envelope) ||
-    !Array.isArray(envelope.data)
-  ) {
-    throw new Error("Expected a status Collection");
-  }
-  return envelope.data.map((row: { state: string }) => row.state);
-}
 
 describe("an installed skill whose source changed", () => {
   test("is outdated, and install replaces it with the new rendering", async () => {
@@ -373,71 +335,6 @@ describe("an invalid Skill source", () => {
       envelope: { ok: false, error: { code: "INTERNAL" } },
     });
     expect(await readdir(home)).toEqual([]);
-  });
-});
-
-describe("rendering", () => {
-  test.each([
-    [
-      "a string",
-      "allowed-tools: Read Grep\n",
-      "allowed-tools: Read Grep Bash(fixture --context)\n",
-    ],
-    [
-      "a comma list",
-      "allowed-tools: Read, Grep\n",
-      "allowed-tools: Read, Grep, Bash(fixture --context)\n",
-    ],
-    [
-      "a YAML list",
-      "allowed-tools:\n  - Read\n",
-      "allowed-tools:\n  - Read\n  - Bash(fixture --context)\n",
-    ],
-    [
-      "a string holding the rule",
-      "allowed-tools: Bash(fixture --context)\n",
-      "allowed-tools: Bash(fixture --context)\n",
-    ],
-  ])("merges the context rule into allowed-tools given as %s", async (_, before, after) => {
-    const { home, client } = await setup({
-      "skills/fixture-use/SKILL.md": skillMd("fixture-use", "{{context}}\n", before),
-    });
-
-    await client.run(["self", "skills", "install"]);
-
-    expect(await readFile(join(dirsOf(home)[0] ?? "", "SKILL.md"), "utf8")).toContain(
-      `description: A skill\n${after}---\n`,
-    );
-  });
-
-  test("leaves a SKILL.md without the marker byte for byte, frontmatter included", async () => {
-    const text =
-      "---\nname: fixture-use   # kept\nallowed-tools: Read\n---\nBody {{context}} inline.\n";
-    const { home, client } = await setup({ "skills/fixture-use/SKILL.md": text });
-
-    await client.run(["self", "skills", "install"]);
-
-    expect(await readFile(join(dirsOf(home)[0] ?? "", "SKILL.md"), "utf8")).toBe(text);
-  });
-
-  test("keeps CRLF line endings around the rendered lines", async () => {
-    const text = "---\r\nname: fixture-use\r\n---\r\nA\r\n{{context}}\r\nB\r\n";
-    const { home, client } = await setup({ "skills/fixture-use/SKILL.md": text });
-
-    await client.run(["self", "skills", "install"]);
-
-    const rendered = await readFile(join(dirsOf(home)[0] ?? "", "SKILL.md"), "utf8");
-    expect(rendered).toContain(
-      "\r\nA\r\n!`fixture --context 2>/dev/null || echo 'fixture is not on PATH: install it, or run npx fixture --context'`\r\n\r\nIf no JSON appears above, run `fixture --context` before anything else.\r\nB\r\n",
-    );
-  });
-
-  test("does not depend on the CLI's version", async () => {
-    const { packageRoot, client } = await setup({ "skills/fixture-use/SKILL.md": MARKED });
-    await client.run(["self", "skills", "install"]);
-    await writeFiles(packageRoot, { "package.json": JSON.stringify({ version: "2.0.0" }) });
-
-    expect(await statesOf(client)).toEqual(["current", "current"]);
   });
 });
 

@@ -13,6 +13,6 @@ Needs Node 24.16 or later and pnpm (the version in `package.json`'s `packageMana
 
 ```sh
 pnpm install   # also installs the git hooks
-pnpm check     # the merge gate
+pnpm check     # the merge gate, which CI runs on every pull request
 pnpm build     # builds packages/core/dist
 ```

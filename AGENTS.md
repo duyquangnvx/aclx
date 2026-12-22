@@ -15,8 +15,9 @@ Greenfield with no deployments or users: change code directly. Breaking changes 
 
 ## Commands
 
-- `pnpm check`: the merge gate, which CI also runs on a clean Linux install with Node 24.16.0. It runs format check, typecheck, lint, lint canaries, the skills check, knip, Vitest, and TSTyche on TypeScript 5.9, 6.0 and 7.1 against the built package. Its last line is the verdict, `RESULT: PASS` or `RESULT: FAIL (<failed checks>)`; it must pass before work is done.
-- `pnpm check:fast`: typecheck and lint, for a quick pass while working.
+- `pnpm check`: the merge gate, which CI runs on every pull request on a clean Linux install with Node 24.16.0, so run it locally only to reproduce a red pipeline. It runs format check, typecheck, build, lint, knip, Vitest, and TSTyche on TypeScript 5.9, 6.0 and 7.1 against the built package. Its last line is the verdict, `RESULT: PASS` or `RESULT: FAIL (<failed checks>)`; it must pass before a merge.
+- `pnpm check:fast`: typecheck, build and lint, which the Stop hook runs when an agent finishes with changes. The build is there because `packages/type-tests` reads its types from `packages/core/dist/`.
+- Both wait for the machine lock where `~/.agents/home` is installed.
 - `pnpm test <file>`: run one test file.
 - `pnpm test --changed`: run only the tests affected by uncommitted changes.
 - `pnpm typetest`: build `@aclx/core`, then run the type tests in `packages/type-tests/` on every supported TypeScript.
@@ -24,6 +25,8 @@ Greenfield with no deployments or users: change code directly. Breaking changes 
 ## Coding standards
 
 Follow [CODING_STANDARDS.md](CODING_STANDARDS.md).
+
+A file in `lint/canary/` that carries a disable comment breaks that rule on purpose. When the lint calls the comment unused, the rule has gone silent: bring the rule back and leave the comment.
 
 ## Releases
 

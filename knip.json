@@ -2,8 +2,8 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.ts", "lint/rules/*.test.js"],
-      "project": ["scripts/**/*.ts", "lint/**/*.js"]
+      "entry": ["lint/rules/*.test.js", "lint/canary/**/*.ts"],
+      "project": ["lint/**/*.{js,ts}"]
     },
     "packages/core": {
       "entry": ["src/index.ts", "src/testing.ts", "src/modules/*/tests/fixture/bin.ts"],

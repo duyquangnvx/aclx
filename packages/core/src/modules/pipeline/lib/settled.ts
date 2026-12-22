@@ -1,0 +1,112 @@
+import type { Cli, LoadedCommand } from "../../definition/define.ts";
+import type { IdempotencyKey } from "../../binding/binding.ts";
+import {
+  type CatalogError,
+  type DeclaredEffect,
+  defaultMessageOf,
+  deriveStrategy,
+  type ErrorCode,
+  type Outcome,
+  type RecoveryStrategy,
+} from "../../envelope/catalog.ts";
+import { catalogError, type CollectionMeta, type Warning } from "../../envelope/envelope.ts";
+import type { Failed } from "../../envelope/fail.ts";
+import type { FileRef } from "../../workspace/workspace.ts";
+import type { Budget } from "./budget.ts";
+import { misuseOf } from "./misuse.ts";
+import { renderSuggestion } from "./suggest.ts";
+
+export type Settled =
+  | {
+      readonly kind: "success";
+      readonly result: { readonly data: unknown } | { readonly plan: unknown };
+      readonly meta?: CollectionMeta;
+      readonly artifacts: readonly FileRef[];
+      readonly budget: Budget | null;
+    }
+  | {
+      readonly kind: "printed";
+      readonly artifacts: readonly FileRef[];
+      readonly verbose: boolean;
+    }
+  | {
+      readonly kind: "failure";
+      readonly error: CatalogError;
+      readonly artifacts?: readonly FileRef[];
+    }
+  | {
+      readonly kind: "fault";
+      readonly error: CatalogError;
+      readonly thrown: unknown;
+      readonly debug: boolean;
+      readonly artifacts?: readonly FileRef[];
+    };
+
+export type Running = {
+  readonly cli: Cli;
+  readonly report: (warning: Warning) => void;
+  readonly path: string;
+  readonly command: LoadedCommand;
+  readonly keyGiven: boolean;
+  readonly idempotencyKey: IdempotencyKey | undefined;
+  readonly debug: boolean;
+  readonly verbose: boolean;
+  readonly outcomes: Outcomes;
+};
+
+type Outcomes = { readonly succeeded: Outcome; readonly thrown: Outcome };
+
+export function outcomesOf(execution: DeclaredEffect): Outcomes {
+  return execution.effect === "read"
+    ? { succeeded: "not_applied", thrown: "not_applied" }
+    : { succeeded: "applied", thrown: "unknown" };
+}
+
+export function printed(running: Running, artifacts: readonly FileRef[]): Settled {
+  return { kind: "printed", artifacts, verbose: running.verbose };
+}
+
+export function internal(
+  { path, debug }: Pick<Running, "path" | "debug">,
+  outcome: Outcome,
+  strategy: RecoveryStrategy,
+  thrown: unknown,
+): Settled {
+  const error = catalogError({
+    code: "INTERNAL",
+    message: `Unexpected error in ${path}`,
+    outcome,
+    strategy,
+    details: null,
+  });
+  return { kind: "fault", error, thrown, debug };
+}
+
+export function strategyOf(running: Running, code: ErrorCode, outcome: Outcome): RecoveryStrategy {
+  return deriveStrategy(code, outcome, running.command.execution, running.keyGiven);
+}
+
+export function fault(running: Running, outcome: Outcome, thrown: unknown): Settled {
+  const strategy = strategyOf(running, "INTERNAL", outcome);
+  return internal(running, outcome, strategy, thrown);
+}
+
+export async function declaredFailure(running: Running, failed: Failed): Promise<Settled> {
+  const misuse = misuseOf(running.command, running.cli.deps?.errors ?? [], failed);
+  if (misuse !== null) {
+    return fault(running, running.outcomes.thrown, new TypeError(misuse));
+  }
+  const { code, details, message, outcome, strategy, command } = failed;
+  const suggested =
+    command === undefined ? undefined : await renderSuggestion(running.cli, command);
+  if (suggested?.ok === false) running.report(suggested.warning);
+  const error = catalogError({
+    code,
+    message: message ?? defaultMessageOf(code),
+    outcome,
+    strategy: strategy ?? strategyOf(running, code, outcome),
+    details,
+    suggested: suggested?.ok === true ? suggested.command : undefined,
+  });
+  return { kind: "failure", error };
+}
