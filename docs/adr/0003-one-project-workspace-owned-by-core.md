@@ -12,6 +12,6 @@ A command that writes files puts them in a single place: `.<bin>/artifacts/<runI
 ## Consequences
 
 - The Workspace is created on the first write, with a `.gitignore` of `*` inside it, so discovery and `read` commands without Artifacts never leave a directory behind and the project's own `.gitignore` is never edited.
-- Files are written to `.<bin>/tmp/<runId>/` and renamed into place, so an agent never reads a partial file; two concurrent runs never collide because each has its own `runId`, which is sortable by time and can become the `operationId` later. A Run removes only its own temporary directory, never the whole `tmp/`; when that removal fails, the Run keeps its result and adds a `CLEANUP_FAILED` warning, because leftover temporary files must not hide whether the write itself happened.
+- Files are written to `.<bin>/tmp/<runId>/` and renamed into place so an agent never reads a partial file. Each Run has its own time-sortable `runId`, even when several Runs belong to the same Operation ([ADR 0020](0020-operation-identity-across-runs.md)). A Run removes only its own temporary directory, never the whole `tmp/`; when that removal fails, the Run keeps its result and adds a `CLEANUP_FAILED` warning, because leftover temporary files must not hide whether the write itself happened.
 - Nothing deletes Artifacts automatically in the MVP: a file the agent was told about stays until someone removes it.
 - A File reference carries an absolute path, so it stays valid after the agent changes directory.
