@@ -20,7 +20,7 @@ const SUCCESS_LINE =
 let built = "";
 
 beforeAll(() => {
-  const cache = join(REPO_ROOT, "node_modules", ".cache");
+  const cache = join(REPO_ROOT, "packages", "core", "node_modules", ".cache");
   mkdirSync(cache, { recursive: true });
   built = mkdtempSync(join(cache, "aclx-fixture-"));
   const build = spawnSync(
