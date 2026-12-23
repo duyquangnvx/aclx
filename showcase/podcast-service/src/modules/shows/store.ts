@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import type { StartingAccount, StartingShow } from "../accounts/accounts.ts";
+import { oldestFirst, type StartingAccount, type StartingShow } from "../accounts/accounts.ts";
 import type { Checked } from "../http/input.ts";
 import { problem } from "../http/reply.ts";
 
@@ -20,7 +20,7 @@ export interface ShowStore {
 }
 
 export function createShowStore(accounts: readonly StartingAccount[]): ShowStore {
-  const showsByToken = new Map(accounts.map(({ token, shows }) => [token, shows]));
+  const showsByToken = new Map(accounts.map(({ token, shows }) => [token, oldestFirst(shows)]));
   const showsOf = (token: string): readonly Show[] => showsByToken.get(token) ?? [];
 
   return {

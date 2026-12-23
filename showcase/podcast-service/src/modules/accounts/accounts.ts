@@ -24,3 +24,10 @@ export interface StartingAccount {
   readonly shows: readonly StartingShow[];
   readonly episodes: readonly StartingEpisode[];
 }
+
+/** Sorts starting data as the lists give it; items created at the same time keep their order. */
+export function oldestFirst<T extends { readonly createdAt: string }>(
+  given: readonly T[],
+): readonly T[] {
+  return given.toSorted((one, other) => Date.parse(one.createdAt) - Date.parse(other.createdAt));
+}

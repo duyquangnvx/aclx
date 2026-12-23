@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import type { StartingAccount, StartingEpisode } from "../accounts/accounts.ts";
+import { oldestFirst, type StartingAccount, type StartingEpisode } from "../accounts/accounts.ts";
 import type { Checked } from "../http/input.ts";
 import { type Page, pageOf, type PageRequest } from "../http/page.ts";
 import { problem } from "../http/reply.ts";
@@ -75,7 +75,7 @@ export function createEpisodeStore(
   const episodesByToken = new Map<string, readonly StoredEpisode[]>(
     accounts.map(({ token, episodes }) => [
       token,
-      episodes.map(({ audioStatus, ...rest }) => ({
+      oldestFirst(episodes).map(({ audioStatus, ...rest }) => ({
         ...rest,
         readyAt: readyAtOf(audioStatus),
         deleted: false,
