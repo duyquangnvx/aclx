@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { assertOk } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
 
-import { ACCOUNTS, coverFile, request, temporaryFolder } from "./episodes.ts";
+import { ACCOUNTS, coverFile, jpegCover, request, temporaryFolder } from "./episodes.ts";
 import { META, start, TOKEN } from "./start.ts";
 
 const SLACK_WATER = {
@@ -259,14 +259,11 @@ describe("episode update with a cover", () => {
   });
 
   test("sets a JPEG cover", async () => {
-    const path = join(await temporaryFolder(), "cover.jpg");
-    const startOfFrame = [0xff, 0xc0, 0x00, 0x11, 0x08, 0x05, 0x78, 0x05, 0x78, 0x03];
-    await writeFile(path, Uint8Array.of(0xff, 0xd8, ...startOfFrame));
     const { service, podyard } = await start({ accounts: ACCOUNTS });
 
     const { envelope } = await podyard.run("episode update", {
       episode: "episode_draft",
-      cover: path,
+      cover: await jpegCover(1400, 1400),
     });
 
     expect(envelope).toMatchObject({ ok: true, data: { hasCover: true } });

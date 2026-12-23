@@ -5,10 +5,10 @@ import { join } from "node:path";
 import type { PodcastService, StartingAccount, StartingEpisode } from "@aclx/podcast-service";
 import { onTestFinished } from "vitest";
 
-import { FERRY } from "./ferry.ts";
+import { FERRY, FERRY_AUDIO } from "./ferry.ts";
 import { ANA, TOKEN } from "./start.ts";
 
-const TIDE_TABLES = {
+export const TIDE_TABLES = {
   id: "show_tide",
   title: "Tide Tables",
   description: "Life by the sea",
@@ -60,10 +60,31 @@ export async function coverFile(): Promise<string> {
   return path;
 }
 
+/** A JPEG file that ends after its frame header, which holds the size in pixels. */
+export async function jpegCover(width: number, height: number): Promise<string> {
+  const path = join(await temporaryFolder(), "cover.jpg");
+  const header = Buffer.from("ffd8ffc00011080000000003", "hex");
+  header.writeUInt16BE(height, 7);
+  header.writeUInt16BE(width, 9);
+  await writeFile(path, header);
+  return path;
+}
+
 export async function temporaryFolder(): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), "podyard-"));
   onTestFinished(() => rm(folder, { recursive: true }));
   return folder;
+}
+
+/** The fields that `episode publish` needs beside the Show, with audio that exists. */
+export async function recording(): Promise<{
+  readonly title: string;
+  readonly description: string;
+  readonly audio: string;
+}> {
+  const audio = join(await temporaryFolder(), "ferry.mp3");
+  await writeFile(audio, FERRY_AUDIO);
+  return { title: "Night crossing", description: "Recorded at sea", audio };
 }
 
 /** Sends a request of Ana's own, beside what `podyard` sends. */

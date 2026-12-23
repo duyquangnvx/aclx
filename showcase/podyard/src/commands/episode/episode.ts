@@ -1,7 +1,9 @@
 import { z } from "zod";
 
+import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
+
 export const episodeSchema = z.object({
-  id: z.string(),
+  id: resourceIdSchema,
   title: z.string(),
   description: z.string(),
   status: z
