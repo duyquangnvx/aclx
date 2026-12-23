@@ -1,9 +1,9 @@
 import { content, defineCommand, fail, t } from "@aclx/core";
 import { z } from "zod";
 
-import { jsonReply } from "../../modules/service-client/json.ts";
 import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
-import { type Episode, episodeSchema } from "./episode.ts";
+import type { Episode } from "./episode.ts";
+import { getEpisode } from "./requests.ts";
 
 const LONGEST_TITLE = 50;
 const WEBVTT_SIGNATURE = /^WEBVTT(?:[ \t\r\n]|$)/u;
@@ -63,11 +63,7 @@ export default defineCommand({
     }
     if (!subtitles) return { transcript: transcript.value };
 
-    const found = await service.read({
-      path: ["episodes", episode],
-      reply: jsonReply(episodeSchema),
-      refusals: [403, 404, 410],
-    });
+    const found = await getEpisode(service, episode);
     if (!found.ok) return serviceFailure(found);
     const file = new TextEncoder().encode(transcript.value);
     return { transcript: content.bytes(file, { name: subtitlesName(found.value) }) };

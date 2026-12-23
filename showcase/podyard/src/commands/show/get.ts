@@ -1,17 +1,13 @@
 import { defineCommand, fail } from "@aclx/core";
 import { z } from "zod";
 
-import { jsonReply } from "../../modules/service-client/json.ts";
+import { pageReply } from "../../modules/service-client/json.ts";
 import type { Result, ServiceClient } from "../../modules/service-client/service-client.ts";
 import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { getShow } from "./requests.ts";
 import { type Show, showSchema } from "./show.ts";
 
 const LARGEST_PAGE = "100";
-
-const showPageSchema = z.object({
-  items: z.array(showSchema),
-  nextCursor: z.string().nullable(),
-});
 
 async function showsTitled(
   service: ServiceClient,
@@ -21,7 +17,7 @@ async function showsTitled(
   const page = await service.read({
     path: ["shows"],
     query: { title, limit: LARGEST_PAGE, ...(cursor === undefined ? {} : { cursor }) },
-    reply: jsonReply(showPageSchema),
+    reply: pageReply(showSchema),
   });
   if (!page.ok) return page;
   const { items, nextCursor } = page.value;
@@ -43,11 +39,7 @@ export default defineCommand({
   examples: [{ description: "Look a Show up by its title", input: { show: "Tide Tables" } }],
   errors: [...SERVICE_ERRORS, "NOT_FOUND", "AMBIGUOUS", "PERMISSION_DENIED"],
   run: async ({ input: { show }, deps: { service } }) => {
-    const byId = await service.read({
-      path: ["shows", show],
-      reply: jsonReply(showSchema),
-      refusals: [403, 404],
-    });
+    const byId = await getShow(service, show);
     if (byId.ok) return byId.value;
     if (byId.reason !== "refused" || byId.status === 403) return serviceFailure(byId);
 
