@@ -133,7 +133,7 @@ async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathe
   });
   if (walked.ok) return walked;
   if (walked.kind === "failed") {
-    return { ok: false, settled: await declaredFailure(running, walked.failed) };
+    return { ok: false, settled: await declaredFailure(running, "run", walked.failed) };
   }
   const outcome = walked.kind === "thrown" ? running.outcomes.thrown : running.outcomes.succeeded;
   return { ok: false, settled: fault(running, outcome, walked.thrown) };

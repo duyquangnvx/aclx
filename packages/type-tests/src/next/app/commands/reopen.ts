@@ -9,6 +9,9 @@ export default defineCommand({
   output: z.object({ id: z.string() }),
   execution: { effect: "write", idempotency: "keyed" },
   errors: ["CONFLICT"],
+  planOutput: z.object({ reopens: z.string() }),
+  plan: async ({ input: { id } }) =>
+    id === "open" ? fail("CONFLICT", { command: next("close", { id }) }) : { reopens: id },
   run: ({ input: { id } }) =>
     id === "open" ? fail("CONFLICT", { command: next("close", { id }) }) : { id },
 });
