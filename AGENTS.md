@@ -45,7 +45,7 @@ A: The user approves the spec and every merge.
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Two contexts, aclx and the Showcase, listed in `GLOSSARY-MAP.md` with the `GLOSSARY.md` of each. ADRs for both are in `docs/adr/`. See `docs/agents/domain.md`.
 
 ## Verify
 
