@@ -1,0 +1,12 @@
+{
+  "name": "@aclx/podcast-service",
+  "private": true,
+  "description": "The HTTP server that keeps an account's Shows and Episodes",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}
