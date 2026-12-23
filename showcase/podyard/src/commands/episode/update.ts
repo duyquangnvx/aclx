@@ -1,6 +1,7 @@
 import { defineCommand, fail, t } from "@aclx/core";
 import { z } from "zod";
 
+import { type ResourceId, resourceIdSchema } from "../../modules/service-client/resource-id.ts";
 import type { ServiceClient } from "../../modules/service-client/service-client.ts";
 import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
 import { getShow } from "../show/requests.ts";
@@ -30,7 +31,7 @@ function inAnotherShow(detail: string, progress?: string) {
   });
 }
 
-async function refusalToAdd(service: ServiceClient, episode: string, show: string) {
+async function refusalToAdd(service: ServiceClient, episode: ResourceId, show: ResourceId) {
   const found = await getEpisode(service, episode);
   if (!found.ok) return serviceFailure(found);
   const { showId } = found.value;
@@ -43,7 +44,7 @@ async function refusalToAdd(service: ServiceClient, episode: string, show: strin
 
 async function change(
   service: ServiceClient,
-  episode: string,
+  episode: ResourceId,
   changes: EpisodeChanges,
   progress?: string,
 ) {
@@ -57,16 +58,14 @@ async function change(
 }
 
 export const input = {
-  episode: z.string().min(1).describe("The Episode's ID"),
+  episode: resourceIdSchema.describe("The Episode's ID"),
   title: z.string().min(1).optional().describe("The new title"),
   description: z.string().optional().describe("The new description"),
   cover: t
     .image({ format: ["png", "jpeg"] })
     .optional()
     .describe("The new cover, a PNG or JPEG file"),
-  show: z
-    .string()
-    .min(1)
+  show: resourceIdSchema
     .optional()
     .describe("The ID of the Show to add the Episode to, which publishes a draft"),
 };

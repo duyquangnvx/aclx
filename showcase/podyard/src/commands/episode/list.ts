@@ -1,12 +1,12 @@
 import { collection, defineCommand, fail, page } from "@aclx/core";
-import { z } from "zod";
 
 import { pageReply } from "../../modules/service-client/json.ts";
+import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
 import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
 import { episodeSchema } from "./episode.ts";
 
 export const input = {
-  show: z.string().min(1).optional().describe("Keeps the Episodes of the Show with this ID"),
+  show: resourceIdSchema.optional().describe("Keeps the Episodes of the Show with this ID"),
   status: episodeSchema.shape.status
     .optional()
     .describe("Keeps the drafts, which are in no Show yet, or the published Episodes"),

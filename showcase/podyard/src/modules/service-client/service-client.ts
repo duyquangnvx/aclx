@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { jsonReply } from "./json.ts";
 import { exchange, type HttpReply, type HttpRequest, type NoReply } from "./lib/exchange.ts";
+import type { ResourceId } from "./resource-id.ts";
 
 const MS_PER_SECOND = 1000;
 
@@ -53,8 +54,10 @@ export interface RequestBody {
   readonly content: string | Uint8Array | Blob;
 }
 
+type PathSegment = "shows" | "episodes" | "audio" | "cover" | "transcript" | ResourceId;
+
 interface ReadRequest<T, S extends number> {
-  readonly path: readonly string[];
+  readonly path: readonly PathSegment[];
   readonly query?: Readonly<Record<string, string>>;
   readonly reply: (body: Uint8Array) => T;
   readonly refusals?: readonly S[];

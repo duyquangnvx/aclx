@@ -1,6 +1,7 @@
 import { content, defineCommand, fail, t } from "@aclx/core";
 import { z } from "zod";
 
+import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
 import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
 import type { Episode } from "./episode.ts";
 import { getEpisode } from "./requests.ts";
@@ -27,7 +28,7 @@ function subtitlesName({ id, title }: Episode): string {
 }
 
 export const input = {
-  episode: z.string().min(1).describe("The Episode's ID"),
+  episode: resourceIdSchema.describe("The Episode's ID"),
   subtitles: z
     .boolean()
     .optional()
