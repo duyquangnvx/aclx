@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
+import { textIfThere } from "../files/files.ts";
 import { host } from "../host/host.ts";
 import { runToFiles } from "../processes/processes.ts";
 
@@ -113,9 +114,8 @@ async function writeBrief(
 }
 
 /**
- * Makes a project with the brief, the HTTP description and installed dependencies. npm copies every
- * package, so no link leads back to this repo or to a package store. The path is short because the
- * sandbox replaces a long temporary directory with one that other sessions share.
+ * Makes a project with the brief, the HTTP description and installed dependencies, copied by npm so that no link leads
+ * back to this repo. The path is short because the sandbox replaces a long one with a directory that sessions share.
  */
 export async function createProject(
   core: PackedCore,
@@ -167,7 +167,7 @@ export async function restoreGivenFiles(
   const changed: string[] = [];
   for (const name of GIVEN) {
     const given = await readFile(join(original, name), "utf8");
-    const found = await readFile(join(directory, name), "utf8").catch(() => null);
+    const found = await textIfThere(join(directory, name));
     if (found !== given) changed.push(name);
     await writeFile(join(directory, name), given);
   }

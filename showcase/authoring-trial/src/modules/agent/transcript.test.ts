@@ -81,6 +81,21 @@ describe("audit", () => {
     ]);
   });
 
+  test("lists a path and a URL that only start like the ones the agent was given", () => {
+    const { outside } = audited([
+      called("Bash", {
+        command: `curl ${SERVICE}1/x; cat ${PROJECT}X/y; cat ${PROJECT}/../other/z`,
+      }),
+      called("Bash", { command: "curl http://$HOST/x" }),
+      called("Bash", { command: `curl ${SERVICE}; ls ${PROJECT}/podyard/../tmp` }),
+    ]);
+
+    expect(outside.map(({ names }) => names)).toEqual([
+      ["http://127.0.0.1:40101/x", `${PROJECT}X/y`, `${PROJECT}/../other/z`],
+      ["http://$HOST/x"],
+    ]);
+  });
+
   test("does not take the text of a written file for something the agent reached", () => {
     const { outside } = audited([
       called("Write", { file_path: `${PROJECT}/podyard/src/a.ts`, content: "/etc/hosts" }),

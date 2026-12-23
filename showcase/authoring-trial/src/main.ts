@@ -25,11 +25,12 @@ const DEFAULT_MODEL = "claude-sonnet-5-6";
 const DEFAULT_MINUTES = "90";
 const MS_PER_MINUTE = 60_000;
 const FAILED = 1;
+const MINUTES_EXPECTED = "Expected --minutes <n>, a number above 0";
 
 const optionsSchema = z.object({
   out: z.string({ error: "Expected --out <directory>, a new directory for the run's files" }),
   model: z.string(),
-  minutes: z.coerce.number().positive(),
+  minutes: z.coerce.number({ error: MINUTES_EXPECTED }).positive({ error: MINUTES_EXPECTED }),
 });
 
 interface Setting {
@@ -52,9 +53,9 @@ async function inNewProject<T>(
 }
 
 async function requireIsolation(setting: Setting): Promise<void> {
-  const { out, core, model, trial } = setting;
+  const { out, model, trial } = setting;
   const { isolated, findings } = await inNewProject(setting, async (project) =>
-    probe({ project, core, model, out, serviceUrl: trial.service.url }),
+    probe({ project, model, out, serviceUrl: trial.service.url }),
   );
   for (const [finding, holds] of Object.entries(findings)) {
     host.print(`isolation: ${holds ? "yes" : "NO "} ${finding}`);
@@ -111,35 +112,49 @@ async function trialRun(setting: Setting, minutes: number): Promise<boolean> {
   return verdict.passed;
 }
 
-const { values } = parseArgs({
-  args: host.args.filter((argument) => argument !== "--"),
-  options: {
-    out: { type: "string" },
-    model: { type: "string", default: DEFAULT_MODEL },
-    minutes: { type: "string", default: DEFAULT_MINUTES },
-    "probe-only": { type: "boolean", default: false },
-    judge: { type: "string" },
-  },
-});
-const options = optionsSchema.parse(values);
-const out = resolve(options.out);
-await mkdir(out, { recursive: true });
+function describe(error: unknown): string {
+  if (error instanceof z.ZodError) return z.prettifyError(error);
+  return error instanceof Error ? error.message : String(error);
+}
 
-if (values.judge === undefined) {
-  const core = await packCore(out);
-  const trial = await startTrialService();
-  try {
-    const setting = { out, model: options.model, core, trial };
-    await requireIsolation(setting);
-    if (!values["probe-only"] && !(await trialRun(setting, options.minutes))) {
-      host.setExitCode(FAILED);
+async function main(): Promise<void> {
+  const { values } = parseArgs({
+    args: host.args.filter((argument) => argument !== "--"),
+    options: {
+      out: { type: "string" },
+      model: { type: "string", default: DEFAULT_MODEL },
+      minutes: { type: "string", default: DEFAULT_MINUTES },
+      "probe-only": { type: "boolean", default: false },
+      judge: { type: "string" },
+    },
+  });
+  const options = optionsSchema.parse(values);
+  const out = resolve(options.out);
+  await mkdir(out, { recursive: true });
+
+  if (values.judge === undefined) {
+    const core = await packCore(out);
+    const trial = await startTrialService();
+    try {
+      const setting = { out, model: options.model, core, trial };
+      await requireIsolation(setting);
+      if (!values["probe-only"] && !(await trialRun(setting, options.minutes))) {
+        host.setExitCode(FAILED);
+      }
+    } finally {
+      await trial.service.stop();
     }
-  } finally {
-    await trial.service.stop();
+  } else {
+    const kept = resolve(values.judge);
+    const verdict = await judge(join(kept, "project"), join(kept, "given"), out);
+    for (const line of describeVerdict(verdict)) host.print(line);
+    if (!verdict.passed) host.setExitCode(FAILED);
   }
-} else {
-  const kept = resolve(values.judge);
-  const verdict = await judge(join(kept, "project"), join(kept, "given"), out);
-  for (const line of describeVerdict(verdict)) host.print(line);
-  if (!verdict.passed) host.setExitCode(FAILED);
+}
+
+try {
+  await main();
+} catch (error) {
+  host.printError(describe(error));
+  host.setExitCode(FAILED);
 }

@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { z } from "zod";
 
+import { textIfThere } from "../files/files.ts";
 import { host } from "../host/host.ts";
 import { runToFiles } from "../processes/processes.ts";
 import { REPO, restoreGivenFiles } from "../project/project.ts";
@@ -77,7 +78,7 @@ async function checkCli(directory: string, out: string): Promise<Verdict["checkC
     join(out, "check-cli.log"),
     join(out, "check-cli.err.log"),
   );
-  const text = await readFile(result, "utf8").catch(() => null);
+  const text = await textIfThere(result);
   return text === null ? null : problemsSchema.parse(JSON.parse(text));
 }
 

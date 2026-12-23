@@ -5,6 +5,7 @@ import { delimiter, dirname, join } from "node:path";
 import { host } from "../host/host.ts";
 import { type Finished, runToFiles } from "../processes/processes.ts";
 import type { Project } from "../project/project.ts";
+import { isUnder } from "./lib/is-under.ts";
 
 const TOOLS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep"] as const;
 const SYSTEM_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
@@ -28,10 +29,6 @@ export interface Launched extends Finished {
   readonly transcript: string;
 }
 
-function isUnder(path: string, root: string): boolean {
-  return path === root || path.startsWith(`${root}/`);
-}
-
 function deniedWithoutNamingCoveredPaths(hidden: readonly string[]): readonly string[] {
   const covered = [...TEMPORARY_ROOTS, ...ROOTS_BLOCKED_WITH_READS];
   return [
@@ -41,7 +38,7 @@ function deniedWithoutNamingCoveredPaths(hidden: readonly string[]): readonly st
   ];
 }
 
-function settingsFor({ project, serviceUrl, hidden }: Launch, scratch: string): object {
+function settingsFor({ project, serviceUrl, hidden }: Launch, scratch: string) {
   const nodeDirectory = dirname(host.nodePath);
   return {
     permissions: {
@@ -83,11 +80,8 @@ function shellSetup(scratch: string): string {
 }
 
 /**
- * Runs a new Claude Code process in the project, signed in as the user is. It loads no settings,
- * CLAUDE.md, memory, skills, plugins or MCP servers, has no web tools, and its file tools and its shell
- * reach only the project and the service. A setup file that Bash reads before each command sends local
- * requests through the sandbox's proxy, its only way to the service. The settings go in as text, since the
- * agent is told the path of a settings file.
+ * Runs a new Claude Code process in the project, signed in as the user is, that loads nothing of the user's and reaches
+ * only the project and the service. The README describes this isolation.
  */
 export async function launchAgent(launch: Launch): Promise<Launched> {
   const { project, prompt, model, timeoutMs, out, name } = launch;
