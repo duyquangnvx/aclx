@@ -1,0 +1,149 @@
+---
+title: Give handlers an API client
+description: Build the objects your handlers work through, such as an API client, from the environment, and register their type.
+---
+
+# Give handlers an API client
+
+The **Dependencies** are what your handlers work through: an API client, a database, configuration. One factory builds them for each Run, and `plan` and `run` receive them as `deps`.
+
+```ts
+// src/deps.ts
+import { fail, type HostView } from "@aclx/core";
+import { z } from "zod";
+
+import { createShop } from "./shop.js";
+
+const urlSchema = z.url();
+
+export default function createDeps({ env }: HostView) {
+  const url = urlSchema.safeParse(env["SHOP_URL"]);
+  if (!url.success) {
+    return fail("USER_ACTION_REQUIRED", {
+      message: "Expected SHOP_URL to hold the shop's address. Ask the user for it",
+    });
+  }
+  const key = env["SHOP_KEY"];
+  if (key === undefined || key === "") {
+    return fail("AUTH_REQUIRED", { message: "SHOP_KEY is not set. Ask the user for an API key" });
+  }
+  return { shop: createShop(url.data, key) };
+}
+
+export type AppDeps = Awaited<ReturnType<typeof createDeps>>;
+```
+
+```ts
+// src/cli.ts
+import { defineCli, defineGroup } from "@aclx/core";
+
+import { product } from "./commands/product/group.js";
+import type { AppDeps } from "./deps.js";
+
+export const cli = defineCli({
+  name: "shop",
+  commands: {
+    coupon: defineGroup({
+      description: "Manage coupons",
+      commands: { purge: async () => import("./commands/coupon/purge.js") },
+    }),
+    order: defineGroup({
+      description: "Read orders and pay money back",
+      commands: {
+        get: async () => import("./commands/order/get.js"),
+        invoice: async () => import("./commands/order/invoice.js"),
+        list: async () => import("./commands/order/list.js"),
+        refund: async () => import("./commands/order/refund.js"),
+      },
+    }),
+    product,
+  },
+  deps: {
+    errors: ["USER_ACTION_REQUIRED", "AUTH_REQUIRED"],
+    load: async () => import("./deps.js"),
+  },
+});
+
+declare module "@aclx/core" {
+  interface Register {
+    cli: typeof cli;
+    deps: AppDeps;
+  }
+}
+```
+
+`Register['deps']` gives every handler the type of `deps`, without the failures the factory may return. The types are in [deps.d.ts](../dist/modules/definition/deps.d.ts).
+
+## When the factory runs
+
+It runs once in each Run that reaches a handler, with `--dry-run` too. It does not run for `--help` and the other flags that describe the CLI, for invalid input or when `--yes` is missing. So those work without any configuration.
+
+- It returns `fail()` with a code in `deps.errors`. The Run ends with that code and the `outcome` `not_started`. Every command may report these codes, and a handler may return them too, such as `AUTH_REQUIRED` when the service refuses the key.
+- It may be `async`. When it throws, the Run ends with `INTERNAL`.
+- When the object it returns has a `[Symbol.asyncDispose]` method, the framework awaits it after the handler.
+
+Besides `env`, the factory gets `cwd`, `warn`, and `dirs`, the folders for the CLI's own configuration and cache. `dirs` holds paths only, so create the folder before you write to it. Read the environment here and not in a handler: a [test](testing.md) passes an environment of its own.
+
+## The client
+
+The client is code of your own, and the framework does not see its requests. Let it return what each reply means, so that a handler can choose [the Error code and the `outcome`](failures.md#outcome). The examples in these docs use this one, whose body depends on the service:
+
+```ts
+// src/shop.ts
+import type { Readable } from "node:stream";
+
+import { z } from "zod";
+
+export const orderSchema = z.object({
+  id: z.string(),
+  total: z.number(),
+  customer: z.string(),
+  placedAt: z.iso.datetime(),
+});
+
+export type Order = z.infer<typeof orderSchema>;
+
+export type Refund =
+  | { readonly ok: true; readonly value: string }
+  | { readonly ok: false; readonly reason: "no-order" | "no-reply" }
+  | { readonly ok: false; readonly reason: "too-much"; readonly left: number }
+  | { readonly ok: false; readonly reason: "too-many-requests"; readonly retryAfterMs: number };
+
+export interface NewProduct {
+  readonly name: string;
+  readonly unitPrice: number;
+  readonly tag: readonly string[];
+  readonly hidden: boolean;
+  readonly description?: string | undefined;
+}
+
+export interface OrderQuery {
+  readonly customer: string | undefined;
+  readonly limit: number;
+  readonly after: string | undefined;
+}
+
+export interface OrderPage {
+  readonly items: readonly Order[];
+  readonly next: string | null;
+  readonly count: number;
+}
+
+export interface Shop {
+  isOrderId(text: string): boolean;
+  order(id: string): Promise<Order | null>;
+  orders(query: OrderQuery): Promise<OrderPage | null>;
+  refund(id: string, amount: number, key: string | undefined): Promise<Refund>;
+  invoice(id: string): Promise<Readable | null>;
+  addProduct(product: NewProduct): Promise<string>;
+  setPhoto(product: string, photo: Uint8Array, mimeType: string): Promise<boolean>;
+  expiredCoupons(campaign: string): Promise<string[] | null>;
+  removeCoupons(codes: readonly string[]): Promise<void>;
+}
+
+export declare function createShop(url: string, key: string): Shop;
+```
+
+## One CLI in a program
+
+`Register` is global. Once `Register['deps']` is declared, every `defineCli` in the same TypeScript program needs a factory, a second CLI in a script or a test included. Keep one CLI in a package. A test that needs other Dependencies passes them to [`testCli`](testing.md#replace-the-dependencies).

@@ -1,0 +1,94 @@
+---
+title: Test a CLI
+description: Run commands in process with testCli and Dependencies of your own, and check the whole CLI with checkCli.
+---
+
+# Test a CLI
+
+`@aclx/core/testing` works in any test runner. `testCli` runs a command through all the steps of [a Run](runs.md), without a process, and returns what the caller would see.
+
+```ts
+// src/refund.test.ts
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { assertFail, assertOk, testCli } from "@aclx/core/testing";
+
+import { cli } from "./cli.js";
+import type { Refund, Shop } from "./shop.js";
+
+const shopThatAnswers = (refund: Refund): Shop => ({
+  isOrderId: () => true,
+  order: async () => null,
+  orders: async () => null,
+  refund: async () => refund,
+  invoice: async () => null,
+  addProduct: async () => "product_1",
+  setPhoto: async () => true,
+  expiredCoupons: async () => [],
+  removeCoupons: async () => {},
+});
+
+test("pays an order back", async () => {
+  await using shop = testCli(cli, {
+    deps: () => ({ shop: shopThatAnswers({ ok: true, value: "refund_1" }) }),
+  });
+
+  const result = await shop.run(
+    "order refund",
+    { id: "order_7", amount: 20 },
+    { flags: { yes: true } },
+  );
+
+  assertOk(result);
+  assert.deepEqual(result.envelope.data, { refundId: "refund_1" });
+});
+
+test("tells the caller to look at the order when no reply came", async () => {
+  await using shop = testCli(cli, {
+    deps: () => ({ shop: shopThatAnswers({ ok: false, reason: "no-reply" }) }),
+  });
+
+  const result = await shop.run(["order", "refund", "order_7", "--amount", "20", "--yes"]);
+
+  assertFail(result, "UNAVAILABLE");
+  assert.equal(result.envelope.error.outcome, "unknown");
+  assert.equal(result.envelope.error.recovery.command, "shop order get order_7");
+  assert.equal(result.exitCode, 4);
+});
+```
+
+## Two ways to call `run`
+
+- **`run("order refund", input, options)`** takes the input as the command declares it, and types the input and the result. Flags such as `--yes`, `--dry-run` and `--limit` go in `options.flags`, as `yes`, `dryRun` and `limit`.
+- **`run(["order", "refund", ...], options)`** takes the arguments as a shell passes them. Use it to test wrong input.
+
+Both return `envelope`, `exitCode`, `stdout`, `stderr` and `artifacts`. After an `INTERNAL`, `thrown` holds the error that caused it.
+
+A Run gets nothing from the real environment: `env` is empty, stdin is empty, the clock stands still, and the working and home directories are fresh ones, removed at the end of `await using`. Set `env`, `stdin`, `cwd` and the rest for the client or for one Run. See `RunOptions` in [test-cli.d.ts](../dist/modules/testing/test-cli.d.ts).
+
+A handler that prints to stdout, with `console.log` for example, fails here with `INTERNAL`. The real CLI does not check this, and the caller could then not read its output.
+
+## Replace the Dependencies
+
+`deps` takes the place of [the factory](dependencies.md) and has its type. Leave it out and pass `env` to test the factory itself, or the CLI against a real service.
+
+## Check the whole CLI
+
+`checkCli` finds what the types cannot see. It loads every command, generates every `--help` and `--schema`, and checks the input of each Example. It runs no handler and builds no Dependencies.
+
+```ts
+// src/cli.test.ts
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { checkCli } from "@aclx/core/testing";
+
+import { cli } from "./cli.js";
+
+test("the CLI has no problems", async () => {
+  assert.deepEqual(await checkCli(cli), []);
+});
+```
+
+It returns a list of `{ path, message }`, where `path` is the command, and an empty list when all is well.

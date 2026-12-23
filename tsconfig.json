@@ -4,5 +4,13 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["lint", "packages/core/src", "showcase/*/src", "showcase/*/acceptance", "*.config.ts"]
+  "include": [
+    "lint",
+    "packages/core/src",
+    "packages/type-tests/src/modules",
+    "packages/type-tests/src/package-docs.ts",
+    "showcase/*/src",
+    "showcase/*/acceptance",
+    "*.config.ts"
+  ]
 }

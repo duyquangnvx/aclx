@@ -228,7 +228,7 @@ async function contextProblems(checking: Checking): Promise<readonly CliProblem[
 }
 
 /**
- * Checks before release what only shows at runtime (ADR 0017, 0018): it loads every command, checks that each
+ * Checks before release what only shows at runtime: it loads every command, checks that each
  * module's `input` export is the object it passes to `defineCommand`, generates every `--help` and `--schema`, runs
  * `--context`, checks that every declared Shipped resource exists, and parses each Example without resolving Resource
  * types and round-trips it through render, bind and compare. It never builds the Dependencies and runs no handler.

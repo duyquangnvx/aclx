@@ -97,7 +97,7 @@ type FileProblem<
 
 type BindingError<Problem extends string> = { readonly "Binding error": Problem };
 
-/** Rejects the cheap-to-type Binding mistakes of ADR 0006 with a message on the offending property. */
+/** Rejects the Binding mistakes that are cheap to type with a message on the offending property. */
 export type BindingChecks<
   I extends Shape,
   P extends readonly unknown[],
