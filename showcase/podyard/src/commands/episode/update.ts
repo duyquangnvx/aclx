@@ -9,6 +9,18 @@ import { changeEpisode, type EpisodeChanges, getEpisode, setCover } from "./requ
 
 const listed = new Intl.ListFormat("en");
 
+function nothingToChange() {
+  return fail("INVALID_INPUT", {
+    issues: [
+      {
+        path: ["title"],
+        message:
+          "Expected something to change: at least one of --title, --description, --cover and --show",
+      },
+    ],
+  });
+}
+
 function inAnotherShow(detail: string, progress?: string) {
   const message = `${detail} An Episode cannot move to another Show`;
   return fail("CONFLICT", {
@@ -48,7 +60,10 @@ export const input = {
   episode: z.string().min(1).describe("The Episode's ID"),
   title: z.string().min(1).optional().describe("The new title"),
   description: z.string().optional().describe("The new description"),
-  cover: t.image().optional().describe("The new cover, a PNG or JPEG file"),
+  cover: t
+    .image({ format: ["png", "jpeg"] })
+    .optional()
+    .describe("The new cover, a PNG or JPEG file"),
   show: z
     .string()
     .min(1)
@@ -75,7 +90,12 @@ export default defineCommand({
   errors: [...SERVICE_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "CONFLICT"],
   run: async ({ input: { episode, title, description, cover, show }, deps: { service } }) => {
     const changes = { title, description, showId: show };
-    if (cover === undefined) return change(service, episode, changes);
+    const others = Object.entries({ title, description, Show: show }).flatMap(([name, value]) =>
+      value === undefined ? [] : [name],
+    );
+    if (cover === undefined) {
+      return others.length === 0 ? nothingToChange() : change(service, episode, changes);
+    }
 
     if (show !== undefined) {
       const refusal = await refusalToAdd(service, episode, show);
@@ -83,10 +103,6 @@ export default defineCommand({
     }
     const covered = await setCover(service, episode, cover);
     if (!covered.ok) return serviceFailure(covered);
-
-    const others = Object.entries({ title, description, Show: show }).flatMap(([name, value]) =>
-      value === undefined ? [] : [name],
-    );
     if (others.length === 0) return covered.value;
     const progress = `The Episode ${episode} has its new cover, but the change of its ${listed.format(others)} is not known to be done.`;
     return change(service, episode, changes, progress);
