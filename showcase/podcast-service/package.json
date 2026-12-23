@@ -1,5 +1,6 @@
 {
   "name": "@aclx/podcast-service",
+  "version": "0.0.0",
   "private": true,
   "description": "The HTTP server that keeps an account's Shows and Episodes",
   "type": "module",

@@ -47,11 +47,7 @@ export type Result<T, O extends Outcome, S extends number = never> =
   | { readonly ok: true; readonly value: T }
   | Failure<O, S>;
 
-/**
- * A request, with its path as segments that are not encoded yet. `refusals` lists the statuses by which the service may
- * refuse this very request, beyond those that any request can get.
- */
-export interface ReadRequest<T, S extends number> {
+interface ReadRequest<T, S extends number> {
   readonly path: readonly string[];
   readonly query?: Readonly<Record<string, string>>;
   readonly reply: z.ZodType<T>;
@@ -65,7 +61,9 @@ interface WriteRequest<T, S extends number> extends ReadRequest<T, S> {
 
 /**
  * Sends each request to the Podcast service once, and says what its reply, or the lack of one, means. A `read`
- * changes nothing, so its failures are always `not_applied`. A reply the service does not document is `unreadable`.
+ * changes nothing, so its failures are always `not_applied`. A request gives its path as segments that are not encoded
+ * yet, and in `refusals` the statuses that refuse this very request, beyond those any request can get. A reply with
+ * another status, or that does not match `reply`, is `unreadable`.
  */
 export interface ServiceClient {
   readonly read: <T, const S extends number = never>(
