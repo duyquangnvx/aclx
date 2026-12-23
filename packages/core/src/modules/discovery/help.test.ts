@@ -1,8 +1,12 @@
 import { join } from "node:path";
 
+import * as fc from "fast-check";
 import { beforeEach, describe, expect, test } from "vitest";
+import { z } from "zod";
 
+import { collection, defineCli, defineCommand, page, t } from "../../index.ts";
 import { testCli } from "../../testing.ts";
+import type { LoadedCommand } from "../definition/define.ts";
 import { broken, cli, loaded } from "./tests/help/cli.ts";
 
 const FULL = join(import.meta.dirname, "tests", "packages", "full");
@@ -122,7 +126,7 @@ Returns (paths for --value):
   closed    boolean
   by.name   string
   by.email  string or null
-  tags      array
+  tags      array; not for --value
 
 Full contract: fixture issue close --schema
 `);
@@ -141,7 +145,7 @@ Arguments:
 Execution: write, idempotency none
 
 Returns (paths for --value):
-  (the whole of data)  null
+  (the whole of data)  null; not for --value
 
 Full contract: fixture issue label add --schema
 `);
@@ -180,6 +184,126 @@ Returns (paths for --value):
   });
 });
 
+type Output = { readonly schema: z.ZodType; readonly value: unknown };
+
+const { output, fields } = fc.letrec<{ readonly output: Output; readonly fields: Output }>(
+  (tie) => ({
+    output: fc.oneof(
+      { maxDepth: 4, withCrossShrink: true },
+      fc.constantFrom<Output>(
+        { schema: z.string(), value: "text" },
+        { schema: z.email(), value: "ada@example.com" },
+        { schema: z.number(), value: 7 },
+        { schema: z.enum(["open", "closed"]), value: "open" },
+        { schema: z.null(), value: null },
+        { schema: z.unknown(), value: { any: "thing" } },
+        { schema: z.record(z.string(), z.number()), value: { count: 1 } },
+        { schema: z.tuple([z.string()]), value: ["one"] },
+      ),
+      tie("output").map(({ schema, value }) => ({ schema: z.array(schema), value: [value] })),
+      tie("output").map(({ schema, value }) => ({ schema: schema.nullable(), value })),
+      fc.tuple(tie("output"), tie("output")).map(([first, second]) => ({
+        schema: z.union([first.schema, second.schema]),
+        value: first.value,
+      })),
+      tie("fields"),
+    ),
+    fields: fc
+      .dictionary(fc.constantFrom("id", "owner", "tags", "dotted.key"), tie("output"), {
+        minKeys: 1,
+      })
+      .map((entries) => ({
+        schema: z.object(
+          Object.fromEntries(Object.entries(entries).map(([key, { schema }]) => [key, schema])),
+        ),
+        value: Object.fromEntries(Object.entries(entries).map(([key, { value }]) => [key, value])),
+      })),
+  }),
+);
+
+const outputs = fc.oneof({ weight: 4, arbitrary: fields }, { weight: 1, arbitrary: output });
+
+function listedPaths(text: string): readonly { readonly path: string; readonly marked: boolean }[] {
+  const [, returns = ""] = text.split("Returns (paths for --value):\n");
+  const [rows = ""] = returns.split("\n\n");
+  return rows.split("\n").map((row) => {
+    const [label = "", type = ""] = row.trim().split(/ {2,}/u);
+    return {
+      path: label === "(the whole of data)" ? "" : label,
+      marked: type.endsWith("; not for --value"),
+    };
+  });
+}
+
+describe("the paths leaf --help lists", () => {
+  test("keep every returned field and mark the ones --value refuses", async () => {
+    const show = defineCommand({
+      input: {},
+      description: "Show a transcript",
+      output: z.object({
+        id: z.string(),
+        script: z.union([z.string(), t.file()]),
+        tags: z.union([z.string(), z.array(z.string())]),
+        lines: z.array(z.string()),
+        extra: z.record(z.string(), z.string()),
+        raw: z.unknown(),
+      }),
+      execution: { effect: "read" },
+      run: () => ({ id: "1", script: "Hi", tags: "a", lines: [], extra: {}, raw: null }),
+    });
+    const transcripts = defineCli({
+      name: "fixture",
+      commands: { show: async () => ({ input: show.input, default: show }) },
+    });
+
+    expect((await testCli(transcripts).run(["show", "--help"])).stdout)
+      .toContain(`Returns (paths for --value):
+  id               string
+  script           string; not for --value
+  script.path      string
+  script.mimeType  string
+  script.size      number
+  tags             string or array; not for --value
+  lines            array; not for --value
+  extra            object; not for --value
+  raw              unknown; not for --value
+
+`);
+  });
+
+  test("print with --value when unmarked and are refused by it when marked", async () => {
+    await fc.assert(
+      fc.asyncProperty(outputs, async ({ schema, value }) => {
+        const command: LoadedCommand = {
+          description: "Show it",
+          output: schema,
+          execution: { effect: "read" },
+          errors: [],
+          run: () => value,
+        };
+        const show = testCli(
+          defineCli({
+            name: "fixture",
+            commands: { show: async () => ({ input: command.input, default: command }) },
+          }),
+        );
+        const listed = listedPaths((await show.run(["show", "--help"])).stdout);
+        expect(listed).not.toEqual([]);
+
+        for (const { path, marked } of listed) {
+          const result = await show.run(["show", `--value=${path}`]);
+          const code = result.envelope?.ok === false ? result.envelope.error.code : null;
+          expect({ path, exitCode: result.exitCode, code }).toEqual(
+            marked
+              ? { path, exitCode: 2, code: "INVALID_INPUT" }
+              : { path, exitCode: 0, code: null },
+          );
+        }
+      }),
+    );
+  });
+});
+
 describe("leaf --help on a Collection", () => {
   test("lists the item fields, the default fields and the paging", async () => {
     expect(await help(["issue", "list", "--help"])).toBe(`List issues
@@ -197,6 +321,47 @@ Pages: 20 items by default, at most 100 (--limit, --cursor, --all)
 
 Full contract: fixture issue list --schema
 `);
+  });
+});
+
+describe("leaf --help on a Collection of nested items", () => {
+  const list = defineCommand({
+    input: {},
+    description: "List issues",
+    output: collection(
+      z.object({
+        id: z.string(),
+        owner: z.object({ login: z.string() }),
+        tags: z.array(z.string()),
+      }),
+    ),
+    execution: { effect: "read" },
+    run: () => page([{ id: "1", owner: { login: "ada" }, tags: [] }]),
+  });
+  const nested = testCli(
+    defineCli({
+      name: "fixture",
+      commands: { list: async () => ({ input: list.input, default: list }) },
+    }),
+  );
+
+  test("names the field to pick for a path --fields refuses", async () => {
+    expect((await nested.run(["list", "--help"])).stdout)
+      .toContain(`Returns a Collection of items (pick fields with --fields):
+  id           string
+  owner.login  string; pick owner
+  tags         array
+
+`);
+  });
+
+  test.each([
+    ["id", 0],
+    ["owner.login", 2],
+    ["owner", 0],
+    ["tags", 0],
+  ])("agrees with --fields %s", async (field, exitCode) => {
+    expect(await nested.run(["list", "--fields", field])).toMatchObject({ exitCode });
   });
 });
 

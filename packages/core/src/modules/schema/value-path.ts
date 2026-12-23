@@ -8,9 +8,9 @@ type Resolved =
   | { readonly ok: true; readonly path: ValuePath }
   | { readonly ok: false; readonly message: string };
 
-type ReachedKind = "scalar" | "null" | "object" | "scalar or object" | "array" | "unknown";
+type ReachedKind = "scalar" | "null" | "object" | "array" | "inside array" | "unknown";
 
-type Reached = ReachedKind | { readonly missing: string };
+type Reached = readonly ReachedKind[] | { readonly missing: string };
 
 const SEPARATOR = ".";
 
@@ -22,17 +22,6 @@ const SCALAR_TYPES: ReadonlySet<string> = new Set([
   "literal",
   "date",
 ]);
-
-function reachedByUnion(kinds: readonly ReachedKind[]): ReachedKind {
-  const present = kinds.filter((kind) => kind !== "null");
-  if (present.length === 0) return "null";
-  if (present.includes("scalar") && present.includes("object")) return "scalar or object";
-  return (
-    present.find((kind) => kind === "scalar or object") ??
-    present.find((kind) => kind !== "scalar") ??
-    "scalar"
-  );
-}
 
 function reach(schema: z.core.$ZodType, path: ValuePath, at: number): Reached {
   const reference = resourceTypeOf(schema)?.output?.reference;
@@ -48,18 +37,17 @@ function reach(schema: z.core.$ZodType, path: ValuePath, at: number): Reached {
   if (schema instanceof z.ZodUnion) {
     const options: readonly z.core.$ZodType[] = schema.options;
     const reached = options.map((option) => reach(option, path, at));
-    const found = reached.filter((each) => typeof each === "string");
-    if (found.length === 0) return reached[0] ?? "unknown";
-    return reachedByUnion(found);
+    const kinds = reached.flatMap((each) => ("missing" in each ? [] : each));
+    return kinds.length === 0 ? (reached[0] ?? ["unknown"]) : kinds;
   }
   const key = path[at];
   if (key === undefined) {
-    if (schema instanceof z.ZodNull) return "null";
+    if (schema instanceof z.ZodNull) return ["null"];
     // oxlint-disable-next-line no-underscore-dangle -- Zod 4 string formats such as z.email() are not ZodString instances; only `_zod.def.type` names their kind.
-    if (SCALAR_TYPES.has(schema._zod.def.type)) return "scalar";
-    if (schema instanceof z.ZodObject || schema instanceof z.ZodRecord) return "object";
-    if (schema instanceof z.ZodArray) return "array";
-    return "unknown";
+    if (SCALAR_TYPES.has(schema._zod.def.type)) return ["scalar"];
+    if (schema instanceof z.ZodObject || schema instanceof z.ZodRecord) return ["object"];
+    if (schema instanceof z.ZodArray) return ["array"];
+    return ["unknown"];
   }
   if (schema instanceof z.ZodObject) {
     const shape: Readonly<Record<string, z.core.$ZodType | undefined>> = schema.shape;
@@ -67,7 +55,7 @@ function reach(schema: z.core.$ZodType, path: ValuePath, at: number): Reached {
     if (field === undefined) return { missing: path.slice(0, at + 1).join(SEPARATOR) };
     return reach(field, path, at + 1);
   }
-  if (schema instanceof z.ZodArray) return "array";
+  if (schema instanceof z.ZodArray) return ["inside array"];
   return { missing: path.slice(0, at + 1).join(SEPARATOR) };
 }
 
@@ -78,21 +66,26 @@ export function resolveValuePath(schema: z.core.$ZodType, text: string): Resolve
     return { ok: false, message: `--value expected keys joined by '.', got '${text}'` };
   }
   const reached = reach(schema, path, 0);
-  if (typeof reached === "object") {
+  if ("missing" in reached) {
     return { ok: false, message: `--value: the output has no field '${reached.missing}'` };
   }
-  switch (reached) {
-    case "scalar":
-    case "null":
-      return { ok: true, path };
+  const refused = reached.find((kind) => kind !== "scalar" && kind !== "null");
+  if (refused === undefined) return { ok: true, path };
+  const shapes = [
+    reached.includes("object") ? "an object" : null,
+    reached.includes("array") ? "an array" : null,
+  ].filter((shape) => shape !== null);
+  if (reached.includes("scalar") && shapes.length > 0) {
+    return {
+      ok: false,
+      message: `--value: '${text}' may be ${["a scalar", ...shapes].join(" or ")}, so --value cannot print it; run without --value and read it from data`,
+    };
+  }
+  switch (refused) {
     case "object":
       return { ok: false, message: `--value: '${text}' is an object; name one of its fields` };
-    case "scalar or object":
-      return {
-        ok: false,
-        message: `--value: '${text}' may be a scalar or an object, so --value cannot print it; run without --value and read it from data`,
-      };
     case "array":
+    case "inside array":
       return { ok: false, message: `--value: '${text}' is or goes through an array` };
     case "unknown":
       return { ok: false, message: `--value: '${text}' is not declared as a scalar` };
@@ -116,8 +109,12 @@ export function valueText(data: unknown, path: ValuePath): string | null {
   throw new TypeError(`--value expected a scalar at '${path.join(SEPARATOR)}'`);
 }
 
-/** One leaf of `data` as the CLI prints it: its `--value` path (empty for a scalar `data`) and a readable type. */
-export type ValueLeaf = { readonly path: ValuePath; readonly type: string };
+/** One leaf of `data` as the CLI prints it: its path (empty for a scalar `data`), a readable type and whether `--value` takes the path. */
+export type ValueLeaf = {
+  readonly path: ValuePath;
+  readonly type: string;
+  readonly printable: boolean;
+};
 
 type Found = { readonly path: ValuePath; readonly types: readonly string[] };
 
@@ -168,5 +165,9 @@ export function valueLeaves(schema: z.core.$ZodType): readonly ValueLeaf[] {
     for (const type of found.types) entry.types.add(type);
     merged.set(key, entry);
   }
-  return [...merged.values()].map(({ path, types }) => ({ path, type: [...types].join(" or ") }));
+  return [...merged].map(([text, { path, types }]) => ({
+    path,
+    type: [...types].join(" or "),
+    printable: resolveValuePath(schema, text).ok,
+  }));
 }
