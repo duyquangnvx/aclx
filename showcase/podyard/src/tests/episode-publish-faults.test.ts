@@ -4,70 +4,15 @@ import type { PodcastService } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS, jpegCover, recording, request, TIDE_TABLES } from "./episodes.ts";
+import { LOST, MAYBE, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
 import { startStandIn } from "./stand-in.ts";
 import { META, start } from "./start.ts";
 
-const TIMEOUT_MS = 2000;
-const HOLD_MS = 60_000;
-const SLOW_TEST_MS = 15_000;
 const RACE_MS = 1500;
-
-const CLOSED =
-  "The connection to the Podcast service closed before its reply arrived, so the request may or may not have been carried out";
-const SILENT =
-  "The Podcast service did not reply within 2000 ms, so the request may or may not have been carried out";
 
 const PUBLISH_AGAIN = "publish again";
 const WAIT_FIRST =
   "wait and look again, since a slow upload can still arrive, before you publish again";
-
-const LOST = [
-  {
-    fault: { kind: "drop-reply" },
-    applied: 1,
-    cause: "network",
-    message: CLOSED,
-    ifMissing: PUBLISH_AGAIN,
-  },
-  {
-    fault: { kind: "drop-request" },
-    applied: 0,
-    cause: "network",
-    message: CLOSED,
-    ifMissing: PUBLISH_AGAIN,
-  },
-  {
-    fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "before" },
-    applied: 1,
-    cause: "timeout",
-    message: SILENT,
-    ifMissing: WAIT_FIRST,
-  },
-  {
-    fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "after" },
-    applied: 0,
-    cause: "timeout",
-    message: SILENT,
-    ifMissing: WAIT_FIRST,
-  },
-] as const;
-
-const REFUSED = [
-  {
-    fault: { kind: "be-unavailable" },
-    code: "UNAVAILABLE",
-    message: "The Podcast service cannot answer now and did not carry the request out",
-    details: { cause: "upstream" },
-  },
-  {
-    fault: { kind: "limit-rate", retryAfterSeconds: 7 },
-    code: "RATE_LIMITED",
-    message: "The Podcast service is limiting requests and did not carry this one out",
-    details: { retryAfterMs: 7000 },
-  },
-] as const;
-
-const env = { PODYARD_TIMEOUT_MS: String(TIMEOUT_MS) };
 
 const LOOK_AMONG_DRAFTS = {
   strategy: "reconcile",
@@ -115,7 +60,7 @@ describe("episode publish when the check of the Show goes wrong", () => {
     ...LOST.map(({ fault, cause, message }) => ({
       fault,
       code: "UNAVAILABLE",
-      message: message.replace(", so the request may or may not have been carried out", ""),
+      message,
       details: { cause },
     })),
     ...REFUSED,
@@ -124,7 +69,7 @@ describe("episode publish when the check of the Show goes wrong", () => {
     async ({ fault, ...failure }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        env,
+        env: TIMEOUT_ENV,
         faults: [{ operation: "getShow", call: 1, ...fault }],
       });
 
@@ -167,10 +112,10 @@ describe("episode publish when the check of the Show goes wrong", () => {
 describe("episode publish when the upload goes wrong", () => {
   test.each(LOST)(
     "is unknown after $fault.kind with $applied write applied, and suggests to list the Drafts",
-    async ({ fault, applied, cause, message, ifMissing }) => {
+    async ({ fault, applied, cause, message }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        env,
+        env: TIMEOUT_ENV,
         faults: [{ operation: "createEpisode", call: 1, ...fault }],
       });
 
@@ -180,7 +125,7 @@ describe("episode publish when the upload goes wrong", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `The Draft "Night crossing" may or may not have been created, and no later step was tried. Look for it among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one. If it is there, finish it with episode update: set the cover, add the Episode to the Show. If it is not, ${ifMissing}. ${message}`,
+          message: `The Draft "Night crossing" may or may not have been created, and no later step was tried. Look for it among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one. If it is there, finish it with episode update: set the cover, add the Episode to the Show. If it is not, ${cause === "timeout" ? WAIT_FIRST : PUBLISH_AGAIN}. ${message}${MAYBE}`,
           outcome: "unknown",
           recovery: LOOK_AMONG_DRAFTS,
           details: { cause },
@@ -225,7 +170,7 @@ describe.each(LATER_STEPS)(
       async ({ fault, applied, cause, message }) => {
         const { service, podyard } = await start({
           accounts: ACCOUNTS,
-          env,
+          env: TIMEOUT_ENV,
           faults: [{ operation, call: 1, ...fault }],
         });
 
@@ -236,7 +181,7 @@ describe.each(LATER_STEPS)(
           ok: false,
           error: {
             code: "UNAVAILABLE",
-            message: `${told(id)} ${message}`,
+            message: `${told(id)} ${message}${MAYBE}`,
             outcome: "partial",
             recovery: lookAt(id),
             details: { cause },

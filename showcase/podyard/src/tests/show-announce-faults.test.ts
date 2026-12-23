@@ -2,37 +2,13 @@ import { assertOk } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS } from "./episodes.ts";
+import { LOST, MAYBE, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
 import { META, start } from "./start.ts";
-
-const TIMEOUT_MS = 2000;
-const HOLD_MS = 60_000;
-const SLOW_TEST_MS = 15_000;
-
-const CLOSED = "The connection to the Podcast service closed before its reply arrived";
-const SILENT = "The Podcast service did not reply within 2000 ms";
-const MAYBE = ", so the request may or may not have been carried out";
 
 const HELLO = { show: "show_tide", message: 'Season two starts on "Monday".\nÀ bientôt!' };
 const YES = { flags: { yes: true } };
 const KEY = "launch-2026-12:01";
 const KEYED = { flags: { yes: true, idempotencyKey: KEY } };
-
-const LOST = [
-  { fault: { kind: "drop-reply" }, applied: 1, cause: "network", message: CLOSED },
-  { fault: { kind: "drop-request" }, applied: 0, cause: "network", message: CLOSED },
-  {
-    fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "before" },
-    applied: 1,
-    cause: "timeout",
-    message: SILENT,
-  },
-  {
-    fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "after" },
-    applied: 0,
-    cause: "timeout",
-    message: SILENT,
-  },
-] as const;
 
 describe.each([
   { key: "a key", call: KEYED, strategy: "retry_same_key" },
@@ -43,7 +19,7 @@ describe.each([
     async ({ fault, applied, cause, message }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        env: { PODYARD_TIMEOUT_MS: String(TIMEOUT_MS) },
+        env: TIMEOUT_ENV,
         faults: [{ operation: "sendAnnouncement", call: 1, ...fault }],
       });
 
@@ -88,20 +64,7 @@ describe.each([
     expect(service.writes()).toHaveLength(1);
   });
 
-  test.each([
-    {
-      fault: { kind: "be-unavailable" },
-      code: "UNAVAILABLE",
-      message: "The Podcast service cannot answer now and did not carry the request out",
-      details: { cause: "upstream" },
-    },
-    {
-      fault: { kind: "limit-rate", retryAfterSeconds: 7 },
-      code: "RATE_LIMITED",
-      message: "The Podcast service is limiting requests and did not carry this one out",
-      details: { retryAfterMs: 7000 },
-    },
-  ] as const)(
+  test.each(REFUSED)(
     "sends nothing after $fault.kind, and a retry succeeds",
     async ({ fault, ...failure }) => {
       const { service, podyard } = await start({

@@ -1,15 +1,12 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { assertOk } from "@aclx/core/testing";
-import { describe, expect, onTestFinished, test } from "vitest";
+import { describe, expect, test } from "vitest";
 
+import { temporaryFolder } from "./episodes.ts";
+import { CLOSED, HOLD_MS, MAYBE, SILENT, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
 import { META, start, TOKEN } from "./start.ts";
-
-const TIMEOUT_MS = 2000;
-const HOLD_MS = 60_000;
-const SLOW_TEST_MS = 15_000;
 
 const NIGHT_TRAINS = { title: "Night Trains", description: "Stories from sleeper cars" };
 
@@ -50,8 +47,7 @@ describe("show create", () => {
   });
 
   test("reads the description from a file, as it is written", async () => {
-    const folder = await mkdtemp(join(tmpdir(), "podyard-"));
-    onTestFinished(() => rm(folder, { recursive: true }));
+    const folder = await temporaryFolder();
     await writeFile(join(folder, "about.md"), 'Sleeper cars,\n"night" & day');
     const { podyard } = await start();
 
@@ -108,8 +104,7 @@ describe("show create", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message:
-          "The connection to the Podcast service closed before its reply arrived, so the request may or may not have been carried out",
+        message: `${CLOSED}${MAYBE}`,
         outcome: "unknown",
         recovery: {
           strategy: "reconcile",
@@ -135,8 +130,7 @@ describe("show create", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message:
-          "The connection to the Podcast service closed before its reply arrived, so the request may or may not have been carried out",
+        message: `${CLOSED}${MAYBE}`,
         outcome: "unknown",
         recovery: {
           strategy: "reconcile",
@@ -158,7 +152,7 @@ describe("show create", () => {
     "fails as unknown on a timeout, with the write applied $apply the hold",
     async ({ apply, applied }) => {
       const { service, podyard } = await start({
-        env: { PODYARD_TIMEOUT_MS: String(TIMEOUT_MS) },
+        env: TIMEOUT_ENV,
         faults: [{ operation: "createShow", call: 1, kind: "hold-reply", holdMs: HOLD_MS, apply }],
       });
 
@@ -168,8 +162,7 @@ describe("show create", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message:
-            "The Podcast service did not reply within 2000 ms, so the request may or may not have been carried out",
+          message: `${SILENT}${MAYBE}`,
           outcome: "unknown",
           recovery: {
             strategy: "reconcile",

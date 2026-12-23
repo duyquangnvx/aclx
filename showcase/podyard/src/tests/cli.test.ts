@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 
 import { cli } from "../cli.ts";
 import { runBinary } from "./binary.ts";
+import { CLOSED, MAYBE } from "./faults.ts";
 import { ANA, PACKAGE_ROOT, start, TOKEN } from "./start.ts";
 
 const RUN_META = {
@@ -81,8 +82,7 @@ describe("the built binary", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message:
-          "The connection to the Podcast service closed before its reply arrived, so the request may or may not have been carried out",
+        message: `${CLOSED}${MAYBE}`,
         outcome: "unknown",
         recovery: {
           strategy: "reconcile",

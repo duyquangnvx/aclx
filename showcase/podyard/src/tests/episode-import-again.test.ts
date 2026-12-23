@@ -6,10 +6,10 @@ import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import { temporaryFolder } from "./episodes.ts";
+import { TIMEOUT_ENV } from "./faults.ts";
 import { FERRY, FERRY_AUDIO } from "./ferry.ts";
 import { ANA, start } from "./start.ts";
 
-const TIMEOUT_MS = 2000;
 const LATE_MS = 3000;
 const SLOW_TEST_MS = 20_000;
 
@@ -68,7 +68,7 @@ describe("importing again what the failure says was not created", () => {
       await writeFile(join(cwd, "ferry.mp3"), FERRY_AUDIO);
       const { service, podyard } = await start({
         accounts: [{ ...ANA, episodes: older }],
-        env: { PODYARD_TIMEOUT_MS: String(TIMEOUT_MS) },
+        env: TIMEOUT_ENV,
         faults: [{ operation: "createEpisode", call: 3, ...fault }],
       });
       const titles = ["One", "Two", "Three", "Four", "Five"];

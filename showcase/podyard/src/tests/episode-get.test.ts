@@ -2,9 +2,8 @@ import { describe, expect, onTestFinished, test, vi } from "vitest";
 
 import { ACCOUNTS } from "./episodes.ts";
 import { deleteFerry, FERRY, WITH_FERRY } from "./ferry.ts";
+import { UNANSWERED_READS } from "./faults.ts";
 import { ANA, META, start } from "./start.ts";
-
-const CLOSED = "The connection to the Podcast service closed before its reply arrived";
 
 const FERRY_IN_SHOW = {
   id: "episode_ferry",
@@ -138,43 +137,31 @@ describe("episode get", () => {
 });
 
 describe("episode get when the request goes wrong", () => {
-  test.each([
-    { fault: { kind: "drop-reply" }, env: {}, cause: "network", message: CLOSED },
-    { fault: { kind: "drop-request" }, env: {}, cause: "network", message: CLOSED },
-    {
-      fault: { kind: "hold-reply", holdMs: 60_000, apply: "before" },
-      env: { PODYARD_TIMEOUT_MS: "300" },
-      cause: "timeout",
-      message: "The Podcast service did not reply within 300 ms",
-    },
-    {
-      fault: { kind: "be-unavailable" },
-      env: {},
-      cause: "upstream",
-      message: "The Podcast service cannot answer now and did not carry the request out",
-    },
-  ] as const)("advises a retry after $fault.kind", async ({ fault, env, cause, message }) => {
-    const { podyard } = await start({
-      accounts: WITH_FERRY,
-      env,
-      faults: [{ operation: "getEpisode", call: 1, ...fault }],
-    });
+  test.each(UNANSWERED_READS)(
+    "advises a retry after $fault.kind",
+    async ({ fault, env, cause, message }) => {
+      const { podyard } = await start({
+        accounts: WITH_FERRY,
+        env,
+        faults: [{ operation: "getEpisode", call: 1, ...fault }],
+      });
 
-    const { envelope, exitCode } = await podyard.run("episode get", GET);
+      const { envelope, exitCode } = await podyard.run("episode get", GET);
 
-    expect(envelope).toEqual({
-      ok: false,
-      error: {
-        code: "UNAVAILABLE",
-        message,
-        outcome: "not_applied",
-        recovery: { strategy: "retry" },
-        details: { cause },
-      },
-      meta: META,
-    });
-    expect(exitCode).toBe(4);
-  });
+      expect(envelope).toEqual({
+        ok: false,
+        error: {
+          code: "UNAVAILABLE",
+          message,
+          outcome: "not_applied",
+          recovery: { strategy: "retry" },
+          details: { cause },
+        },
+        meta: META,
+      });
+      expect(exitCode).toBe(4);
+    },
+  );
 
   test("passes on the time to wait when the service limits the rate", async () => {
     const { podyard } = await start({

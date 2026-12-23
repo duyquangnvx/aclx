@@ -3,54 +3,13 @@ import type { ServerResponse } from "node:http";
 import type { PodcastService } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
+import { LOST, MAYBE, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
 import { deleteFerry, WITH_FERRY } from "./ferry.ts";
 import { startStandIn } from "./stand-in.ts";
 import { META, start, TOKEN } from "./start.ts";
 
-const TIMEOUT_MS = 2000;
-const HOLD_MS = 60_000;
-const SLOW_TEST_MS = 15_000;
-
-const CLOSED = "The connection to the Podcast service closed before its reply arrived";
-const SILENT = "The Podcast service did not reply within 2000 ms";
-const MAYBE = ", so the request may or may not have been carried out";
-
-const env = { PODYARD_TIMEOUT_MS: String(TIMEOUT_MS) };
-
 const DELETE = { episode: "episode_ferry" };
 const YES = { flags: { yes: true } };
-
-const LOST = [
-  { fault: { kind: "drop-reply" }, applied: 1, cause: "network", message: CLOSED },
-  { fault: { kind: "drop-request" }, applied: 0, cause: "network", message: CLOSED },
-  {
-    fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "before" },
-    applied: 1,
-    cause: "timeout",
-    message: SILENT,
-  },
-  {
-    fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "after" },
-    applied: 0,
-    cause: "timeout",
-    message: SILENT,
-  },
-] as const;
-
-const REFUSED = [
-  {
-    fault: { kind: "be-unavailable" },
-    code: "UNAVAILABLE",
-    message: "The Podcast service cannot answer now and did not carry the request out",
-    details: { cause: "upstream" },
-  },
-  {
-    fault: { kind: "limit-rate", retryAfterSeconds: 7 },
-    code: "RATE_LIMITED",
-    message: "The Podcast service is limiting requests and did not carry this one out",
-    details: { retryAfterMs: 7000 },
-  },
-] as const;
 
 describe("episode delete", () => {
   test("fails without Confirmation and deletes nothing", async () => {
@@ -240,7 +199,7 @@ describe.each([
     async ({ fault, ...failure }) => {
       const { service, podyard } = await start({
         accounts: WITH_FERRY,
-        env,
+        env: TIMEOUT_ENV,
         faults: [{ operation: "getEpisode", call: 1, ...fault }],
       });
 
@@ -286,7 +245,7 @@ describe("episode delete when the delete itself goes wrong", () => {
     async ({ fault, applied, cause, message }) => {
       const { service, podyard } = await start({
         accounts: WITH_FERRY,
-        env,
+        env: TIMEOUT_ENV,
         faults: [{ operation: "deleteEpisode", call: 1, ...fault }],
       });
 
