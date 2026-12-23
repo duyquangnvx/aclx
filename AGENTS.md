@@ -31,6 +31,8 @@ Design for what the current direction needs. Add a name, field or format when a 
 
 Follow [CODING_STANDARDS.md](CODING_STANDARDS.md).
 
+The README and docs in `packages/core` ship in the package: change them together with the behaviour they describe. `pnpm typetest` checks their samples and links.
+
 A file in `lint/canary/` that carries a disable comment breaks that rule on purpose. When the lint calls the comment unused, the rule has gone silent: bring the rule back and leave the comment.
 
 ## Releases
