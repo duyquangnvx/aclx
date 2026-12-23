@@ -18,9 +18,9 @@ import { cli } from "./cli.js";
 import type { Refund, Shop } from "./shop.js";
 
 const shopThatAnswers = (refund: Refund): Shop => ({
-  isOrderId: () => true,
   order: async () => null,
   orders: async () => null,
+  total: async () => 0,
   refund: async () => refund,
   invoice: async () => null,
   addProduct: async () => "product_1",

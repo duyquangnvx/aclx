@@ -12,8 +12,10 @@ A handler returns `fail(code, options)` for a failure it expects. The command li
 import { defineCommand, fail, next } from "@aclx/core";
 import { z } from "zod";
 
+import { orderIdSchema } from "../../shop.js";
+
 export const input = {
-  id: z.string().min(1).describe("The order's ID"),
+  id: orderIdSchema.describe("The order's ID"),
   amount: z.number().positive().describe("How much to pay back"),
 };
 
@@ -114,17 +116,16 @@ Pass `command: next(path, input)` to name the exact command to run next. The pat
 
 ## Invalid input
 
-The framework checks the input against its schema before it calls you. For what only your code can judge, return `INVALID_INPUT` with an issue for each problem. No command declares this code.
+The framework checks the input against its schema before it calls you, so put every rule there that the schema can express. The form of an ID is one: `orderIdSchema`, in [the client](dependencies.md#the-client), is a `z.string().regex(...)` with a message, and every command that takes an order's ID uses it.
 
 ```ts
 // src/commands/order/get.ts
 import { defineCommand, fail } from "@aclx/core";
-import { z } from "zod";
 
-import { orderSchema } from "../../shop.js";
+import { orderIdSchema, orderSchema } from "../../shop.js";
 
 export const input = {
-  id: z.string().min(1).describe("The order's ID"),
+  id: orderIdSchema.describe("The order's ID"),
 };
 
 export default defineCommand({
@@ -136,18 +137,43 @@ export default defineCommand({
   examples: [{ description: "Read an order by its ID", input: { id: "order_7" } }],
   errors: ["NOT_FOUND"],
   run: async ({ input: { id }, deps: { shop } }) => {
-    if (!shop.isOrderId(id)) {
-      return fail("INVALID_INPUT", {
-        issues: [{ path: ["id"], message: "Expected an ID that `shop order list` returned" }],
-      });
-    }
     const order = await shop.order(id);
     return order ?? fail("NOT_FOUND", { message: `No order has the ID ${id}` });
   },
 });
 ```
 
-`path` leads to the field in the input. The framework puts the field's flag or argument before your message: `argument <id>: Expected an ID…`. On a paginated list, `{ flag: "cursor", message }` is about [the caller's cursor](collections.md).
+An ID of another form fails with `INVALID_INPUT` before the Dependencies are built. `--schema` shows a `.regex()` or `.max()` to the caller, but not a `.refine()`.
+
+For what only your code can judge, such as a rule across two fields or one that needs the service, return `INVALID_INPUT` with an issue for each problem. No command declares this code.
+
+```ts
+// src/commands/order/total.ts
+import { defineCommand, fail } from "@aclx/core";
+import { z } from "zod";
+
+export const input = {
+  from: z.iso.date().describe("The first day"),
+  to: z.iso.date().describe("The last day"),
+};
+
+export default defineCommand({
+  description: "Add up the orders of a period",
+  input,
+  output: z.object({ total: z.number() }),
+  execution: { effect: "read" },
+  run: async ({ input: { from, to }, deps: { shop } }) => {
+    if (to < from) {
+      return fail("INVALID_INPUT", {
+        issues: [{ path: ["to"], message: `Expected ${from}, the first day, or a later one` }],
+      });
+    }
+    return { total: await shop.total(from, to) };
+  },
+});
+```
+
+`path` leads to the field in the input. The framework puts the field's flag or argument before your message: `--to: Expected 2026-03-01, the first day, or a later one`. On a paginated list, `{ flag: "cursor", message }` is about [the caller's cursor](collections.md).
 
 This is for a value the caller typed wrong. For an ID that is well formed and leads to nothing, return `NOT_FOUND`.
 

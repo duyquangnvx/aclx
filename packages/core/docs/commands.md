@@ -96,7 +96,7 @@ Return a list the caller may narrow or page through as [a Collection](collection
 
 An Example holds `input` alone, as an agent would pass it. `--help` shows it as a command line, and [`checkCli`](testing.md#check-the-whole-cli) checks that the input is valid.
 
-An Example does not show `--yes`, `--dry-run` or `--idempotency-key`, and its description does not need to mention them: `--help` says on the line `Execution:` which of them the command takes.
+An Example does not show `--yes`, `--dry-run` or `--idempotency-key`. Neither its description nor the command's needs to mention them, or say whether a repeat is safe: `--help` does so on the line `Execution:`.
 
 ## Groups
 

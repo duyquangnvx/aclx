@@ -14,8 +14,10 @@ Bytes never travel in the Envelope. An input field declared `t.file()` or `t.ima
 import { defineCommand, fail, t } from "@aclx/core";
 import { z } from "zod";
 
+import { orderIdSchema } from "../../shop.js";
+
 export const input = {
-  id: z.string().min(1).describe("The order's ID"),
+  id: orderIdSchema.describe("The order's ID"),
 };
 
 export default defineCommand({
