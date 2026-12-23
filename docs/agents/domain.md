@@ -19,7 +19,8 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 ├── packages/
 └── showcase/
     ├── GLOSSARY.md         ← the Showcase's podcast domain
-    └── podcast-service/
+    ├── podcast-service/
+    └── podyard/
 ```
 
 ## Use the glossary's vocabulary

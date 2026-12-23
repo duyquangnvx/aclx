@@ -6,7 +6,8 @@ An agent-first TypeScript CLI framework. A CLI built on `@aclx/core` writes one 
 
 - [`packages/core`](packages/core): `@aclx/core`, ESM-only, for Node `^24.16.0 || >=26.1.0` and TypeScript `>=5.9`, with `zod` 4 as a peer dependency.
 - [`packages/type-tests`](packages/type-tests): private type tests of the built package.
-- [`showcase/podcast-service`](showcase/podcast-service): the private server of the [Showcase](GLOSSARY.md#packages), with podcast Shows kept in memory.
+- [`showcase/podyard`](showcase/podyard): the private CLI of the [Showcase](GLOSSARY.md#packages), which manages podcast Shows.
+- [`showcase/podcast-service`](showcase/podcast-service): the private server `podyard` talks to, with podcast Shows kept in memory.
 
 ## Develop
 
@@ -15,5 +16,5 @@ Needs Node 24.16 or later and pnpm (the version in `package.json`'s `packageMana
 ```sh
 pnpm install   # also installs the git hooks
 pnpm check     # the merge gate, which CI runs on every pull request
-pnpm build     # builds packages/core/dist
+pnpm build     # builds @aclx/core and podyard, each into its dist/
 ```

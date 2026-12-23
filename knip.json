@@ -15,6 +15,10 @@
     },
     "showcase/podcast-service": {
       "project": ["src/**/*.ts"]
+    },
+    "showcase/podyard": {
+      "entry": ["src/bin.ts"],
+      "project": ["src/**/*.ts"]
     }
   }
 }
