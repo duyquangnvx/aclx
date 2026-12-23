@@ -9,7 +9,7 @@ import { z } from "zod";
 import { content, defineCli, defineCommand, t } from "../../index.ts";
 import type { LoadedCommand } from "../definition/define.ts";
 import { testCli } from "../../testing.ts";
-import { gif, png } from "./tests/images.ts";
+import { gif, jpeg, png } from "./tests/images.ts";
 
 const RUN_ID = "019b76da-a800-7000-8000-000000000000";
 
@@ -46,6 +46,13 @@ function returning(output: z.core.$ZodType, value: unknown): LoadedCommand {
     run: () => value,
   };
 }
+
+test("t.image() with an empty list of formats throws where the type is declared", () => {
+  // @ts-expect-error -- An empty list is a type error too; the test reaches the runtime check behind it.
+  expect(() => t.image({ format: [] })).toThrow(
+    new TypeError("t.image() expected at least one format, got an empty list"),
+  );
+});
 
 describe("a t.image() output", () => {
   test("writes the image with the extension of its format and puts its size in the reference", async () => {
@@ -117,9 +124,44 @@ describe("a t.image() output", () => {
     expect(new Uint8Array(await readFile(join(cwd, "copy.png")))).toEqual(png(12, 6));
   });
 
+  test("with a list of formats delivers any of them, and --schema and --help name them all", async () => {
+    const cwd = await tempDir();
+    const cover = t.image({ format: ["png", "jpeg"] });
+    const both = returning(z.object({ a: cover, b: cover }), { a: png(2, 1), b: jpeg(4, 3) });
+    const schema = await runIn(cwd, both, ["--schema"]);
+    const help = await runIn(cwd, both, ["--help"]);
+
+    expect((await runIn(cwd, both)).envelope).toMatchObject({
+      ok: true,
+      data: {
+        a: { path: artifactPath(cwd, "a.png"), mimeType: "image/png", width: 2, height: 1 },
+        b: { path: artifactPath(cwd, "b.jpg"), mimeType: "image/jpeg", width: 4, height: 3 },
+      },
+    });
+    expect(schema.envelope).toMatchObject({
+      data: {
+        output: {
+          data: {
+            properties: {
+              a: {
+                properties: { mimeType: { type: "string", enum: ["image/png", "image/jpeg"] } },
+              },
+            },
+          },
+        },
+      },
+    });
+    expect(help.stdout).toContain("  a.mimeType  image/png|image/jpeg\n");
+  });
+
   test.each([
     ["bytes that are not an image", t.image(), new TextEncoder().encode("text")],
     ["an image of another format than the declared one", t.image({ format: "png" }), gif(1, 1)],
+    [
+      "an image of a format outside the declared list",
+      t.image({ format: ["png", "jpeg"] }),
+      gif(1, 1),
+    ],
   ])("from %s is INTERNAL and writes nothing", async (_, type, value) => {
     const cwd = await tempDir();
     const result = await runIn(

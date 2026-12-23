@@ -307,6 +307,43 @@ describe("a t.image() input", () => {
     ]);
   });
 
+  test("of a format outside the declared list is INVALID_INPUT before the handler runs", async () => {
+    const cover = fileWith("cover.gif", gif(1, 1));
+    const text = fileWith("cover.txt", "not an image");
+    const upload = defineCommand({
+      description: "Upload a cover",
+      input: { cover: t.image({ format: ["png", "jpeg"] }) },
+      output: echo,
+      execution: { effect: "read" },
+      run: ({ input }) => ({ seen: input.cover.mimeType }),
+    });
+    const { envelope } = await runCommand(upload, ["--cover", cover]);
+
+    expect(envelope).toMatchObject({
+      ok: false,
+      error: {
+        code: "INVALID_INPUT",
+        outcome: "not_started",
+        issues: [
+          {
+            path: ["cover"],
+            kind: "unresolvable",
+            message: `--cover: Expected a PNG or JPEG image at ${cover}, got GIF`,
+          },
+        ],
+      },
+    });
+    expect(await outcome(upload, ["--cover", text])).toMatchObject([
+      { message: `--cover: Expected a PNG or JPEG image at ${text}` },
+    ]);
+    expect(await outcome(upload, ["--cover", fileWith("cover.png", png(1, 1))])).toEqual({
+      seen: "image/png",
+    });
+    expect(await outcome(upload, ["--cover", fileWith("cover.jpg", jpeg(1, 1))])).toEqual({
+      seen: "image/jpeg",
+    });
+  });
+
   test("from stdin is checked the same way, and its bytes stay readable", async () => {
     const image = png(5, 7);
     const bytesOf = defineCommand({

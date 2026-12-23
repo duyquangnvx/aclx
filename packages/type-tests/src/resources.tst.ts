@@ -41,6 +41,7 @@ describe("the handler of Resource type inputs", () => {
         doc: t.file(),
         photo: t.image(),
         logo: t.image({ format: "png" }),
+        cover: t.image({ format: ["png", "jpeg"] }),
         table: csv,
       },
       run: ({ input }) => {
@@ -51,6 +52,7 @@ describe("the handler of Resource type inputs", () => {
           "image/png" | "image/jpeg" | "image/gif" | "image/webp"
         >();
         expect(input.logo.mimeType).type.toBe<"image/png">();
+        expect(input.cover).type.toBe<ImageSource<"image/png" | "image/jpeg">>();
         expect(input.table.rows).type.toBe<string[][]>();
         return null;
       },
@@ -95,6 +97,17 @@ describe("a Resource type placed in a direction it does not support", () => {
       output: z.object({ summary: report }),
       run: () => ({ summary: "text" }),
     });
+  });
+});
+
+describe("the formats of t.image()", () => {
+  test("are one format or a list of at least one", () => {
+    const covers = ["png", "jpeg"] as const;
+
+    expect(t.image).type.toBeCallableWith({ format: ["png"] });
+    expect(t.image).type.toBeCallableWith({ format: covers });
+    expect(t.image).type.not.toBeCallableWith({ format: [] });
+    expect(t.image).type.not.toBeCallableWith({ format: ["png", "bmp"] });
   });
 });
 
