@@ -1,5 +1,6 @@
 /**
  * The registry an app augments with its CLI, so that typed APIs such as `next()` and `testCli` know its command tree.
+ * The docs of this package start at `../README.md` and go on in `../docs/`.
  */
 export interface Register {}
 

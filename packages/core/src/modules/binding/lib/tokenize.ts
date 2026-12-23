@@ -94,7 +94,7 @@ function bindPositionals(state: State, plan: BindingPlan, tokens: readonly strin
   }
 }
 
-/** Reads argv after the Command path into an Input document by the ADR 0006 grammar, leaving every file and stdin read for later. */
+/** Reads argv after the Command path into an Input document, leaving every file and stdin read for later. */
 export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Offers): Tokens {
   const state: State = {
     document: {},

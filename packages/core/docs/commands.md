@@ -1,0 +1,118 @@
+---
+title: Declare a command
+description: Turn an input schema into flags and arguments, describe the command for --help, and group commands.
+---
+
+# Declare a command
+
+A command is a module that default-exports `defineCommand({ ... })` and exports its `input`. The options are typed in [define.d.ts](../dist/modules/definition/define.d.ts).
+
+```ts
+// src/commands/product/add.ts
+import { defineCommand } from "@aclx/core";
+import { z } from "zod";
+
+export const input = {
+  name: z.string().min(1).describe("The name shown in the shop"),
+  unitPrice: z.number().positive().describe("The price of one, in euros"),
+  tag: z.array(z.string()).default([]).describe("A word to find it by"),
+  hidden: z.boolean().default(false).describe("Keep it out of the shop for now"),
+  description: z.string().optional().describe("The text on its page"),
+};
+
+export default defineCommand({
+  description: "Add a product to the shop",
+  input,
+  output: z.object({ id: z.string() }),
+  execution: { effect: "write", idempotency: "none" },
+  cli: { positional: ["name"], alias: { tag: "t" }, file: ["description"] },
+  examples: [
+    {
+      description: "Add a product and keep it hidden",
+      input: { name: "Garden chair", unitPrice: 49.5, tag: ["garden"], hidden: true },
+    },
+  ],
+  run: async ({ input: product, deps: { shop } }) => ({ id: await shop.addProduct(product) }),
+});
+```
+
+`shop product add --help` prints:
+
+```text
+Add a product to the shop
+
+Usage: shop product add <name> [options]
+
+Arguments:
+  <name>  string; The name shown in the shop
+
+Options:
+  --unit-price <number>   The price of one, in euros; required; above 0
+  -t, --tag <string>...   A word to find it by; default: []; repeat for more
+  --hidden                Keep it out of the shop for now; default: false; --no-hidden to turn off
+  --description <string>  The text on its page; or --description-file <path|->
+
+Execution: write, idempotency none
+
+Examples:
+  # Add a product and keep it hidden
+  shop product add --unit-price 49.5 --tag garden --hidden 'Garden chair'
+
+Returns (paths for --value):
+  id  string
+
+Full contract: shop product add --schema
+```
+
+`deps` comes from [the CLI's Dependencies](dependencies.md). What `run` may return and when it is called is in [What happens in a Run](runs.md).
+
+## Input
+
+`input` is an object of zod schemas, not a `z.object`. Each key becomes one flag, in kebab case. The framework converts the text to the type the schema expects before zod parses it, so use `z.number()` and `z.boolean()`, not `z.coerce`.
+
+| Schema                                          | On the command line                                             |
+| ----------------------------------------------- | --------------------------------------------------------------- |
+| `unitPrice: z.number()`                         | `--unit-price 49.5`                                             |
+| `hidden: z.boolean()`                           | `--hidden`, `--no-hidden` or `--hidden=false`                   |
+| `tag: z.array(z.string())`                      | `--tag garden --tag wood`                                       |
+| `size: z.object({ ... })`, or a list of objects | `--size '{"width":40}'`, as JSON text                           |
+| `t.file()`, `t.image()`                         | `--photo chair.png`, or `-` for stdin; see [files.md](files.md) |
+
+- **`cli.positional`** lists the keys passed without a flag, in order. They are not flags then. Required ones come first, and only the last may be a list.
+- **`cli.alias`** gives a key a one-letter flag, such as `-t`.
+- **`cli.file`** gives a text field a second flag that reads the text from a file or stdin: `--description-file notes.md`. Use it for long text.
+- **`.describe()`** is what `--help` and `--schema` say about the field.
+- **`--input <path|->`** works on every command. It reads the whole input as a JSON object with the same keys.
+
+A key that becomes a flag may not use a name the framework keeps: `help`, `schema`, `context`, `version`, `input`, `output`, `value`, `fields`, `format`, `limit`, `cursor`, `all`, `yes`, `dryRun`, `idempotencyKey`, `verbose`, `debug`, or one that gives a flag starting with `no-`. A command gets `--limit`, `--dry-run` and the like from [a list](collections.md), [a `plan`](runs.md#preview-with-plan) or [its Execution](runs.md#execution), and you never declare those yourself.
+
+## Output
+
+`output` is a zod schema. The framework checks what `run` returns against it and writes the parsed value as `data`, without the keys the schema does not name. A result that does not match is a bug, so it is `INTERNAL`.
+
+Return a list the caller may narrow or page through as [a Collection](collections.md), and bytes as [a file](files.md).
+
+## Examples
+
+An Example holds `input` alone, as an agent would pass it. `--help` shows it as a command line, and [`checkCli`](testing.md#check-the-whole-cli) checks that the input is valid.
+
+An Example does not show `--yes`, `--dry-run` or `--idempotency-key`, and its description does not need to mention them: `--help` says on the line `Execution:` which of them the command takes.
+
+## Groups
+
+`defineGroup` puts commands under one word. Commands and groups are named in lower case with `-` between words. Each command is a function that imports its module, so a call loads only the command it runs.
+
+```ts
+// src/commands/product/group.ts
+import { defineGroup } from "@aclx/core";
+
+export const product = defineGroup({
+  description: "Add products and change them",
+  commands: {
+    add: async () => import("./add.js"),
+    photo: async () => import("./photo.js"),
+  },
+});
+```
+
+`defineCli({ name: "shop", commands: { product } })` makes these `shop product add` and `shop product photo`. The whole CLI of these examples is in [dependencies.md](dependencies.md).

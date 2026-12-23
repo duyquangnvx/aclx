@@ -41,7 +41,7 @@ export type Bound = { readonly framework: FrameworkFlags } & (
   | { readonly ok: false; readonly issues: readonly InputIssue[] }
 );
 
-/** Throws when an input shape and its Binding options break a rule of ADR 0006. */
+/** Throws when an input shape and its Binding options do not give each field one argv form of its own. */
 export function checkBinding(input: Shape, options?: BindingOptions): void {
   planBinding(input, options);
 }

@@ -41,7 +41,7 @@ import {
 import { type Commands, GROUP, type Group } from "../command-tree/tree.ts";
 import type { InputExportChecks } from "./input-export.ts";
 
-/** What a command does to business state (ADR 0002); `confirm` defaults to true for `destructive`, false for `write`. */
+/** The most a command may do to business state, whatever its input; `confirm` defaults to true for `destructive`, false for `write`. */
 export type Execution<I = Readonly<Record<string, unknown>>> =
   | { readonly effect: "read"; readonly idempotency?: never; readonly confirm?: never }
   | {
@@ -95,7 +95,7 @@ export interface Artifacts {
 
 type Input<I extends Shape> = z.output<z.ZodObject<I>>;
 
-/** A sample call `--help` renders as a command line and `checkCli` parses and round-trips (ADR 0018); input only, never Framework flags. */
+/** A sample call `--help` renders as a command line and `checkCli` parses and round-trips; input only, never Framework flags. */
 export type Example<D = Readonly<Record<string, unknown>>> = {
   readonly description: string;
   readonly input: D;
@@ -276,6 +276,10 @@ export interface Cli<
   readonly outputBudget?: number;
 }
 
+/**
+ * Declares one command; its module also exports the same `input` object. When `plan` and `run` are called, and what
+ * a thrown error becomes, is in `docs/runs.md` of this package.
+ */
 export function defineCommand<
   O extends z.core.$ZodType,
   const X extends Execution<Input<I>>,
@@ -317,6 +321,7 @@ export function defineGroup<const C extends Commands>(
   return { [GROUP]: true, description: definition.description, commands: definition.commands };
 }
 
+/** Declares a CLI: its commands and groups, and the Dependencies its handlers receive (`docs/dependencies.md` of this package). */
 export function defineCli<
   const N extends string,
   const C extends Commands,

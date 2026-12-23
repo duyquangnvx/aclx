@@ -4,8 +4,8 @@ An agent-first TypeScript CLI framework. A CLI built on `@aclx/core` writes one 
 
 ## Packages
 
-- [`packages/core`](packages/core): `@aclx/core`, ESM-only, for Node `^24.16.0 || >=26.1.0` and TypeScript `>=5.9`, with `zod` 4 as a peer dependency.
-- [`packages/type-tests`](packages/type-tests): private type tests of the built package.
+- [`packages/core`](packages/core): `@aclx/core`, ESM-only, for Node `^24.16.0 || >=26.1.0` and TypeScript `>=5.9`, with `zod` 4 as a peer dependency. [Its README](packages/core/README.md) and [`docs/`](packages/core/docs) ship in the package, for a reader who has nothing else.
+- [`packages/type-tests`](packages/type-tests): private type tests of the built package, and the check of its docs: every TypeScript sample compiles, and every link leads to a file of the package.
 - [`showcase/podyard`](showcase/podyard): the private CLI of the [Showcase](GLOSSARY.md#packages), which manages podcast Shows.
 - [`showcase/podcast-service`](showcase/podcast-service): the private server `podyard` talks to, with podcast Shows and Episodes kept in memory.
 
