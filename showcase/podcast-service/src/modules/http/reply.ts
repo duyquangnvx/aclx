@@ -14,6 +14,10 @@ export function json(status: number, value: unknown): Reply {
   };
 }
 
+export function ok(mediaType: string, body: string | Uint8Array): Reply {
+  return { status: 200, headers: { "content-type": mediaType }, body };
+}
+
 /** An RFC 9457 problem document whose meaning is that of its status code. */
 export function problem(
   status: number,

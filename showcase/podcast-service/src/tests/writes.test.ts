@@ -67,7 +67,7 @@ describe("duplicates", () => {
       createdAt: "2026-03-01T08:00:00.000Z",
     };
     const service = await start({
-      accounts: [{ token: ANA, senderEmailVerified: true, shows: [show] }],
+      accounts: [{ token: ANA, senderEmailVerified: true, shows: [show], episodes: [] }],
     });
 
     await createShow(service);

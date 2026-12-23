@@ -1,6 +1,6 @@
 # Podcast service: HTTP
 
-What every operation shares. Each other page in this folder describes the operations of one resource, such as [Shows](shows.md).
+What every operation shares. Each other page in this folder describes the operations of one resource, such as [Shows](shows.md) or [Episodes](episodes.md).
 
 ## Requests
 
