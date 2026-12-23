@@ -1,0 +1,13 @@
+{
+  "name": "@aclx/authoring-trial",
+  "private": true,
+  "description": "Has an agent write a CLI from the packed @aclx/core alone, and judges the result",
+  "type": "module",
+  "scripts": {
+    "trial": "node src/main.ts"
+  },
+  "dependencies": {
+    "@aclx/podcast-service": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "podyard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Manage podcast Shows and Episodes",
+  "bin": {
+    "podyard": "./dist/main.js"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  }
+}
