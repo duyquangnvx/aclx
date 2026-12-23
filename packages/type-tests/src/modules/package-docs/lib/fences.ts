@@ -13,6 +13,12 @@ export interface Fence {
   readonly lines: readonly string[];
 }
 
+/** A line of a page outside its code blocks; `at` is the page and the line. */
+export interface ProseLine {
+  readonly at: string;
+  readonly text: string;
+}
+
 function opened(line: string, at: string): string {
   const language = OPENING.exec(line)?.groups?.["language"];
   if (language === undefined) {
@@ -24,15 +30,19 @@ function opened(line: string, at: string): string {
   return language;
 }
 
-/** The fenced code blocks of a page, in order. Throws on a fence it cannot read. */
-export function fencesIn({ name, markdown }: Page): readonly Fence[] {
+function partsOf({ name, markdown }: Page): {
+  readonly fences: readonly Fence[];
+  readonly prose: readonly ProseLine[];
+} {
   const fences: Fence[] = [];
+  const prose: ProseLine[] = [];
   let open: { readonly at: string; readonly language: string; readonly lines: string[] } | null =
     null;
   for (const [index, line] of markdown.split("\n").entries()) {
     const at = `${name}:${String(index + 1)}`;
     if (open === null) {
       if (FENCE_LINE.test(line)) open = { at, language: opened(line, at), lines: [] };
+      else prose.push({ at, text: line });
     } else if (line === FENCE) {
       fences.push(open);
       open = null;
@@ -41,5 +51,15 @@ export function fencesIn({ name, markdown }: Page): readonly Fence[] {
     }
   }
   if (open !== null) throw new Error(`${open.at}: Expected the code block to end`);
-  return fences;
+  return { fences, prose };
+}
+
+/** The fenced code blocks of a page, in order. Throws on a fence it cannot read. */
+export function fencesIn(page: Page): readonly Fence[] {
+  return partsOf(page).fences;
+}
+
+/** The lines of a page outside its code blocks, in order. Throws on a fence it cannot read. */
+export function proseIn(page: Page): readonly ProseLine[] {
+  return partsOf(page).prose;
 }

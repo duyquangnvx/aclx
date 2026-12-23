@@ -5,44 +5,45 @@ import { dirname, join, normalize } from "node:path/posix";
 
 import { z } from "zod";
 
+import { proseIn } from "./lib/fences.ts";
 import { type Page, pagesOf } from "./lib/pages.ts";
 
-const LINK = /\]\((?<target>[^)\s]+)\)/gu;
+const LINK = /\]\((?<target>[^()<>\s]+)\)/gu;
+const UNREAD_LINK = /\][([:]|<(?:a|img)(?:\s|$)/iu;
 const OUTSIDE = /^(?:https?:|#)/u;
 const DECISION = /\bADR \d{4}\b/gu;
 const ALWAYS_SHIPPED = "README.md";
 
 const manifestSchema = z.object({ files: z.array(z.string()) });
 
-type Reference = { readonly at: string; readonly target: string };
-
-function matchesIn(name: string, text: string, pattern: RegExp): readonly Reference[] {
-  return text.split("\n").flatMap((line, index) =>
-    [...line.matchAll(pattern)].map(([whole, target = whole]) => ({
-      at: `${name}:${String(index + 1)}`,
-      target,
-    })),
-  );
-}
-
 function brokenLinks(page: Page, packageRoot: string, shipped: readonly string[]): string[] {
-  return matchesIn(page.name, page.markdown, LINK)
-    .filter(({ target }) => !OUTSIDE.test(target))
-    .filter(({ target }) => {
-      const [path = ""] = target.split("#", 1);
-      const file = normalize(join(dirname(page.name), path));
-      const ships = shipped.some((entry) => file === entry || file.startsWith(`${entry}/`));
-      return !ships || !existsSync(join(packageRoot, file));
-    })
-    .map(({ at, target }) => `${at}: ${target} leads to no file of the package`);
+  const isShipped = (target: string): boolean => {
+    const [path = ""] = target.split("#", 1);
+    const file = normalize(join(dirname(page.name), path));
+    const ships = shipped.some((entry) => file === entry || file.startsWith(`${entry}/`));
+    return ships && existsSync(join(packageRoot, file));
+  };
+  return proseIn(page).flatMap(({ at, text }) => {
+    const unread = UNREAD_LINK.test(text.replaceAll(LINK, ""))
+      ? [`${at}: Expected every link as [text](target), without a title, got '${text}'`]
+      : [];
+    const broken = [...text.matchAll(LINK)]
+      .map(([, target = ""]) => target)
+      .filter((target) => !OUTSIDE.test(target) && !isShipped(target))
+      .map((target) => `${at}: ${target} leads to no file of the package`);
+    return [...unread, ...broken];
+  });
 }
 
 async function missingDecisions(packageRoot: string): Promise<string[]> {
   const problems: string[] = [];
   for await (const name of glob("dist/**/*.d.ts", { cwd: packageRoot })) {
     const text = await readFile(join(packageRoot, name), "utf8");
-    for (const { at, target } of matchesIn(name.replaceAll(sep, "/"), text, DECISION)) {
-      problems.push(`${at}: ${target} is not in the package`);
+    for (const [index, line] of text.split("\n").entries()) {
+      for (const [decision] of line.matchAll(DECISION)) {
+        const at = `${name.replaceAll(sep, "/")}:${String(index + 1)}`;
+        problems.push(`${at}: ${decision} is not in the package`);
+      }
     }
   }
   return problems.toSorted();

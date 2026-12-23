@@ -24,6 +24,35 @@ test("names a link that leads to no file of the package", async () => {
   ]);
 });
 
+test.each([
+  { form: "a title", line: '[types](../dist/gone.d.ts "Types")' },
+  { form: "a target in angle brackets", line: "[types](<../dist/gone.d.ts>)" },
+  { form: "a target on the next line", line: "[types](\n../dist/gone.d.ts)" },
+  { form: "a full reference", line: "[types][gone]" },
+  { form: "the definition of a reference", line: "[gone]: ../dist/gone.d.ts" },
+  { form: "an HTML link", line: '<a href="../dist/gone.d.ts">types</a>' },
+  { form: "an HTML image", line: '<IMG src="../dist/gone.png">' },
+])("refuses a link with $form, which it does not read", async ({ line }) => {
+  const { packageRoot } = await documented({
+    "docs/pages.md": `# Pages\n\n${line}\n`,
+    "dist/page.d.ts": "",
+  });
+
+  expect(await brokenReferences(packageRoot)).toEqual([
+    `docs/pages.md:3: Expected every link as [text](target), without a title, got '${line.split("\n", 1).join("")}'`,
+  ]);
+});
+
+test("reads no link in a code block", async () => {
+  const { packageRoot } = await documented({
+    "docs/pages.md":
+      "```ts\nconst first = pages[0](id);\ntype Ids = { [id: string]: Page };\n```\n",
+    "dist/page.d.ts": "",
+  });
+
+  expect(await brokenReferences(packageRoot)).toEqual([]);
+});
+
 test("names a link to a file that the package does not ship", async () => {
   const { packageRoot } = await documented({
     "docs/pages.md": "See [source](../src/page.ts).\n",
