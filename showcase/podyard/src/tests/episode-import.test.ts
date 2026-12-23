@@ -1,12 +1,12 @@
 import { appendFileSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { assertFail, assertOk } from "@aclx/core/testing";
-import { describe, expect, onTestFinished, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
+import { temporaryFolder } from "./episodes.ts";
 import { FERRY_AUDIO } from "./ferry.ts";
 import { META, start, TOKEN } from "./start.ts";
 import { startStandIn } from "./stand-in.ts";
@@ -19,8 +19,7 @@ const MP3_FRAME = [0xff, 0xfb, 0x90, 0x64];
 const EMPTY_ID3_TAG = [0x49, 0x44, 0x33, 0x04, 0, 0, 0, 0, 0, 0];
 
 async function folderWith(files: Readonly<Record<string, Uint8Array | string>>): Promise<string> {
-  const folder = await mkdtemp(join(tmpdir(), "podyard-"));
-  onTestFinished(() => rm(folder, { recursive: true }));
+  const folder = await temporaryFolder();
   for (const [name, content] of Object.entries(files)) await writeFile(join(folder, name), content);
   return folder;
 }
@@ -51,13 +50,7 @@ async function startWithFerry(
   return { ...(await start(options)), cwd };
 }
 
-const draftsSchema = z.object({ items: z.array(z.object({ title: z.string() })) });
-
-async function draftTitles(url: string): Promise<readonly string[]> {
-  const headers = { authorization: `Bearer ${TOKEN}` };
-  const response = await fetch(`${url}/episodes?status=draft`, { headers });
-  return draftsSchema.parse(await response.json()).items.map(({ title }) => title);
-}
+const listedSchema = z.object({ data: z.array(z.object({ title: z.string() })) });
 
 describe("episode import", () => {
   test("creates a Draft for each item and returns them in order", async () => {
@@ -255,6 +248,12 @@ const REFUSING_FAULTS = [
   },
 ] as const;
 
+const LOOK_AMONG_DRAFTS = {
+  strategy: "reconcile",
+  command: "podyard episode list --status draft",
+  argv: ["podyard", "episode", "list", "--status", "draft"],
+};
+
 const env = { PODYARD_TIMEOUT_MS: String(TIMEOUT_MS) };
 
 describe("episode import when its first item fails", () => {
@@ -273,9 +272,9 @@ describe("episode import when its first item fails", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `${reason}. episodes.0 ("The last ferry") may or may not have been created. Not tried: episodes.1, episodes.2. Look for episodes.0 among the account's Drafts, then import again only what was not created`,
+          message: `episodes.0 ("The last ferry") may or may not have been created. Not tried: episodes.1, episodes.2. Look for episodes.0 among the account's Drafts, then import again only what was not created. ${reason}`,
           outcome: "unknown",
-          recovery: { strategy: "reconcile" },
+          recovery: LOOK_AMONG_DRAFTS,
           details: { cause },
         },
         meta: META,
@@ -298,7 +297,7 @@ describe("episode import when its first item fails", () => {
         ok: false,
         error: {
           code,
-          message: `${reason}. episodes.0 ("The last ferry") was not created. Not tried: episodes.1, episodes.2`,
+          message: `episodes.0 ("The last ferry") was not created. Not tried: episodes.1, episodes.2. ${reason}`,
           outcome: "not_applied",
           recovery: { strategy: "retry" },
           details,
@@ -321,7 +320,7 @@ test("episode import fails as not applied when the service refuses the connectio
     ok: false,
     error: {
       code: "UNAVAILABLE",
-      message: `Cannot connect to the Podcast service at ${service.url}. episodes.0 ("The last ferry") was not created. Not tried: episodes.1, episodes.2`,
+      message: `episodes.0 ("The last ferry") was not created. Not tried: episodes.1, episodes.2. Cannot connect to the Podcast service at ${service.url}`,
       outcome: "not_applied",
       recovery: { strategy: "retry" },
       details: { cause: "network" },
@@ -347,9 +346,9 @@ describe("episode import when a later item fails", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `${reason}. Created: episodes.0 as ${service.writes()[0]?.id}. episodes.1 ("Slack water") may or may not have been created. Not tried: episodes.2. Look for episodes.1 among the account's Drafts, then import again only what was not created`,
+          message: `Created: episodes.0 as ${service.writes()[0]?.id}. episodes.1 ("Slack water") may or may not have been created. Not tried: episodes.2. Look for episodes.1 among the account's Drafts, then import again only what was not created. ${reason}`,
           outcome: "partial",
-          recovery: { strategy: "reconcile" },
+          recovery: LOOK_AMONG_DRAFTS,
           details: { cause },
         },
         meta: META,
@@ -373,7 +372,7 @@ describe("episode import when a later item fails", () => {
         ok: false,
         error: {
           code,
-          message: `${reason}. Created: episodes.0 as ${first?.id}, episodes.1 as ${second?.id}. episodes.2 ("Night crossing") was not created. Import again only what was not created`,
+          message: `Created: episodes.0 as ${first?.id}, episodes.1 as ${second?.id}. episodes.2 ("Night crossing") was not created. Import again only what was not created. ${reason}`,
           outcome: "partial",
           recovery: { strategy: "reconcile" },
           details,
@@ -404,7 +403,7 @@ describe("episode import when a later item fails", () => {
       error: {
         code: "AUTH_REQUIRED",
         message:
-          'The Podcast service does not accept the token in PODYARD_TOKEN. Ask the user for a valid one. Created: episodes.0 as episode_ferry. episodes.1 ("Slack water") was not created. Not tried: episodes.2. Import again only what was not created',
+          'Created: episodes.0 as episode_ferry. episodes.1 ("Slack water") was not created. Not tried: episodes.2. Import again only what was not created. The Podcast service does not accept the token in PODYARD_TOKEN. Ask the user for a valid one',
         outcome: "partial",
         recovery: { strategy: "reconcile" },
       },
@@ -469,11 +468,13 @@ describe("importing again what the failure says was not created", () => {
       const episodes = titles.map((title) => ({ title, description: "", audio: "ferry.mp3" }));
       const failed = await podyard.run("episode import", { episodes }, { cwd });
       assertFail(failed, "UNAVAILABLE");
-      const { message } = failed.envelope.error;
+      const { message, recovery } = failed.envelope.error;
+      if (recovery.command === undefined) throw new Error("Expected a suggested command");
 
       const uncertain = /episodes\.(?<index>\d+) \(".*"\) may or may not/u.exec(message);
       const notTried = /Not tried: (?<items>[^ ]+(?:, [^ ]+)*)\. /u.exec(message);
-      const drafts = await draftTitles(service.url);
+      const listed = await podyard.run(recovery.argv.slice(1));
+      const drafts = listedSchema.parse(listed.envelope).data.map(({ title }) => title);
       const again = [
         uncertain?.groups?.["index"] ?? "",
         ...(notTried?.groups?.["items"] ?? "").replaceAll("episodes.", "").split(", "),

@@ -1,4 +1,4 @@
-import { defineCommand } from "@aclx/core";
+import { defineCommand, next } from "@aclx/core";
 import { z } from "zod";
 
 import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
@@ -44,10 +44,10 @@ function whatHappened({ episodes, created, failed, uncertain }: Stopped): string
   ];
   if (uncertain) {
     const check = `Look for ${name} among the account's Drafts`;
-    return [...sentences, `${check}, then import again only what was not created`].join(". ");
+    return `${[...sentences, check].join(". ")}, then import again only what was not created.`;
   }
   const advice = ids.length === 0 ? [] : ["Import again only what was not created"];
-  return [...sentences, ...advice].join(". ");
+  return `${[...sentences, ...advice].join(". ")}.`;
 }
 
 export default defineCommand({
@@ -74,8 +74,11 @@ export default defineCommand({
       if (!uploaded.ok) {
         const uncertain = uploaded.outcome === "unknown";
         return serviceFailure(uploaded, {
-          note: whatHappened({ episodes, created, failed: recording, uncertain }),
-          outcome: created.length > 0 ? "partial" : undefined,
+          check: uncertain ? next("episode list", { status: "draft" }) : undefined,
+          progress: {
+            message: whatHappened({ episodes, created, failed: recording, uncertain }),
+            outcome: created.length > 0 ? "partial" : undefined,
+          },
         });
       }
       created.push(uploaded.value);
