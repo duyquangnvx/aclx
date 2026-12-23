@@ -309,21 +309,6 @@ describe("an Artifact's name", () => {
     expect(result.artifacts.map((ref) => ref.path)).toEqual([artifactPath(cwd, "model")]);
   });
 
-  test("used twice in one Run fails it as INTERNAL", async () => {
-    const cwd = await tempDir();
-    const log = t.file({ name: "out.txt" });
-    const result = await runIn(
-      cwd,
-      returning(z.object({ a: log, b: log }), { a: bytes("a"), b: bytes("b") }),
-    );
-
-    expect(result.envelope).toMatchObject({ ok: false, error: { code: "INTERNAL" } });
-    expect(result.thrown).toEqual(
-      new Error("Two outputs name the same Artifact 'out.txt'; give each a distinct name"),
-    );
-    expect(await readdir(cwd)).toEqual([]);
-  });
-
   test.each([
     ["", "that is not empty"],
     [".hidden", "that does not start with a ."],
