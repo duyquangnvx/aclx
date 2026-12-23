@@ -42,6 +42,10 @@ function stoppedAfterUpload(
   id: ResourceId,
   left: readonly Step[],
 ) {
+  if (failure.reason === "refused" && failure.refusal === 410) {
+    const message = `Created the Draft ${id}, but it is gone now, and publishing again creates no second Episode.`;
+    return resourceFailure(failure, { progress: { message, outcome: "partial" } });
+  }
   const advice =
     failure.reason === "refused"
       ? []

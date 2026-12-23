@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 
+import { assertOk, type TestClient } from "@aclx/core/testing";
 import type { PodcastService } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
@@ -253,6 +254,7 @@ async function publishWhile(
   input: Awaited<ReturnType<typeof publishInput>>,
   change: (service: PodcastService, id: string) => Promise<void>,
 ): Promise<{
+  readonly podyard: TestClient;
   readonly envelope: unknown;
   readonly exitCode: number;
   readonly id: string | undefined;
@@ -266,7 +268,7 @@ async function publishWhile(
   const id = service.writes()[0]?.id;
   await change(service, id ?? "");
   const { envelope, exitCode } = await running;
-  return { envelope, exitCode, id };
+  return { podyard, envelope, exitCode, id };
 }
 
 test("episode publish fails as not applied when the service refuses the connection", async () => {
@@ -323,42 +325,42 @@ describe("episode publish when something else changes while it runs", () => {
     expect(envelope).toMatchObject({ ok: true, data: { status: "published", hasCover: true } });
   });
 
-  test("is a partial not found when the Draft is deleted before the cover is set", async () => {
-    const { envelope, exitCode, id } = await publishWhile(
-      "createEpisode",
-      await publishInput(),
-      async (service, draft) => request(service, "DELETE", `/episodes/${draft}`),
-    );
+  test.each([
+    { step: "the cover is set", heldAfter: "createEpisode" },
+    { step: "it is in the Show", heldAfter: "setEpisodeCover" },
+  ] as const)(
+    "is a partial not found when the Draft is deleted before $step, and publishing again is right",
+    async ({ heldAfter }) => {
+      const input = await publishInput();
 
-    expect(envelope).toEqual({
-      ok: false,
-      error: {
-        code: "NOT_FOUND",
-        message: `Created the Draft ${id}. Not known to be done: set the cover, add the Episode to the Show. The Episode ${id} is deleted.`,
-        outcome: "partial",
-        recovery: lookAt(id),
-      },
-      meta: META,
-    });
-    expect(exitCode).toBe(1);
-  });
+      const { podyard, envelope, exitCode, id } = await publishWhile(
+        heldAfter,
+        input,
+        async (held, draft) => request(held, "DELETE", `/episodes/${draft}`),
+      );
+      const again = await podyard.run("episode publish", input);
 
-  test("is a partial not found when the Draft is deleted before it is in the Show", async () => {
-    const { envelope, id } = await publishWhile(
-      "setEpisodeCover",
-      await publishInput(),
-      async (service, draft) => request(service, "DELETE", `/episodes/${draft}`),
-    );
-
-    expect(envelope).toMatchObject({
-      ok: false,
-      error: {
-        code: "NOT_FOUND",
-        message: `Created the Draft ${id}. Not known to be done: add the Episode to the Show. The Episode ${id} is deleted.`,
-        outcome: "partial",
-      },
-    });
-  });
+      expect(envelope).toEqual({
+        ok: false,
+        error: {
+          code: "NOT_FOUND",
+          message: `Created the Draft ${id}, but it is gone now, and publishing again creates no second Episode. The Episode ${id} is deleted.`,
+          outcome: "partial",
+          recovery: { strategy: "reconcile" },
+        },
+        meta: META,
+      });
+      expect(exitCode).toBe(1);
+      assertOk(again);
+      const episodes = await podyard.run(["episode", "list", "--show", "show_tide", "--all"]);
+      expect(episodes.envelope).toMatchObject({
+        ok: true,
+        data: [{ id: "episode_ferry" }, { id: again.envelope.data.id, title: "Night crossing" }],
+      });
+      const drafts = await podyard.run(["episode", "list", "--status", "draft", "--all"]);
+      expect(drafts.envelope).toMatchObject({ ok: true, data: [{ id: "episode_draft" }] });
+    },
+  );
 
   test("is a partial conflict when the Draft was added to another Show", async () => {
     const { envelope, exitCode, id } = await publishWhile(
