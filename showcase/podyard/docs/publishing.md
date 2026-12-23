@@ -21,7 +21,9 @@ Go by `error.outcome` in the failure:
 | ------------------------------ | -------------------------------------------- | ------------------------------------------------------------- |
 | `not_started` or `not_applied` | Nothing was created                          | Follow `recovery`. Publishing again creates no second Episode |
 | `partial`                      | The Draft exists, and the message has its ID | [Finish the Draft](#finish-the-draft)                         |
+| `partial`, "it is gone now"    | The Draft was created, and then deleted      | Publish again, which creates no second Episode                |
 | `unknown`                      | The Draft may exist                          | [Look for the Draft](#look-for-the-draft)                     |
+| `applied`                      | Every step is done                           | [Read the result](#read-a-result-that-was-too-long)           |
 
 When the command was killed, there is no failure to read. [Look for the Draft](#look-for-the-draft) then too.
 
@@ -52,6 +54,10 @@ If it is there, [finish it](#finish-the-draft). If it is not, it depends on how 
   podyard episode list --show <show-id> --all --fields id,title,hasCover,createdAt
   ```
 
+### Read a result that was too long
+
+A result holds the description, so with a long one it can exceed the output limit. The command then fails with `OUTPUT_LIMIT_EXCEEDED`, with the outcome `applied`. Do not run it again: the whole result is in the file that `error.details.envelope.path` names.
+
 ## Upload a large recording
 
 `PODYARD_TIMEOUT_MS` limits each request as a whole, the upload included. When the upload of a large recording times out, raise the limit for the next call:
@@ -66,4 +72,8 @@ PODYARD_TIMEOUT_MS=120000 podyard episode publish ferry.mp3 --title 'The last fe
 
 `podyard episode import` uploads a list of recordings and creates a Draft for each. Give each Draft its cover and its Show with `episode update`, as [above](#finish-the-draft).
 
-An import stops at the first failure, and the message says which Drafts exist and which one is in doubt. Only `INTERNAL` names none of them: then [look for each title among the Drafts](#look-for-the-draft), and import again only those that are not there.
+An import returns every Draft with all its fields, and stops at the first failure. When it fails:
+
+- **The outcome `applied`:** the import did not stop. Every Draft exists, and [the file with the result](#read-a-result-that-was-too-long) lists them all. This is usual for a long list.
+- **The code `INTERNAL`:** the message names no Draft. [Look for each title among the Drafts](#look-for-the-draft), and import again only those that are not there.
+- **Any other failure:** the message names the Drafts that exist, if any, the one that failed or is in doubt, and what was not tried. Import again only what was not created.

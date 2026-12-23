@@ -1,7 +1,8 @@
 import { appendFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { assertFail } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
 
 import { temporaryFolder } from "./episodes.ts";
@@ -114,6 +115,26 @@ describe("episode import", () => {
       meta: META,
     });
     expect(exitCode).toBe(0);
+  });
+
+  test("is applied and lists every Draft in a file when there are too many to print", async () => {
+    const { service, podyard, cwd } = await startWithFerry({});
+    const episodes = Array.from({ length: 100 }, (_, index) => ({
+      title: `Harbour stories, part ${index + 1}`,
+      description: "One night at the harbour",
+      audio: "ferry.mp3",
+    }));
+
+    const imported = await podyard.run("episode import", { episodes }, { cwd });
+
+    assertFail(imported, "OUTPUT_LIMIT_EXCEEDED");
+    const { outcome, recovery, details } = imported.envelope.error;
+    expect({ outcome, recovery }).toEqual({ outcome: "applied", recovery: { strategy: "none" } });
+    expect(service.writes()).toHaveLength(100);
+    expect(JSON.parse(await readFile(details.envelope.path, "utf8"))).toMatchObject({
+      ok: true,
+      data: { episodes: service.writes().map(({ id }) => ({ id })) },
+    });
   });
 
   test("takes the audio of one item from stdin", async () => {
