@@ -66,10 +66,9 @@ interface WriteRequest<T, S extends number> extends ReadRequest<T, S> {
 }
 
 /**
- * Sends each request to the Podcast service once, and says what its reply, or the lack of one, means. A `read`
- * changes nothing, so its failures are always `not_applied`. A request gives its path as segments that are not encoded
- * yet, and in `refusals` the statuses that refuse this very request, beyond those any request can get. `reply` reads
- * the body of a success, or throws; a reply it cannot read, or with any other status, is `unreadable`.
+ * Sends each request to the Podcast service once, and says what its reply, or the lack of one, means; a `read` changes
+ * nothing, so its failures are always `not_applied`. In a request, `path` holds segments that are not encoded yet,
+ * `refusals` the statuses that only this request can get, and `reply` reads the body of a success or throws.
  */
 export interface ServiceClient {
   readonly read: <T, const S extends number = never>(

@@ -25,10 +25,9 @@ type Options = {
 };
 
 /**
- * Reports a failed request as the Expected failure of the command that sent it. A refusal with another status means
- * something else to each command, which handles it first. `check` is the command that shows whether the change was
- * made, suggested when that is unknown. A reply that could not be read is thrown, since only the
- * framework reports `INTERNAL`.
+ * Reports a failed request as the Expected failure of the command that sent it, and suggests `check`, the command that
+ * shows whether the change was made, when that is unknown. A command reports a refusal with any other status itself,
+ * and a reply that could not be read is thrown, since only the framework reports `INTERNAL`.
  */
 export function serviceFailure<O extends Outcome>(
   failure: Failure<O>,
