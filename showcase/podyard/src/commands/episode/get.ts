@@ -1,7 +1,7 @@
 import { defineCommand } from "@aclx/core";
 
 import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { resourceFailure, SERVICE_ERRORS } from "../service-failure.ts";
 import { episodeSchema } from "./episode.ts";
 import { getEpisode } from "./requests.ts";
 
@@ -18,6 +18,6 @@ export default defineCommand({
   errors: [...SERVICE_ERRORS, "NOT_FOUND", "PERMISSION_DENIED"],
   run: async ({ input: { episode }, deps: { service } }) => {
     const found = await getEpisode(service, episode);
-    return found.ok ? found.value : serviceFailure(found);
+    return found.ok ? found.value : resourceFailure(found);
   },
 });

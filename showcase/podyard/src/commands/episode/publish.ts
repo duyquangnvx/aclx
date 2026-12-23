@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { type ResourceId, resourceIdSchema } from "../../modules/service-client/resource-id.ts";
 import type { Failure } from "../../modules/service-client/service-client.ts";
-import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { resourceFailure, SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
 import { getShow } from "../show/requests.ts";
 import { showSchema } from "../show/show.ts";
 import { mp3 } from "./audio.ts";
@@ -56,7 +56,7 @@ function stoppedAfterUpload(
           "Look at the Episode and finish it with episode update, which may be repeated.",
           "Do not publish again, which would create another Episode.",
         ];
-  return serviceFailure(failure, {
+  return resourceFailure(failure, {
     check: next("episode get", { episode: id }),
     progress: { message: [draftWithout(id, left), ...advice].join(" "), outcome: "partial" },
   });
@@ -98,7 +98,7 @@ export default defineCommand({
   errors: [...SERVICE_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "CONFLICT"],
   plan: async ({ input: { cover, show }, deps: { service }, warn }) => {
     const target = await getShow(service, show);
-    if (!target.ok) return serviceFailure(target);
+    if (!target.ok) return resourceFailure(target);
     if (cover !== undefined && Math.min(cover.width, cover.height) < RECOMMENDED_COVER_PIXELS) {
       warn(
         `The cover is ${cover.width} x ${cover.height} pixels, smaller than the recommended ${RECOMMENDED_COVER}`,

@@ -13,17 +13,24 @@ type ProblemName =
   | "idempotency-key-in-progress"
   | "idempotency-key-reused";
 
-type Refusal = number | ProblemName;
+type RefusalStatus = 400 | 403 | 404 | 409 | 410;
 
-type Refused<R extends Refusal> = {
+type Refusal = RefusalStatus | ProblemName;
+
+type Refused<R extends Refusal, O extends Outcome> = {
   readonly ok: false;
-  readonly outcome: R extends "idempotency-key-in-progress" ? "unknown" : "not_applied";
+  readonly outcome: O;
   readonly reason: "refused";
   readonly refusal: R;
   readonly message: string;
 };
 
-type EachRefused<R extends Refusal> = R extends Refusal ? Refused<R> : never;
+type Refusals = {
+  readonly [R in Refusal]: Refused<
+    R,
+    R extends "idempotency-key-in-progress" ? "unknown" : "not_applied"
+  >;
+};
 
 /**
  * Why a request has no result, and in `outcome` what that says about the change it asked for. `R` holds what the
@@ -50,7 +57,7 @@ export type Failure<O extends Outcome = Outcome, R extends Refusal = never> =
       readonly reason: "unreadable";
       readonly error: Error;
     }
-  | EachRefused<R>;
+  | Refusals[R];
 
 export type Result<T, O extends Outcome, R extends Refusal = never> =
   | { readonly ok: true; readonly value: T }
@@ -84,13 +91,12 @@ interface WriteRequest<T, R extends Refusal> extends ReadRequest<T, R> {
 }
 
 /**
- * Sends each request to the Podcast service once, and says what its reply, or the lack of one, means; a `read` changes
- * nothing, so its failures are always `not_applied`. In a request, `path` holds segments that are not encoded yet,
- * `refusals` the errors that only this request can get, and `reply` reads the body of a success or throws. A refusal is a
- * status whose problem document has no type of its own, or the name in that type.
+ * Sends each request to the Podcast service once and says what came of it; a `read` changes nothing, so its failures are
+ * always `not_applied`. A request's `path` is encoded here, its `reply` throws on a body it cannot read, and its
+ * `refusals` are the statuses, or the names in the types of problem documents, that only this request can get.
  */
 export interface ServiceClient {
-  readonly read: <T, const R extends number = never>(
+  readonly read: <T, const R extends RefusalStatus = never>(
     request: ReadRequest<T, R>,
   ) => Promise<Result<T, "not_applied", R>>;
   readonly write: <T, const R extends Refusal = never>(
@@ -109,21 +115,30 @@ const NO_TYPE = "about:blank";
 const TYPE_PREFIX = "tag:podcast-service.example,2026:";
 const problemOf = jsonReply(z.object({ type: z.string().default(NO_TYPE), detail: z.string() }));
 
-function refused<R extends Refusal>(refusal: R, message: string): EachRefused<R>;
-function refused(refusal: Refusal, message: string): Refused<Refusal> {
-  const outcome = refusal === "idempotency-key-in-progress" ? "unknown" : "not_applied";
-  return { ok: false, outcome, reason: "refused", refusal, message };
-}
+const refusedWith =
+  <R extends Refusal, O extends Outcome>(refusal: R, outcome: O) =>
+  (message: string): Refused<R, O> => ({ ok: false, outcome, reason: "refused", refusal, message });
+
+const REFUSED: { readonly [R in Refusal]: (message: string) => Refusals[R] } = {
+  400: refusedWith(400, "not_applied"),
+  403: refusedWith(403, "not_applied"),
+  404: refusedWith(404, "not_applied"),
+  409: refusedWith(409, "not_applied"),
+  410: refusedWith(410, "not_applied"),
+  "sender-email-not-verified": refusedWith("sender-email-not-verified", "not_applied"),
+  "idempotency-key-in-progress": refusedWith("idempotency-key-in-progress", "unknown"),
+  "idempotency-key-reused": refusedWith("idempotency-key-reused", "not_applied"),
+};
 
 function documentedRefusal<R extends Refusal>(
   { status, body }: HttpReply,
   refusals: readonly R[],
-): EachRefused<R> {
+): Refusals[R] {
   const { type, detail } = problemOf(body);
   const refusal = refusals.find((documented) =>
     type === NO_TYPE ? documented === status : `${TYPE_PREFIX}${documented}` === type,
   );
-  if (refusal !== undefined) return refused(refusal, detail);
+  if (refusal !== undefined) return REFUSED[refusal](detail);
   throw new Error(`Expected an error that the service documents for this request, got ${type}`);
 }
 

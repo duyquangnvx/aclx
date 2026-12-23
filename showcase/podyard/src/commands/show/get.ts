@@ -4,7 +4,7 @@ import { z } from "zod";
 import { pageReply } from "../../modules/service-client/json.ts";
 import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
 import type { Result, ServiceClient } from "../../modules/service-client/service-client.ts";
-import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { resourceFailure, SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
 import { getShow } from "./requests.ts";
 import { type Show, showSchema } from "./show.ts";
 
@@ -48,7 +48,7 @@ export default defineCommand({
     if (asId.success) {
       const byId = await getShow(service, asId.data);
       if (byId.ok) return byId.value;
-      if (byId.reason !== "refused" || byId.refusal === 403) return serviceFailure(byId);
+      if (byId.reason !== "refused" || byId.refusal === 403) return resourceFailure(byId);
     }
 
     const titled = await showsTitled(service, show);
