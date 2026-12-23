@@ -15,7 +15,7 @@ import {
   checkCollectionOutput,
 } from "../schema/collection.ts";
 import { checkTypePlacement } from "../schema/placement.ts";
-import type { DirectionChecks, Returned } from "../schema/resource.ts";
+import type { DirectionChecks, Returned, ReturnedData } from "../schema/resource.ts";
 import type { Dirs } from "../workspace/dirs.ts";
 import {
   checkDeps,
@@ -144,7 +144,7 @@ export interface Command<
   readonly cli?: BindingOptions;
   readonly examples?: readonly ExampleOf<I>[];
   readonly planOutput?: PO;
-  readonly plan?: (args: PlanArgs<I, O, X>) => MaybePromise<z.input<PO>>;
+  readonly plan?: (args: PlanArgs<I, O, X>) => MaybePromise<ReturnedData<PO>>;
   run(args: RunArgs<I, O, X, PO>): HandlerReturn<O, X, E>;
 }
 
@@ -163,7 +163,7 @@ type PlanPairing<
         readonly planOutput: PO;
         readonly plan: (
           args: PlanArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>>,
-        ) => MaybePromise<z.input<NoInfer<PO>>>;
+        ) => MaybePromise<ReturnedData<NoInfer<PO>>>;
       };
 
 type CommandDefinition<
