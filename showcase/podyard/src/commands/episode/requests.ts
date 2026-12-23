@@ -1,6 +1,7 @@
 import type { ImageSource } from "@aclx/core";
 
 import { jsonBody, jsonReply } from "../../modules/service-client/json.ts";
+import type { ResourceId } from "../../modules/service-client/resource-id.ts";
 import type { Result, ServiceClient } from "../../modules/service-client/service-client.ts";
 import { type Episode, episodeSchema } from "./episode.ts";
 
@@ -12,7 +13,7 @@ export type EpisodeChanges = {
 
 export async function getEpisode(
   service: ServiceClient,
-  id: string,
+  id: ResourceId,
 ): Promise<Result<Episode, "not_applied", 403 | 404 | 410>> {
   return service.read({
     path: ["episodes", id],
@@ -23,7 +24,7 @@ export async function getEpisode(
 
 export async function setCover(
   service: ServiceClient,
-  id: string,
+  id: ResourceId,
   cover: ImageSource<"image/png" | "image/jpeg">,
 ): Promise<Result<Episode, "unknown", 403 | 404 | 410>> {
   return service.write({
@@ -38,7 +39,7 @@ export async function setCover(
 /** Changes the fields that `changes` holds, all of them or none. A `showId` publishes a draft. */
 export async function changeEpisode(
   service: ServiceClient,
-  id: string,
+  id: ResourceId,
   changes: EpisodeChanges,
 ): Promise<Result<Episode, "unknown", 403 | 404 | 409 | 410>> {
   return service.write({
@@ -47,5 +48,17 @@ export async function changeEpisode(
     body: jsonBody(changes),
     reply: jsonReply(episodeSchema),
     refusals: [403, 404, 409, 410],
+  });
+}
+
+export async function deleteEpisode(
+  service: ServiceClient,
+  id: ResourceId,
+): Promise<Result<Episode, "unknown", 403 | 404 | 410>> {
+  return service.write({
+    method: "DELETE",
+    path: ["episodes", id],
+    reply: jsonReply(episodeSchema),
+    refusals: [403, 404, 410],
   });
 }

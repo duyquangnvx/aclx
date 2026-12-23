@@ -2,26 +2,34 @@ import { z } from "zod";
 
 import { jsonReply } from "./json.ts";
 import { exchange, type HttpReply, type HttpRequest, type NoReply } from "./lib/exchange.ts";
+import type { ResourceId } from "./resource-id.ts";
 
 const MS_PER_SECOND = 1000;
 
 type Outcome = "not_applied" | "unknown";
 
-type Refused<S extends number> = {
+type ProblemName =
+  | "sender-email-not-verified"
+  | "idempotency-key-in-progress"
+  | "idempotency-key-reused";
+
+type Refusal = number | ProblemName;
+
+type Refused<R extends Refusal> = {
   readonly ok: false;
-  readonly outcome: "not_applied";
+  readonly outcome: R extends "idempotency-key-in-progress" ? "unknown" : "not_applied";
   readonly reason: "refused";
-  readonly status: S;
+  readonly refusal: R;
   readonly message: string;
 };
 
-type EachRefused<S extends number> = S extends number ? Refused<S> : never;
+type EachRefused<R extends Refusal> = R extends Refusal ? Refused<R> : never;
 
 /**
- * Why a request has no result, and in `outcome` what that says about the change it asked for. `S` holds the statuses
- * the request lists as `refusals`.
+ * Why a request has no result, and in `outcome` what that says about the change it asked for. `R` holds what the
+ * request lists as `refusals`.
  */
-export type Failure<O extends Outcome = Outcome, S extends number = never> =
+export type Failure<O extends Outcome = Outcome, R extends Refusal = never> =
   | {
       readonly ok: false;
       readonly outcome: O | "not_applied";
@@ -42,41 +50,52 @@ export type Failure<O extends Outcome = Outcome, S extends number = never> =
       readonly reason: "unreadable";
       readonly error: Error;
     }
-  | EachRefused<S>;
+  | EachRefused<R>;
 
-export type Result<T, O extends Outcome, S extends number = never> =
+export type Result<T, O extends Outcome, R extends Refusal = never> =
   | { readonly ok: true; readonly value: T }
-  | Failure<O, S>;
+  | Failure<O, R>;
 
 export interface RequestBody {
   readonly type: string;
   readonly content: string | Uint8Array | Blob;
 }
 
-interface ReadRequest<T, S extends number> {
-  readonly path: readonly string[];
+type PathSegment =
+  | "shows"
+  | "episodes"
+  | "announcements"
+  | "audio"
+  | "cover"
+  | "transcript"
+  | ResourceId;
+
+interface ReadRequest<T, R extends Refusal> {
+  readonly path: readonly PathSegment[];
   readonly query?: Readonly<Record<string, string>>;
   readonly reply: (body: Uint8Array) => T;
-  readonly refusals?: readonly S[];
+  readonly refusals?: readonly R[];
 }
 
-interface WriteRequest<T, S extends number> extends ReadRequest<T, S> {
+interface WriteRequest<T, R extends Refusal> extends ReadRequest<T, R> {
   readonly method: "POST" | "PUT" | "PATCH" | "DELETE";
   readonly body?: RequestBody;
+  readonly idempotencyKey?: string | undefined;
 }
 
 /**
  * Sends each request to the Podcast service once, and says what its reply, or the lack of one, means; a `read` changes
  * nothing, so its failures are always `not_applied`. In a request, `path` holds segments that are not encoded yet,
- * `refusals` the statuses that only this request can get, and `reply` reads the body of a success or throws.
+ * `refusals` the errors that only this request can get, and `reply` reads the body of a success or throws. A refusal is a
+ * status whose problem document has no type of its own, or the name in that type.
  */
 export interface ServiceClient {
-  readonly read: <T, const S extends number = never>(
-    request: ReadRequest<T, S>,
-  ) => Promise<Result<T, "not_applied", S>>;
-  readonly write: <T, const S extends number = never>(
-    request: WriteRequest<T, S>,
-  ) => Promise<Result<T, "unknown", S>>;
+  readonly read: <T, const R extends number = never>(
+    request: ReadRequest<T, R>,
+  ) => Promise<Result<T, "not_applied", R>>;
+  readonly write: <T, const R extends Refusal = never>(
+    request: WriteRequest<T, R>,
+  ) => Promise<Result<T, "unknown", R>>;
 }
 
 interface Connection {
@@ -86,20 +105,34 @@ interface Connection {
 }
 
 const retryAfterSchema = z.string().regex(/^\d+$/u).transform(Number);
-const problemOf = jsonReply(z.object({ detail: z.string() }));
+const NO_TYPE = "about:blank";
+const TYPE_PREFIX = "tag:podcast-service.example,2026:";
+const problemOf = jsonReply(z.object({ type: z.string().default(NO_TYPE), detail: z.string() }));
 
-function refused<S extends number>(status: S, message: string): EachRefused<S>;
-function refused(status: number, message: string): Refused<number> {
-  return { ok: false, outcome: "not_applied", reason: "refused", status, message };
+function refused<R extends Refusal>(refusal: R, message: string): EachRefused<R>;
+function refused(refusal: Refusal, message: string): Refused<Refusal> {
+  const outcome = refusal === "idempotency-key-in-progress" ? "unknown" : "not_applied";
+  return { ok: false, outcome, reason: "refused", refusal, message };
 }
 
-function documentedMeaning<T, S extends number>(
-  { status, headers, body }: HttpReply,
-  { reply, refusals = [] }: ReadRequest<T, S>,
-): Result<T, never, S> {
+function documentedRefusal<R extends Refusal>(
+  { status, body }: HttpReply,
+  refusals: readonly R[],
+): EachRefused<R> {
+  const { type, detail } = problemOf(body);
+  const refusal = refusals.find((documented) =>
+    type === NO_TYPE ? documented === status : `${TYPE_PREFIX}${documented}` === type,
+  );
+  if (refusal !== undefined) return refused(refusal, detail);
+  throw new Error(`Expected an error that the service documents for this request, got ${type}`);
+}
+
+function documentedMeaning<T, R extends Refusal>(
+  answer: HttpReply,
+  { reply, refusals = [] }: ReadRequest<T, R>,
+): Result<T, never, R> {
+  const { status, headers, body } = answer;
   if (status >= 200 && status < 300) return { ok: true, value: reply(body) };
-  const refusal = refusals.find((documented) => documented === status);
-  if (refusal !== undefined) return refused(refusal, problemOf(body).detail);
   const notApplied = { ok: false, outcome: "not_applied" } as const;
   switch (status) {
     case 401:
@@ -113,8 +146,12 @@ function documentedMeaning<T, S extends number>(
       return { ...notApplied, reason: "unavailable", cause: "upstream", message };
     }
     default:
-      throw new Error("Expected a status that the service documents for this request");
+      return documentedRefusal(answer, refusals);
   }
+}
+
+function structuredFieldString(visibleAscii: string): string {
+  return `"${visibleAscii.replaceAll(/["\\]/gu, String.raw`\$&`)}"`;
 }
 
 export function createServiceClient({ url, token, timeoutMs }: Connection): ServiceClient {
@@ -133,11 +170,11 @@ export function createServiceClient({ url, token, timeoutMs }: Connection): Serv
     return { ...failure, outcome: ifSent, message };
   };
 
-  const send = async <T, S extends number, O extends Outcome>(
-    request: ReadRequest<T, S>,
+  const send = async <T, R extends Refusal, O extends Outcome>(
+    request: ReadRequest<T, R>,
     init: HttpRequest,
     ifSent: O,
-  ): Promise<Result<T, O, S>> => {
+  ): Promise<Result<T, O, R>> => {
     const target = new URL(`${url}/${request.path.map(encodeURIComponent).join("/")}`);
     target.search = new URLSearchParams(request.query).toString();
     const headers = { ...init.headers, authorization: `Bearer ${token}` };
@@ -154,11 +191,14 @@ export function createServiceClient({ url, token, timeoutMs }: Connection): Serv
 
   return {
     read: async (request) => send(request, { method: "GET", headers: {} }, "not_applied"),
-    write: async ({ method, body, ...request }) => {
-      const init =
-        body === undefined
-          ? { method, headers: {} }
-          : { method, headers: { "content-type": body.type }, body: body.content };
+    write: async ({ method, body, idempotencyKey, ...request }) => {
+      const headers = {
+        ...(body === undefined ? {} : { "content-type": body.type }),
+        ...(idempotencyKey === undefined
+          ? {}
+          : { "idempotency-key": structuredFieldString(idempotencyKey) }),
+      };
+      const init = { method, headers, ...(body === undefined ? {} : { body: body.content }) };
       return send(request, init, "unknown");
     },
   };

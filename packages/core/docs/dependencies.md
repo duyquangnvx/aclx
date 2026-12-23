@@ -54,6 +54,7 @@ export const cli = defineCli({
         invoice: async () => import("./commands/order/invoice.js"),
         list: async () => import("./commands/order/list.js"),
         refund: async () => import("./commands/order/refund.js"),
+        total: async () => import("./commands/order/total.js"),
       },
     }),
     product,
@@ -94,6 +95,10 @@ import type { Readable } from "node:stream";
 
 import { z } from "zod";
 
+export const orderIdSchema = z
+  .string()
+  .regex(/^order_\d+$/u, "Expected an ID that `shop order list` returned");
+
 export const orderSchema = z.object({
   id: z.string(),
   total: z.number(),
@@ -130,9 +135,9 @@ export interface OrderPage {
 }
 
 export interface Shop {
-  isOrderId(text: string): boolean;
   order(id: string): Promise<Order | null>;
   orders(query: OrderQuery): Promise<OrderPage | null>;
+  total(from: string, to: string): Promise<number>;
   refund(id: string, amount: number, key: string | undefined): Promise<Refund>;
   invoice(id: string): Promise<Readable | null>;
   addProduct(product: NewProduct): Promise<string>;

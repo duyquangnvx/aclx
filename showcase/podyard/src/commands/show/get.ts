@@ -2,6 +2,7 @@ import { defineCommand, fail } from "@aclx/core";
 import { z } from "zod";
 
 import { pageReply } from "../../modules/service-client/json.ts";
+import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
 import type { Result, ServiceClient } from "../../modules/service-client/service-client.ts";
 import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
 import { getShow } from "./requests.ts";
@@ -27,7 +28,11 @@ async function showsTitled(
 }
 
 export const input = {
-  show: z.string().min(1).describe("The Show's ID, or its exact title, letter case included"),
+  show: z
+    .string()
+    .min(1)
+    .regex(/^\P{Surrogate}*$/u, "Expected text without half of a surrogate pair")
+    .describe("The Show's ID, or its exact title, letter case included"),
 };
 
 export default defineCommand({
@@ -39,9 +44,12 @@ export default defineCommand({
   examples: [{ description: "Look a Show up by its title", input: { show: "Tide Tables" } }],
   errors: [...SERVICE_ERRORS, "NOT_FOUND", "AMBIGUOUS", "PERMISSION_DENIED"],
   run: async ({ input: { show }, deps: { service } }) => {
-    const byId = await getShow(service, show);
-    if (byId.ok) return byId.value;
-    if (byId.reason !== "refused" || byId.status === 403) return serviceFailure(byId);
+    const asId = resourceIdSchema.safeParse(show);
+    if (asId.success) {
+      const byId = await getShow(service, asId.data);
+      if (byId.ok) return byId.value;
+      if (byId.reason !== "refused" || byId.refusal === 403) return serviceFailure(byId);
+    }
 
     const titled = await showsTitled(service, show);
     if (!titled.ok) return serviceFailure(titled);

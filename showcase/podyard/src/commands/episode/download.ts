@@ -1,7 +1,7 @@
 import { defineCommand, t } from "@aclx/core";
-import { z } from "zod";
 
 import { isMp3 } from "../../modules/mp3/mp3.ts";
+import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
 import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
 
 function mp3Reply(body: Uint8Array): Uint8Array {
@@ -10,7 +10,7 @@ function mp3Reply(body: Uint8Array): Uint8Array {
 }
 
 export const input = {
-  episode: z.string().min(1).describe("The Episode's ID"),
+  episode: resourceIdSchema.describe("The Episode's ID"),
 };
 
 export default defineCommand({

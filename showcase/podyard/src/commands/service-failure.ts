@@ -10,7 +10,7 @@ type Outcome = Failure["outcome"];
 
 type ServiceCode = (typeof SERVICE_ERRORS)[number] | "AUTH_REQUIRED";
 
-type RefusalStatus = 403 | 404 | 410;
+type CommonRefusal = 403 | 404 | 410;
 
 type RefusalCode = "NOT_FOUND" | "PERMISSION_DENIED";
 
@@ -33,7 +33,7 @@ type Options<P extends "partial"> = {
 /**
  * Reports a failed request as the Expected failure of the command that sent it: `check` is the command to suggest when
  * something may have changed, and `progress` says, in full sentences, how far the Run came, with the outcome `partial`
- * when it had changed something before. A command reports a refusal with any other status itself, and a reply that could
+ * when it had changed something before. A command reports any other refusal itself, and a reply that could
  * not be read is thrown, since only the framework reports `INTERNAL`.
  */
 export function serviceFailure<O extends Outcome, P extends "partial" = never>(
@@ -41,11 +41,11 @@ export function serviceFailure<O extends Outcome, P extends "partial" = never>(
   options?: Options<P>,
 ): Reported<ServiceCode, O | "not_applied" | NoInfer<P>>;
 export function serviceFailure<O extends Outcome, P extends "partial" = never>(
-  failure: Failure<O, RefusalStatus>,
+  failure: Failure<O, CommonRefusal>,
   options?: Options<P>,
 ): Reported<ServiceCode | RefusalCode, O | "not_applied" | NoInfer<P>>;
 export function serviceFailure(
-  failure: Failure<Outcome, RefusalStatus>,
+  failure: Failure<Outcome, CommonRefusal>,
   { check, progress }: Options<"partial"> = {},
 ): Reported<ServiceCode | RefusalCode, Outcome | "partial"> {
   if (failure.reason === "unreadable") throw failure.error;
@@ -73,7 +73,7 @@ export function serviceFailure(
       );
     case "refused":
       return fail(
-        failure.status === 403 ? "PERMISSION_DENIED" : "NOT_FOUND",
+        failure.refusal === 403 ? "PERMISSION_DENIED" : "NOT_FOUND",
         told(failure.message),
       );
   }
