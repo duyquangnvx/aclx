@@ -18,22 +18,24 @@ export function ok(mediaType: string, body: string | Uint8Array): Reply {
   return { status: 200, headers: { "content-type": mediaType }, body };
 }
 
-interface ProblemType {
-  readonly type: string;
+const TYPE_PREFIX = "tag:podcast-service.example,2026:";
+
+interface ProblemKind {
+  readonly name: string;
   readonly title: string;
 }
 
-/** An RFC 9457 problem document. Without a `problemType` its meaning is that of its status code. */
+/** An RFC 9457 problem document. Without a `kind` its meaning is that of its status code. */
 export function problem(
   status: number,
   detail: string,
   headers: Readonly<Record<string, string>> = {},
-  problemType: ProblemType = {
-    type: "about:blank",
-    title: STATUS_CODES[status] ?? "Unknown Error",
-  },
+  kind?: ProblemKind,
 ): Reply {
-  const { type, title } = problemType;
+  const { type, title } =
+    kind === undefined
+      ? { type: "about:blank", title: STATUS_CODES[status] ?? "Unknown Error" }
+      : { type: `${TYPE_PREFIX}${kind.name}`, title: kind.title };
   return {
     status,
     headers: { ...headers, "content-type": "application/problem+json" },

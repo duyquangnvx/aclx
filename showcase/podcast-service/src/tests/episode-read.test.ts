@@ -110,6 +110,27 @@ describe("the list of Episodes", () => {
     expect(second.nextCursor).toBeNull();
   });
 
+  test("sorts the starting data by its creation time, and keeps the given order for equal times", async () => {
+    const episodes = [
+      startingEpisode({ id: "episode_new", createdAt: "2026-05-01T06:30:00.000Z" }),
+      startingEpisode({ id: "episode_b" }),
+      startingEpisode({ id: "episode_a" }),
+      startingEpisode({ id: "episode_old", createdAt: "2020-01-01T00:00:00.000Z" }),
+    ];
+    const service = await start({
+      accounts: [{ token: ANA, senderEmailVerified: true, shows: [], episodes }],
+    });
+
+    const { items } = await episodePageIn(await get(service, "/episodes"));
+
+    expect(items.map((episode) => episode.id)).toEqual([
+      "episode_old",
+      "episode_b",
+      "episode_a",
+      "episode_new",
+    ]);
+  });
+
   test.each([
     ["status=draft", ["episode_2"]],
     ["status=published", ["episode_1", "episode_3", "episode_4"]],

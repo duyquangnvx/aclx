@@ -2,54 +2,13 @@ import type { PodcastService } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS, coverFile, request } from "./episodes.ts";
+import { LOST, MAYBE, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
 import { META, start } from "./start.ts";
 
-const TIMEOUT_MS = 2000;
-const HOLD_MS = 60_000;
-const SLOW_TEST_MS = 15_000;
 const RACE_MS = 1500;
 
-const CLOSED = "The connection to the Podcast service closed before its reply arrived";
-const SILENT = "The Podcast service did not reply within 2000 ms";
-const MAYBE = ", so the request may or may not have been carried out";
-const BUSY = "The Podcast service cannot answer now and did not carry the request out";
-const LIMITED = "The Podcast service is limiting requests and did not carry this one out";
 const COVERED =
   "The Episode episode_draft has its new cover, but the change of its title and Show is not known to be done. ";
-
-const LOST = [
-  { fault: { kind: "drop-reply" }, applied: 1, cause: "network", message: CLOSED },
-  { fault: { kind: "drop-request" }, applied: 0, cause: "network", message: CLOSED },
-  {
-    fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "before" },
-    applied: 1,
-    cause: "timeout",
-    message: SILENT,
-  },
-  {
-    fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "after" },
-    applied: 0,
-    cause: "timeout",
-    message: SILENT,
-  },
-] as const;
-
-const REFUSED = [
-  {
-    fault: { kind: "be-unavailable" },
-    code: "UNAVAILABLE",
-    message: BUSY,
-    details: { cause: "upstream" },
-  },
-  {
-    fault: { kind: "limit-rate", retryAfterSeconds: 7 },
-    code: "RATE_LIMITED",
-    message: LIMITED,
-    details: { retryAfterMs: 7000 },
-  },
-] as const;
-
-const env = { PODYARD_TIMEOUT_MS: String(TIMEOUT_MS) };
 
 const FINISHED = {
   id: "episode_draft",
@@ -70,7 +29,7 @@ describe("episode update of the title and Show, one request", () => {
     async ({ fault, applied, cause, message }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        env,
+        env: TIMEOUT_ENV,
         faults: [{ operation: "updateEpisode", call: 1, ...fault }],
       });
 
@@ -166,7 +125,7 @@ describe("episode update with a cover, when setting the title and Show goes wron
     async ({ fault, applied, cause, message }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        env,
+        env: TIMEOUT_ENV,
         faults: [{ operation: "updateEpisode", call: 1, ...fault }],
       });
       const input = { ...CHANGES, cover: await coverFile() };
@@ -225,7 +184,7 @@ describe("episode update with a cover, when setting the cover goes wrong", () =>
     async ({ fault, applied, cause, message }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        env,
+        env: TIMEOUT_ENV,
         faults: [{ operation: "setEpisodeCover", call: 1, ...fault }],
       });
       const input = { ...CHANGES, cover: await coverFile() };
@@ -290,7 +249,7 @@ describe.each([
     async ({ fault, ...failure }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        env,
+        env: TIMEOUT_ENV,
         faults: [{ operation, call: 1, ...fault }],
       });
 

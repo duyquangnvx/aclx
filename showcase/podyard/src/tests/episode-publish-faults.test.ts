@@ -1,73 +1,19 @@
 import { rm } from "node:fs/promises";
 
+import { assertOk, type TestClient } from "@aclx/core/testing";
 import type { PodcastService } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS, jpegCover, recording, request, TIDE_TABLES } from "./episodes.ts";
+import { LOST, MAYBE, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
 import { startStandIn } from "./stand-in.ts";
 import { META, start } from "./start.ts";
 
-const TIMEOUT_MS = 2000;
-const HOLD_MS = 60_000;
-const SLOW_TEST_MS = 15_000;
 const RACE_MS = 1500;
-
-const CLOSED =
-  "The connection to the Podcast service closed before its reply arrived, so the request may or may not have been carried out";
-const SILENT =
-  "The Podcast service did not reply within 2000 ms, so the request may or may not have been carried out";
 
 const PUBLISH_AGAIN = "publish again";
 const WAIT_FIRST =
-  "wait and look again, since a slow upload can still arrive, before you publish again";
-
-const LOST = [
-  {
-    fault: { kind: "drop-reply" },
-    applied: 1,
-    cause: "network",
-    message: CLOSED,
-    ifMissing: PUBLISH_AGAIN,
-  },
-  {
-    fault: { kind: "drop-request" },
-    applied: 0,
-    cause: "network",
-    message: CLOSED,
-    ifMissing: PUBLISH_AGAIN,
-  },
-  {
-    fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "before" },
-    applied: 1,
-    cause: "timeout",
-    message: SILENT,
-    ifMissing: WAIT_FIRST,
-  },
-  {
-    fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "after" },
-    applied: 0,
-    cause: "timeout",
-    message: SILENT,
-    ifMissing: WAIT_FIRST,
-  },
-] as const;
-
-const REFUSED = [
-  {
-    fault: { kind: "be-unavailable" },
-    code: "UNAVAILABLE",
-    message: "The Podcast service cannot answer now and did not carry the request out",
-    details: { cause: "upstream" },
-  },
-  {
-    fault: { kind: "limit-rate", retryAfterSeconds: 7 },
-    code: "RATE_LIMITED",
-    message: "The Podcast service is limiting requests and did not carry this one out",
-    details: { retryAfterMs: 7000 },
-  },
-] as const;
-
-const env = { PODYARD_TIMEOUT_MS: String(TIMEOUT_MS) };
+  "wait and look again, since a slow request can still arrive, before you publish again";
 
 const LOOK_AMONG_DRAFTS = {
   strategy: "reconcile",
@@ -115,7 +61,7 @@ describe("episode publish when the check of the Show goes wrong", () => {
     ...LOST.map(({ fault, cause, message }) => ({
       fault,
       code: "UNAVAILABLE",
-      message: message.replace(", so the request may or may not have been carried out", ""),
+      message,
       details: { cause },
     })),
     ...REFUSED,
@@ -124,7 +70,7 @@ describe("episode publish when the check of the Show goes wrong", () => {
     async ({ fault, ...failure }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        env,
+        env: TIMEOUT_ENV,
         faults: [{ operation: "getShow", call: 1, ...fault }],
       });
 
@@ -167,10 +113,10 @@ describe("episode publish when the check of the Show goes wrong", () => {
 describe("episode publish when the upload goes wrong", () => {
   test.each(LOST)(
     "is unknown after $fault.kind with $applied write applied, and suggests to list the Drafts",
-    async ({ fault, applied, cause, message, ifMissing }) => {
+    async ({ fault, applied, cause, message }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        env,
+        env: TIMEOUT_ENV,
         faults: [{ operation: "createEpisode", call: 1, ...fault }],
       });
 
@@ -180,7 +126,7 @@ describe("episode publish when the upload goes wrong", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `The Draft "Night crossing" may or may not have been created, and no later step was tried. Look for it among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one. If it is there, finish it with episode update: set the cover, add the Episode to the Show. If it is not, ${ifMissing}. ${message}`,
+          message: `The Draft "Night crossing" may or may not have been created, and no later step was tried. Look for it among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one. If it is not there, ${cause === "timeout" ? WAIT_FIRST : PUBLISH_AGAIN}. If it is there, finish it with episode update: set the cover, add the Episode to the Show. ${message}${MAYBE}`,
           outcome: "unknown",
           recovery: LOOK_AMONG_DRAFTS,
           details: { cause },
@@ -225,7 +171,7 @@ describe.each(LATER_STEPS)(
       async ({ fault, applied, cause, message }) => {
         const { service, podyard } = await start({
           accounts: ACCOUNTS,
-          env,
+          env: TIMEOUT_ENV,
           faults: [{ operation, call: 1, ...fault }],
         });
 
@@ -236,7 +182,7 @@ describe.each(LATER_STEPS)(
           ok: false,
           error: {
             code: "UNAVAILABLE",
-            message: `${told(id)} ${message}`,
+            message: `${told(id)} ${message}${MAYBE}`,
             outcome: "partial",
             recovery: lookAt(id),
             details: { cause },
@@ -308,6 +254,7 @@ async function publishWhile(
   input: Awaited<ReturnType<typeof publishInput>>,
   change: (service: PodcastService, id: string) => Promise<void>,
 ): Promise<{
+  readonly podyard: TestClient;
   readonly envelope: unknown;
   readonly exitCode: number;
   readonly id: string | undefined;
@@ -321,7 +268,7 @@ async function publishWhile(
   const id = service.writes()[0]?.id;
   await change(service, id ?? "");
   const { envelope, exitCode } = await running;
-  return { envelope, exitCode, id };
+  return { podyard, envelope, exitCode, id };
 }
 
 test("episode publish fails as not applied when the service refuses the connection", async () => {
@@ -334,7 +281,7 @@ test("episode publish fails as not applied when the service refuses the connecti
     ok: false,
     error: {
       code: "UNAVAILABLE",
-      message: `Cannot connect to the Podcast service at ${service.url}`,
+      message: `Cannot connect to the Podcast service at ${service.url} (ECONNREFUSED)`,
       outcome: "not_applied",
       recovery: { strategy: "retry" },
       details: { cause: "network" },
@@ -378,42 +325,42 @@ describe("episode publish when something else changes while it runs", () => {
     expect(envelope).toMatchObject({ ok: true, data: { status: "published", hasCover: true } });
   });
 
-  test("is a partial not found when the Draft is deleted before the cover is set", async () => {
-    const { envelope, exitCode, id } = await publishWhile(
-      "createEpisode",
-      await publishInput(),
-      async (service, draft) => request(service, "DELETE", `/episodes/${draft}`),
-    );
+  test.each([
+    { step: "the cover is set", heldAfter: "createEpisode" },
+    { step: "it is in the Show", heldAfter: "setEpisodeCover" },
+  ] as const)(
+    "is a partial not found when the Draft is deleted before $step, and publishing again is right",
+    async ({ heldAfter }) => {
+      const input = await publishInput();
 
-    expect(envelope).toEqual({
-      ok: false,
-      error: {
-        code: "NOT_FOUND",
-        message: `Created the Draft ${id}. Not known to be done: set the cover, add the Episode to the Show. The Episode ${id} is deleted.`,
-        outcome: "partial",
-        recovery: lookAt(id),
-      },
-      meta: META,
-    });
-    expect(exitCode).toBe(1);
-  });
+      const { podyard, envelope, exitCode, id } = await publishWhile(
+        heldAfter,
+        input,
+        async (held, draft) => request(held, "DELETE", `/episodes/${draft}`),
+      );
+      const again = await podyard.run("episode publish", input);
 
-  test("is a partial not found when the Draft is deleted before it is in the Show", async () => {
-    const { envelope, id } = await publishWhile(
-      "setEpisodeCover",
-      await publishInput(),
-      async (service, draft) => request(service, "DELETE", `/episodes/${draft}`),
-    );
-
-    expect(envelope).toMatchObject({
-      ok: false,
-      error: {
-        code: "NOT_FOUND",
-        message: `Created the Draft ${id}. Not known to be done: add the Episode to the Show. The Episode ${id} is deleted.`,
-        outcome: "partial",
-      },
-    });
-  });
+      expect(envelope).toEqual({
+        ok: false,
+        error: {
+          code: "NOT_FOUND",
+          message: `Created the Draft ${id}, but it is gone now, and publishing again creates no second Episode. The Episode ${id} is deleted.`,
+          outcome: "partial",
+          recovery: { strategy: "reconcile" },
+        },
+        meta: META,
+      });
+      expect(exitCode).toBe(1);
+      assertOk(again);
+      const episodes = await podyard.run(["episode", "list", "--show", "show_tide", "--all"]);
+      expect(episodes.envelope).toMatchObject({
+        ok: true,
+        data: [{ id: "episode_ferry" }, { id: again.envelope.data.id, title: "Night crossing" }],
+      });
+      const drafts = await podyard.run(["episode", "list", "--status", "draft", "--all"]);
+      expect(drafts.envelope).toMatchObject({ ok: true, data: [{ id: "episode_draft" }] });
+    },
+  );
 
   test("is a partial conflict when the Draft was added to another Show", async () => {
     const { envelope, exitCode, id } = await publishWhile(

@@ -2,7 +2,7 @@ import { content, defineCommand, fail, t } from "@aclx/core";
 import { z } from "zod";
 
 import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { resourceFailure, SERVICE_ERRORS } from "../service-failure.ts";
 import type { Episode } from "./episode.ts";
 import { getEpisode } from "./requests.ts";
 
@@ -55,7 +55,7 @@ export default defineCommand({
     });
     if (!transcript.ok) {
       if (transcript.reason !== "refused" || transcript.refusal !== 409) {
-        return serviceFailure(transcript);
+        return resourceFailure(transcript);
       }
       return fail("CONFLICT", {
         message: `The audio of the Episode ${episode} is still being processed, so it has no transcript yet`,
@@ -65,7 +65,7 @@ export default defineCommand({
     if (!subtitles) return { transcript: transcript.value };
 
     const found = await getEpisode(service, episode);
-    if (!found.ok) return serviceFailure(found);
+    if (!found.ok) return resourceFailure(found);
     const file = new TextEncoder().encode(transcript.value);
     return { transcript: content.bytes(file, { name: subtitlesName(found.value) }) };
   },

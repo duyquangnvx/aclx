@@ -6,40 +6,47 @@ import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import { temporaryFolder } from "./episodes.ts";
+import { TIMEOUT_ENV } from "./faults.ts";
 import { FERRY, FERRY_AUDIO } from "./ferry.ts";
 import { ANA, start } from "./start.ts";
 
-const TIMEOUT_MS = 2000;
 const LATE_MS = 3000;
 const SLOW_TEST_MS = 20_000;
 
 const listedSchema = z.object({
-  data: z.array(z.object({ title: z.string() })),
+  data: z.array(z.object({ title: z.string(), createdAt: z.iso.datetime() })),
   meta: z.object({ nextCursor: z.string().nullable() }),
 });
 
 async function titlesListed(
   podyard: TestClient,
   argv: readonly string[],
+  since: number,
   page: readonly string[] = [],
 ): Promise<readonly string[]> {
   const { envelope } = await podyard.run([...argv, ...page]);
   const { data, meta } = listedSchema.parse(envelope);
-  const titles = data.map(({ title }) => title);
+  const titles = data
+    .filter(({ createdAt }) => Date.parse(createdAt) >= since)
+    .map(({ title }) => title);
   if (meta.nextCursor === null) return titles;
-  return [...titles, ...(await titlesListed(podyard, argv, ["--cursor", meta.nextCursor]))];
+  return [...titles, ...(await titlesListed(podyard, argv, since, ["--cursor", meta.nextCursor]))];
 }
 
 async function titlesAfterLooking(
   podyard: TestClient,
   argv: readonly string[],
-  { title, waits }: { readonly title: string; readonly waits: boolean },
+  {
+    title,
+    since,
+    waits,
+  }: { readonly title: string; readonly since: number; readonly waits: boolean },
 ): Promise<readonly string[]> {
-  const listed = await titlesListed(podyard, argv);
+  const listed = await titlesListed(podyard, argv, since);
   if (!waits || listed.includes(title)) return listed;
   return vi.waitFor(
     async () => {
-      const later = await titlesListed(podyard, argv);
+      const later = await titlesListed(podyard, argv, since);
       if (!later.includes(title)) throw new Error("Expected the upload to arrive");
       return later;
     },
@@ -63,16 +70,21 @@ describe("importing again what the failure says was not created", () => {
   ] as const)(
     "creates each of five Episodes once after $reply on the third",
     async ({ fault, rest }) => {
-      const older = Array.from({ length: 20 }, (_, index) => ({ ...FERRY, id: `older_${index}` }));
+      const older = Array.from({ length: 20 }, (_, index) => ({
+        ...FERRY,
+        id: `older_${index}`,
+        title: "Three",
+      }));
       const cwd = await temporaryFolder();
       await writeFile(join(cwd, "ferry.mp3"), FERRY_AUDIO);
       const { service, podyard } = await start({
         accounts: [{ ...ANA, episodes: older }],
-        env: { PODYARD_TIMEOUT_MS: String(TIMEOUT_MS) },
+        env: TIMEOUT_ENV,
         faults: [{ operation: "createEpisode", call: 3, ...fault }],
       });
       const titles = ["One", "Two", "Three", "Four", "Five"];
       const episodes = titles.map((title) => ({ title, description: "", audio: "ferry.mp3" }));
+      const startedAt = Date.now();
       const failed = await podyard.run("episode import", { episodes }, { cwd });
       assertFail(failed, "UNAVAILABLE");
       const { message, recovery } = failed.envelope.error;
@@ -87,6 +99,7 @@ describe("importing again what the failure says was not created", () => {
       if (doubtful === undefined) throw new Error("Expected an uncertain item");
       const drafts = await titlesAfterLooking(podyard, recovery.argv.slice(1), {
         title: doubtful.title,
+        since: message.includes("createdAt tells it from an older one") ? startedAt : 0,
         waits: message.includes("If it is not there, wait and look again"),
       });
       const again = drafts.includes(doubtful.title) ? others : [doubtful, ...others];
@@ -109,7 +122,7 @@ describe("importing again what the failure says was not created", () => {
     const episodes = titles.map((title) => ({ title, description: "", audio: "ferry.mp3" }));
     assertFail(await podyard.run("episode import", { episodes }, { cwd }), "INTERNAL");
 
-    const drafts = await titlesListed(podyard, ["episode", "list", "--status", "draft"]);
+    const drafts = await titlesListed(podyard, ["episode", "list", "--status", "draft"], 0);
     const again = episodes.filter(({ title }) => !drafts.includes(title));
     assertOk(await podyard.run("episode import", { episodes: again }, { cwd }));
 

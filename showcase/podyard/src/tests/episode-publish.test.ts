@@ -1,6 +1,7 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { assertFail } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS, coverFile, jpegCover, recording, temporaryFolder } from "./episodes.ts";
@@ -70,6 +71,26 @@ describe("episode publish", () => {
       "createEpisode",
       "updateEpisode",
     ]);
+  });
+
+  test("is applied and keeps the result in a file when its description is too long to print", async () => {
+    const { service, podyard } = await start({ accounts: ACCOUNTS });
+    const description = "Between the tides. ".repeat(1000);
+
+    const published = await podyard.run("episode publish", {
+      ...(await recording()),
+      description,
+      show: "show_tide",
+    });
+
+    assertFail(published, "OUTPUT_LIMIT_EXCEEDED");
+    const { outcome, recovery, details } = published.envelope.error;
+    expect({ outcome, recovery }).toEqual({ outcome: "applied", recovery: { strategy: "none" } });
+    expect(JSON.parse(await readFile(details.envelope.path, "utf8"))).toMatchObject({
+      ok: true,
+      data: { id: service.writes()[0]?.id, status: "published", showId: "show_tide", description },
+    });
+    expect(service.writes()).toHaveLength(2);
   });
 
   test.each([

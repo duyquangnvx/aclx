@@ -4,12 +4,11 @@ import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import { jpegCover, recording, TIDE_TABLES } from "./episodes.ts";
+import { HOLD_MS, TIMEOUT_ENV } from "./faults.ts";
 import { FERRY } from "./ferry.ts";
 import { ANA, start, TOKEN } from "./start.ts";
 
-const TIMEOUT_MS = 2000;
 const LATE_MS = 3000;
-const HOLD_MS = 60_000;
 const SLOW_TEST_MS = 20_000;
 
 const OLDER_THAN_A_PAGE = 21;
@@ -72,7 +71,7 @@ type Interrupted = {
 async function interruptedPublish(faults: PodcastServiceOptions["faults"]): Promise<Interrupted> {
   const { service, podyard } = await start({
     accounts: [ANA_WITH_OLDER_DRAFTS_OF_THE_SAME_TITLE],
-    env: { PODYARD_TIMEOUT_MS: String(TIMEOUT_MS) },
+    env: TIMEOUT_ENV,
     faults,
   });
   const input = {
@@ -114,7 +113,7 @@ async function uploadedDraft({
 async function draftToFinish(publish: Interrupted): Promise<Draft> {
   const listed = await uploadedDraft(publish);
   if (listed !== undefined) return listed;
-  expect(publish.message).toContain("If it is not, wait and look again");
+  expect(publish.message).toContain("If it is not there, wait and look again");
   return vi.waitFor(
     async () => {
       const late = await uploadedDraft(publish);
@@ -166,7 +165,7 @@ describe("finishing an episode publish whose upload got no reply", () => {
     const { service, podyard, input, message } = publish;
 
     expect(await uploadedDraft(publish)).toBeUndefined();
-    expect(message).toContain("If it is not, publish again.");
+    expect(message).toContain("If it is not there, publish again.");
     const again = await podyard.run("episode publish", input);
 
     assertOk(again);

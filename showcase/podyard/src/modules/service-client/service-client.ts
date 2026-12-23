@@ -13,17 +13,24 @@ type ProblemName =
   | "idempotency-key-in-progress"
   | "idempotency-key-reused";
 
-type Refusal = number | ProblemName;
+type RefusalStatus = 400 | 403 | 404 | 409 | 410;
 
-type Refused<R extends Refusal> = {
+type Refusal = RefusalStatus | ProblemName;
+
+type Refused<R extends Refusal, O extends Outcome> = {
   readonly ok: false;
-  readonly outcome: R extends "idempotency-key-in-progress" ? "unknown" : "not_applied";
+  readonly outcome: O;
   readonly reason: "refused";
   readonly refusal: R;
   readonly message: string;
 };
 
-type EachRefused<R extends Refusal> = R extends Refusal ? Refused<R> : never;
+type Refusals = {
+  readonly [R in Refusal]: Refused<
+    R,
+    R extends "idempotency-key-in-progress" ? "unknown" : "not_applied"
+  >;
+};
 
 /**
  * Why a request has no result, and in `outcome` what that says about the change it asked for. `R` holds what the
@@ -40,6 +47,12 @@ export type Failure<O extends Outcome = Outcome, R extends Refusal = never> =
   | {
       readonly ok: false;
       readonly outcome: "not_applied";
+      readonly reason: "misconfigured";
+      readonly message: string;
+    }
+  | {
+      readonly ok: false;
+      readonly outcome: "not_applied";
       readonly reason: "rate-limited";
       readonly retryAfterMs: number;
     }
@@ -50,7 +63,7 @@ export type Failure<O extends Outcome = Outcome, R extends Refusal = never> =
       readonly reason: "unreadable";
       readonly error: Error;
     }
-  | EachRefused<R>;
+  | Refusals[R];
 
 export type Result<T, O extends Outcome, R extends Refusal = never> =
   | { readonly ok: true; readonly value: T }
@@ -84,13 +97,12 @@ interface WriteRequest<T, R extends Refusal> extends ReadRequest<T, R> {
 }
 
 /**
- * Sends each request to the Podcast service once, and says what its reply, or the lack of one, means; a `read` changes
- * nothing, so its failures are always `not_applied`. In a request, `path` holds segments that are not encoded yet,
- * `refusals` the errors that only this request can get, and `reply` reads the body of a success or throws. A refusal is a
- * status whose problem document has no type of its own, or the name in that type.
+ * Sends each request to the Podcast service once and says what came of it; a `read` changes nothing, so its failures are
+ * always `not_applied`. A request's `path` is encoded here, its `reply` throws on a body it cannot read, and its
+ * `refusals` are the statuses, or the names in the types of problem documents, that only this request can get.
  */
 export interface ServiceClient {
-  readonly read: <T, const R extends number = never>(
+  readonly read: <T, const R extends RefusalStatus = never>(
     request: ReadRequest<T, R>,
   ) => Promise<Result<T, "not_applied", R>>;
   readonly write: <T, const R extends Refusal = never>(
@@ -109,21 +121,30 @@ const NO_TYPE = "about:blank";
 const TYPE_PREFIX = "tag:podcast-service.example,2026:";
 const problemOf = jsonReply(z.object({ type: z.string().default(NO_TYPE), detail: z.string() }));
 
-function refused<R extends Refusal>(refusal: R, message: string): EachRefused<R>;
-function refused(refusal: Refusal, message: string): Refused<Refusal> {
-  const outcome = refusal === "idempotency-key-in-progress" ? "unknown" : "not_applied";
-  return { ok: false, outcome, reason: "refused", refusal, message };
-}
+const refusedWith =
+  <R extends Refusal, O extends Outcome>(refusal: R, outcome: O) =>
+  (message: string): Refused<R, O> => ({ ok: false, outcome, reason: "refused", refusal, message });
+
+const REFUSED: { readonly [R in Refusal]: (message: string) => Refusals[R] } = {
+  400: refusedWith(400, "not_applied"),
+  403: refusedWith(403, "not_applied"),
+  404: refusedWith(404, "not_applied"),
+  409: refusedWith(409, "not_applied"),
+  410: refusedWith(410, "not_applied"),
+  "sender-email-not-verified": refusedWith("sender-email-not-verified", "not_applied"),
+  "idempotency-key-in-progress": refusedWith("idempotency-key-in-progress", "unknown"),
+  "idempotency-key-reused": refusedWith("idempotency-key-reused", "not_applied"),
+};
 
 function documentedRefusal<R extends Refusal>(
   { status, body }: HttpReply,
   refusals: readonly R[],
-): EachRefused<R> {
+): Refusals[R] {
   const { type, detail } = problemOf(body);
   const refusal = refusals.find((documented) =>
     type === NO_TYPE ? documented === status : `${TYPE_PREFIX}${documented}` === type,
   );
-  if (refusal !== undefined) return refused(refusal, detail);
+  if (refusal !== undefined) return REFUSED[refusal](detail);
   throw new Error(`Expected an error that the service documents for this request, got ${type}`);
 }
 
@@ -154,20 +175,47 @@ function structuredFieldString(visibleAscii: string): string {
   return `"${visibleAscii.replaceAll(/["\\]/gu, String.raw`\$&`)}"`;
 }
 
+function lost<O extends Outcome>(
+  cause: "timeout" | "network",
+  what: string,
+  ifSent: O,
+): Failure<O> {
+  const doubt = ifSent === "unknown" ? ", so the request may or may not have been carried out" : "";
+  return { ok: false, outcome: ifSent, reason: "unavailable", cause, message: `${what}${doubt}` };
+}
+
+function unreadable<O extends Outcome>(what: string, cause: unknown, ifSent: O): Failure<O> {
+  const error = new Error(`Cannot read the reply to ${what}`, { cause });
+  return { ok: false, outcome: ifSent, reason: "unreadable", error };
+}
+
 export function createServiceClient({ url, token, timeoutMs }: Connection): ServiceClient {
-  const notAnswered = <O extends Outcome>({ cause, sent }: NoReply, ifSent: O): Failure<O> => {
-    const failure = { ok: false, reason: "unavailable", cause } as const;
-    if (!sent) {
-      const message = `Cannot connect to the Podcast service at ${url}`;
-      return { ...failure, outcome: "not_applied", message };
+  const notAnswered = <O extends Outcome>(
+    noReply: NoReply,
+    request: string,
+    ifSent: O,
+  ): Failure<O> => {
+    const notApplied = { ok: false, outcome: "not_applied" } as const;
+    switch (noReply.kind) {
+      case "timeout": {
+        const what = `The Podcast service did not reply within ${timeoutMs} ms`;
+        return lost("timeout", what, ifSent);
+      }
+      case "connection-lost": {
+        const what = `The connection to the Podcast service closed before its reply arrived (${noReply.reason})`;
+        return lost("network", what, ifSent);
+      }
+      case "not-connected": {
+        const message = `Cannot connect to the Podcast service at ${url} (${noReply.reason})`;
+        return { ...notApplied, reason: "unavailable", cause: "network", message };
+      }
+      case "not-secure": {
+        const message = `Cannot make a secure connection to the Podcast service at ${url} (${noReply.reason}). Ask the user to check the URL and the service's certificate`;
+        return { ...notApplied, reason: "misconfigured", message };
+      }
+      case "not-http":
+        return unreadable(`${request} as HTTP`, noReply.error, ifSent);
     }
-    const what =
-      cause === "timeout"
-        ? `The Podcast service did not reply within ${timeoutMs} ms`
-        : "The connection to the Podcast service closed before its reply arrived";
-    const message =
-      ifSent === "unknown" ? `${what}, so the request may or may not have been carried out` : what;
-    return { ...failure, outcome: ifSent, message };
   };
 
   const send = async <T, R extends Refusal, O extends Outcome>(
@@ -179,13 +227,12 @@ export function createServiceClient({ url, token, timeoutMs }: Connection): Serv
     target.search = new URLSearchParams(request.query).toString();
     const headers = { ...init.headers, authorization: `Bearer ${token}` };
     const answer = await exchange(target, { ...init, headers }, timeoutMs);
-    if (answer.kind === "no-reply") return notAnswered(answer, ifSent);
+    const sent = `${init.method} ${target.href}`;
+    if (answer.kind !== "reply") return notAnswered(answer, sent, ifSent);
     try {
       return documentedMeaning(answer, request);
     } catch (cause) {
-      const what = `Cannot read the reply to ${init.method} ${target.href}, status ${answer.status}`;
-      const error = new Error(what, { cause });
-      return { ok: false, outcome: ifSent, reason: "unreadable", error };
+      return unreadable(`${sent}, status ${answer.status}`, cause, ifSent);
     }
   };
 

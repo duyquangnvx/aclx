@@ -34,6 +34,9 @@ export const host = {
   print: (line: string): void => {
     process.stdout.write(`${line}\n`);
   },
+  printError: (line: string): void => {
+    process.stderr.write(`${line}\n`);
+  },
   setExitCode: (code: number): void => {
     process.exitCode = code;
   },

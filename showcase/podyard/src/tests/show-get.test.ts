@@ -2,6 +2,7 @@ import { assertFail } from "@aclx/core/testing";
 import type { StartingAccount } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
+import { CLOSED } from "./faults.ts";
 import { ANA, META, start } from "./start.ts";
 
 const TIDE_TABLES = {
@@ -127,7 +128,7 @@ describe.each([
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: "The connection to the Podcast service closed before its reply arrived",
+        message: CLOSED,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "network" },

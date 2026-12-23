@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { isUnder } from "./lib/is-under.ts";
+
 const readBlockSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string() }),
   z.object({ type: z.literal("thinking"), thinking: z.string() }),
@@ -84,7 +86,7 @@ export interface Expected {
 }
 
 const ABSOLUTE = /(?<![\w.$}~/:-])(?:~|\/(?:[A-Za-z][\w.@-]*))(?:\/[\w.@-]+)+/gu;
-const URL_TEXT = /https?:\/\/[^\s"'`)\\<>]+/gu;
+const URL_TEXT = /https?:\/\/[^\s"'`)\\<>;,|]+/gu;
 const VIOLATIONS = /<sandbox_violations>(?<list>[\s\S]*?)<\/sandbox_violations>/gu;
 const HARMLESS_PATHS = ["/dev/null", "/bin/bash", "/usr/bin/env"];
 
@@ -120,12 +122,16 @@ function namedTargets(input: Readonly<Record<string, unknown>>): string {
     .join("\n");
 }
 
+function isAt(url: string, service: string): boolean {
+  return URL.canParse(url) && new URL(url).origin === new URL(service).origin;
+}
+
 function outsideNames(text: string, { project, serviceUrl }: Expected): readonly string[] {
   const urls = text.match(URL_TEXT) ?? [];
   const paths = text.replaceAll(URL_TEXT, " ").match(ABSOLUTE) ?? [];
   return [
-    ...urls.filter((url) => !url.startsWith(serviceUrl)),
-    ...paths.filter((path) => !path.startsWith(project) && !HARMLESS_PATHS.includes(path)),
+    ...urls.filter((url) => !isAt(url, serviceUrl)),
+    ...paths.filter((path) => !isUnder(path, project) && !HARMLESS_PATHS.includes(path)),
   ];
 }
 

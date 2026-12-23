@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 
-import type { StartingAccount, StartingEpisode } from "../accounts/accounts.ts";
+import { oldestFirst, type StartingAccount, type StartingEpisode } from "../accounts/accounts.ts";
+import { findOwn } from "../accounts/own.ts";
 import type { Checked } from "../http/input.ts";
 import { type Page, pageOf, type PageRequest } from "../http/page.ts";
 import { problem } from "../http/reply.ts";
@@ -75,7 +76,7 @@ export function createEpisodeStore(
   const episodesByToken = new Map<string, readonly StoredEpisode[]>(
     accounts.map(({ token, episodes }) => [
       token,
-      episodes.map(({ audioStatus, ...rest }) => ({
+      oldestFirst(episodes).map(({ audioStatus, ...rest }) => ({
         ...rest,
         readyAt: readyAtOf(audioStatus),
         deleted: false,
@@ -85,18 +86,10 @@ export function createEpisodeStore(
   const episodesOf = (token: string): readonly StoredEpisode[] => episodesByToken.get(token) ?? [];
 
   const findStored = (token: string, id: string): Checked<StoredEpisode> => {
-    const stored = episodesOf(token).find((own) => own.id === id);
-    if (stored?.deleted === true) {
-      return { ok: false, reply: problem(410, `The Episode ${id} is deleted.`) };
-    }
-    if (stored !== undefined) return { ok: true, value: stored };
-    const exists = [...episodesByToken.values()].flat().some((other) => other.id === id);
-    return {
-      ok: false,
-      reply: exists
-        ? problem(403, `The Episode ${id} belongs to another account.`)
-        : problem(404, `No Episode has the ID ${id}.`),
-    };
+    const stored = findOwn(episodesByToken, token, id, "Episode");
+    return stored.ok && stored.value.deleted
+      ? { ok: false, reply: problem(410, `The Episode ${id} is deleted.`) }
+      : stored;
   };
 
   const replace = (token: string, changed: StoredEpisode): Episode => {

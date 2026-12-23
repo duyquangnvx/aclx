@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { ANA, BEN, createShow, get, problemIn, showPageIn, start } from "./client.ts";
+import { ANA, BEN, createShow, get, problemIn, showIn, showPageIn, start } from "./client.ts";
 
 function startingShow(id: string, title: string) {
   return { id, title, description: "", followerCount: 0, createdAt: "2026-03-01T08:00:00.000Z" };
@@ -40,6 +40,29 @@ describe("the list of Shows", () => {
     expect(first.nextCursor).not.toBeNull();
     expect(second.items.map((show) => show.id)).toEqual(["show_3", "show_4", "show_5"]);
     expect(second.nextCursor).toBeNull();
+  });
+
+  test("sorts the starting data by its creation time, and keeps the given order for equal times", async () => {
+    const shows = [
+      { ...startingShow("show_new", "Night Trains"), createdAt: "2026-03-01T08:00:00.000Z" },
+      { ...startingShow("show_b", "Night Trains"), createdAt: "2026-01-01T08:00:00Z" },
+      { ...startingShow("show_a", "Night Trains"), createdAt: "2026-01-01T08:00:00.000Z" },
+      { ...startingShow("show_old", "Night Trains"), createdAt: "2020-01-01T00:00:00.000Z" },
+    ];
+    const service = await start({
+      accounts: [{ token: ANA, senderEmailVerified: true, shows, episodes: [] }],
+    });
+    const created = await showIn(await createShow(service));
+
+    const { items } = await showPageIn(await get(service, "/shows"));
+
+    expect(items.map((show) => show.id)).toEqual([
+      "show_old",
+      "show_b",
+      "show_a",
+      "show_new",
+      created.id,
+    ]);
   });
 
   test("keeps the Shows whose title is exactly the one asked for, across pages", async () => {

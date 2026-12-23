@@ -2,7 +2,7 @@ import { collection, defineCommand, page } from "@aclx/core";
 
 import { pageReply } from "../../modules/service-client/json.ts";
 import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { resourceFailure, SERVICE_ERRORS } from "../service-failure.ts";
 import { unknownCursor } from "../unknown-cursor.ts";
 import { episodeSchema } from "./episode.ts";
 
@@ -40,7 +40,7 @@ export default defineCommand({
     if (!listed.ok) {
       return listed.reason === "refused" && listed.refusal === 400
         ? unknownCursor()
-        : serviceFailure(listed);
+        : resourceFailure(listed);
     }
     const { items, nextCursor } = listed.value;
     return page(items, { nextCursor });

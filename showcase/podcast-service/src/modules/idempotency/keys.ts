@@ -18,7 +18,7 @@ const IN_PROGRESS = problem(
   "The first request with this key is still being processed. Repeat this one, unchanged, to get its result.",
   {},
   {
-    type: "tag:podcast-service.example,2026:idempotency-key-in-progress",
+    name: "idempotency-key-in-progress",
     title: "A request is outstanding for this Idempotency-Key",
   },
 );
@@ -28,7 +28,7 @@ const REUSED = problem(
   "This key was sent with other content. Nothing was applied. Send new content with a new key.",
   {},
   {
-    type: "tag:podcast-service.example,2026:idempotency-key-reused",
+    name: "idempotency-key-reused",
     title: "Idempotency-Key is already used",
   },
 );

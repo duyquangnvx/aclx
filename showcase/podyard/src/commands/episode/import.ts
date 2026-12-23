@@ -1,11 +1,11 @@
-import { defineCommand, next } from "@aclx/core";
+import { defineCommand } from "@aclx/core";
 import { z } from "zod";
 
 import type { Failure } from "../../modules/service-client/service-client.ts";
 import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
 import { mp3 } from "./audio.ts";
 import { type Episode, episodeSchema } from "./episode.ts";
-import { uploadEpisode } from "./upload.ts";
+import { lookForDraft, uploadEpisode } from "./upload.ts";
 
 export const input = {
   episodes: z
@@ -33,27 +33,27 @@ type Stopped = {
   readonly failure: Failure;
 };
 
-function whatHappened({ episodes, created, failed, failure }: Stopped): string {
+function stoppedAt({ episodes, created, failed, failure }: Stopped) {
   const name = inputPathOf(created.length);
   const ids = created.map(({ id }, index) => `${inputPathOf(index)} as ${id}`);
   const notTried = episodes.map((_, index) => inputPathOf(index)).slice(created.length + 1);
   const uncertain = failure.outcome === "unknown";
-  const state = uncertain ? "may or may not have been created" : "was not created";
-  const sentences = [
-    ...(ids.length === 0 ? [] : [`Created: ${ids.join(", ")}`]),
-    `${name} (${JSON.stringify(failed.title)}) ${state}`,
-    ...(notTried.length === 0 ? [] : [`Not tried: ${notTried.join(", ")}`]),
-  ];
-  if (uncertain) {
-    const check = `Look for ${name} among the account's Drafts, listed page by page with the newest last`;
-    const timedOut = failure.reason === "unavailable" && failure.cause === "timeout";
-    const then = timedOut
-      ? ". If it is not there, wait and look again, since a slow upload can still arrive. Then"
-      : ", then";
-    return `${[...sentences, check].join(". ")}${then} import again only what was not created.`;
-  }
-  const advice = ids.length === 0 ? [] : ["Import again only what was not created"];
-  return `${[...sentences, ...advice].join(". ")}.`;
+  const { check, advice } = uncertain
+    ? lookForDraft(failure, { draft: name, again: "import it again" })
+    : { check: undefined, advice: undefined };
+  const message = [
+    ids.length === 0 ? undefined : `Created: ${ids.join(", ")}.`,
+    `${name} (${JSON.stringify(failed.title)}) ${uncertain ? "may or may not have been" : "was not"} created.`,
+    notTried.length === 0 ? undefined : `Not tried: ${notTried.join(", ")}.`,
+    advice,
+    ids.length === 0 && !uncertain ? undefined : "Import again only what was not created.",
+  ]
+    .filter((sentence) => sentence !== undefined)
+    .join(" ");
+  return serviceFailure(failure, {
+    check,
+    progress: { message, outcome: created.length > 0 ? "partial" : undefined },
+  });
 }
 
 export default defineCommand({
@@ -78,14 +78,7 @@ export default defineCommand({
     for (const recording of episodes) {
       const uploaded = await uploadEpisode(service, recording);
       if (!uploaded.ok) {
-        return serviceFailure(uploaded, {
-          check:
-            uploaded.outcome === "unknown" ? next("episode list", { status: "draft" }) : undefined,
-          progress: {
-            message: whatHappened({ episodes, created, failed: recording, failure: uploaded }),
-            outcome: created.length > 0 ? "partial" : undefined,
-          },
-        });
+        return stoppedAt({ episodes, created, failed: recording, failure: uploaded });
       }
       created.push(uploaded.value);
     }

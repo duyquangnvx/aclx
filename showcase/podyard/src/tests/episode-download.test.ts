@@ -1,19 +1,14 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { assertOk } from "@aclx/core/testing";
-import { describe, expect, onTestFinished, test } from "vitest";
+import { describe, expect, test } from "vitest";
 
+import { temporaryFolder } from "./episodes.ts";
+import { CLOSED } from "./faults.ts";
 import { deleteFerry, FERRY, FERRY_AUDIO, WITH_FERRY } from "./ferry.ts";
 import { ANA, META, start, TOKEN } from "./start.ts";
 import { startStandIn } from "./stand-in.ts";
-
-async function createFolder(): Promise<string> {
-  const folder = await mkdtemp(join(tmpdir(), "podyard-"));
-  onTestFinished(() => rm(folder, { recursive: true }));
-  return folder;
-}
 
 async function startServerThatStopsHalfway(body: Uint8Array): Promise<string> {
   return startStandIn((_request, response) => {
@@ -45,7 +40,7 @@ describe("episode download", () => {
   });
 
   test("writes the audio to the caller's path instead with --output", async () => {
-    const folder = await createFolder();
+    const folder = await temporaryFolder();
     const { podyard } = await start({ accounts: WITH_FERRY });
 
     const { envelope, exitCode, artifacts } = await podyard.run(
@@ -144,7 +139,7 @@ describe("episode download", () => {
     { to: "an Artifact", flags: [] },
     { to: "the caller's path", flags: ["--output", "ferry.mp3"] },
   ])("leaves no file when the connection is lost partway to $to", async ({ flags }) => {
-    const folder = await createFolder();
+    const folder = await temporaryFolder();
     const { podyard } = await start();
     const url = await startServerThatStopsHalfway(FERRY_AUDIO);
 
@@ -157,7 +152,7 @@ describe("episode download", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: "The connection to the Podcast service closed before its reply arrived",
+        message: CLOSED,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "network" },
@@ -170,7 +165,7 @@ describe("episode download", () => {
   });
 
   test("keeps the file at the caller's path when the connection is lost partway", async () => {
-    const folder = await createFolder();
+    const folder = await temporaryFolder();
     await writeFile(join(folder, "ferry.mp3"), "an earlier download");
     const { podyard } = await start();
     const url = await startServerThatStopsHalfway(FERRY_AUDIO);
@@ -223,7 +218,7 @@ describe("episode download", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: "The connection to the Podcast service closed before its reply arrived",
+        message: CLOSED,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "network" },

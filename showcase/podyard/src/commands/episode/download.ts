@@ -2,7 +2,7 @@ import { defineCommand, t } from "@aclx/core";
 
 import { isMp3 } from "../../modules/mp3/mp3.ts";
 import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { resourceFailure, SERVICE_ERRORS } from "../service-failure.ts";
 
 function mp3Reply(body: Uint8Array): Uint8Array {
   if (!isMp3(body)) throw new Error("Expected the audio to be an MP3 file");
@@ -26,6 +26,6 @@ export default defineCommand({
       reply: mp3Reply,
       refusals: [403, 404, 410],
     });
-    return audio.ok ? audio.value : serviceFailure(audio);
+    return audio.ok ? audio.value : resourceFailure(audio);
   },
 });

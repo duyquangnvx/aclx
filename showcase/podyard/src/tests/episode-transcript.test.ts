@@ -4,6 +4,7 @@ import { basename } from "node:path";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { z } from "zod";
 
+import { CLOSED } from "./faults.ts";
 import { deleteFerry, FERRY, WITH_FERRY } from "./ferry.ts";
 import { ANA, META, start, TOKEN } from "./start.ts";
 import { startStandIn } from "./stand-in.ts";
@@ -251,7 +252,7 @@ describe.each([
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: "The connection to the Podcast service closed before its reply arrived",
+        message: CLOSED,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "network" },

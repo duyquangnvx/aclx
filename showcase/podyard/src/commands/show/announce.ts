@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { jsonBody, jsonReply } from "../../modules/service-client/json.ts";
 import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { resourceFailure, SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
 
 const announcementSchema = z.object({
   id: z.string(),
@@ -74,7 +74,7 @@ export default defineCommand({
         });
       case 403:
       case 404:
-        return serviceFailure(sent);
+        return resourceFailure(sent);
     }
   },
 });
