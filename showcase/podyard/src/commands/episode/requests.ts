@@ -50,3 +50,15 @@ export async function changeEpisode(
     refusals: [403, 404, 409, 410],
   });
 }
+
+export async function deleteEpisode(
+  service: ServiceClient,
+  id: ResourceId,
+): Promise<Result<Episode, "unknown", 403 | 404 | 410>> {
+  return service.write({
+    method: "DELETE",
+    path: ["episodes", id],
+    reply: jsonReply(episodeSchema),
+    refusals: [403, 404, 410],
+  });
+}

@@ -13,6 +13,7 @@ const TITLED_WITH_DOTS = {
 describe.each([
   { command: "episode download", field: "episode", place: "argument <episode>", input: {} },
   { command: "episode get", field: "episode", place: "argument <episode>", input: {} },
+  { command: "episode delete", field: "episode", place: "argument <episode>", input: {} },
   { command: "episode transcript", field: "episode", place: "argument <episode>", input: {} },
   { command: "episode update", field: "episode", place: "argument <episode>", input: {} },
   {
