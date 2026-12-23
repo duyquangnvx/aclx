@@ -1,4 +1,4 @@
-import { collection, defineCommand, page, t } from "@aclx/core";
+import { collection, defineCommand, fail, page, t } from "@aclx/core";
 import { describe, expect, test } from "tstyche";
 import { z } from "zod";
 
@@ -157,6 +157,24 @@ describe("a plan's returned value", () => {
       ...write,
       planOutput: Report,
       plan: async () => report,
+    });
+  });
+
+  test("may hold them in one branch and be fail() in another", () => {
+    defineCommand({
+      ...write,
+      errors: ["NOT_FOUND"],
+      planOutput: Report,
+      plan: () => (names.length === 0 ? fail("NOT_FOUND") : report),
+    });
+    defineCommand({
+      ...write,
+      errors: ["NOT_FOUND"],
+      planOutput: Report,
+      plan: async () => {
+        if (names.length === 0) return fail("NOT_FOUND");
+        return report;
+      },
     });
   });
 

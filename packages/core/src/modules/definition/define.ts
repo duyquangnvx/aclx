@@ -129,6 +129,11 @@ type HandlerReturn<
   NoInfer<Returned<O>> | HandlerFailure<NoInfer<E> | FactoryCode, NoInfer<X>>
 >;
 
+type PlanReturn<PO extends z.core.$ZodType, E extends DeclarableCode> = MaybePromise<
+  // oxlint-disable-next-line typescript/no-redundant-type-constituents -- FactoryCode is never until the app registers Register['deps'].
+  ReturnedData<NoInfer<PO>> | Failed<NoInfer<E> | FactoryCode, "not_applied", Strategy>
+>;
+
 export interface Command<
   I extends Shape,
   O extends z.core.$ZodType,
@@ -144,7 +149,7 @@ export interface Command<
   readonly cli?: BindingOptions;
   readonly examples?: readonly ExampleOf<I>[];
   readonly planOutput?: PO;
-  readonly plan?: (args: PlanArgs<I, O, X>) => MaybePromise<ReturnedData<PO>>;
+  readonly plan?: (args: PlanArgs<I, O, X>) => PlanReturn<PO, E>;
   run(args: RunArgs<I, O, X, PO>): HandlerReturn<O, X, E>;
 }
 
@@ -154,6 +159,7 @@ type PlanPairing<
   I extends Shape,
   O,
   X extends DeclaredEffect,
+  E extends DeclarableCode,
   PO extends z.core.$ZodType,
 > = X extends { readonly effect: "read" }
   ? NoPlan
@@ -161,9 +167,7 @@ type PlanPairing<
     ? NoPlan
     : {
         readonly planOutput: PO;
-        readonly plan: (
-          args: PlanArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>>,
-        ) => MaybePromise<ReturnedData<NoInfer<PO>>>;
+        readonly plan: (args: PlanArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>>) => PlanReturn<PO, E>;
       };
 
 type CommandDefinition<
@@ -184,7 +188,7 @@ type CommandDefinition<
   };
   readonly planOutput?: PO;
   run(args: RunArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>, NoInfer<PO>>): HandlerReturn<O, X, E>;
-} & PlanPairing<I, O, X, PO>;
+} & PlanPairing<I, O, X, E, PO>;
 
 type LoadedArgs = FrameworkArgs & {
   readonly input: Readonly<Record<string, unknown>>;

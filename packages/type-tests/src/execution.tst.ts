@@ -4,6 +4,7 @@ import {
   type Dirs,
   type DryRun,
   type Envelope,
+  fail,
   type IdempotencyKey,
 } from "@aclx/core";
 import { describe, expect, test } from "tstyche";
@@ -130,6 +131,135 @@ describe("plan", () => {
         return { done: true };
       },
     });
+  });
+});
+
+describe("a plan's returned failure", () => {
+  const remove = {
+    description: "Delete an episode",
+    input: { id: z.string() },
+    output,
+    planOutput: z.object({ remove: z.string() }),
+    run: () => ({ done: true }),
+  };
+
+  test("compiles beside a plan that reads its arguments, for every Effect and Idempotency", () => {
+    const natural = { effect: "write", idempotency: "natural" } as const;
+    const keyed = { effect: "write", idempotency: "keyed" } as const;
+    const none = { effect: "destructive", idempotency: "none" } as const;
+    defineCommand({
+      ...remove,
+      execution: natural,
+      errors: ["NOT_FOUND"],
+      plan: ({ input }) => {
+        if (input.id === "") return fail("NOT_FOUND");
+        return { remove: input.id };
+      },
+    });
+    defineCommand({
+      ...remove,
+      execution: keyed,
+      errors: ["NOT_FOUND"],
+      plan: ({ input }) => {
+        if (input.id === "") return fail("NOT_FOUND");
+        return { remove: input.id };
+      },
+    });
+    defineCommand({
+      ...remove,
+      execution: keyed,
+      errors: ["NOT_FOUND"],
+      plan: async ({ input }) => {
+        if (input.id === "") return fail("NOT_FOUND");
+        return { remove: input.id };
+      },
+    });
+    defineCommand({
+      ...remove,
+      execution: none,
+      errors: ["NOT_FOUND"],
+      plan: ({ input }) => {
+        if (input.id === "") return fail("NOT_FOUND");
+        return { remove: input.id };
+      },
+    });
+    defineCommand({
+      ...remove,
+      execution: none,
+      errors: ["NOT_FOUND"],
+      plan: async ({ input }) => (input.id === "" ? fail("NOT_FOUND") : { remove: input.id }),
+    });
+  });
+
+  test("takes details, message, strategy and the outcome not_applied", () => {
+    defineCommand({
+      ...remove,
+      execution: { effect: "destructive", idempotency: "none" },
+      errors: ["NOT_FOUND", "UNAVAILABLE"],
+      plan: async ({ input }) => {
+        if (input.id === "") return fail("NOT_FOUND", { message: "No episode" });
+        if (input.id === "1") return fail("NOT_FOUND", { outcome: "not_applied" });
+        if (input.id === "2") {
+          return fail("UNAVAILABLE", { cause: "network", strategy: "retry", message: "Down" });
+        }
+        if (input.id === "3") return fail("UNAVAILABLE", { cause: "timeout" });
+        return { remove: input.id };
+      },
+    });
+  });
+
+  test("hands run only the plan", () => {
+    defineCommand({
+      ...remove,
+      execution: { effect: "write", idempotency: "keyed" },
+      errors: ["NOT_FOUND"],
+      plan: ({ input }) => (input.id === "" ? fail("NOT_FOUND") : { remove: input.id }),
+      run: ({ plan }) => {
+        expect(plan).type.toBe<{ remove: string }>();
+        return { done: true };
+      },
+    });
+  });
+
+  test("allows no outcome but not_applied, whatever the Idempotency", () => {
+    expect(
+      defineCommand({
+        ...remove,
+        execution: { effect: "write", idempotency: "natural" },
+        errors: ["CONFLICT"],
+        plan: ({ input }) =>
+          input.id === "" ? fail("CONFLICT", { outcome: "applied" }) : { remove: input.id },
+      }),
+    ).type.toRaiseError(/"applied"/);
+    expect(
+      defineCommand({
+        ...remove,
+        execution: { effect: "destructive", idempotency: "none" },
+        errors: ["UNAVAILABLE"],
+        plan: async ({ input }) =>
+          input.id === ""
+            ? fail("UNAVAILABLE", { cause: "timeout", outcome: "unknown" })
+            : { remove: input.id },
+      }),
+    ).type.toRaiseError(/"unknown"/);
+  });
+
+  test("must use a declared code", () => {
+    expect(
+      defineCommand({
+        ...remove,
+        execution: { effect: "write", idempotency: "keyed" },
+        errors: ["NOT_FOUND"],
+        plan: ({ input }) => (input.id === "" ? fail("CONFLICT") : { remove: input.id }),
+      }),
+    ).type.toRaiseError(/"CONFLICT"/);
+    expect(
+      defineCommand({
+        ...remove,
+        execution: { effect: "write", idempotency: "keyed" },
+        plan: () => fail("NOT_FOUND"),
+      }),
+    ).type.toRaiseError(/"NOT_FOUND"/);
   });
 });
 
