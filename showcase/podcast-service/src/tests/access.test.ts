@@ -44,6 +44,7 @@ describe("access", () => {
     const response = await createShow(service, undefined, "token-nobody");
 
     expect(response.status).toBe(401);
+    expect(service.writes()).toEqual([]);
   });
 
   test("another account's Show is a 403", async () => {

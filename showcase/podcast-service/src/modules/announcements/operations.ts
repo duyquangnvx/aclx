@@ -18,7 +18,7 @@ const SENDER_NOT_VERIFIED = problem(
   "The account's owner must verify the sender email before it can send an Announcement.",
   {},
   {
-    type: "tag:podcast-service.example,2026:sender-email-not-verified",
+    name: "sender-email-not-verified",
     title: "Sender email not verified",
   },
 );

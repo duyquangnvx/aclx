@@ -122,7 +122,8 @@ export async function startPodcastService({
 
   const server = createServer((request, response) => {
     exchange(request, response).catch((error: unknown) => {
-      if (!stopping.signal.aborted) throw error;
+      const holdEnded = error instanceof Error && error.name === "AbortError";
+      if (!stopping.signal.aborted || !holdEnded) throw error;
     });
   });
   server.listen(0, LOOPBACK);
