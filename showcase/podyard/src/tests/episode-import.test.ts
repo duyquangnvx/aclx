@@ -460,7 +460,7 @@ describe("episode import when a file changes while the import runs", () => {
 
 describe("importing again what the failure says was not created", () => {
   test.each(["drop-reply", "drop-request"] as const)(
-    "creates each of five Episodes once after $kind on the third",
+    "creates each of five Episodes once after %s on the third",
     async (kind) => {
       const { service, podyard, cwd } = await startWithFerry({
         faults: [{ operation: "createEpisode", call: 3, kind }],
