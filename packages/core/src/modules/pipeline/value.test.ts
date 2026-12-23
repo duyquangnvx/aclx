@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
-import { defineCli } from "../../index.ts";
+import { defineCli, t } from "../../index.ts";
 import type { LoadedCommand } from "../definition/define.ts";
 import { testCli } from "../../testing.ts";
 
@@ -65,6 +65,16 @@ describe("--value", () => {
     },
   );
 
+  test("prints nothing for a field that is always null", async () => {
+    const output = z.object({ field: z.null() });
+
+    expect(await run(returning({ field: null }, output), ["--value", "field"])).toMatchObject({
+      stdout: "",
+      stderr: "",
+      exitCode: 0,
+    });
+  });
+
   test("prints nothing under an absent optional object", async () => {
     const output = z.object({ owner: z.object({ login: z.string() }).optional() });
 
@@ -99,6 +109,68 @@ describe("--value", () => {
     expect(result.exitCode).toBe(2);
     expect(result.stdout).toBe("");
     expect(called).toBe(false);
+  });
+
+  const isObject = "--value: 'field' is an object; name one of its fields";
+  const isUndeclared = "--value: 'field' is not declared as a scalar";
+  const isScalarOrObject =
+    "--value: 'field' may be a scalar or an object, so --value cannot print it; run without --value and read it from data";
+  const isArray = "--value: 'field' is or goes through an array";
+  const isScalarOrArray =
+    "--value: 'field' may be a scalar or an array, so --value cannot print it; run without --value and read it from data";
+  const isAnyShape =
+    "--value: 'field' may be a scalar or an object or an array, so --value cannot print it; run without --value and read it from data";
+
+  test.each([
+    ["a file", t.file(), isObject],
+    ["an optional object", z.object({ id: z.number() }).optional(), isObject],
+    ["a nullable object", z.object({ id: z.number() }).nullable(), isObject],
+    ["an object or null", z.union([z.object({ id: z.number() }), z.null()]), isObject],
+    ["one of two objects", z.union([z.object({ a: z.string() }), t.file()]), isObject],
+    ["unknown", z.unknown(), isUndeclared],
+    ["text or unknown", z.union([z.string(), z.unknown()]), isUndeclared],
+    ["text or a file", z.union([z.string(), t.file()]), isScalarOrObject],
+    ["a file or text", z.union([t.file(), z.string()]), isScalarOrObject],
+    [
+      "a nested union of text and a file",
+      z.union([z.union([z.string(), t.file()]).nullable(), z.number()]),
+      isScalarOrObject,
+    ],
+    ["an array or null", z.array(z.string()).nullable(), isArray],
+    ["text or an array", z.union([z.string(), z.array(z.string())]), isScalarOrArray],
+    ["an array or text", z.union([z.array(z.string()), z.string()]).optional(), isScalarOrArray],
+    [
+      "text, an array or an object",
+      z.union([z.string(), z.array(z.string()), z.object({ id: z.number() })]),
+      isAnyShape,
+    ],
+  ])("rejects a field that is %s before the handler", async (_, field, message) => {
+    let called = false;
+    const command: LoadedCommand = {
+      ...returning({}, z.object({ field })),
+      run: () => {
+        called = true;
+        return {};
+      },
+    };
+    const result = await run(command, ["--value", "field"]);
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "INVALID_INPUT", issues: [{ path: [], kind: "invalid", message }] },
+    });
+    expect(result.exitCode).toBe(2);
+    expect(result.stdout).toBe("");
+    expect(called).toBe(false);
+  });
+
+  test("rejects a scalar below a field that may be an array as going through an array", async () => {
+    const owner = z.union([z.object({ login: z.string() }), z.array(z.string())]);
+    const command = returning({ owner: [] }, z.object({ owner }));
+
+    expect((await run(command, ["--value", "owner.login"])).envelope).toMatchObject({
+      error: { issues: [{ message: "--value: 'owner.login' is or goes through an array" }] },
+    });
   });
 
   test("still writes a failure Envelope to stderr", async () => {

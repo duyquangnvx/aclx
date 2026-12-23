@@ -13,6 +13,7 @@ import { confirmOf, type Entry } from "./described.ts";
 const INDENT = "  ";
 const GAP = "  ";
 const DETAIL_SEPARATOR = "; ";
+const NOT_PRINTABLE = "not for --value";
 const PATH_PLACEHOLDER = "path|-";
 const TYPE_VENDOR_NAME = `${VENDOR_PREFIX}type`;
 
@@ -191,7 +192,11 @@ function examplesSection(bin: string, path: string, command: LoadedCommand): str
 function collectionSection(command: LoadedCommand): string | null {
   const spec = collectionOf(command.output);
   if (spec === undefined) return null;
-  const rows = valueLeaves(spec.item).map((leaf) => [leaf.path.join("."), leaf.type]);
+  const rows = valueLeaves(spec.item).map(({ path, type }) => {
+    const [field = ""] = path;
+    const name = path.join(".");
+    return [name, spec.keys.includes(name) ? type : `${type}${DETAIL_SEPARATOR}pick ${field}`];
+  });
   const { pagination } = spec;
   const paging =
     pagination === undefined
@@ -208,7 +213,7 @@ function returnsSection(command: LoadedCommand): string {
   if (listed !== null) return listed;
   const rows = valueLeaves(command.output).map((leaf) => [
     leaf.path.length === 0 ? "(the whole of data)" : leaf.path.join("."),
-    leaf.type,
+    leaf.printable ? leaf.type : `${leaf.type}${DETAIL_SEPARATOR}${NOT_PRINTABLE}`,
   ]);
   return section("Returns (paths for --value):", columns(rows));
 }
