@@ -1,5 +1,30 @@
 # @aclx/core
 
+## 0.2.0
+
+### Minor Changes
+
+- e618323: The package now ships its docs, for a developer or an agent that has nothing but the installed package. `README.md` shows a first CLI and lists the pages in `docs/`: declaring a command, what happens in a Run, reporting a failure, lists, Dependencies, files, testing and publishing. The declarations point to these pages, and no longer to ADRs that are not in the package.
+- d260333: Free the names `stream`, `timeout`, `interactive`, `profile`, `confirm` and `from`, which were reserved for features the framework does not have. An input key may now bind to `--profile` or `--from`, and a command without such a field reports the flag as `unknown_flag` instead of `not_applicable`.
+- 5280b82: A command's `run` and `plan` may now return `fail("INVALID_INPUT", { issues })`, without declaring the code, for input that only they can judge. Each issue is `{ path, message }`, a path into the command's input, or `{ flag: "cursor", message }` on a paginated Collection. The failure is written as the framework's own `INVALID_INPUT`: exit code 2, `outcome` `not_applied`, `recovery` `correct_input`, and each message after the field's argv form. The new type `InvalidInput` names what it returns. Reporting such input used to end as `INTERNAL`, which advised `retry` on a `write` whose Idempotency is `natural`.
+- 4142733: `t.image()` now takes a list of formats, such as `t.image({ format: ["png", "jpeg"] })`, in an input and in an output. An input of any other format is `INVALID_INPUT` with a message that names the accepted formats and the one it got, and the `mimeType` of the Source and of the File reference is typed as the media types of the list. An empty list is a type error, and throws where the type is declared.
+- a917abc: A command's `plan` may now return `fail()` with a code that the command or the Dependencies factory declares, with the same options as in `run` except that the only `outcome` is `not_applied`. The failure is written as any other, with `--dry-run` and in a real run, where it ends the Run before `run` is called. A `plan` that had to look something up used to have no way to report `NOT_FOUND`: returning `fail()` or throwing gave `INTERNAL`.
+- a3c7145: An Artifact name that Windows refuses is now refused on every system, so an app tested on macOS or Linux does not first fail on Windows: a name with `*`, `?`, `"`, `<`, `>` or `|`, one that ends with a space or a `.`, and `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9` and `LPT1` to `LPT9` in any case, with or without an extension. A literal name is a type error, now also for a `:`, and the message of the thrown error says which rule the name breaks.
+  
+  To upgrade: choose another name in `t.file({ name })`, `content.bytes()` or `content.base64()`. An output field or a command whose key gives such a name, such as `aux`, needs a `name` of its own.
+
+### Patch Changes
+
+- ead1319: A handler that reads its arguments can now return `fail()` directly on a `write` or `destructive` command whose Idempotency is `keyed` or `none`. It used to be a type error unless the failure was stored in a constant first.
+- e42bd78: The `--help` of a Collection now says which field to pick for a path inside one, such as `owner.login  string; pick owner`, because `--fields` takes only an item's top-level fields.
+- 142dc15: A command's `--help` still lists every field it returns, and now marks the ones `--value` refuses with `not for --value`: arrays, records, fields of undeclared type, a field that may be a scalar or an object or an array, and `data` that is itself a scalar. `--value` on a field that may be a scalar or an array now says so and to read it from `data` instead; it used to say only that the field is or goes through an array.
+- fdbbcfb: Two Artifacts of one Run whose names differ only in case or in their Unicode normal form, such as `A.txt` and `a.txt`, now fail the Run as `INTERNAL` on every system, as two equal names do. On macOS and Windows one used to overwrite the other while the Run succeeded. An Envelope over the Output budget no longer overwrites an Artifact called `Envelope.json` either.
+  
+  To upgrade: give each output a name that differs in more than that.
+- 4595d1d: A handler and a `plan` may now return `readonly` arrays and tuples at any depth, in the items of a Collection too, so a value declared `readonly string[]` or `as const` no longer has to be copied. It used to be a type error unless the output held a Resource type.
+- 1057c4c: A `t.file()` or `t.image()` argument, or one of a type from `t.defineType`, that names a file the process may not read is now `INVALID_INPUT` with an `unresolvable` issue on the argument, such as `--doc: Expected a readable file at /tmp/locked.pdf (EACCES)`, before the Dependencies and the handler run. It used to be `INTERNAL`, in some cases after the handler had started.
+- 19368b2: `--value` on a field that may be a scalar or an object, such as a union of text and `t.file()`, now says that it cannot print the field and to read it from `data` instead. It used to say that the field is an object and to name one of its fields.
+
 ## 0.1.0
 
 ### Minor Changes
