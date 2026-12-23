@@ -36,7 +36,7 @@ export type {
   Warning,
 } from "./modules/envelope/envelope.ts";
 export { fail } from "./modules/envelope/fail.ts";
-export type { Failed } from "./modules/envelope/fail.ts";
+export type { Failed, InvalidInput } from "./modules/envelope/fail.ts";
 export type { Suggestion } from "./modules/envelope/suggestion.ts";
 export { run } from "./modules/pipeline/run.ts";
 export { collection, page } from "./modules/schema/collection.ts";

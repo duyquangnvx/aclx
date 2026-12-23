@@ -5,7 +5,7 @@ import type { Commands } from "../../command-tree/tree.ts";
 import type { Cli, LoadedCommand } from "../../definition/define.ts";
 import type { Deps, DepsFactory, HostView } from "../../definition/deps.ts";
 import type { ModuleAt, RegisteredCli, RegisteredPath } from "../../definition/register.ts";
-import type { ErrorCode, FrameworkOnlyCode } from "../../envelope/catalog.ts";
+import type { ErrorCode, UndeclarableCode } from "../../envelope/catalog.ts";
 import type {
   CollectionMeta,
   DryRunEnvelope,
@@ -47,7 +47,7 @@ type ReachableCode<D> =
   | (D extends { readonly errors: readonly (infer E extends ErrorCode)[] } ? E : never)
   // oxlint-disable-next-line typescript/no-redundant-type-constituents -- DepsCode is never for a CLI without a deps factory.
   | DepsCode
-  | Exclude<FrameworkOnlyCode, "UNKNOWN_COMMAND">;
+  | Exclude<UndeclarableCode, "UNKNOWN_COMMAND">;
 
 type DataOf<D> = D extends { readonly output: infer O } ? Delivered<O> : never;
 

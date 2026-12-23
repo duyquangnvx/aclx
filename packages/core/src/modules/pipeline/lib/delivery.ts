@@ -11,7 +11,7 @@ import { type Budget, DEFAULT_OUTPUT_BUDGET } from "./budget.ts";
 import { cleanUp, destinationOf } from "./destination.ts";
 import { jsonLines, type Keep, type Listed, walkPages } from "./pages.ts";
 import {
-  declaredFailure,
+  returnedFailure,
   fault,
   printed,
   type Running,
@@ -133,7 +133,10 @@ async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathe
   });
   if (walked.ok) return walked;
   if (walked.kind === "failed") {
-    return { ok: false, settled: await declaredFailure(running, "run", walked.failed) };
+    return {
+      ok: false,
+      settled: await returnedFailure(running, "run", walked.failed, walked.flags),
+    };
   }
   const outcome = walked.kind === "thrown" ? running.outcomes.thrown : running.outcomes.succeeded;
   return { ok: false, settled: fault(running, outcome, walked.thrown) };

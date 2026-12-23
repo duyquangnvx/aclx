@@ -3,6 +3,9 @@ import { type Failed, isFailed } from "../../envelope/fail.ts";
 import type { Warning } from "../../envelope/envelope.ts";
 import type { Host } from "../../host/host.ts";
 
+const NO_INPUT =
+  "fail('INVALID_INPUT') in the Dependencies factory: only a handler or a plan gets the input it reports on";
+
 const DISPOSE_FAILED: Warning = {
   code: "DISPOSE_FAILED",
   message: "Disposing the Dependencies failed",
@@ -26,6 +29,7 @@ export async function buildDeps(
     return { kind: "thrown", thrown };
   }
   if (!isFailed(deps)) return { kind: "built", deps };
+  if (deps.code === "INVALID_INPUT") return { kind: "thrown", thrown: new TypeError(NO_INPUT) };
   const { code } = deps;
   if ((declaration.errors ?? []).includes(code)) return { kind: "failed", failed: deps };
   const misuse = `fail('${code}') in the Dependencies factory needs '${code}' in defineCli's deps.errors`;

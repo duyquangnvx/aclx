@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { InputIssue } from "../envelope/catalog.ts";
+import type { HandlerIssue, JudgedFlag } from "../envelope/fail.ts";
 import { collectionOf } from "../schema/collection.ts";
 import { chooseDelivery, type DeliveryMode } from "./lib/delivery.ts";
 import { chooseListing, type Listing } from "./lib/listing.ts";
@@ -11,7 +12,9 @@ import {
   FILE_SUFFIX,
   planBinding,
   type Shape,
+  wireSchemaOf,
 } from "./lib/plan.ts";
+import { leadsIntoInput } from "./lib/input-path.ts";
 import { type Path, resolveInput, stdinClaimsIn, wireShapeOf } from "../schema/resolve.ts";
 import { type RenderedCall, renderCall } from "./lib/render.ts";
 export { bashLine } from "./lib/bash.ts";
@@ -53,12 +56,19 @@ function valueAt(document: unknown, path: readonly PropertyKey[]): unknown {
   return value;
 }
 
+function topName([top]: Path, fields: readonly Field[]): string {
+  const field = fields.find((each) => each.key === top);
+  return field === undefined ? `'${String(top)}'` : displayName(field);
+}
+
+function invalidField(path: Path, message: string, fields: readonly Field[]): InputIssue {
+  return { path, kind: "invalid", message: `${topName(path, fields)}: ${message}` };
+}
+
 function parseIssues(error: z.ZodError, document: unknown, fields: readonly Field[]): InputIssue[] {
   return error.issues.map((issue) => {
     const path = issue.path.map((key) => (typeof key === "symbol" ? String(key) : key));
-    const [top] = path;
-    const field = fields.find((each) => each.key === top);
-    const name = field === undefined ? `'${String(top)}'` : displayName(field);
+    const name = topName(path, fields);
     if (valueAt(document, issue.path) === undefined) {
       return {
         path,
@@ -66,8 +76,36 @@ function parseIssues(error: z.ZodError, document: unknown, fields: readonly Fiel
         message: `Missing ${path.length === 1 ? name : `${name} at ${path.join(".")}`}`,
       };
     }
-    return { path, kind: "invalid", message: `${name}: ${issue.message}` };
+    return invalidField(path, issue.message, fields);
   });
+}
+
+export type Judged =
+  | { readonly ok: true; readonly issues: readonly InputIssue[] }
+  | { readonly ok: false; readonly misplaced: string };
+
+/** Words the problems a handler or a plan found as Binding words its own, or names the first one that is about neither the input nor one of `flags`, the Framework flags whose value the caller gave to that call. */
+export function judgedIssues(
+  command: Bindable,
+  found: readonly HandlerIssue[],
+  flags: readonly JudgedFlag[],
+): Judged {
+  const input = command.input ?? {};
+  const { fields } = planBinding(input, command.cli);
+  const schema = wireSchemaOf(input);
+  const issues: InputIssue[] = [];
+  for (const { path, flag, message } of found) {
+    if (path === undefined) {
+      if (!flags.includes(flag)) return { ok: false, misplaced: `flag '${flag}'` };
+      issues.push({ path: [], kind: "invalid", message: `--${flag}: ${message}` });
+    } else {
+      if (!leadsIntoInput(schema, path)) {
+        return { ok: false, misplaced: `path ${JSON.stringify(path)}` };
+      }
+      issues.push(invalidField(path, message, fields));
+    }
+  }
+  return { ok: true, issues };
 }
 
 function spooling(mode: DeliveryMode, listing: Listing): readonly InputIssue[] {
@@ -90,9 +128,7 @@ function once<T>(read: () => Promise<T>): () => Promise<T> {
 }
 
 function nameAt(path: Path, fields: readonly Field[]): string {
-  const [top] = path;
-  const field = fields.find((each) => each.key === top);
-  const name = field === undefined ? `'${String(top)}'` : displayName(field);
+  const name = topName(path, fields);
   return path.length === 1 ? name : `${name} at ${path.join(".")}`;
 }
 

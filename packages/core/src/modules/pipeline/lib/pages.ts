@@ -1,7 +1,7 @@
 import type { Listing } from "../../binding/binding.ts";
 import type { LoadedCommand } from "../../definition/define.ts";
 import type { CollectionMeta } from "../../envelope/envelope.ts";
-import { type Failed, isFailed } from "../../envelope/fail.ts";
+import { isFailed, type JudgedFlag, type ReturnedFailure } from "../../envelope/fail.ts";
 import { type CollectionSpec, Page, projector } from "../../schema/collection.ts";
 
 type Args = Parameters<LoadedCommand["run"]>[0];
@@ -21,7 +21,12 @@ type Walk = Listed & {
 
 export type Walked =
   | { readonly ok: true; readonly meta: CollectionMeta }
-  | { readonly ok: false; readonly kind: "failed"; readonly failed: Failed }
+  | {
+      readonly ok: false;
+      readonly kind: "failed";
+      readonly failed: ReturnedFailure;
+      readonly flags: readonly JudgedFlag[];
+    }
   | { readonly ok: false; readonly kind: "thrown" | "broken"; readonly thrown: unknown };
 
 function broken(thrown: unknown): Walked {
@@ -44,7 +49,10 @@ export async function walkPages({ spec, listing, args, call, keep }: Walk): Prom
     } catch (thrown) {
       return { ok: false, kind: "thrown", thrown };
     }
-    if (isFailed(returned)) return { ok: false, kind: "failed", failed: returned };
+    if (isFailed(returned)) {
+      const given = cursor !== undefined && cursor === paging?.cursor;
+      return { ok: false, kind: "failed", failed: returned, flags: given ? ["cursor"] : [] };
+    }
     if (!(returned instanceof Page)) {
       return broken(new TypeError("A Collection handler must return page(items, …)"));
     }
