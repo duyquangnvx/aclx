@@ -98,4 +98,22 @@ describe("importing again what the failure says was not created", () => {
     },
     SLOW_TEST_MS,
   );
+
+  test("creates each of three Episodes once after an INTERNAL that names none of them", async () => {
+    const cwd = await temporaryFolder();
+    await writeFile(join(cwd, "ferry.mp3"), FERRY_AUDIO);
+    const { service, podyard } = await start({
+      faults: [{ operation: "createEpisode", call: 2, kind: "garble-reply" }],
+    });
+    const titles = ["One", "Two", "Three"];
+    const episodes = titles.map((title) => ({ title, description: "", audio: "ferry.mp3" }));
+    assertFail(await podyard.run("episode import", { episodes }, { cwd }), "INTERNAL");
+
+    const drafts = await titlesListed(podyard, ["episode", "list", "--status", "draft"]);
+    const again = episodes.filter(({ title }) => !drafts.includes(title));
+    assertOk(await podyard.run("episode import", { episodes: again }, { cwd }));
+
+    expect(again.map(({ title }) => title)).toEqual(["Three"]);
+    expect(service.writes().map(({ content }) => content["title"])).toEqual(titles);
+  });
 });

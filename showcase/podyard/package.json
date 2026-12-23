@@ -7,7 +7,10 @@
     "podyard": "./dist/bin.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "docs",
+    "skills",
+    "CHANGELOG.md"
   ],
   "type": "module",
   "scripts": {
@@ -16,9 +19,6 @@
   "dependencies": {
     "@aclx/core": "workspace:*",
     "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@aclx/podcast-service": "workspace:*"
   },
   "engines": {
     "node": "^24.16.0 || >=26.1.0"

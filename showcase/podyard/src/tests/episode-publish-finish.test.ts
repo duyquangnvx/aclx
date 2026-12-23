@@ -28,7 +28,14 @@ const LOST = [
 ] as const;
 
 const draftsSchema = z.object({
-  data: z.array(z.object({ id: z.string(), title: z.string(), createdAt: z.iso.datetime() })),
+  data: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      hasCover: z.boolean(),
+      createdAt: z.iso.datetime(),
+    }),
+  ),
   meta: z.object({ nextCursor: z.string().nullable() }),
 });
 
@@ -205,4 +212,61 @@ describe.each([
     },
     SLOW_TEST_MS,
   );
+});
+
+describe("finishing an episode publish that failed as INTERNAL", () => {
+  const FIELDS = ["--all", "--fields", "id,title,hasCover,createdAt"];
+
+  async function brokenPublish(operation: "createEpisode" | "setEpisodeCover" | "updateEpisode") {
+    const { service, podyard } = await start({
+      accounts: [ANA_WITH_OLDER_DRAFTS_OF_THE_SAME_TITLE],
+      faults: [{ operation, call: 1, kind: "garble-reply" }],
+    });
+    const input = {
+      ...(await recording()),
+      cover: await jpegCover(1400, 1400),
+      show: "show_tide",
+    };
+    const startedAt = Date.now();
+    assertFail(await podyard.run("episode publish", input), "INTERNAL");
+    const found = async (filter: readonly string[]) => {
+      const { envelope } = await podyard.run(["episode", "list", ...filter, ...FIELDS]);
+      const { data } = draftsSchema.parse(envelope);
+      return data.filter(
+        ({ title, createdAt }) => title === input.title && Date.parse(createdAt) >= startedAt,
+      );
+    };
+    return { service, podyard, input, found };
+  }
+
+  test.each([
+    { operation: "createEpisode", hasCover: false },
+    { operation: "setEpisodeCover", hasCover: true },
+  ] as const)(
+    "after $operation, the Episode is among the Drafts and episode update finishes it",
+    async ({ operation, hasCover }) => {
+      const { service, podyard, input, found } = await brokenPublish(operation);
+
+      const [draft] = await found(["--status", "draft"]);
+      expect(draft).toMatchObject({ hasCover });
+      const id = draft?.id ?? "";
+      const finished = await podyard.run("episode update", {
+        episode: id,
+        ...(hasCover ? {} : { cover: input.cover }),
+        show: input.show,
+      });
+
+      assertOk(finished);
+      await expectPublishedOnce(service, id);
+    },
+  );
+
+  test("after the last step, the Episode is in the Show and nothing is left to do", async () => {
+    const { service, found } = await brokenPublish("updateEpisode");
+
+    expect(await found(["--status", "draft"])).toEqual([]);
+    const [published] = await found(["--show", "show_tide"]);
+
+    await expectPublishedOnce(service, published?.id ?? "");
+  });
 });

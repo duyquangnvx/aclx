@@ -17,6 +17,7 @@
     "check": "repo-check format:check build typecheck lint knip test typetest"
   },
   "devDependencies": {
+    "@aclx/podcast-service": "workspace:*",
     "@changesets/cli": "^3.2.0",
     "@duyquangnvx/repo-check": "^0.2.0",
     "@types/node": "24.19.5",
