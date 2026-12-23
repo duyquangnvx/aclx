@@ -7,10 +7,6 @@ export const IMAGE_FORMATS = {
 
 export type ImageFormat = keyof typeof IMAGE_FORMATS;
 
-export const IMAGE_MEDIA_TYPES: readonly MediaTypeOf<ImageFormat>[] = Object.values(
-  IMAGE_FORMATS,
-).map((format) => format.mediaType);
-
 export type MediaTypeOf<F extends ImageFormat> = (typeof IMAGE_FORMATS)[F]["mediaType"];
 
 export type ImageHeader = {

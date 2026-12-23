@@ -7,6 +7,7 @@ import {
   type ErrorCode,
   fail,
   type FileRef,
+  type ImageRef,
   page,
   t,
 } from "@aclx/core";
@@ -51,6 +52,13 @@ const report = defineCommand({
   output: z.object({ title: z.string(), file: t.file(), extra: t.file().optional() }),
   execution: { effect: "read" },
   run: () => ({ title: "r", file: content.bytes(new Uint8Array()) }),
+});
+
+const cover = defineCommand({
+  description: "Render a cover",
+  output: z.object({ cover: t.image({ format: ["png", "jpeg"] }) }),
+  execution: { effect: "read" },
+  run: () => ({ cover: new Uint8Array() }),
 });
 
 const clean = defineCommand({
@@ -104,6 +112,7 @@ const cli = defineCli({
     summary: async () => ({ input: summary.input, default: summary }),
     version: async () => ({ input: version.input, default: version }),
     report: async () => ({ input: report.input, default: report }),
+    cover: async () => ({ input: cover.input, default: cover }),
     issues: async () => ({ input: issues.input, default: issues }),
     events: async () => ({ input: events.input, default: events }),
     issue: defineGroup({
@@ -194,6 +203,13 @@ describe("a typed run", () => {
       file: FileRef;
       extra?: FileRef | undefined;
     }>();
+  });
+
+  test("types an image in data with the media types of its list of formats", async () => {
+    const result = await client.run("cover");
+    assertOk(result);
+
+    expect(result.envelope.data).type.toBe<{ cover: ImageRef<"image/png" | "image/jpeg"> }>();
   });
 });
 
