@@ -179,6 +179,8 @@ describe("a typed run", () => {
     const { envelope } = await client.run("summary");
     if (!envelope.ok && envelope.error.code === "INVALID_INPUT") {
       expect(envelope.error.issues[0]?.kind).type.toBeAssignableTo<string | undefined>();
+      expect(envelope.error.issues[0]?.path).type.toBe<readonly (string | number)[] | undefined>();
+      expect(envelope.error.issues[0]?.message).type.toBe<string | undefined>();
     }
     if (!envelope.ok) {
       expect(envelope.error.code).type.toBe<FrameworkCode>();

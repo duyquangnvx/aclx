@@ -58,7 +58,7 @@ export type ErrorCode = keyof DetailsByCode;
 
 export type Details<C extends ErrorCode> = DetailsByCode[C];
 
-export type FrameworkOnlyCode =
+export type UndeclarableCode =
   | "UNKNOWN_COMMAND"
   | "INVALID_INPUT"
   | "CONFIRMATION_REQUIRED"
@@ -66,7 +66,7 @@ export type FrameworkOnlyCode =
   | "INTERNAL"
   | "ARTIFACT_WRITE_FAILED";
 
-export type DeclarableCode = Exclude<ErrorCode, FrameworkOnlyCode>;
+export type DeclarableCode = Exclude<ErrorCode, UndeclarableCode>;
 
 export type Json =
   | string
@@ -177,7 +177,7 @@ const EXIT_CODES: Readonly<Record<FailureClass, number>> = {
   cli: 5,
 };
 
-const FRAMEWORK_ONLY_CODES: ReadonlySet<string> = new Set<FrameworkOnlyCode>([
+const UNDECLARABLE_CODES: ReadonlySet<string> = new Set<UndeclarableCode>([
   "UNKNOWN_COMMAND",
   "INVALID_INPUT",
   "CONFIRMATION_REQUIRED",
@@ -187,7 +187,7 @@ const FRAMEWORK_ONLY_CODES: ReadonlySet<string> = new Set<FrameworkOnlyCode>([
 ]);
 
 export function isDeclarableCode(code: string): code is DeclarableCode {
-  return Object.hasOwn(CATALOG, code) && !FRAMEWORK_ONLY_CODES.has(code);
+  return Object.hasOwn(CATALOG, code) && !UNDECLARABLE_CODES.has(code);
 }
 
 export function takesDetails(code: ErrorCode): boolean {

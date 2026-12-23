@@ -77,12 +77,16 @@ export function catalogError<C extends Exclude<ErrorCode, "INVALID_INPUT">>(
   return (details === null ? reported : { ...reported, details }) as CatalogError;
 }
 
-export function invalidInput(commandPath: string, issues: readonly InputIssue[]): CatalogError {
+export function invalidInput(
+  commandPath: string,
+  outcome: "not_started" | "not_applied",
+  issues: readonly InputIssue[],
+): CatalogError {
   return {
     code: "INVALID_INPUT",
     message: `Invalid input for ${commandPath}`,
-    outcome: "not_started",
-    recovery: { strategy: deriveStrategy("INVALID_INPUT", "not_started", undefined) },
+    outcome,
+    recovery: { strategy: deriveStrategy("INVALID_INPUT", outcome, undefined) },
     issues,
   };
 }
