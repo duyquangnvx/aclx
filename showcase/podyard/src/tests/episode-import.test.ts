@@ -202,9 +202,9 @@ describe("episode import", () => {
   });
 });
 
-const AFTER_LOOKING = "newest last, then import again only what was not created.";
-const AFTER_WAITING =
-  "newest last. If it is not there, wait and look again, since a slow upload can still arrive. Then import again only what was not created.";
+const IMPORT_AGAIN = "import it again";
+const WAIT_FIRST =
+  "wait and look again, since a slow request can still arrive, before you import it again";
 
 const LOOK_AMONG_DRAFTS = {
   strategy: "reconcile",
@@ -228,7 +228,7 @@ describe("episode import when its first item fails", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `episodes.0 ("The last ferry") may or may not have been created. Not tried: episodes.1, episodes.2. Look for episodes.0 among the account's Drafts, listed page by page with the ${cause === "timeout" ? AFTER_WAITING : AFTER_LOOKING} ${message}${MAYBE}`,
+          message: `episodes.0 ("The last ferry") may or may not have been created. Not tried: episodes.1, episodes.2. Look for episodes.0 among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one. If it is not there, ${cause === "timeout" ? WAIT_FIRST : IMPORT_AGAIN}. Import again only what was not created. ${message}${MAYBE}`,
           outcome: "unknown",
           recovery: LOOK_AMONG_DRAFTS,
           details: { cause },
@@ -302,7 +302,7 @@ describe("episode import when a later item fails", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `Created: episodes.0 as ${service.writes()[0]?.id}. episodes.1 ("Slack water") may or may not have been created. Not tried: episodes.2. Look for episodes.1 among the account's Drafts, listed page by page with the ${cause === "timeout" ? AFTER_WAITING : AFTER_LOOKING} ${message}${MAYBE}`,
+          message: `Created: episodes.0 as ${service.writes()[0]?.id}. episodes.1 ("Slack water") may or may not have been created. Not tried: episodes.2. Look for episodes.1 among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one. If it is not there, ${cause === "timeout" ? WAIT_FIRST : IMPORT_AGAIN}. Import again only what was not created. ${message}${MAYBE}`,
           outcome: "partial",
           recovery: LOOK_AMONG_DRAFTS,
           details: { cause },

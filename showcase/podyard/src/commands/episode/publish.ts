@@ -9,7 +9,7 @@ import { showSchema } from "../show/show.ts";
 import { mp3 } from "./audio.ts";
 import { episodeSchema } from "./episode.ts";
 import { changeEpisode, setCover } from "./requests.ts";
-import { uploadEpisode } from "./upload.ts";
+import { lookForDraft, uploadEpisode } from "./upload.ts";
 
 const RECOMMENDED_COVER_PIXELS = 1400;
 const RECOMMENDED_COVER = `${RECOMMENDED_COVER_PIXELS} x ${RECOMMENDED_COVER_PIXELS}`;
@@ -24,20 +24,13 @@ type Step = z.infer<typeof stepSchema>;
 
 function uploadFailure(failure: Failure, title: string, left: readonly Step[]) {
   if (failure.outcome === "not_applied") return serviceFailure(failure);
-  const timedOut = failure.reason === "unavailable" && failure.cause === "timeout";
-  const ifMissing = timedOut
-    ? "wait and look again, since a slow upload can still arrive, before you publish again"
-    : "publish again";
+  const { check, advice } = lookForDraft(failure, { draft: "it", again: "publish again" });
   const message = [
     `The Draft ${JSON.stringify(title)} may or may not have been created, and no later step was tried.`,
-    "Look for it among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one.",
+    advice,
     `If it is there, finish it with episode update: ${left.join(", ")}.`,
-    `If it is not, ${ifMissing}.`,
   ].join(" ");
-  return serviceFailure(failure, {
-    check: next("episode list", { status: "draft" }),
-    progress: { message },
-  });
+  return serviceFailure(failure, { check, progress: { message } });
 }
 
 function draftWithout(id: ResourceId, left: readonly Step[]): string {

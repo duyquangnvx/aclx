@@ -113,7 +113,7 @@ async function uploadedDraft({
 async function draftToFinish(publish: Interrupted): Promise<Draft> {
   const listed = await uploadedDraft(publish);
   if (listed !== undefined) return listed;
-  expect(publish.message).toContain("If it is not, wait and look again");
+  expect(publish.message).toContain("If it is not there, wait and look again");
   return vi.waitFor(
     async () => {
       const late = await uploadedDraft(publish);
@@ -165,7 +165,7 @@ describe("finishing an episode publish whose upload got no reply", () => {
     const { service, podyard, input, message } = publish;
 
     expect(await uploadedDraft(publish)).toBeUndefined();
-    expect(message).toContain("If it is not, publish again.");
+    expect(message).toContain("If it is not there, publish again.");
     const again = await podyard.run("episode publish", input);
 
     assertOk(again);
