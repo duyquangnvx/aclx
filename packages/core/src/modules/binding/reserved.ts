@@ -16,12 +16,6 @@ const RESERVED_NAMES = [
   "idempotency-key",
   "verbose",
   "debug",
-  "stream",
-  "timeout",
-  "interactive",
-  "profile",
-  "confirm",
-  "from",
 ] as const;
 
 const RESERVED_PREFIX = "no-";

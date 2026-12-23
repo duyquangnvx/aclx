@@ -19,8 +19,7 @@ describe("an input key that binds to a Reserved name", () => {
     );
   });
 
-  test("covers placeholders and the 'no-' prefix", () => {
-    expect(defineCommand).type.not.toBeCallableWith({ ...base, input: { profile: z.string() } });
+  test("covers the 'no-' prefix", () => {
     expect(defineCommand({ ...base, input: { noCache: z.boolean() } })).type.toRaiseError(
       "Input key 'noCache' binds to --no-cache, a Reserved name",
     );
@@ -43,6 +42,10 @@ describe("an input key that binds to a Reserved name", () => {
       input: { output: z.string() },
       cli: { positional: ["output"] },
     });
+  });
+
+  test("leaves the name of a feature the framework does not have", () => {
+    expect(defineCommand).type.toBeCallableWith({ ...base, input: { profile: z.string() } });
   });
 
   test("leaves names that only contain a Reserved name", () => {
