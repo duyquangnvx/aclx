@@ -94,19 +94,22 @@ describe("an Envelope over the Output budget", () => {
     });
   });
 
-  test("gets a name of its own beside an Artifact called envelope.json", async () => {
-    const cwd = await tempDir();
-    const output = z.object({ envelope: t.file({ mimeType: "application/json" }) });
-    const command = returning({ envelope: new TextEncoder().encode("{}") }, output);
-    const result = await runIn(cwd, command, [], 10);
+  test.each(["envelope.json", "Envelope.JSON"])(
+    "gets a name of its own beside an Artifact called %s",
+    async (name) => {
+      const cwd = await tempDir();
+      const output = z.object({ report: t.file({ name }) });
+      const command = returning({ report: new TextEncoder().encode("{}") }, output);
+      const result = await runIn(cwd, command, [], 10);
 
-    const artifacts = join(cwd, ".fixture", "artifacts", RUN_ID);
-    expect(result.artifacts.map((artifact) => artifact.path)).toEqual([
-      join(artifacts, "envelope.json"),
-      join(artifacts, "envelope-2.json"),
-    ]);
-    expect(await readFile(join(artifacts, "envelope.json"), "utf8")).toBe("{}");
-  });
+      const artifacts = join(cwd, ".fixture", "artifacts", RUN_ID);
+      expect(result.artifacts.map((artifact) => artifact.path)).toEqual([
+        join(artifacts, name),
+        join(artifacts, "envelope-2.json"),
+      ]);
+      expect(await readFile(join(artifacts, name), "utf8")).toBe("{}");
+    },
+  );
 
   test("fails ARTIFACT_WRITE_FAILED when the Envelope cannot be saved", async () => {
     const cwd = await tempDir();

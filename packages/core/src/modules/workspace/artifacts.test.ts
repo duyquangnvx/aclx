@@ -243,6 +243,8 @@ describe("returned Content", () => {
   });
 });
 
+const FORBIDDEN = 'without / \\ : * ? " < > | or control characters';
+
 describe("an Artifact's name", () => {
   test("is the field path plus the extension of the declared media type, through arrays, objects, optional and nullable", async () => {
     const cwd = await tempDir();
@@ -307,47 +309,72 @@ describe("an Artifact's name", () => {
     expect(result.artifacts.map((ref) => ref.path)).toEqual([artifactPath(cwd, "model")]);
   });
 
-  test("used twice in one Run fails it as INTERNAL", async () => {
+  test.each([
+    ["", "that is not empty"],
+    [".hidden", "that does not start with a ."],
+    ["../escape.txt", "that does not start with a ."],
+    ["a..b.txt", "without .."],
+    ["a/b.txt", FORBIDDEN],
+    ["a\\b.txt", FORBIDDEN],
+    ["c:stream", FORBIDDEN],
+    ['what?*<>|".', FORBIDDEN],
+    ["a\u0001b.txt", FORBIDDEN],
+    ["notes.", "that does not end with a space or a ."],
+    ["notes ", "that does not end with a space or a ."],
+    ["CON", "other than CON, which Windows reserves with or without an extension"],
+    ["nul.tar.gz", "other than NUL, which Windows reserves with or without an extension"],
+    ["Aux .txt", "other than AUX, which Windows reserves with or without an extension"],
+    ["com\u00b9.log", "other than COM\u00b9, which Windows reserves with or without an extension"],
+    ["LPT9", "other than LPT9, which Windows reserves with or without an extension"],
+  ])("'%s' is rejected at runtime as INTERNAL, saying what is wrong", async (name, expected) => {
     const cwd = await tempDir();
-    const log = t.file({ name: "out.txt" });
-    const result = await runIn(
-      cwd,
-      returning(z.object({ a: log, b: log }), { a: bytes("a"), b: bytes("b") }),
-    );
+    const command = defineCommand({
+      description: "Export",
+      output: z.object({ data: t.file() }),
+      execution: { effect: "read" },
+      run: () => ({ data: content.bytes(bytes("x"), { name }) }),
+    });
+    const result = await runIn(cwd, command);
 
     expect(result.envelope).toMatchObject({ ok: false, error: { code: "INTERNAL" } });
     expect(result.thrown).toEqual(
-      new Error("Two outputs name the same Artifact 'out.txt'; give each a distinct name"),
+      new TypeError(`content expected an Artifact name ${expected}, got '${name}'`),
     );
     expect(await readdir(cwd)).toEqual([]);
   });
 
-  test.each(["../escape.txt", "a/b.txt", "a\\b.txt", ".hidden", "c:stream", ""])(
-    "'%s' is rejected at runtime as INTERNAL",
-    async (name) => {
-      const cwd = await tempDir();
-      const command = defineCommand({
-        description: "Export",
-        output: z.object({ data: t.file() }),
-        execution: { effect: "read" },
-        run: () => ({ data: content.bytes(bytes("x"), { name }) }),
-      });
-      const result = await runIn(cwd, command);
-
-      expect(result.envelope).toMatchObject({ ok: false, error: { code: "INTERNAL" } });
-      expect(result.thrown).toBeInstanceOf(TypeError);
-      expect(await readdir(cwd)).toEqual([]);
-    },
-  );
-
-  test("from an unsafe field key is rejected as INTERNAL", async () => {
+  test.each([
+    "CON-episode_ferry.vtt",
+    "console.log",
+    "COM10",
+    "my nul.txt",
+    "Nachtz\u00fcge-\u591c.vtt",
+  ])("'%s' only resembles a refused one, so the Artifact is written", async (name) => {
     const cwd = await tempDir();
     const result = await runIn(
       cwd,
-      returning(z.object({ "../up": t.file() }), { "../up": bytes("x") }),
+      returning(z.object({ data: t.file() }), { data: content.bytes(bytes("x"), { name }) }),
+    );
+
+    expect(result.artifacts.map((ref) => ref.path)).toEqual([artifactPath(cwd, name)]);
+  });
+
+  test.each([
+    ["../up", "that does not start with a ."],
+    ["aux", "other than AUX, which Windows reserves with or without an extension"],
+  ])("from the unsafe field key '%s' is rejected as INTERNAL", async (key, expected) => {
+    const cwd = await tempDir();
+    const result = await runIn(
+      cwd,
+      returning(z.object({ [key]: t.file() }), { [key]: bytes("x") }),
     );
 
     expect(result.envelope).toMatchObject({ ok: false, error: { code: "INTERNAL" } });
+    expect(result.thrown).toEqual(
+      new TypeError(
+        `The output field '${key}' expected an Artifact name ${expected}, got '${key}.bin'`,
+      ),
+    );
     expect(await readdir(cwd)).toEqual([]);
   });
 

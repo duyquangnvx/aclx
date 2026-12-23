@@ -15,7 +15,7 @@ import {
   checkCollectionOutput,
 } from "../schema/collection.ts";
 import { checkTypePlacement } from "../schema/placement.ts";
-import type { DirectionChecks, Returned } from "../schema/resource.ts";
+import type { DirectionChecks, Returned, ReturnedData } from "../schema/resource.ts";
 import type { Dirs } from "../workspace/dirs.ts";
 import {
   checkDeps,
@@ -131,7 +131,7 @@ type HandlerReturn<
 
 type PlanReturn<PO extends z.core.$ZodType, E extends DeclarableCode> = MaybePromise<
   // oxlint-disable-next-line typescript/no-redundant-type-constituents -- FactoryCode is never until the app registers Register['deps'].
-  z.input<NoInfer<PO>> | Failed<NoInfer<E> | FactoryCode, "not_applied", Strategy>
+  ReturnedData<NoInfer<PO>> | Failed<NoInfer<E> | FactoryCode, "not_applied", Strategy>
 >;
 
 export interface Command<

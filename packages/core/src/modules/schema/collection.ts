@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { ReturnedData } from "./lib/returned-data.ts";
+
 declare const collectionSide: unique symbol;
 
 type Consistency = "live" | "snapshot";
@@ -204,9 +206,9 @@ export type CollectionArgs<O> = O extends {
       : unknown)
   : unknown;
 
-/** What a handler returns for a Collection output: a page of the item schema's input. */
+/** What a handler returns for a Collection output: a page of the item schema's plain data. */
 export type ReturnedPage<O> = O extends {
   readonly [collectionSide]: { readonly item: infer I extends Item };
 }
-  ? Page<z.input<I>>
+  ? Page<ReturnedData<I>>
   : never;
