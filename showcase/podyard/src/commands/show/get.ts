@@ -1,9 +1,10 @@
 import { defineCommand, fail } from "@aclx/core";
 import { z } from "zod";
 
-import { jsonReply, pageReply } from "../../modules/service-client/json.ts";
+import { pageReply } from "../../modules/service-client/json.ts";
 import type { Result, ServiceClient } from "../../modules/service-client/service-client.ts";
 import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { getShow } from "./requests.ts";
 import { type Show, showSchema } from "./show.ts";
 
 const LARGEST_PAGE = "100";
@@ -38,11 +39,7 @@ export default defineCommand({
   examples: [{ description: "Look a Show up by its title", input: { show: "Tide Tables" } }],
   errors: [...SERVICE_ERRORS, "NOT_FOUND", "AMBIGUOUS", "PERMISSION_DENIED"],
   run: async ({ input: { show }, deps: { service } }) => {
-    const byId = await service.read({
-      path: ["shows", show],
-      reply: jsonReply(showSchema),
-      refusals: [403, 404],
-    });
+    const byId = await getShow(service, show);
     if (byId.ok) return byId.value;
     if (byId.reason !== "refused" || byId.status === 403) return serviceFailure(byId);
 

@@ -14,9 +14,9 @@ type RefusalStatus = 403 | 404 | 410;
 
 type RefusalCode = "NOT_FOUND" | "PERMISSION_DENIED";
 
-type Reported<C extends ServiceCode | RefusalCode, O extends Outcome> = Failed<
+type Reported<C extends ServiceCode | RefusalCode, O extends Outcome | "partial"> = Failed<
   C,
-  O | "not_applied",
+  O,
   undefined
 >;
 
@@ -25,42 +25,54 @@ type Options = {
 };
 
 /**
- * Reports a failed request as the Expected failure of the command that sent it, and suggests `check`, the command that
- * shows whether the change was made, when that is unknown. A command reports a refusal with any other status itself,
- * and a reply that could not be read is thrown, since only the framework reports `INTERNAL`.
+ * Reports a failed request as the Expected failure of the command that sent it: `check` is the command to suggest when
+ * something may have changed, and `progress`, in full sentences, what the command had changed before, which makes the
+ * outcome `partial`. A command reports a refusal with any other status itself, and a reply that could not be read is
+ * thrown, since only the framework reports `INTERNAL`.
  */
+export function serviceFailure(
+  failure: Failure<Outcome, RefusalStatus>,
+  options: Options & { readonly progress: string },
+): Reported<ServiceCode | RefusalCode, "partial">;
 export function serviceFailure<O extends Outcome>(
   failure: Failure<O>,
   options?: Options,
-): Reported<ServiceCode, O>;
+): Reported<ServiceCode, O | "not_applied">;
 export function serviceFailure<O extends Outcome>(
   failure: Failure<O, RefusalStatus>,
   options?: Options,
-): Reported<ServiceCode | RefusalCode, O>;
+): Reported<ServiceCode | RefusalCode, O | "not_applied">;
 export function serviceFailure(
   failure: Failure<Outcome, RefusalStatus>,
-  { check }: Options = {},
-): Reported<ServiceCode | RefusalCode, Outcome> {
+  { check, progress }: Options & { readonly progress?: string } = {},
+): Reported<ServiceCode | RefusalCode, Outcome | "partial"> {
+  if (failure.reason === "unreadable") throw failure.error;
+  const outcome: Outcome | "partial" = progress === undefined ? failure.outcome : "partial";
+  const command = outcome === "not_applied" ? undefined : check;
+  const told = (message: string) => ({
+    message: progress === undefined ? message : `${progress} ${message}`,
+    outcome,
+    command,
+  });
   switch (failure.reason) {
-    case "unavailable": {
-      const { cause, message, outcome } = failure;
-      const command = outcome === "unknown" ? check : undefined;
-      return fail("UNAVAILABLE", { cause, message, outcome, command });
-    }
+    case "unavailable":
+      return fail("UNAVAILABLE", { ...told(failure.message), cause: failure.cause });
     case "rate-limited":
       return fail("RATE_LIMITED", {
+        ...told("The Podcast service is limiting requests and did not carry this one out"),
         retryAfterMs: failure.retryAfterMs,
-        message: "The Podcast service is limiting requests and did not carry this one out",
       });
     case "unauthorized":
-      return fail("AUTH_REQUIRED", {
-        message: `The Podcast service does not accept the token in ${TOKEN_VARIABLE}. Ask the user for a valid one`,
-      });
+      return fail(
+        "AUTH_REQUIRED",
+        told(
+          `The Podcast service does not accept the token in ${TOKEN_VARIABLE}. Ask the user for a valid one`,
+        ),
+      );
     case "refused":
-      return fail(failure.status === 403 ? "PERMISSION_DENIED" : "NOT_FOUND", {
-        message: failure.message,
-      });
-    case "unreadable":
-      throw failure.error;
+      return fail(
+        failure.status === 403 ? "PERMISSION_DENIED" : "NOT_FOUND",
+        told(failure.message),
+      );
   }
 }

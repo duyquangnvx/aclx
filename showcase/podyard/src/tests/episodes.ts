@@ -1,8 +1,13 @@
-import type { StartingAccount, StartingEpisode } from "@aclx/podcast-service";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
-import { ANA } from "./start.ts";
+import type { PodcastService, StartingAccount, StartingEpisode } from "@aclx/podcast-service";
+import { onTestFinished } from "vitest";
 
-export const TIDE_TABLES = {
+import { ANA, TOKEN } from "./start.ts";
+
+const TIDE_TABLES = {
   id: "show_tide",
   title: "Tide Tables",
   description: "Life by the sea",
@@ -53,3 +58,33 @@ export const ACCOUNTS: readonly StartingAccount[] = [
     episodes: [{ ...FERRY, id: "episode_ben", showId: "show_ben" }],
   },
 ];
+
+const ONE_PIXEL_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+export async function coverFile(): Promise<string> {
+  const path = join(await temporaryFolder(), "cover.png");
+  await writeFile(path, Buffer.from(ONE_PIXEL_PNG, "base64"));
+  return path;
+}
+
+export async function temporaryFolder(): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), "podyard-"));
+  onTestFinished(() => rm(folder, { recursive: true }));
+  return folder;
+}
+
+/** Sends a request of Ana's own, beside what `podyard` sends. */
+export async function request(
+  service: PodcastService,
+  method: string,
+  path: string,
+  body?: Readonly<Record<string, string>>,
+): Promise<void> {
+  const response = await fetch(`${service.url}${path}`, {
+    method,
+    headers: { authorization: `Bearer ${TOKEN}` },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!response.ok) throw new Error(`Expected ${method} ${path} to work, got ${response.status}`);
+}
