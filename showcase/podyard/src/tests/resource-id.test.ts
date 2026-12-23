@@ -22,6 +22,12 @@ describe.each([
     place: "--show",
     input: { episode: "episode_ferry" },
   },
+  {
+    command: "show announce",
+    field: "show",
+    place: "argument <show>",
+    input: { message: "Hello" },
+  },
   { command: "episode list", field: "show", place: "--show", input: {} },
 ])("the ID that $command takes as $field", ({ command, field, place, input }) => {
   test.each([".", "..", "\ud800", "episode_\udc00"])(

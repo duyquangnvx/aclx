@@ -28,7 +28,7 @@ export default defineCommand({
   plan: async ({ input: { episode }, deps: { service } }) => {
     const found = await getEpisode(service, episode);
     if (found.ok) return { id: episode, title: found.value.title, alreadyDeleted: false };
-    if (found.reason === "refused" && found.status === 410) {
+    if (found.reason === "refused" && found.refusal === 410) {
       return { id: episode, title: null, alreadyDeleted: true };
     }
     return serviceFailure(found);
@@ -37,7 +37,7 @@ export default defineCommand({
     if (plan.alreadyDeleted) return { id: episode, alreadyDeleted: true };
     const deleted = await deleteEpisode(service, episode);
     if (deleted.ok) return { id: episode, alreadyDeleted: false };
-    if (deleted.reason === "refused" && deleted.status === 410) {
+    if (deleted.reason === "refused" && deleted.refusal === 410) {
       return { id: episode, alreadyDeleted: true };
     }
     return serviceFailure(deleted);

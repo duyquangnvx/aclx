@@ -48,7 +48,7 @@ export default defineCommand({
     if (asId.success) {
       const byId = await getShow(service, asId.data);
       if (byId.ok) return byId.value;
-      if (byId.reason !== "refused" || byId.status === 403) return serviceFailure(byId);
+      if (byId.reason !== "refused" || byId.refusal === 403) return serviceFailure(byId);
     }
 
     const titled = await showsTitled(service, show);

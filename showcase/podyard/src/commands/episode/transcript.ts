@@ -54,7 +54,7 @@ export default defineCommand({
       refusals: [403, 404, 409, 410],
     });
     if (!transcript.ok) {
-      if (transcript.reason !== "refused" || transcript.status !== 409) {
+      if (transcript.reason !== "refused" || transcript.refusal !== 409) {
         return serviceFailure(transcript);
       }
       return fail("CONFLICT", {

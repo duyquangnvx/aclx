@@ -50,7 +50,7 @@ async function change(
 ) {
   const changed = await changeEpisode(service, episode, changes);
   if (changed.ok) return changed.value;
-  if (changed.reason === "refused" && changed.status === 409) {
+  if (changed.reason === "refused" && changed.refusal === 409) {
     return inAnotherShow(changed.message, progress);
   }
   if (progress === undefined) return serviceFailure(changed);

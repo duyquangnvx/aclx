@@ -38,7 +38,7 @@ export default defineCommand({
       refusals: [400, 403, 404],
     });
     if (!listed.ok) {
-      return listed.reason === "refused" && listed.status === 400
+      return listed.reason === "refused" && listed.refusal === 400
         ? unknownCursor()
         : serviceFailure(listed);
     }
