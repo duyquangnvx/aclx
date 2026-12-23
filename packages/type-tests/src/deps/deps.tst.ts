@@ -63,6 +63,18 @@ describe("a handler's fail()", () => {
     });
   });
 
+  test("takes the registered factory's codes in a plan too", () => {
+    defineCommand({
+      description: "Save",
+      output: z.string(),
+      execution: { effect: "write", idempotency: "keyed" },
+      errors: ["NOT_FOUND"],
+      planOutput: z.string(),
+      plan: ({ deps }) => (deps.region === "eu" ? fail("AUTH_REQUIRED") : fail("NOT_FOUND")),
+      run: ({ plan }) => plan,
+    });
+  });
+
   test("rejects a code neither declares", () => {
     expect(
       defineCommand({

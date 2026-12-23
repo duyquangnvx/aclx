@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { PodcastService, StartingAccount, StartingEpisode } from "@aclx/podcast-service";
 import { onTestFinished } from "vitest";
 
+import { FERRY } from "./ferry.ts";
 import { ANA, TOKEN } from "./start.ts";
 
 const TIDE_TABLES = {
@@ -15,16 +16,7 @@ const TIDE_TABLES = {
   createdAt: "2026-03-01T08:00:00.000Z",
 };
 
-const FERRY: StartingEpisode = {
-  id: "episode_ferry",
-  title: "The last ferry",
-  description: "One night at the harbour",
-  showId: "show_tide",
-  hasCover: true,
-  audio: Uint8Array.of(0x49, 0x44, 0x33),
-  audioStatus: "ready",
-  createdAt: "2026-04-02T06:30:00.000Z",
-};
+const PUBLISHED: StartingEpisode = { ...FERRY, showId: "show_tide", hasCover: true };
 
 const DRAFT: StartingEpisode = {
   ...FERRY,
@@ -37,7 +29,7 @@ const DRAFT: StartingEpisode = {
 };
 
 const SLEEPER: StartingEpisode = {
-  ...FERRY,
+  ...PUBLISHED,
   id: "episode_sleeper",
   title: "Sleeper cars",
   showId: "show_night",
@@ -49,13 +41,13 @@ export const ACCOUNTS: readonly StartingAccount[] = [
   {
     ...ANA,
     shows: [TIDE_TABLES, { ...TIDE_TABLES, id: "show_night", title: "Night Trains" }],
-    episodes: [FERRY, DRAFT, SLEEPER],
+    episodes: [PUBLISHED, DRAFT, SLEEPER],
   },
   {
     ...ANA,
     token: "token-ben",
     shows: [{ ...TIDE_TABLES, id: "show_ben", title: "Ben's Bikes" }],
-    episodes: [{ ...FERRY, id: "episode_ben", showId: "show_ben" }],
+    episodes: [{ ...PUBLISHED, id: "episode_ben", showId: "show_ben" }],
   },
 ];
 
