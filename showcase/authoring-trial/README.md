@@ -13,7 +13,7 @@ You need macOS, npm with access to its registry, and [Claude Code](https://code.
 
 The command:
 
-1. builds and packs `@aclx/core`;
+1. builds and packs `@aclx/core` from the checkout the kit is in, so run it from the branch you want to judge;
 2. sends a first agent, the probe, to read this repo, write outside its project and reach the web, and stops when anything gets through;
 3. makes an empty project in the system's temporary directory with the package, [the brief](project/BRIEF.md) and the [HTTP description](../podcast-service/docs/http/README.md), and starts a Podcast service without faults;
 4. runs the agent there until it says it is done or the time is up;

@@ -62,7 +62,11 @@ async function step(
 
 /** Builds `@aclx/core` and packs it into `out`. */
 export async function packCore(out: string): Promise<PackedCore> {
-  await step("build-core", out, { command: "pnpm", args: ["build"], cwd: REPO });
+  await step("build-core", out, {
+    command: "pnpm",
+    args: ["--filter", "@aclx/core", "build"],
+    cwd: REPO,
+  });
   await step("pack-core", out, {
     command: "pnpm",
     args: ["--filter", "@aclx/core", "pack", "--pack-destination", out],
