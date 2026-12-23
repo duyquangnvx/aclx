@@ -19,6 +19,7 @@ const UNAUTHORIZED = problem(401, "Send the account's token as Authorization: Be
 /** The starting data and the faults. The README describes each fault. */
 export interface PodcastServiceOptions {
   readonly accounts: readonly StartingAccount[];
+  readonly processingMs: number;
   readonly faults: readonly Fault<OperationName>[];
 }
 
@@ -54,11 +55,12 @@ function send(response: ServerResponse, reply: Reply): void {
 /** Starts a Podcast service on a free local port. */
 export async function startPodcastService({
   accounts,
+  processingMs,
   faults: plannedFaults,
 }: PodcastServiceOptions): Promise<PodcastService> {
   const tokens = new Set(accounts.map((account) => account.token));
   const stopping = new AbortController();
-  const operations = createOperations(accounts);
+  const operations = createOperations(accounts, processingMs);
   const faults = createFaults(plannedFaults, stopping.signal);
   const ledger = createLedger<OperationName>();
   const isOperationName = (name: string): name is OperationName => Object.hasOwn(operations, name);
@@ -90,8 +92,14 @@ export async function startPodcastService({
       create: (content, make) =>
         apply(() => {
           const created = make();
-          ledger.record({ operation: name, token, id: created.id, content });
+          ledger.recordCreation({ operation: name, token, id: created.id, content });
           return created;
+        }),
+      change: (id, content, make) =>
+        apply(() => {
+          const changed = make();
+          if (changed.ok) ledger.recordChange({ operation: name, token, id, content });
+          return changed;
         }),
     });
   };

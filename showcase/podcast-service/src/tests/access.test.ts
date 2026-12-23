@@ -11,8 +11,8 @@ const TIDE_TABLES = {
 };
 
 const ACCOUNTS = [
-  { token: ANA, senderEmailVerified: true, shows: [TIDE_TABLES] },
-  { token: BEN, senderEmailVerified: false, shows: [] },
+  { token: ANA, senderEmailVerified: true, shows: [TIDE_TABLES], episodes: [] },
+  { token: BEN, senderEmailVerified: false, shows: [], episodes: [] },
 ];
 
 describe("access", () => {

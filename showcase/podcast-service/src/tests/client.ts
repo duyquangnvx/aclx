@@ -23,6 +23,8 @@ const showPageSchema = z.strictObject({
   nextCursor: z.string().nullable(),
 });
 
+const LONG_PROCESSING_MS = 60_000;
+
 export const ANA = "token-ana";
 export const BEN = "token-ben";
 
@@ -34,9 +36,10 @@ export const NIGHT_TRAINS = {
 export async function start(options: Partial<PodcastServiceOptions> = {}): Promise<PodcastService> {
   const service = await startPodcastService({
     accounts: [
-      { token: ANA, senderEmailVerified: true, shows: [] },
-      { token: BEN, senderEmailVerified: true, shows: [] },
+      { token: ANA, senderEmailVerified: true, shows: [], episodes: [] },
+      { token: BEN, senderEmailVerified: true, shows: [], episodes: [] },
     ],
+    processingMs: LONG_PROCESSING_MS,
     faults: [],
     ...options,
   });

@@ -12,7 +12,7 @@ export const pageParameters = {
   cursor: z.string().optional(),
 };
 
-interface PageRequest {
+export interface PageRequest {
   readonly limit: number;
   readonly cursor?: string | undefined;
 }

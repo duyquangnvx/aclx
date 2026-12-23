@@ -17,9 +17,14 @@ function show(id: string, followerCount: number) {
 }
 
 const ACCOUNTS = [
-  { token: ANA, senderEmailVerified: true, shows: [show("show_tide", 1200), show("show_fog", 8)] },
-  { token: BEN, senderEmailVerified: true, shows: [show("show_rail", 35)] },
-  { token: CLEO, senderEmailVerified: false, shows: [show("show_moss", 4)] },
+  {
+    token: ANA,
+    senderEmailVerified: true,
+    shows: [show("show_tide", 1200), show("show_fog", 8)],
+    episodes: [],
+  },
+  { token: BEN, senderEmailVerified: true, shows: [show("show_rail", 35)], episodes: [] },
+  { token: CLEO, senderEmailVerified: false, shows: [show("show_moss", 4)], episodes: [] },
 ];
 
 export function startWithFollowers(
