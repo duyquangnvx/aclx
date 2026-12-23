@@ -1,8 +1,10 @@
-import type { ImageSource } from "@aclx/core";
-
 import { jsonBody, jsonReply } from "../../modules/service-client/json.ts";
 import type { ResourceId } from "../../modules/service-client/resource-id.ts";
-import type { Result, ServiceClient } from "../../modules/service-client/service-client.ts";
+import type {
+  RequestBody,
+  Result,
+  ServiceClient,
+} from "../../modules/service-client/service-client.ts";
 import { type Episode, episodeSchema } from "./episode.ts";
 
 export type EpisodeChanges = {
@@ -10,6 +12,10 @@ export type EpisodeChanges = {
   readonly description?: string | undefined;
   readonly showId?: string | undefined;
 };
+
+export interface CoverImage extends RequestBody {
+  readonly type: "image/png" | "image/jpeg";
+}
 
 export async function getEpisode(
   service: ServiceClient,
@@ -25,12 +31,12 @@ export async function getEpisode(
 export async function setCover(
   service: ServiceClient,
   id: ResourceId,
-  cover: ImageSource<"image/png" | "image/jpeg">,
+  cover: CoverImage,
 ): Promise<Result<Episode, "unknown", 403 | 404 | 410>> {
   return service.write({
     method: "PUT",
     path: ["episodes", id, "cover"],
-    body: { type: cover.mimeType, content: await cover.bytes() },
+    body: cover,
     reply: jsonReply(episodeSchema),
     refusals: [403, 404, 410],
   });

@@ -100,7 +100,10 @@ export default defineCommand({
       const refusal = await refusalToAdd(service, episode, show);
       if (refusal !== null) return refusal;
     }
-    const covered = await setCover(service, episode, cover);
+    const covered = await setCover(service, episode, {
+      type: cover.mimeType,
+      content: await cover.bytes(),
+    });
     if (!covered.ok) return serviceFailure(covered);
     if (others.length === 0) return covered.value;
     const progress = `The Episode ${episode} has its new cover, but the change of its ${listed.format(others)} is not known to be done.`;
