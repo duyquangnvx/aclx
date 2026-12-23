@@ -6,6 +6,11 @@ import type { OpenedFile, Resolution } from "./define-type.ts";
 
 export const STDIN = "-";
 
+async function assertReadable(path: string): Promise<void> {
+  const descriptor = await open(path, "r");
+  await descriptor.close();
+}
+
 /** Opens an existing regular file lazily: reads happen only when asked. */
 export function openPath(path: string): OpenedFile {
   return {
@@ -41,7 +46,10 @@ export async function openWire(wire: string, io: OpenIo): Promise<Resolution<Ope
   let code: string | undefined;
   try {
     const stats = await stat(absolute);
-    if (stats.isFile()) return { ok: true, source: openPath(absolute) };
+    if (stats.isFile()) {
+      await assertReadable(absolute);
+      return { ok: true, source: openPath(absolute) };
+    }
     code = stats.isDirectory() ? "EISDIR" : "not a regular file";
   } catch (error) {
     code = errorCode(error) ?? String(error);

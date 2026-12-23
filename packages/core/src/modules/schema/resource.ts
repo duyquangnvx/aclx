@@ -10,6 +10,7 @@ import {
 } from "./lib/define-type.ts";
 import { file } from "./lib/file-type.ts";
 import { image } from "./lib/image-type.ts";
+import type { Opaque, ReturnedData } from "./lib/returned-data.ts";
 
 export type {
   DeliverIo,
@@ -23,6 +24,7 @@ export { resourceTypeOf } from "./lib/define-type.ts";
 export type { FileSource } from "./lib/file-type.ts";
 export type { ImageFormat } from "./lib/image-header.ts";
 export type { ImageRef, ImageSource } from "./lib/image-type.ts";
+export type { ReturnedData } from "./lib/returned-data.ts";
 
 /** Resource types: schemas for files the framework resolves or delivers, and `defineType` to make more. */
 export const t: {
@@ -46,8 +48,6 @@ type OptionalKeys<M> = { [K in keyof M]-?: undefined extends M[K] ? K : never }[
 type WithOptional<M> = Simplify<
   { [K in Exclude<keyof M, OptionalKeys<M>>]: M[K] } & { [K in OptionalKeys<M>]?: M[K] }
 >;
-
-type Opaque = Uint8Array | Date | ((...args: never[]) => unknown);
 
 type HidesSource<T> = T extends SourceBrand
   ? true
@@ -79,14 +79,14 @@ type Walk<F> = [SidesOf<F>] extends [never]
     ? C
     : never;
 
-/** What a handler returns for an output schema: a page for a Collection, Content where it declares a Resource type, the schema's input elsewhere. */
+/** What a handler returns for an output schema: a page for a Collection, Content where it declares a Resource type, plain data elsewhere. */
 export type Returned<F> =
   F extends Collection<z.ZodObject, boolean>
     ? ReturnedPage<F>
     : F extends z.core.$ZodType
       ? true extends HidesSource<z.output<F>>
         ? Walk<F>
-        : z.input<F>
+        : ReturnedData<F>
       : never;
 
 type Lacks<F, Side extends "source" | "content", Missing> = [SidesOf<F>] extends [never]

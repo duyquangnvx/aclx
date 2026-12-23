@@ -8,6 +8,7 @@ import {
   type Outcome,
 } from "../../envelope/catalog.ts";
 import { catalogError, type Warning } from "../../envelope/envelope.ts";
+import { fileIdentity } from "../../workspace/file-identity.ts";
 import {
   errorCode,
   type FileRef,
@@ -33,9 +34,9 @@ const JSON_MEDIA_TYPE = "application/json";
 const FIRST_SUFFIX = 2;
 
 function unusedName(artifacts: readonly FileRef[]): string {
-  const taken = new Set(artifacts.map((artifact) => basename(artifact.path)));
+  const taken = new Set(artifacts.map((artifact) => fileIdentity(basename(artifact.path))));
   let name = `${ENVELOPE_NAME}.${ENVELOPE_EXTENSION}`;
-  for (let suffix = FIRST_SUFFIX; taken.has(name); suffix += 1) {
+  for (let suffix = FIRST_SUFFIX; taken.has(fileIdentity(name)); suffix += 1) {
     name = `${ENVELOPE_NAME}-${suffix}.${ENVELOPE_EXTENSION}`;
   }
   return name;

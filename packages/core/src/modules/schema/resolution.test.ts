@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { platform, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 
 import { afterAll, describe, expect, test } from "vitest";
 import { z } from "zod";
 
-import { defineCli, defineCommand, t } from "../../index.ts";
+import { type Cli, defineCli, defineCommand, t } from "../../index.ts";
 import type { LoadedCommand } from "../definition/define.ts";
 import { type TestOptions, testCli } from "../../testing.ts";
 import { gif, jpeg, png, webpExtended, webpLossless, webpLossy } from "./tests/images.ts";
@@ -330,4 +330,66 @@ describe("a t.image() input", () => {
       },
     ]);
   });
+});
+
+const MAY_READ_ANY_FILE = platform() === "win32" || userInfo().uid === 0;
+
+describe.skipIf(MAY_READ_ANY_FILE)("a file the process may not read", () => {
+  const verbatim = t.defineType({
+    name: "verbatim",
+    input: { wire: z.string(), resolve: async (wire, io) => io.open(wire) },
+  });
+
+  test.each([
+    ["t.file()", "locked-file.png", { doc: t.file() }],
+    ["t.image()", "locked-image.png", { doc: t.image() }],
+    ["a Resource type of the app", "locked-own.png", { doc: verbatim }],
+  ])(
+    "is unresolvable as %s input, before the Dependencies and the handler",
+    async (_, name, input) => {
+      const path = fileWith(name, png(1, 1));
+      chmodSync(path, 0o000);
+      const events: string[] = [];
+      const command: LoadedCommand = {
+        description: "Read a locked file",
+        input,
+        output: echo,
+        execution: { effect: "write", idempotency: "none" },
+        errors: [],
+        run: () => {
+          events.push("run");
+          return { seen: null };
+        },
+      };
+      const factory = () => {
+        events.push("deps");
+        return {};
+      };
+      const cli: Cli = {
+        name: "fixture",
+        commands: { cmd: async () => ({ input: command.input, default: command }) },
+        deps: { load: async () => ({ default: factory }) },
+      };
+
+      const { exitCode, envelope } = await testCli(cli).run(["cmd", "--doc", path]);
+
+      expect(exitCode).toBe(2);
+      expect(envelope).toMatchObject({
+        ok: false,
+        error: {
+          code: "INVALID_INPUT",
+          outcome: "not_started",
+          recovery: { strategy: "correct_input" },
+          issues: [
+            {
+              path: ["doc"],
+              kind: "unresolvable",
+              message: `--doc: Expected a readable file at ${path} (EACCES)`,
+            },
+          ],
+        },
+      });
+      expect(events).toEqual([]);
+    },
+  );
 });

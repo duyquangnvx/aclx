@@ -89,6 +89,30 @@ describe("Artifact names", () => {
     expect(content.bytes).type.not.toBeCallableWith(bytes, { name: "../x" });
     expect(content.base64).type.not.toBeCallableWith("AAEC", { name: ".env" });
   });
+
+  test("reject literals that Windows refuses", () => {
+    expect(t.file).type.not.toBeCallableWith({ name: "a:b.txt" });
+    expect(t.file).type.not.toBeCallableWith({ name: "why?.txt" });
+    expect(t.file).type.not.toBeCallableWith({ name: "notes." });
+    expect(t.file).type.not.toBeCallableWith({ name: "notes " });
+    expect(t.file).type.not.toBeCallableWith({ name: "CON" });
+    expect(t.file).type.not.toBeCallableWith({ name: "nul.tar.gz" });
+    expect(content.bytes).type.not.toBeCallableWith(bytes, { name: "Com1.log" });
+    expect(content.bytes).type.not.toBeCallableWith(bytes, { name: "lpt\u00b2" });
+    expect(t.file({ name: "aux.txt" })).type.toRaiseError(
+      "An Artifact name must not be CON, PRN, AUX, NUL, COM1 to COM9 or LPT1 to LPT9, with or without an extension: Windows reserves them",
+    );
+  });
+
+  test("accept literals that only resemble them, and names built at runtime", () => {
+    expect(t.file).type.toBeCallableWith({ name: "console.log" });
+    expect(t.file).type.toBeCallableWith({ name: "COM10" });
+    expect(t.file).type.toBeCallableWith({ name: "CON-episode_ferry.vtt" });
+    expect(content.bytes).type.toBeCallableWith(bytes, { name: "x".repeat(3) });
+    expect(content.bytes).type.toBeCallableWith(bytes, {
+      name: `episode-${"x".repeat(3)}.vtt` as const,
+    });
+  });
 });
 
 describe("FileRef", () => {
