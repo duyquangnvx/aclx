@@ -36,7 +36,6 @@ describe("an input key that binds to a Reserved name", () => {
   test.each([
     ["dryRun", "--dry-run"],
     ["output", "--output"],
-    ["timeout", "--timeout"],
   ])("'%s' is rejected at defineCommand, naming %s", (key, flag) => {
     expect(() => echoCommand({ [key]: z.string() })).toThrow(
       `defineCommand: input key '${key}' binds to ${flag}, a Reserved name`,
@@ -57,6 +56,12 @@ describe("an input key that binds to a Reserved name", () => {
 
   test("leaves a --<field>-file flag that is not a Reserved name", () => {
     expect(() => echoCommand({ body: z.string() }, { file: ["body"] })).not.toThrow();
+  });
+
+  test("leaves the name of a feature the framework does not have", async () => {
+    expect(await run({ profile: z.string() }, ["--profile", "work"])).toEqual({
+      input: { profile: "work" },
+    });
   });
 
   test("is allowed on a positional, which has no flag", async () => {
@@ -157,7 +162,6 @@ describe("a Reserved name the command lacks", () => {
     ],
     [["--fields=id"], "--fields does not apply to this command: its output is not a Collection"],
     [["--all"], "--all does not apply to this command: its output is not a paginated Collection"],
-    [["--stream"], "--stream does not apply to this command: it is reserved for a later version"],
   ])("%j fails as not_applicable", async (argv, message) => {
     expect(await run(input, argv)).toEqual([{ path: [], kind: "not_applicable", message }]);
   });

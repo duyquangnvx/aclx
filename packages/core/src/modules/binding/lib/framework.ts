@@ -73,7 +73,6 @@ const NOT_DELIVERABLE = "its output is neither a Resource type nor a Collection"
 const NOT_COLLECTION = "its output is not a Collection";
 const COLLECTION = "its output is a Collection";
 const NOT_PAGINATED = "its output is not a paginated Collection";
-const LATER = "it is reserved for a later version";
 
 function never(name: ReservedName, takesValue: boolean, because?: string): FrameworkFlag {
   return because === undefined
@@ -99,12 +98,6 @@ const FRAMEWORK_FLAGS: { readonly [N in ReservedName]: FrameworkFlag } = {
   "idempotency-key": never("idempotency-key", true, NOT_KEYED),
   verbose: { applies: "switch", name: "verbose", field: "verbose" },
   debug: { applies: "switch", name: "debug", field: "debug" },
-  stream: never("stream", false, LATER),
-  timeout: never("timeout", false, LATER),
-  interactive: never("interactive", false, LATER),
-  profile: never("profile", false, LATER),
-  confirm: never("confirm", false, LATER),
-  from: never("from", false, LATER),
 };
 
 const KEY: FrameworkFlag = { applies: "key", name: "idempotency-key" };
