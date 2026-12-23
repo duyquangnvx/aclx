@@ -7,7 +7,7 @@ export default defineCommand({
   input,
   description: "Reopen an issue",
   output: z.object({ id: z.string() }),
-  execution: { effect: "write", idempotency: "natural" },
+  execution: { effect: "write", idempotency: "keyed" },
   errors: ["CONFLICT"],
   planOutput: z.object({ reopens: z.string() }),
   plan: async ({ input: { id } }) =>

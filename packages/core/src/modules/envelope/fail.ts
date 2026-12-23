@@ -67,7 +67,7 @@ export function fail<
   const O extends HandlerOutcome = "not_applied",
   const S extends RecoveryStrategy | undefined = undefined,
   const G extends Suggestion | undefined = undefined,
->(code: C, ...args: FailArgs<C, O, S, G>): Failed<C, O, S, G>;
+>(code: C, ...args: FailArgs<C, O, S, G>): Failed<C, NoInfer<O>, NoInfer<S>, NoInfer<G>>;
 export function fail(code: DeclarableCode, input: FailInput = {}): Failed {
   if (!isDeclarableCode(code)) {
     throw new TypeError(

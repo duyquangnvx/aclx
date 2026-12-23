@@ -45,6 +45,32 @@ describe("next()", () => {
     expect(fail).type.toBeCallableWith("CONFLICT", { command: next("status") });
     expect(fail).type.not.toBeCallableWith("CONFLICT", { command: "status" });
   });
+
+  test("is suggested by a handler that reads its input, whatever the Idempotency", () => {
+    const reading = {
+      description: "Act",
+      input: { id: z.string() },
+      output: z.string(),
+      errors: ["CONFLICT"],
+    } as const;
+
+    defineCommand({
+      ...reading,
+      execution: { effect: "write", idempotency: "keyed" },
+      run: async ({ input: { id } }) => {
+        if (id === "") return fail("CONFLICT", { command: next("status") });
+        return id;
+      },
+    });
+    defineCommand({
+      ...reading,
+      execution: { effect: "destructive", idempotency: "none" },
+      run: ({ input: { id } }) =>
+        id === ""
+          ? fail("CONFLICT", { outcome: "unknown", command: next("issue reopen", { id }) })
+          : id,
+    });
+  });
 });
 
 const inputless = defineCommand({
