@@ -25,7 +25,6 @@ describe("fail", () => {
   });
 
   test("rejects the codes only the framework raises", () => {
-    expect(fail).type.not.toBeCallableWith("INVALID_INPUT", { issues: [] });
     expect(fail).type.not.toBeCallableWith("INTERNAL");
     expect(fail).type.not.toBeCallableWith("OUTPUT_LIMIT_EXCEEDED", {
       size: 1,

@@ -88,6 +88,10 @@ describe("a handler's fail()", () => {
   });
 });
 
+async function refusing() {
+  return fail("INVALID_INPUT", { issues: [{ path: ["id"], message: "Expected better" }] });
+}
+
 describe("defineCli's deps", () => {
   test("a registered CLI without a factory is an error naming the fix", () => {
     expect(defineCli({ name: "x", commands: {} })).type.toRaiseError(
@@ -123,6 +127,19 @@ describe("defineCli's deps", () => {
         deps: { errors: ["AUTH_REQUIRED"], load: async () => ({ default: suggesting }) },
       }),
     ).type.toRaiseError("The deps factory's fail() cannot suggest a command; only handlers do");
+  });
+
+  test("a factory cannot fail('INVALID_INPUT'), which reports on the input it never gets", () => {
+    expect<DepsFactory>().type.not.toBeAssignableFrom(refusing);
+    expect(
+      defineCli({
+        name: "x",
+        commands: {},
+        deps: { load: async () => ({ default: refusing }) },
+      }),
+    ).type.toRaiseError(
+      "The deps factory cannot fail('INVALID_INPUT'), since it never gets the input; only a handler or a plan does",
+    );
   });
 
   test("deps.errors takes only codes a handler may return", () => {

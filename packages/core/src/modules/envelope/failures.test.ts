@@ -251,7 +251,6 @@ describe("a failure the handler may not return", () => {
 
   test.each([
     "UNKNOWN_COMMAND",
-    "INVALID_INPUT",
     "CONFIRMATION_REQUIRED",
     "OUTPUT_LIMIT_EXCEEDED",
     "INTERNAL",

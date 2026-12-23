@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   type DeclarableCode,
   type Details,
@@ -39,6 +41,68 @@ export interface Failed<
   readonly command: G;
 }
 
+/** A Framework flag whose value only a handler can judge. */
+export type JudgedFlag = "cursor";
+
+/** One problem with the input that a handler or a plan found: the path to the field, or the flag, and what is wrong with it. */
+export type HandlerIssue<K extends string = string, F extends JudgedFlag = JudgedFlag> =
+  | {
+      readonly path: readonly [K, ...(string | number)[]];
+      readonly flag?: undefined;
+      readonly message: string;
+    }
+  | { readonly flag: F; readonly path?: undefined; readonly message: string };
+
+type Issues<K extends string, F extends JudgedFlag> = readonly [
+  HandlerIssue<K, F>,
+  ...HandlerIssue<K, F>[],
+];
+
+/** The failure of `fail("INVALID_INPUT", { issues })`, about the input fields `K` and the flags `F`. */
+export interface InvalidInput<K extends string, F extends JudgedFlag = never> {
+  readonly [FAILED]: true;
+  readonly code: "INVALID_INPUT";
+  readonly issues: Issues<K, F>;
+}
+
+export type AnyInvalidInput = InvalidInput<string, JudgedFlag>;
+
+/** Whatever `fail` returns. */
+export type ReturnedFailure = Failed | AnyInvalidInput;
+
+type IssuesOnly<L> = { readonly issues: L } & {
+  readonly [K in keyof FailOptions<HandlerOutcome, undefined, undefined>]?: undefined;
+};
+
+const ABSENT = z.undefined().optional();
+
+const ISSUE = z.union([
+  z.strictObject({
+    path: z.tuple([z.string()], z.union([z.string(), z.number()])),
+    flag: ABSENT,
+    message: z.string(),
+  }),
+  z.strictObject({ flag: z.literal("cursor"), path: ABSENT, message: z.string() }),
+]);
+
+const ISSUES_ONLY = z.strictObject({
+  issues: z.tuple([ISSUE], ISSUE),
+  message: ABSENT,
+  outcome: ABSENT,
+  strategy: ABSENT,
+  command: ABSENT,
+});
+
+function invalidInput(input: unknown): AnyInvalidInput {
+  const parsed = ISSUES_ONLY.safeParse(input);
+  if (parsed.success) {
+    return { [FAILED]: true, code: "INVALID_INPUT", issues: parsed.data.issues };
+  }
+  throw new TypeError(
+    `fail('INVALID_INPUT') expected only issues, at least one, each with a message and either a path or flag: 'cursor'\n${z.prettifyError(parsed.error)}`,
+  );
+}
+
 type FailArgs<
   C extends DeclarableCode,
   O extends HandlerOutcome,
@@ -68,7 +132,19 @@ export function fail<
   const S extends RecoveryStrategy | undefined = undefined,
   const G extends Suggestion | undefined = undefined,
 >(code: C, ...args: FailArgs<C, O, S, G>): Failed<C, NoInfer<O>, NoInfer<S>, NoInfer<G>>;
-export function fail(code: DeclarableCode, input: FailInput = {}): Failed {
+/**
+ * Reports input that only the handler or the plan can judge, which every command may do without declaring it.
+ * The framework writes the field's argv form, or the flag, before each message.
+ */
+export function fail<const K extends string = never, const F extends JudgedFlag = never>(
+  code: "INVALID_INPUT",
+  problem: IssuesOnly<Issues<K, F>>,
+): InvalidInput<NoInfer<K>, NoInfer<F>>;
+export function fail(
+  code: DeclarableCode | "INVALID_INPUT",
+  input: FailInput | IssuesOnly<unknown> = {},
+): ReturnedFailure {
+  if (code === "INVALID_INPUT") return invalidInput(input);
   if (!isDeclarableCode(code)) {
     throw new TypeError(
       `fail() expected an Error code a handler may return, got '${String(code)}'`,
@@ -87,6 +163,6 @@ export function fail(code: DeclarableCode, input: FailInput = {}): Failed {
   };
 }
 
-export function isFailed(value: unknown): value is Failed {
+export function isFailed(value: unknown): value is ReturnedFailure {
   return typeof value === "object" && value !== null && FAILED in value;
 }
