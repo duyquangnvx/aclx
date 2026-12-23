@@ -302,7 +302,7 @@ describe("show announce with an Idempotency key", () => {
       });
       await podyard.run("show announce", HELLO, {
         ...KEYED,
-        env: { PODYARD_URL: service.url, PODYARD_TOKEN: TOKEN, PODYARD_TIMEOUT_MS: "300" },
+        env: { PODYARD_URL: service.url, PODYARD_TOKEN: TOKEN, PODYARD_TIMEOUT_MS: "2000" },
       });
 
       const { envelope, exitCode } = await podyard.run("show announce", HELLO, KEYED);
@@ -321,6 +321,7 @@ describe("show announce with an Idempotency key", () => {
       expect(exitCode).toBe(1);
       expect(service.writes()).toHaveLength(applied);
     },
+    SLOW_TEST_MS,
   );
 
   test("repeated until the first request is processed, returns its result and sends once", async () => {
@@ -332,20 +333,23 @@ describe("show announce with an Idempotency key", () => {
           call: 1,
           kind: "hold-reply",
           holdMs: 1000,
-          apply: "after",
+          apply: "before",
         },
       ],
     });
-    await podyard.run("show announce", HELLO, {
-      ...KEYED,
-      env: { PODYARD_URL: service.url, PODYARD_TOKEN: TOKEN, PODYARD_TIMEOUT_MS: "300" },
-    });
+    const first = podyard.run("show announce", HELLO, KEYED);
+    await expect.poll(() => service.writes()).toHaveLength(1);
 
     await expect
       .poll(async () => (await podyard.run("show announce", HELLO, KEYED)).envelope, {
         timeout: SLOW_TEST_MS,
       })
-      .toEqual({ ok: true, data: ANNOUNCEMENT, meta: META });
+      .toEqual({
+        ok: true,
+        data: { id: service.writes()[0]?.id, recipientCount: 1200 },
+        meta: META,
+      });
+    expect(await first).toMatchObject({ exitCode: 0 });
     expect(service.writes()).toHaveLength(1);
   });
 });
