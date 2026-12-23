@@ -24,7 +24,7 @@ export async function getEpisode(
 export async function setCover(
   service: ServiceClient,
   id: string,
-  cover: ImageSource,
+  cover: ImageSource<"image/png" | "image/jpeg">,
 ): Promise<Result<Episode, "unknown", 403 | 404 | 410>> {
   return service.write({
     method: "PUT",

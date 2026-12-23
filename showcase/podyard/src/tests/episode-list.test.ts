@@ -215,6 +215,44 @@ describe("episode list with a Show it cannot read", () => {
   });
 });
 
+describe("episode list with a cursor this list never returned", () => {
+  test.each([
+    { pages: "one page", flags: [] },
+    { pages: "every page", flags: ["--all"] },
+  ])("fails as input to correct when asked for $pages", async ({ flags }) => {
+    const { podyard } = await start({ accounts: ACCOUNTS });
+
+    const { envelope, exitCode, stdout } = await podyard.run([
+      "episode",
+      "list",
+      "--cursor",
+      "junk",
+      ...flags,
+    ]);
+
+    expect(stdout).toBe("");
+    expect(envelope).toEqual({
+      ok: false,
+      error: {
+        code: "INVALID_INPUT",
+        message: "Invalid input for episode list",
+        outcome: "not_applied",
+        recovery: { strategy: "correct_input" },
+        issues: [
+          {
+            path: [],
+            kind: "invalid",
+            message:
+              "--cursor: Expected the nextCursor of an earlier page of this list. Leave it out to start from the first page",
+          },
+        ],
+      },
+      meta: META,
+    });
+    expect(exitCode).toBe(2);
+  });
+});
+
 describe("episode list when a request goes wrong", () => {
   test.each([
     { fault: { kind: "drop-reply" }, env: {}, cause: "network", message: CLOSED },

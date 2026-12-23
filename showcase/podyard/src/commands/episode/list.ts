@@ -1,4 +1,4 @@
-import { collection, defineCommand, page } from "@aclx/core";
+import { collection, defineCommand, fail, page } from "@aclx/core";
 import { z } from "zod";
 
 import { pageReply } from "../../modules/service-client/json.ts";
@@ -34,9 +34,20 @@ export default defineCommand({
         ...(cursor === undefined ? {} : { cursor }),
       },
       reply: pageReply(episodeSchema),
-      refusals: [403, 404],
+      refusals: [400, 403, 404],
     });
-    if (!listed.ok) return serviceFailure(listed);
+    if (!listed.ok) {
+      if (listed.reason !== "refused" || listed.status !== 400) return serviceFailure(listed);
+      return fail("INVALID_INPUT", {
+        issues: [
+          {
+            flag: "cursor",
+            message:
+              "Expected the nextCursor of an earlier page of this list. Leave it out to start from the first page",
+          },
+        ],
+      });
+    }
     const { items, nextCursor } = listed.value;
     return page(items, { nextCursor });
   },

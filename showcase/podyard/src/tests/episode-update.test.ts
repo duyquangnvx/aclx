@@ -126,6 +126,33 @@ describe("episode update", () => {
   });
 });
 
+test("episode update that names nothing to change fails before it sends anything", async () => {
+  const { service, podyard } = await start({ accounts: ACCOUNTS });
+  await service.stop();
+
+  const { envelope, exitCode } = await podyard.run("episode update", { episode: "episode_draft" });
+
+  expect(envelope).toEqual({
+    ok: false,
+    error: {
+      code: "INVALID_INPUT",
+      message: "Invalid input for episode update",
+      outcome: "not_applied",
+      recovery: { strategy: "correct_input" },
+      issues: [
+        {
+          path: ["title"],
+          kind: "invalid",
+          message:
+            "--title: Expected something to change: at least one of --title, --description, --cover and --show",
+        },
+      ],
+    },
+    meta: META,
+  });
+  expect(exitCode).toBe(2);
+});
+
 describe("episode update of what it cannot reach", () => {
   test.each([
     {
@@ -278,9 +305,12 @@ describe("episode update with a cover", () => {
     ]);
   });
 
-  test("rejects a cover that is not an image before it sends anything", async () => {
+  test.each([
+    { file: "text", content: "not an image", got: "" },
+    { file: "a GIF", content: "GIF89a\u0001\u0000\u0001\u0000", got: ", got GIF" },
+  ])("rejects $file as a cover before it sends anything", async ({ content, got }) => {
     const path = join(await temporaryFolder(), "cover.png");
-    await writeFile(path, "not an image");
+    await writeFile(path, content);
     const { service, podyard } = await start({ accounts: ACCOUNTS });
     await service.stop();
 
@@ -300,7 +330,7 @@ describe("episode update with a cover", () => {
           {
             path: ["cover"],
             kind: "unresolvable",
-            message: `--cover: Expected a PNG, JPEG, GIF or WebP image at ${path}`,
+            message: `--cover: Expected a PNG or JPEG image at ${path}${got}`,
           },
         ],
       },
