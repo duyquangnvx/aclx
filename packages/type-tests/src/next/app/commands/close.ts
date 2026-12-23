@@ -9,6 +9,13 @@ export default defineCommand({
   output: z.object({ id: z.string(), closed: z.boolean() }),
   execution: { effect: "write", idempotency: "natural" },
   errors: ["NOT_FOUND", "CONFLICT"],
+  planOutput: z.object({ closes: z.string() }),
+  plan: ({ input: { id } }) => {
+    if (id === "closed") return fail("CONFLICT", { command: next("issue reopen", { id }) });
+    if (id === "dup") return fail("CONFLICT", { command: next("close", { id, reason: "dup" }) });
+    if (id === "") return fail("NOT_FOUND", { command: next("status") });
+    return { closes: id };
+  },
   run: ({ input: { id } }) => {
     if (id === "closed") return fail("CONFLICT", { command: next("issue reopen", { id }) });
     if (id === "dup") return fail("CONFLICT", { command: next("close", { id, reason: "dup" }) });

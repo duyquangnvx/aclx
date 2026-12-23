@@ -58,9 +58,9 @@ type FailInput = FailOptions<
 };
 
 /**
- * Reports an Expected failure: the handler returns it for one of the command's declared Error codes,
- * with the code's details beside the optional `message`, `outcome` (default `not_applied`) and
- * `strategy`, which replaces the derived recovery strategy, and `command`, the `next(path, input)` to suggest.
+ * Reports an Expected failure: a handler or a plan returns it for one of the command's declared Error codes, with
+ * the code's details beside the optional `message`, `outcome` (default `not_applied`, a plan's only one), `strategy`,
+ * which replaces the derived recovery strategy, and `command`, the `next(path, input)` to suggest.
  */
 export function fail<
   const C extends DeclarableCode,

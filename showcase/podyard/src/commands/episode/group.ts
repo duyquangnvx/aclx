@@ -1,8 +1,11 @@
 import { defineGroup } from "@aclx/core";
 
 export const episode = defineGroup({
-  description: "Create Episodes, the recordings that Shows are made of",
+  description:
+    "Import Episodes, the recordings a Show is made of, and read their audio and transcripts",
   commands: {
+    download: async () => import("./download.ts"),
     import: async () => import("./import.ts"),
+    transcript: async () => import("./transcript.ts"),
   },
 });

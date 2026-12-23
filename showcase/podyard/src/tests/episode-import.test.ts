@@ -7,6 +7,7 @@ import { assertFail, assertOk } from "@aclx/core/testing";
 import { describe, expect, onTestFinished, test } from "vitest";
 import { z } from "zod";
 
+import { FERRY_AUDIO } from "./ferry.ts";
 import { META, start, TOKEN } from "./start.ts";
 import { startStandIn } from "./stand-in.ts";
 
@@ -46,7 +47,7 @@ const FERRY_DRAFT = {
 async function startWithFerry(
   options: Parameters<typeof start>[0],
 ): Promise<Awaited<ReturnType<typeof start>> & { readonly cwd: string }> {
-  const cwd = await folderWith({ "ferry.mp3": Uint8Array.of(...EMPTY_ID3_TAG, ...MP3_FRAME) });
+  const cwd = await folderWith({ "ferry.mp3": FERRY_AUDIO });
   return { ...(await start(options)), cwd };
 }
 
@@ -155,7 +156,7 @@ describe("episode import", () => {
 
   test("rejects the whole import before any request, naming each item with a bad path", async () => {
     const cwd = await folderWith({
-      "ferry.mp3": Uint8Array.of(...EMPTY_ID3_TAG, ...MP3_FRAME),
+      "ferry.mp3": FERRY_AUDIO,
       "wave.mp3": "RIFF\u0024\u0000\u0000\u0000WAVEfmt ",
       "aac.mp3": Uint8Array.of(0xff, 0xf1, 0x50, 0x80),
       "empty.mp3": "",
@@ -385,7 +386,7 @@ describe("episode import when a later item fails", () => {
   );
 
   test("fails as partial when the service stops accepting the token", async () => {
-    const cwd = await folderWith({ "ferry.mp3": Uint8Array.of(...MP3_FRAME) });
+    const cwd = await folderWith({ "ferry.mp3": FERRY_AUDIO });
     let uploads = 0;
     const url = await startStandIn((request, response) => {
       request.resume().on("end", () => {
@@ -441,7 +442,7 @@ describe("episode import when it cannot read a reply", () => {
 
 describe("episode import when a file changes while the import runs", () => {
   test("fails as INTERNAL and does not blame the connection", async () => {
-    const cwd = await folderWith({ "ferry.mp3": Uint8Array.of(...MP3_FRAME) });
+    const cwd = await folderWith({ "ferry.mp3": FERRY_AUDIO });
     const url = await startStandIn((request, response) => {
       request.resume().on("end", () => {
         appendFileSync(join(cwd, "ferry.mp3"), "more");
