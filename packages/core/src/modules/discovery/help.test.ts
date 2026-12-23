@@ -4,7 +4,7 @@ import * as fc from "fast-check";
 import { beforeEach, describe, expect, test } from "vitest";
 import { z } from "zod";
 
-import { defineCli, defineCommand, t } from "../../index.ts";
+import { collection, defineCli, defineCommand, page, t } from "../../index.ts";
 import { testCli } from "../../testing.ts";
 import type { LoadedCommand } from "../definition/define.ts";
 import { broken, cli, loaded } from "./tests/help/cli.ts";
@@ -321,6 +321,47 @@ Pages: 20 items by default, at most 100 (--limit, --cursor, --all)
 
 Full contract: fixture issue list --schema
 `);
+  });
+});
+
+describe("leaf --help on a Collection of nested items", () => {
+  const list = defineCommand({
+    input: {},
+    description: "List issues",
+    output: collection(
+      z.object({
+        id: z.string(),
+        owner: z.object({ login: z.string() }),
+        tags: z.array(z.string()),
+      }),
+    ),
+    execution: { effect: "read" },
+    run: () => page([{ id: "1", owner: { login: "ada" }, tags: [] }]),
+  });
+  const nested = testCli(
+    defineCli({
+      name: "fixture",
+      commands: { list: async () => ({ input: list.input, default: list }) },
+    }),
+  );
+
+  test("names the field to pick for a path --fields refuses", async () => {
+    expect((await nested.run(["list", "--help"])).stdout)
+      .toContain(`Returns a Collection of items (pick fields with --fields):
+  id           string
+  owner.login  string; pick owner
+  tags         array
+
+`);
+  });
+
+  test.each([
+    ["id", 0],
+    ["owner.login", 2],
+    ["owner", 0],
+    ["tags", 0],
+  ])("agrees with --fields %s", async (field, exitCode) => {
+    expect(await nested.run(["list", "--fields", field])).toMatchObject({ exitCode });
   });
 });
 

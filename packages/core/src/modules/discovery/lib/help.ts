@@ -192,7 +192,11 @@ function examplesSection(bin: string, path: string, command: LoadedCommand): str
 function collectionSection(command: LoadedCommand): string | null {
   const spec = collectionOf(command.output);
   if (spec === undefined) return null;
-  const rows = valueLeaves(spec.item).map((leaf) => [leaf.path.join("."), leaf.type]);
+  const rows = valueLeaves(spec.item).map(({ path, type }) => {
+    const [field = ""] = path;
+    const name = path.join(".");
+    return [name, spec.keys.includes(name) ? type : `${type}${DETAIL_SEPARATOR}pick ${field}`];
+  });
   const { pagination } = spec;
   const paging =
     pagination === undefined
