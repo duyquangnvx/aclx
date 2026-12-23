@@ -20,7 +20,7 @@ export const input = {
 };
 
 export default defineCommand({
-  description: "Send an Announcement to a Show's followers, once for each Idempotency key",
+  description: "Send an Announcement to a Show's followers",
   input,
   output: announcementSchema,
   execution: { effect: "write", idempotency: "keyed", confirm: ({ test }) => !test },
