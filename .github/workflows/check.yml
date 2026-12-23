@@ -64,6 +64,6 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - if: needs.matrix.result == 'failure' || needs.matrix.result == 'cancelled'
+      - if: needs.matrix.result != 'success' && needs.matrix.result != 'skipped'
         run: exit 1
       - run: echo "matrix ${{ needs.matrix.result }}"
