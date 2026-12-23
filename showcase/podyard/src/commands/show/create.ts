@@ -2,7 +2,7 @@ import { defineCommand, next } from "@aclx/core";
 import { z } from "zod";
 
 import { jsonBody, jsonReply } from "../../modules/service-client/json.ts";
-import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { ifNotThere, SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
 import { showSchema } from "./show.ts";
 
 export const input = {
@@ -31,7 +31,16 @@ export default defineCommand({
       reply: jsonReply(showSchema),
     });
     if (!created.ok) {
-      return serviceFailure(created, { check: next("show get", { show: title }) });
+      if (created.outcome === "not_applied") return serviceFailure(created);
+      const message = [
+        `The Show ${JSON.stringify(title)} may or may not have been created.`,
+        "Look it up; createdAt tells it from an older one with the same title.",
+        ifNotThere(created, "create it again"),
+      ].join(" ");
+      return serviceFailure(created, {
+        check: next("show get", { show: title }),
+        progress: { message },
+      });
     }
     return created.value;
   },

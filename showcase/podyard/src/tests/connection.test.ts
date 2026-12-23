@@ -123,7 +123,7 @@ describe("podyard when the connection cannot be made secure", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `${SILENT}${MAYBE}`,
+          message: expect.stringContaining(`${SILENT}${MAYBE}`) as unknown,
           outcome: "unknown",
           recovery: LOOK_IT_UP,
           details: { cause: "timeout" },
@@ -181,7 +181,7 @@ describe("podyard over a secure connection to a service whose certificate is tru
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: `${CLOSED}${MAYBE}`,
+        message: expect.stringContaining(`${CLOSED}${MAYBE}`) as unknown,
         outcome: "unknown",
         recovery: LOOK_IT_UP,
         details: { cause: "network" },
