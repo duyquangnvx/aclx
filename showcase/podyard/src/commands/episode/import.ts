@@ -43,7 +43,7 @@ function whatHappened({ episodes, created, failed, uncertain }: Stopped): string
     ...(notTried.length === 0 ? [] : [`Not tried: ${notTried.join(", ")}`]),
   ];
   if (uncertain) {
-    const check = `Look for ${name} among the account's Drafts`;
+    const check = `Look for ${name} among the account's Drafts, listed page by page with the newest last`;
     return `${[...sentences, check].join(". ")}, then import again only what was not created.`;
   }
   const advice = ids.length === 0 ? [] : ["Import again only what was not created"];

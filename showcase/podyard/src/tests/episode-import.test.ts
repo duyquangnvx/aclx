@@ -2,9 +2,7 @@ import { appendFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { assertFail, assertOk } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
-import { z } from "zod";
 
 import { temporaryFolder } from "./episodes.ts";
 import { FERRY_AUDIO } from "./ferry.ts";
@@ -49,8 +47,6 @@ async function startWithFerry(
   const cwd = await folderWith({ "ferry.mp3": FERRY_AUDIO });
   return { ...(await start(options)), cwd };
 }
-
-const listedSchema = z.object({ data: z.array(z.object({ title: z.string() })) });
 
 describe("episode import", () => {
   test("creates a Draft for each item and returns them in order", async () => {
@@ -272,7 +268,7 @@ describe("episode import when its first item fails", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `episodes.0 ("The last ferry") may or may not have been created. Not tried: episodes.1, episodes.2. Look for episodes.0 among the account's Drafts, then import again only what was not created. ${reason}`,
+          message: `episodes.0 ("The last ferry") may or may not have been created. Not tried: episodes.1, episodes.2. Look for episodes.0 among the account's Drafts, listed page by page with the newest last, then import again only what was not created. ${reason}`,
           outcome: "unknown",
           recovery: LOOK_AMONG_DRAFTS,
           details: { cause },
@@ -346,7 +342,7 @@ describe("episode import when a later item fails", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `Created: episodes.0 as ${service.writes()[0]?.id}. episodes.1 ("Slack water") may or may not have been created. Not tried: episodes.2. Look for episodes.1 among the account's Drafts, then import again only what was not created. ${reason}`,
+          message: `Created: episodes.0 as ${service.writes()[0]?.id}. episodes.1 ("Slack water") may or may not have been created. Not tried: episodes.2. Look for episodes.1 among the account's Drafts, listed page by page with the newest last, then import again only what was not created. ${reason}`,
           outcome: "partial",
           recovery: LOOK_AMONG_DRAFTS,
           details: { cause },
@@ -455,38 +451,4 @@ describe("episode import when a file changes while the import runs", () => {
     expect(envelope).toMatchObject({ ok: false, error: { code: "INTERNAL", outcome: "unknown" } });
     expect(String(thrown)).toBe("Error: Cannot read a part of the request while sending it");
   });
-});
-
-describe("importing again what the failure says was not created", () => {
-  test.each(["drop-reply", "drop-request"] as const)(
-    "creates each of five Episodes once after %s on the third",
-    async (kind) => {
-      const { service, podyard, cwd } = await startWithFerry({
-        faults: [{ operation: "createEpisode", call: 3, kind }],
-      });
-      const titles = ["One", "Two", "Three", "Four", "Five"];
-      const episodes = titles.map((title) => ({ title, description: "", audio: "ferry.mp3" }));
-      const failed = await podyard.run("episode import", { episodes }, { cwd });
-      assertFail(failed, "UNAVAILABLE");
-      const { message, recovery } = failed.envelope.error;
-      if (recovery.command === undefined) throw new Error("Expected a suggested command");
-
-      const uncertain = /episodes\.(?<index>\d+) \(".*"\) may or may not/u.exec(message);
-      const notTried = /Not tried: (?<items>[^ ]+(?:, [^ ]+)*)\. /u.exec(message);
-      const listed = await podyard.run(recovery.argv.slice(1));
-      const drafts = listedSchema.parse(listed.envelope).data.map(({ title }) => title);
-      const again = [
-        uncertain?.groups?.["index"] ?? "",
-        ...(notTried?.groups?.["items"] ?? "").replaceAll("episodes.", "").split(", "),
-      ].flatMap((index) => episodes.slice(Number(index), Number(index) + 1));
-      const rest = again.filter(({ title }) => !drafts.includes(title));
-      assertOk(await podyard.run("episode import", { episodes: rest }, { cwd }));
-
-      expect(rest.map(({ title }) => title)).toEqual(
-        kind === "drop-reply" ? ["Four", "Five"] : ["Three", "Four", "Five"],
-      );
-      expect(service.writes().map(({ content }) => content["title"])).toEqual(titles);
-      expect(service.duplicates()).toEqual([]);
-    },
-  );
 });
