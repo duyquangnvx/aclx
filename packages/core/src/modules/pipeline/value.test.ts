@@ -115,6 +115,11 @@ describe("--value", () => {
   const isUndeclared = "--value: 'field' is not declared as a scalar";
   const isScalarOrObject =
     "--value: 'field' may be a scalar or an object, so --value cannot print it; run without --value and read it from data";
+  const isArray = "--value: 'field' is or goes through an array";
+  const isScalarOrArray =
+    "--value: 'field' may be a scalar or an array, so --value cannot print it; run without --value and read it from data";
+  const isAnyShape =
+    "--value: 'field' may be a scalar or an object or an array, so --value cannot print it; run without --value and read it from data";
 
   test.each([
     ["a file", t.file(), isObject],
@@ -130,6 +135,14 @@ describe("--value", () => {
       "a nested union of text and a file",
       z.union([z.union([z.string(), t.file()]).nullable(), z.number()]),
       isScalarOrObject,
+    ],
+    ["an array or null", z.array(z.string()).nullable(), isArray],
+    ["text or an array", z.union([z.string(), z.array(z.string())]), isScalarOrArray],
+    ["an array or text", z.union([z.array(z.string()), z.string()]).optional(), isScalarOrArray],
+    [
+      "text, an array or an object",
+      z.union([z.string(), z.array(z.string()), z.object({ id: z.number() })]),
+      isAnyShape,
     ],
   ])("rejects a field that is %s before the handler", async (_, field, message) => {
     let called = false;
@@ -149,6 +162,15 @@ describe("--value", () => {
     expect(result.exitCode).toBe(2);
     expect(result.stdout).toBe("");
     expect(called).toBe(false);
+  });
+
+  test("rejects a scalar below a field that may be an array as going through an array", async () => {
+    const owner = z.union([z.object({ login: z.string() }), z.array(z.string())]);
+    const command = returning({ owner: [] }, z.object({ owner }));
+
+    expect((await run(command, ["--value", "owner.login"])).envelope).toMatchObject({
+      error: { issues: [{ message: "--value: 'owner.login' is or goes through an array" }] },
+    });
   });
 
   test("still writes a failure Envelope to stderr", async () => {
