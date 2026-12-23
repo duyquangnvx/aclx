@@ -55,9 +55,20 @@ export default defineCommand({
   input,
   output: z.object({ episodes: z.array(episodeSchema).describe("The Drafts, in the given order") }),
   execution: { effect: "write", idempotency: "none" },
+  examples: [
+    {
+      description: "Import two Episodes",
+      input: {
+        episodes: [
+          { title: "Slack water", description: "Between the tides", audio: "slack-water.mp3" },
+          { title: "The last ferry", description: "", audio: "ferry.mp3" },
+        ],
+      },
+    },
+  ],
   errors: [...SERVICE_ERRORS],
   run: async ({ input: { episodes }, deps: { service } }) => {
-    let created: readonly Episode[] = [];
+    const created: Episode[] = [];
     for (const recording of episodes) {
       const uploaded = await uploadEpisode(service, recording);
       if (!uploaded.ok) {
@@ -67,7 +78,7 @@ export default defineCommand({
           outcome: created.length > 0 ? "partial" : undefined,
         });
       }
-      created = [...created, uploaded.value];
+      created.push(uploaded.value);
     }
     return { episodes: created };
   },
