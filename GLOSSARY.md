@@ -7,12 +7,8 @@ A TypeScript framework for CLIs that agents call through a shell. This glossary 
 ### Output
 
 **Envelope**:
-The JSON document for one invocation. It carries framework metadata under `meta` and uses `ok` to distinguish success (a declared result under `data`, a dry-run `plan` or a Completion report under `completion`) from failure under `error`.
+The JSON document a command writes for one invocation, discriminated by `ok`: the declared result under `data` (or the dry-run `plan`), framework metadata under `meta`, or the failure under `error`.
 _Avoid_: response, wrapper, payload
-
-**Completion report**:
-A record of how an Operation reached its goal, distinguishing work completed in earlier Runs from work done in this Run. It can establish completion even when the original result is unavailable.
-_Avoid_: cached result, replayed output
 
 **Payload**:
 The command's result itself without an Envelope, as written by `--value` (a scalar) or `--output` (file content or a collection).
@@ -37,7 +33,7 @@ A schema for a value the framework must resolve before the handler sees it (read
 _Avoid_: custom type, rich type, data type
 
 **Source**:
-The validated content a handler receives for a Resource type input. A Source reads lazily in ordinary Runs and provides the exact content used for comparison when a Run requires an Input fingerprint.
+What a handler receives for a Resource type field of its input: content the caller named, already checked to exist and to be of the declared kind, and read only when the handler asks for it.
 _Avoid_: input file, handle, resource
 
 **Content**:
@@ -49,114 +45,22 @@ How a caller passes a command's input through the shell (positionals, flags, fil
 _Avoid_: argument mapping, CLI options
 
 **Input document**:
-A JSON document passed through `--input` from a file or stdin using the command's input field names. On Resume it supplies original command fields separately from the Operation ID that selects the work. On Reconciliation it groups Original input and Check input separately.
+A JSON document holding a command's input under the same keys as its input schema, passed through `--input` from a file or stdin.
 _Avoid_: input file, JSON input, payload
 
 ### Execution
-
-**Operation**:
-One specific intent of a caller to execute a command, with a stable identity across the initial Run and any Runs that explicitly continue it. Two independent intents are separate Operations even when their inputs are identical.
-_Avoid_: logical execution
-
-**Operation semantics version**:
-The app's version of the business goal a command undertakes to achieve. The goal can change even when the command accepts the same input and retains the same recovery data.
-_Avoid_: CLI version, Input semantics version, Recovery data version
-
-**Operation scope**:
-The stable identities that determine on whose behalf and against which target an Operation takes effect. An Operation may have no scope by design.
-_Avoid_: recovery context
-
-**Original input**:
-The business input that defined an Operation when it began, including choices made by defaults. A later Run may need only some of these fields to verify the original intent or scope.
-_Avoid_: saved input, original argv
-
-**Operation step**:
-A part of an Operation's goal whose completion can be established separately for recovery. Each Step keeps its identity across Runs of the Operation.
-_Avoid_: workflow stage
-
-**Step recovery data**:
-The part of a Step's result needed to continue the Operation, such as the identifier of a newly created video. A Step can be known to have completed even when this data is unavailable.
-_Avoid_: step payload
-
-**Recovery data version**:
-The app's version of the structure and meaning of the data it keeps to continue an Operation. A CLI release can change this data without changing the meaning of the original command input.
-_Avoid_: CLI version, Input semantics version
-
-**Resume**:
-An explicit request to continue an Operation in a new Run, preserving completed Steps and attempting only unfinished work that is safe to perform.
-_Avoid_: restart, replay
-
-**Run**:
-One invocation of a command, identified by a time-sortable id that names its Artifact directory and appears in every Envelope it produces. Each invocation that continues an Operation has its own Run id.
-_Avoid_: request
-
-**Run status**:
-Whether a single Run is in progress (`running`), finished with a recorded result (`succeeded` or `failed`), or ended without recording a final result (`interrupted`).
-_Avoid_: execution status
-
-**Operation ownership**:
-The exclusive right of one Run to execute, retry, resume or reconcile an Operation in its local history. Other Runs can still inspect that Operation.
-_Avoid_: agent ownership
-
-**Timeout**:
-The duration allowed for the work of one Run, shared across its stages, pages and retries.
-_Avoid_: operation timeout
-
-**Deadline**:
-The point in time when a Run's Timeout expires and the framework requests Cancellation.
-_Avoid_: kill time
-
-**Cancellation**:
-A request for ongoing work to stop. Work may still be in progress after the request.
-_Avoid_: forced termination
-
-**Liveness**:
-What an observer can establish at inspection time about the process responsible for an unfinished Run. The process is still alive (`alive`), has ended (`dead`), or its presence cannot be determined (`unknown`).
-_Avoid_: process health
-
-**Operation outcome**:
-What the evidence across Runs establishes about the intended business effect of one Operation (`not_started`, `not_applied`, `applied`, `partial` or `unknown`). The outcome is `applied` when the goal is met, even if the desired state already held.
-_Avoid_: operation status
-
-**Operation history**:
-The persistent record of the Runs that started or continued an Operation and the evidence they gathered about its effects. Each CLI has one history per operating system user across all Workspaces on the machine.
-_Avoid_: command log
-
-**Tombstone**:
-The record that identifies a deliberately deleted Operation by its ID and any scoped Idempotency key it used. It establishes that the Operation existed without saying whether its effects took place.
-_Avoid_: expired Operation
 
 **Effect**:
 What a command does to the state the caller's domain can observe: `read` changes nothing, `write` creates or changes something, `destructive` removes or overwrites something that cannot be restored. Files, caches and credentials the framework manages on the command's behalf are not part of the effect.
 _Avoid_: side effect (too broad), mutation
 
 **Idempotency**:
-The guarantee that repeating a command or Step with the same intent has the same intended effect. It can hold inherently (`natural`), depend on the original key's protection (`keyed`) or be absent (`none`). A `read` command is always `natural`.
+Whether repeating a command with the same intent is safe: `natural` (the command is idempotent by itself), `keyed` (safe only when the caller repeats the same idempotency key), or `none` (the caller must check state before repeating). A `read` command is always `natural`.
 _Avoid_: retryable
 
 **Idempotency key**:
-A stable value identifying attempts at the same intent. The caller supplies the key for a keyed command, its implicit Step shares that key, and the app supplies a separate key for each explicit keyed Step.
-_Avoid_: request id
-
-**Key protection**:
-The guarantee from the affected system that repeating a request with its original Idempotency key cannot duplicate the intended change. Its scope and lifetime depend on that system.
-_Avoid_: local key match
-
-**Input compatibility**:
-Whether a caller reusing an Idempotency key supplied the same business input as the original Operation. The available evidence can establish a match (`compatible`), a difference (`incompatible`) or neither (`indeterminate`).
-_Avoid_: argv equality
-
-**Input fingerprint**:
-A versioned value derived from the complete business input of a keyed Operation. It lets a later Run check Input compatibility without retaining the original input for comparison.
-_Avoid_: argv hash
-
-**Fingerprint version**:
-The framework's version of the rules for representing input and computing its Input fingerprint.
-_Avoid_: hash version
-
-**Input semantics version**:
-The app's version of the meaning a command assigns to its business input. A CLI release can leave that meaning unchanged.
-_Avoid_: input schema revision
+A value the caller chooses for one intent to run a command and passes again on every retry of that intent; two independent intents use two keys.
+_Avoid_: request id, operation id
 
 **Confirmation**:
 An explicit statement from the caller that it means to run a command whose declaration requires it; it records intent, not authorization.
@@ -166,34 +70,26 @@ _Avoid_: approval (reserved for an external party verifying the action), consent
 
 **Error code**:
 The name of one kind of failure from the framework's closed catalog, which fixes the shape of the details that come with it; an agent branches on it, and every CLI built on the framework shares the same list.
-_Avoid_: error type, error status, reason
+_Avoid_: error type, status, reason
 
 **Expected failure**:
 A failure a command declares it may report, by Error code, and its handler returns as a value; anything a handler throws instead is unexpected.
 _Avoid_: business error, handled error, exception
 
 **Recovery**:
-The framework's guidance on the next safe action after a failed Run, a successful Reconciliation or inspection of an Operation. It identifies the strategy and its target, such as retrying a check of one Operation, and can include the exact command to run.
+The framework's advice in a failure on what the caller should do next: a strategy, and for some strategies the exact command to run.
 _Avoid_: hint, action, fix
 
-**Reconciliation**:
-An explicit, read-only check of the affected system for evidence about an Operation's intended effect. A successful check can leave the Operation outcome uncertain.
-_Avoid_: status lookup
-
-**Check input**:
-Information a caller supplies for one Reconciliation, such as a candidate issue ID. It can guide the search for evidence but cannot change the original intent or establish the outcome on its own.
-_Avoid_: caller proof, outcome override
-
-**Reconciliation finding**:
-What one check establishes about one Operation step (`applied`, `not_applied` or `inconclusive`). The Operation outcome accounts for all required Steps across Runs.
-_Avoid_: confidence score
+**Run**:
+One invocation of a command, identified by a time-sortable id that names its Artifact directory and appears in every Envelope it produces.
+_Avoid_: request, operation (reserved for a Run the framework can later look up and recover)
 
 **Host**:
 Everything a Run reads from or writes to outside the CLI's own code: its arguments, standard streams, environment, working directory, clock and exit code. A real process is one Host; a test supplies another.
 _Avoid_: harness (reserved for the agent harness that runs the CLI), environment, runtime
 
 **Dependencies**:
-The app's own objects that its callbacks share within one Run, such as an API client, a database or the app's configuration. A test can supply its own.
+The app's own objects a handler works through, such as an API client, a database or the app's configuration, built for each Run that reaches its handler and replaced by a test with its own.
 _Avoid_: context (reserved for the CLI context), ctx, services, container
 
 **Stray output**:
@@ -234,10 +130,6 @@ _Avoid_: sample, usage (the synopsis generated from the schema), demo
 
 ### Names
 
-**CLI identity**:
-The stable identity of a CLI across releases and binary renames. Two CLIs can share a binary name or ship in the same package and still have distinct histories.
-_Avoid_: binary identity
-
 **Command path**:
 The words a caller types after the binary to reach a command, such as `issue close`; it names the command within its CLI.
 _Avoid_: command name (only the last word), route
@@ -255,6 +147,10 @@ A flag name, flag prefix, alias or root command name the framework keeps for its
 _Avoid_: keyword, protected name, blocked name
 
 ### Packages
+
+**Showcase**:
+The CLI in this repo, with a server of its own, that uses aclx the way an outside app does. Each direction is proved on it, and Evaluation measures agents calling it.
+_Avoid_: example app (an Example is a sample call), sample, demo, reference CLI
 
 **Plugin contract**:
 The interface through which code from outside an app contributes commands, flags or behaviour around a Run to a CLI.
