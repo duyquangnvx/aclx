@@ -1,11 +1,12 @@
 # aclx
 
-An agent-first TypeScript CLI framework. A CLI built on `@aclx/core` writes one JSON Envelope to stdout, fails from a closed catalog of Error codes, and describes itself to agents through `--help`, `--schema` and `--context`. [GLOSSARY.md](GLOSSARY.md) defines the terms and [docs/adr/](docs/adr/) records the decisions.
+An agent-first TypeScript CLI framework. A CLI built on `@aclx/core` writes one JSON Envelope to stdout, fails from a closed catalog of Error codes, and describes itself to agents through `--help`, `--schema` and `--context`. [GLOSSARY-MAP.md](GLOSSARY-MAP.md) lists the glossaries that define the terms, and [docs/adr/](docs/adr/) records the decisions.
 
 ## Packages
 
 - [`packages/core`](packages/core): `@aclx/core`, ESM-only, for Node `^24.16.0 || >=26.1.0` and TypeScript `>=5.9`, with `zod` 4 as a peer dependency.
 - [`packages/type-tests`](packages/type-tests): private type tests of the built package.
+- [`showcase/podcast-service`](showcase/podcast-service): the private server of the [Showcase](GLOSSARY.md#packages), with podcast Shows kept in memory.
 
 ## Develop
 

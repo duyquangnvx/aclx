@@ -12,6 +12,9 @@
     "packages/type-tests": {
       "entry": ["src/**/*.tst.ts"],
       "project": ["src/**/*.ts"]
+    },
+    "showcase/podcast-service": {
+      "project": ["src/**/*.ts"]
     }
   }
 }
