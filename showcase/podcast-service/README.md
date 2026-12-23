@@ -1,6 +1,6 @@
 # Podcast service
 
-The HTTP server that `podyard` talks to. It keeps each account's Shows and Episodes in memory. The [Showcase glossary](../GLOSSARY.md) defines its terms, and [docs/http/](docs/http/README.md) describes its HTTP operations for someone writing a client.
+The HTTP server that `podyard` talks to. It keeps each account's Shows and Episodes in memory and sends Announcements to a Show's followers. The [Showcase glossary](../GLOSSARY.md) defines its terms, and [docs/http/](docs/http/README.md) describes its HTTP operations for someone writing a client.
 
 This page is for whoever starts the service. Nothing on it can be reached or seen over HTTP, so keep it from an agent under evaluation.
 
@@ -53,7 +53,7 @@ New audio is `processing` for `processingMs` from when its upload is applied. An
 
 An applied write names its `operation`, the account's `token`, the `id` it created or changed, and the `content` it was asked to set. Audio and covers appear there as SHA-256 digests, and a delete has empty content. A repeated update is applied, and so listed, again. A refused request is not listed, such as deleting an Episode that is already deleted.
 
-A **duplicate** is an applied creation with the same content as an earlier applied creation of the same kind in the same account. The starting data is not a write, so creating a Show that repeats one from it is not a duplicate. Two uploads have the same content when the title, the description and the audio bytes are all the same. An update or a delete is never a duplicate.
+A **duplicate** is an applied creation with the same content as an earlier applied creation of the same kind in the same account. The starting data is not a write, so creating a Show that repeats one from it is not a duplicate. Two uploads have the same content when the title, the description and the audio bytes are all the same. An update or a delete is never a duplicate. Neither is a repeated Announcement that its Idempotency key answered, since it applied nothing.
 
 `stop` ends held requests at once. A write that a hold had not applied yet is never applied.
 
@@ -70,4 +70,4 @@ A fault names an `operation`, which `call` of it to hit, and one `kind`. Calls a
 | `limit-rate`     | no                            | 429 with `retryAfterSeconds` in `Retry-After`           |
 | `be-unavailable` | no                            | 503                                                     |
 
-`hold-reply` takes `apply: "before"` or `apply: "after"`. The request is still being processed until the hold ends, and a write set for after the hold is applied even when the client has stopped waiting.
+`hold-reply` takes `apply: "before"` or `apply: "after"`. The request is still being processed until the hold ends, and a write set for after the hold is applied even when the client has stopped waiting. An Announcement repeated with its Idempotency key during the hold answers 409.

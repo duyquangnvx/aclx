@@ -7,8 +7,8 @@ import type { Reply } from "./reply.ts";
 
 /**
  * One request to an operation: `create` applies a creation and `change` an update or a delete, and
- * both record it unless `make` refuses. A held reply waits inside them while other requests are
- * answered, so `make` checks whatever the change depends on.
+ * both record what was applied. A held reply waits inside them while other requests are answered, so
+ * a `change` checks in `make` whatever it depends on.
  */
 export interface Call {
   readonly token: string;
