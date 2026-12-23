@@ -1,3 +1,4 @@
+import type { IncomingHttpHeaders } from "node:http";
 import { unescape } from "node:querystring";
 
 import type { Content } from "../writes/ledger.ts";
@@ -9,6 +10,7 @@ import type { Reply } from "./reply.ts";
  */
 export interface Call {
   readonly token: string;
+  readonly headers: IncomingHttpHeaders;
   readonly query: URLSearchParams;
   readonly body: Uint8Array;
   readonly create: <T extends { readonly id: string }>(
