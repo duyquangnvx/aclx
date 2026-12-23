@@ -41,7 +41,7 @@ export type Resolution<S> =
   | { readonly ok: true; readonly source: S }
   | { readonly ok: false; readonly message: string };
 
-/** A file or stdin the framework has checked exists; nothing is read until asked. `path` is absolute, `null` for stdin. */
+/** A file the framework has checked can be read, or stdin; nothing is read until asked. `path` is absolute, `null` for stdin. */
 export interface OpenedFile {
   readonly path: string | null;
   read(position: number, length: number): Promise<Uint8Array>;
