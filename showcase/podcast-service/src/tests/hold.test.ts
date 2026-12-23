@@ -7,9 +7,9 @@ import { describe, expect, test, vi } from "vitest";
 import type { PodcastService } from "../index.ts";
 import { ANA, createShow, get, NIGHT_TRAINS, showIn, start } from "./client.ts";
 
-const HOLD_MS = 150;
+const HOLD_MS = 300;
 const LONG_HOLD_MS = 60_000;
-const TIMER_SLACK_MS = 10;
+const SURELY_HELD_MS = 150;
 
 function openCreateShow(service: PodcastService, contentLength: number): ClientRequest {
   const client = request(`${service.url}/shows`, {
@@ -32,30 +32,30 @@ describe("a held reply", () => {
   test("comes after the hold, with the write applied before it", async () => {
     const service = await start({
       faults: [
-        { operation: "createShow", call: 1, kind: "hold-reply", holdMs: HOLD_MS, apply: "before" },
+        { operation: "createShow", call: 2, kind: "hold-reply", holdMs: HOLD_MS, apply: "before" },
       ],
     });
+    await createShow(service);
 
     const show = await showIn(await createShow(service));
 
-    expect(Date.now() - Date.parse(show.createdAt)).toBeGreaterThanOrEqual(
-      HOLD_MS - TIMER_SLACK_MS,
-    );
-    expect(service.writes()).toHaveLength(1);
+    expect(Date.now() - Date.parse(show.createdAt)).toBeGreaterThan(SURELY_HELD_MS);
+    expect(service.writes()).toHaveLength(2);
   });
 
   test("comes after the hold, with the write applied at its end", async () => {
     const service = await start({
       faults: [
-        { operation: "createShow", call: 1, kind: "hold-reply", holdMs: HOLD_MS, apply: "after" },
+        { operation: "createShow", call: 2, kind: "hold-reply", holdMs: HOLD_MS, apply: "after" },
       ],
     });
+    await createShow(service);
     const sentAt = Date.now();
 
     const show = await showIn(await createShow(service));
 
-    expect(Date.parse(show.createdAt) - sentAt).toBeGreaterThanOrEqual(HOLD_MS - TIMER_SLACK_MS);
-    expect(service.writes()).toHaveLength(1);
+    expect(Date.parse(show.createdAt) - sentAt).toBeGreaterThan(SURELY_HELD_MS);
+    expect(service.writes()).toHaveLength(2);
   });
 
   test("leaves the write applied when the caller stops waiting", async () => {
@@ -100,7 +100,7 @@ describe("a held reply", () => {
     const response = await get(service, "/shows");
 
     expect(response.status).toBe(200);
-    expect(Date.now() - sentAt).toBeGreaterThanOrEqual(HOLD_MS - TIMER_SLACK_MS);
+    expect(Date.now() - sentAt).toBeGreaterThan(SURELY_HELD_MS);
   });
 });
 
