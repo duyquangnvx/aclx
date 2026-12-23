@@ -1,8 +1,12 @@
+import { writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+
 import { checkCli } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
 
 import { cli } from "../cli.ts";
 import { runBinary } from "./binary.ts";
+import { recording } from "./episodes.ts";
 import { CLOSED, MAYBE } from "./faults.ts";
 import { ANA, PACKAGE_ROOT, start, TOKEN } from "./start.ts";
 
@@ -64,6 +68,28 @@ describe("the built binary", () => {
     expect(JSON.parse(stdout)).toEqual({ ok: true, data: tideTables, meta: RUN_META });
     expect(stderr).toBe("");
     expect(exitCode).toBe(0);
+  });
+
+  test("writes nothing to stderr when it sends many requests", async () => {
+    const { service } = await start();
+    const { description, audio } = await recording();
+    const episodes = Array.from({ length: 30 }, (_, index) => ({
+      title: `Part ${String(index + 1)}`,
+      description,
+      audio,
+    }));
+    const input = join(dirname(audio), "input.json");
+    await writeFile(input, JSON.stringify({ episodes }));
+
+    const { stderr, exitCode } = await runBinary(
+      PACKAGE_ROOT,
+      ["episode", "import", "--input", input],
+      { PODYARD_URL: service.url, PODYARD_TOKEN: TOKEN },
+    );
+
+    expect(stderr).toBe("");
+    expect(exitCode).toBe(0);
+    expect(service.writes()).toHaveLength(30);
   });
 
   test("writes a failure to stderr and exits 4 when the reply to a write is lost", async () => {

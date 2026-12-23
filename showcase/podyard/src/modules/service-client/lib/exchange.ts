@@ -49,7 +49,10 @@ const codedErrorSchema = z.object({ code: z.string() });
 function phaseOf(sent: ClientRequest, secure: boolean): () => Phase {
   let phase: Phase = "connecting";
   sent.once("socket", (socket) => {
-    if (!socket.connecting) phase = "ready";
+    if (!socket.connecting) {
+      phase = "ready";
+      return;
+    }
     socket.once("connect", () => {
       phase = secure ? "securing" : "ready";
     });
