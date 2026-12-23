@@ -1,0 +1,79 @@
+---
+title: Publish an Episode
+description: What `episode publish` changes step by step, and how to finish one that stopped halfway without creating the Episode twice.
+---
+
+# Publish an Episode
+
+`podyard episode publish` checks the files and the Show, so a wrong path or ID changes nothing. Then it makes these changes, one after the other:
+
+1. Upload the recording. This creates the Episode as a **Draft**, an Episode that is in no Show yet.
+2. Set the cover, when you gave one.
+3. Add the Episode to the Show, which publishes it.
+
+When a step fails, the earlier ones stay done. **Every upload that arrives creates another Episode**, even with the same title and recording. So finish an interrupted publish, and publish again only when you know that no Draft was created.
+
+## Finish an interrupted publish
+
+Go by `error.outcome` in the failure:
+
+| `outcome`                      | What it means                                | What to do                                                    |
+| ------------------------------ | -------------------------------------------- | ------------------------------------------------------------- |
+| `not_started` or `not_applied` | Nothing was created                          | Follow `recovery`. Publishing again creates no second Episode |
+| `partial`                      | The Draft exists, and the message has its ID | [Finish the Draft](#finish-the-draft)                         |
+| `partial`, "it is gone now"    | The Draft was created, and then deleted      | Publish again, which creates no second Episode                |
+| `unknown`                      | The Draft may exist                          | [Look for the Draft](#look-for-the-draft)                     |
+| `applied`                      | Every step is done                           | [Read the result](#read-a-result-that-was-too-long)           |
+
+When the command was killed, there is no failure to read. [Look for the Draft](#look-for-the-draft) then too.
+
+### Finish the Draft
+
+```sh
+podyard episode get <episode-id>
+podyard episode update <episode-id> --cover cover.png --show <show-id>
+```
+
+The first command shows what is missing: the cover when `hasCover` is `false`, the Show when `showId` is `null`. Give the second only that. You may repeat it, and it never creates an Episode.
+
+### Look for the Draft
+
+```sh
+podyard episode list --status draft --all --fields id,title,hasCover,createdAt
+```
+
+The newest Draft comes last. Yours has the title you gave and a `createdAt`, in UTC, from after you started to publish. One with an earlier `createdAt` is an older Draft with the same title.
+
+If it is there, [finish it](#finish-the-draft). If it is not, it depends on how the publish ended:
+
+- **`UNAVAILABLE` with the cause `network`:** publish again.
+- **`UNAVAILABLE` with the cause `timeout`:** the upload can still arrive. Wait and list the Drafts again before you publish again.
+- **`INTERNAL`, or the command was killed:** the Episode may be published already, so look for it in the Show in the same way. If it is there, every step is done. If it is not, publish again, but after a kill wait and look in both lists once more first.
+
+  ```sh
+  podyard episode list --show <show-id> --all --fields id,title,hasCover,createdAt
+  ```
+
+### Read a result that was too long
+
+A result holds the description, so with a long one it can exceed the output limit. The command then fails with `OUTPUT_LIMIT_EXCEEDED`, with the outcome `applied`. Do not run it again: the whole result is in the file that `error.details.envelope.path` names.
+
+## Upload a large recording
+
+`PODYARD_TIMEOUT_MS` limits each request as a whole, the upload included. When the upload of a large recording times out, raise the limit for the next call:
+
+```sh
+PODYARD_TIMEOUT_MS=120000 podyard episode publish ferry.mp3 --title 'The last ferry' --description 'One night at the harbour' --show <show-id>
+```
+
+`episode publish` sends up to four requests, so let the command itself run for longer than one of them may take.
+
+## Publish several recordings
+
+`podyard episode import` uploads a list of recordings and creates a Draft for each. Give each Draft its cover and its Show with `episode update`, as [above](#finish-the-draft).
+
+An import returns every Draft with all its fields, and stops at the first failure. When it fails:
+
+- **The outcome `applied`:** the import did not stop. Every Draft exists, and [the file with the result](#read-a-result-that-was-too-long) lists them all. This is usual for a long list.
+- **The code `INTERNAL`:** the message names no Draft. [Look for each title among the Drafts](#look-for-the-draft), and import again only those that are not there.
+- **Any other failure:** the message names the Drafts that exist, if any, the one that failed or is in doubt, and what was not tried. Import again only what was not created.

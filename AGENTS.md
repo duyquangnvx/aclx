@@ -20,16 +20,18 @@ Design for what the current direction needs. Add a name, field or format when a 
 
 ## Commands
 
-- `pnpm check`: the merge gate, which CI runs on every pull request on a clean Linux install with Node 24.16.0, so run it locally only to reproduce a red pipeline. It runs format check, typecheck, build, lint, knip, Vitest, and TSTyche on TypeScript 5.9, 6.0 and 7.1 against the built package. Its last line is the verdict, `RESULT: PASS` or `RESULT: FAIL (<failed checks>)`; it must pass before a merge.
-- `pnpm check:fast`: typecheck, build and lint, which the Stop hook runs when an agent finishes with changes. The build is there because `packages/type-tests` reads its types from `packages/core/dist/`.
+- `pnpm check`: the merge gate, which CI runs on every pull request on a clean Linux install with Node 24.16.0, so run it locally only to reproduce a red pipeline. It runs format check, build, typecheck, lint, knip, Vitest, and TSTyche on TypeScript 5.9, 6.0 and 7.1 against the built package. Its last line is the verdict, `RESULT: PASS` or `RESULT: FAIL (<failed checks>)`; it must pass before a merge.
+- `pnpm check:fast`: build, typecheck and lint, which the Stop hook runs when an agent finishes with changes. The build comes first because `packages/type-tests` and `showcase/podyard` read the types of `@aclx/core` from `packages/core/dist/`.
 - Both wait for the machine lock where `~/.agents/home` is installed.
-- `pnpm test <file>`: run one test file.
+- `pnpm test <file>`: run one test file. The tests of `showcase/podyard` run against `packages/core/dist/` and `showcase/podyard/dist/`, so run `pnpm build` first.
 - `pnpm test --changed`: run only the tests affected by uncommitted changes.
 - `pnpm typetest`: build `@aclx/core`, then run the type tests in `packages/type-tests/` on every supported TypeScript.
 
 ## Coding standards
 
 Follow [CODING_STANDARDS.md](CODING_STANDARDS.md).
+
+The README and docs in `packages/core` ship in the package: change them together with the behaviour they describe. `pnpm typetest` checks their samples and links.
 
 A file in `lint/canary/` that carries a disable comment breaks that rule on purpose. When the lint calls the comment unused, the rule has gone silent: bring the rule back and leave the comment.
 
@@ -45,11 +47,11 @@ A: The user approves the spec and every merge.
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Two contexts, aclx and the Showcase, listed in `GLOSSARY-MAP.md` with the `GLOSSARY.md` of each. ADRs for both are in `docs/adr/`. See `docs/agents/domain.md`.
 
 ## Verify
 
-- `pnpm build`: emits `packages/core/dist/`, one `.js` and one `.d.ts` per source module.
+- `pnpm build`: emits `packages/core/dist/`, one `.js` and one `.d.ts` per source module, then `showcase/podyard/dist/`.
 - `pnpm typetest`: the built package's types as an app on TypeScript 5.9, 6.0 and 7.1 sees them.
 - Pack smoke test: `pnpm build && pnpm --filter @aclx/core pack --pack-destination <dir>`, then install the tarball into a fresh project in `<dir>` and import `@aclx/core` from it.
 - `bash <(gh api 'repos/duyquangnvx/workflows/contents/scripts/setup-consumer.sh?ref=v1' -H 'Accept: application/vnd.github.raw')`: reports which release setup steps on GitHub and npm are still missing; read-only without `--apply`.

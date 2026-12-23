@@ -4,19 +4,20 @@
   "type": "module",
   "scripts": {
     "prepare": "lefthook install",
-    "build": "pnpm --filter @aclx/core build",
+    "build": "pnpm --recursive build",
     "typecheck": "tsc --noEmit",
-    "typetest": "pnpm build && pnpm --filter @aclx/type-tests typetest",
+    "typetest": "pnpm --filter @aclx/core build && pnpm --filter @aclx/type-tests typetest",
     "lint": "oxlint --format=agent",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "knip": "knip",
     "test": "vitest run",
     "fix": "oxfmt && oxlint --fix --ignore-pattern=\"lint/canary/**\"",
-    "check:fast": "repo-check typecheck build lint",
-    "check": "repo-check format:check typecheck build lint knip test typetest"
+    "check:fast": "repo-check build typecheck lint",
+    "check": "repo-check format:check build typecheck lint knip test typetest"
   },
   "devDependencies": {
+    "@aclx/podcast-service": "workspace:*",
     "@changesets/cli": "^3.2.0",
     "@duyquangnvx/repo-check": "^0.2.0",
     "@types/node": "24.19.5",

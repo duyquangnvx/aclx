@@ -29,7 +29,7 @@ type DifferentInput<C, Prefix extends string = ""> = {
 }[keyof C & string];
 
 /**
- * Requires every command module to export `input` (ADR 0013, 0017), naming every Command path that does not. It
+ * Requires every command module to export `input`, naming every Command path that does not. It
  * reads only the `input` export: reading `default` here would make a handler that returns `next()` circular.
  */
 export type InputExportChecks<C extends Commands> = [MissingInput<C>] extends [never]

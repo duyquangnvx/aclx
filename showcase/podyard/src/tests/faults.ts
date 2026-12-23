@@ -1,0 +1,61 @@
+const TIMEOUT_MS = 2000;
+const SHORT_TIMEOUT_MS = 300;
+export const HOLD_MS = 60_000;
+export const SLOW_TEST_MS = 15_000;
+
+/** Makes `podyard` stop waiting long before a reply held for `HOLD_MS`, but after the request has arrived. */
+export const TIMEOUT_ENV = { PODYARD_TIMEOUT_MS: String(TIMEOUT_MS) };
+
+export const CLOSED =
+  "The connection to the Podcast service closed before its reply arrived (ECONNRESET)";
+export const SILENT = "The Podcast service did not reply within 2000 ms";
+export const MAYBE = ", so the request may or may not have been carried out";
+const BUSY = "The Podcast service cannot answer now and did not carry the request out";
+const LIMITED = "The Podcast service is limiting requests and did not carry this one out";
+
+/** The faults that lose the reply to a request; `applied` counts the writes that the service applied. */
+export const LOST = [
+  { fault: { kind: "drop-reply" }, applied: 1, cause: "network", message: CLOSED },
+  { fault: { kind: "drop-request" }, applied: 0, cause: "network", message: CLOSED },
+  {
+    fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "before" },
+    applied: 1,
+    cause: "timeout",
+    message: SILENT,
+  },
+  {
+    fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "after" },
+    applied: 0,
+    cause: "timeout",
+    message: SILENT,
+  },
+] as const;
+
+/** The faults that refuse a request, so that nothing is applied. */
+export const REFUSED = [
+  {
+    fault: { kind: "be-unavailable" },
+    code: "UNAVAILABLE",
+    message: BUSY,
+    details: { cause: "upstream" },
+  },
+  {
+    fault: { kind: "limit-rate", retryAfterSeconds: 7 },
+    code: "RATE_LIMITED",
+    message: LIMITED,
+    details: { retryAfterMs: 7000 },
+  },
+] as const;
+
+/** The faults that make a command's only request, a read, fail as `UNAVAILABLE`. */
+export const UNANSWERED_READS = [
+  { fault: { kind: "drop-reply" }, env: {}, cause: "network", message: CLOSED },
+  { fault: { kind: "drop-request" }, env: {}, cause: "network", message: CLOSED },
+  {
+    fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "before" },
+    env: { PODYARD_TIMEOUT_MS: String(SHORT_TIMEOUT_MS) },
+    cause: "timeout",
+    message: "The Podcast service did not reply within 300 ms",
+  },
+  { fault: { kind: "be-unavailable" }, env: {}, cause: "upstream", message: BUSY },
+] as const;

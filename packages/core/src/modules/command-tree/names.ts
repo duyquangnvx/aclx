@@ -63,7 +63,7 @@ function describeNode(node: unknown): string {
   return `${VOWEL.test(kind) ? "an" : "a"} ${kind}`;
 }
 
-/** Throws on the first name or node of one level of the command tree that breaks ADR 0007, 0010 or 0017. */
+/** Throws on the first name or node of one level of the command tree that is not lower-case kebab, takes the reserved root group or is no command. */
 export function checkCommandNames(commands: Commands, caller: "defineCli" | "defineGroup"): void {
   for (const [name, node] of Object.entries(commands)) {
     if (caller === "defineCli" && name === RESERVED_ROOT) {

@@ -1,0 +1,182 @@
+---
+title: Report a failure
+description: Return fail() with the right Error code and outcome, so that the caller knows what changed and what to do next.
+---
+
+# Report a failure
+
+A handler returns `fail(code, options)` for a failure it expects. The command lists the codes it returns in `errors`; a code that is missing there is a type error.
+
+```ts
+// src/commands/order/refund.ts
+import { defineCommand, fail, next } from "@aclx/core";
+import { z } from "zod";
+
+import { orderIdSchema } from "../../shop.js";
+
+export const input = {
+  id: orderIdSchema.describe("The order's ID"),
+  amount: z.number().positive().describe("How much to pay back"),
+};
+
+export default defineCommand({
+  description: "Pay money back for an order",
+  input,
+  output: z.object({ refundId: z.string() }),
+  execution: { effect: "write", idempotency: "keyed", confirm: true },
+  cli: { positional: ["id"] },
+  errors: ["NOT_FOUND", "CONFLICT", "RATE_LIMITED", "UNAVAILABLE"],
+  run: async ({ input: { id, amount }, idempotencyKey, deps: { shop } }) => {
+    const refund = await shop.refund(id, amount, idempotencyKey);
+    if (refund.ok) return { refundId: refund.value };
+    switch (refund.reason) {
+      case "no-order":
+        return fail("NOT_FOUND", { message: `No order has the ID ${id}` });
+      case "too-much":
+        return fail("CONFLICT", {
+          message: `The order ${id} has only ${refund.left} left to pay back`,
+          strategy: "correct_input",
+        });
+      case "too-many-requests":
+        return fail("RATE_LIMITED", { retryAfterMs: refund.retryAfterMs });
+      case "no-reply":
+        return fail("UNAVAILABLE", {
+          cause: "network",
+          message: "The connection closed before the shop replied",
+          outcome: "unknown",
+          command: idempotencyKey === undefined ? next("order get", { id }) : undefined,
+        });
+    }
+  },
+});
+```
+
+When the reply is lost and the caller gave no key, stderr holds:
+
+```text
+{"ok":false,"error":{"code":"UNAVAILABLE","message":"The connection closed before the shop replied","outcome":"unknown","recovery":{"strategy":"reconcile","command":"shop order get order_7","argv":["shop","order","get","order_7"]},"details":{"cause":"network"}},"meta":{...}}
+```
+
+With a key, `recovery` is `{"strategy":"retry_same_key"}`.
+
+`plan` and the [Dependencies factory](dependencies.md) return `fail()` too. The factory declares its codes in `defineCli`, and a handler may return those without declaring them again.
+
+## Error codes
+
+These are the codes your code can return. Some take details, which `fail()` requires beside the options: see `ErrorCode` and `CatalogError` in [catalog.d.ts](../dist/modules/envelope/catalog.d.ts).
+
+| Code                   | Return it when                                                                   | Exit code | Advice when nothing changed |
+| ---------------------- | -------------------------------------------------------------------------------- | --------- | --------------------------- |
+| `NOT_FOUND`            | The thing the input names does not exist                                         | 1         | `none`                      |
+| `AMBIGUOUS`            | The input matches several things; name them as candidates                        | 1         | `correct_input`             |
+| `CONFLICT`             | The current state does not allow it                                              | 1         | `reconcile`                 |
+| `USER_ACTION_REQUIRED` | A person must do something first, such as set a variable or accept terms         | 1         | `manual`                    |
+| `INVALID_INPUT`        | The input is wrong in a way only your code can tell; [see below](#invalid-input) | 2         | `correct_input`             |
+| `AUTH_REQUIRED`        | There are no credentials, or the service does not accept them                    | 3         | `manual`                    |
+| `PERMISSION_DENIED`    | The credentials are fine, but do not allow this                                  | 3         | `manual`                    |
+| `RATE_LIMITED`         | The service asks to wait                                                         | 4         | `retry`                     |
+| `UNAVAILABLE`          | A service timed out, could not be reached or is down                             | 4         | `retry`                     |
+
+The framework alone reports the others: `UNKNOWN_COMMAND`, `CONFIRMATION_REQUIRED` and `OUTPUT_LIMIT_EXCEEDED` (exit code 2), `INTERNAL` and `ARTIFACT_WRITE_FAILED` (exit code 5). There is no `fail("INTERNAL")`: [throw](runs.md#when-your-code-throws) instead.
+
+Each code has a default message. Pass a `message` that names the thing and says what to do, since the caller reads it to decide.
+
+## Outcome
+
+`outcome` says what the call changed. `fail()` reports `not_applied` unless you say otherwise.
+
+| `outcome`     | Use it when                                                                       |
+| ------------- | --------------------------------------------------------------------------------- |
+| `not_applied` | Nothing changed: the request was refused, or never left                           |
+| `unknown`     | The request was sent and no usable answer came: a timeout or a dropped connection |
+| `partial`     | Some of several changes were made; say in the message which                       |
+| `applied`     | The change was made and something after it failed                                 |
+
+The default is wrong for a write whose reply was lost, because it tells the caller that a repeat is safe. Decide where you catch the network error, which is where you still know whether the request was sent.
+
+On a `read` command and in a `plan`, `not_applied` is the only one there is.
+
+## Recovery
+
+The framework derives `recovery.strategy`, its advice to the caller:
+
+| `outcome`                         | The command's Idempotency | Strategy                       |
+| --------------------------------- | ------------------------- | ------------------------------ |
+| `not_applied`                     | any                       | The one of the code, see above |
+| `unknown`, `partial` or `applied` | `natural`                 | `retry`                        |
+| `unknown`, `partial` or `applied` | `keyed`, with a key given | `retry_same_key`               |
+| `unknown`, `partial` or `applied` | `keyed` without a key     | `reconcile`                    |
+| `unknown`, `partial` or `applied` | `none`                    | `reconcile`                    |
+
+`reconcile` means: look at the current state before you do anything else. `manual` means: a person has to act.
+
+Pass `strategy` when you know better, as `refund` does for a `CONFLICT` that a smaller amount solves. `retry` is a type error when something may have changed and the Idempotency is not `natural`.
+
+Pass `command: next(path, input)` to name the exact command to run next. The path and the input are typed by the CLI you registered in [Register](../README.md#a-first-cli). The framework renders it as a shell line and as `argv`, and never runs it. When it cannot render it, the failure stays, without the command and with a `NEXT_FAILED` warning.
+
+## Invalid input
+
+The framework checks the input against its schema before it calls you, so put every rule there that the schema can express. The form of an ID is one: `orderIdSchema`, in [the client](dependencies.md#the-client), is a `z.string().regex(...)` with a message, and every command that takes an order's ID uses it.
+
+```ts
+// src/commands/order/get.ts
+import { defineCommand, fail } from "@aclx/core";
+
+import { orderIdSchema, orderSchema } from "../../shop.js";
+
+export const input = {
+  id: orderIdSchema.describe("The order's ID"),
+};
+
+export default defineCommand({
+  description: "Read one order",
+  input,
+  output: orderSchema,
+  execution: { effect: "read" },
+  cli: { positional: ["id"] },
+  examples: [{ description: "Read an order by its ID", input: { id: "order_7" } }],
+  errors: ["NOT_FOUND"],
+  run: async ({ input: { id }, deps: { shop } }) => {
+    const order = await shop.order(id);
+    return order ?? fail("NOT_FOUND", { message: `No order has the ID ${id}` });
+  },
+});
+```
+
+An ID of another form fails with `INVALID_INPUT` before the Dependencies are built. `--schema` shows a `.regex()` or `.max()` to the caller, but not a `.refine()`.
+
+For what only your code can judge, such as a rule across two fields or one that needs the service, return `INVALID_INPUT` with an issue for each problem. No command declares this code.
+
+```ts
+// src/commands/order/total.ts
+import { defineCommand, fail } from "@aclx/core";
+import { z } from "zod";
+
+export const input = {
+  from: z.iso.date().describe("The first day"),
+  to: z.iso.date().describe("The last day"),
+};
+
+export default defineCommand({
+  description: "Add up the orders of a period",
+  input,
+  output: z.object({ total: z.number() }),
+  execution: { effect: "read" },
+  run: async ({ input: { from, to }, deps: { shop } }) => {
+    if (to < from) {
+      return fail("INVALID_INPUT", {
+        issues: [{ path: ["to"], message: `Expected ${from}, the first day, or a later one` }],
+      });
+    }
+    return { total: await shop.total(from, to) };
+  },
+});
+```
+
+`path` leads to the field in the input. The framework puts the field's flag or argument before your message: `--to: Expected 2026-03-01, the first day, or a later one`. On a paginated list, `{ flag: "cursor", message }` is about [the caller's cursor](collections.md).
+
+This is for a value the caller typed wrong. For an ID that is well formed and leads to nothing, return `NOT_FOUND`.
+
+## Failures from a helper
+
+Let TypeScript infer what a function that calls `fail()` returns. When you have to write the type down, use `Failed<Code, Outcome>` and `InvalidInput<Field>` from [fail.d.ts](../dist/modules/envelope/fail.d.ts).
