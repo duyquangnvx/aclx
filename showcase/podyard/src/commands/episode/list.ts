@@ -1,8 +1,9 @@
-import { collection, defineCommand, fail, page } from "@aclx/core";
+import { collection, defineCommand, page } from "@aclx/core";
 
 import { pageReply } from "../../modules/service-client/json.ts";
 import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
 import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { unknownCursor } from "../unknown-cursor.ts";
 import { episodeSchema } from "./episode.ts";
 
 export const input = {
@@ -37,16 +38,9 @@ export default defineCommand({
       refusals: [400, 403, 404],
     });
     if (!listed.ok) {
-      if (listed.reason !== "refused" || listed.status !== 400) return serviceFailure(listed);
-      return fail("INVALID_INPUT", {
-        issues: [
-          {
-            flag: "cursor",
-            message:
-              "Expected the nextCursor of an earlier page of this list. Leave it out to start from the first page",
-          },
-        ],
-      });
+      return listed.reason === "refused" && listed.status === 400
+        ? unknownCursor()
+        : serviceFailure(listed);
     }
     const { items, nextCursor } = listed.value;
     return page(items, { nextCursor });
