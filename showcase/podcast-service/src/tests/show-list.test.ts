@@ -17,8 +17,14 @@ const ACCOUNTS = [
       startingShow("show_4", "Night trains"),
       startingShow("show_5", "Night Trains"),
     ],
+    episodes: [],
   },
-  { token: BEN, senderEmailVerified: true, shows: [startingShow("show_6", "Night Trains")] },
+  {
+    token: BEN,
+    senderEmailVerified: true,
+    shows: [startingShow("show_6", "Night Trains")],
+    episodes: [],
+  },
 ];
 
 describe("the list of Shows", () => {
@@ -61,7 +67,9 @@ describe("the list of Shows", () => {
 
   test("gives 20 Shows when no limit is asked for", async () => {
     const shows = Array.from({ length: 21 }, (_, index) => startingShow(`show_${index}`, "Daily"));
-    const service = await start({ accounts: [{ token: ANA, senderEmailVerified: true, shows }] });
+    const service = await start({
+      accounts: [{ token: ANA, senderEmailVerified: true, shows, episodes: [] }],
+    });
 
     const page = await showPageIn(await get(service, "/shows"));
 

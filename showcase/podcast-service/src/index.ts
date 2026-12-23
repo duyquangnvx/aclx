@@ -1,4 +1,8 @@
-export type { StartingAccount, StartingShow } from "./modules/accounts/accounts.ts";
+export type {
+  StartingAccount,
+  StartingEpisode,
+  StartingShow,
+} from "./modules/accounts/accounts.ts";
 export {
   type PodcastService,
   type PodcastServiceOptions,

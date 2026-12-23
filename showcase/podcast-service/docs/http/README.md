@@ -1,6 +1,6 @@
 # Podcast service: HTTP
 
-What every operation shares. Each other page in this folder describes the operations of one resource, such as [Shows](shows.md).
+What every operation shares. Each other page in this folder describes the operations of one resource, such as [Shows](shows.md), [Episodes](episodes.md) and [Announcements](announcements.md).
 
 ## Requests
 
@@ -29,7 +29,7 @@ A list is read page by page, oldest item first.
 
 ## Errors
 
-An error is a problem document ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html)) with the media type `application/problem+json`. A `type` of `about:blank` means that the status says it all; `detail` explains this one case to a person.
+An error is a problem document ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html)) with the media type `application/problem+json`. A `type` of `about:blank` means that the status says it all. Any other `type` names one kind of error, listed with its operation, that a client can branch on. `detail` explains this one case to a person.
 
 ```json
 {

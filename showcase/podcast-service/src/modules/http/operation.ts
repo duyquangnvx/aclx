@@ -1,20 +1,25 @@
+import type { IncomingHttpHeaders } from "node:http";
 import { unescape } from "node:querystring";
 
 import type { Content } from "../writes/ledger.ts";
+import type { Checked } from "./input.ts";
 import type { Reply } from "./reply.ts";
 
 /**
- * One request to an operation. `token` identifies the account. `create` applies a creation and records
- * it; a held reply waits inside it, so a handler is still processing the request until it returns.
+ * One request to an operation: `create` applies a creation and `change` an update or a delete, and
+ * both record what was applied. A held reply waits inside them while other requests are answered, so
+ * a `change` checks in `make` whatever it depends on.
  */
 export interface Call {
   readonly token: string;
+  readonly headers: IncomingHttpHeaders;
   readonly query: URLSearchParams;
   readonly body: Uint8Array;
   readonly create: <T extends { readonly id: string }>(
     content: Content,
     make: () => T,
   ) => Promise<T>;
+  readonly change: <T>(id: string, content: Content, make: () => Checked<T>) => Promise<Checked<T>>;
 }
 
 export type Handler = (call: Call) => Promise<Reply> | Reply;
