@@ -4,9 +4,11 @@ aclx is an agent-first TypeScript CLI framework: developers build CLIs with `@ac
 
 ## Direction
 
-- aclx defines the contract and every CLI built on it conforms. An existing CLI is a test case for the contract, never a reason to bend it.
+- aclx defines the contract and every CLI built on it conforms. An existing CLI is a test case for the contract, never a reason to bend it. Another framework, `agentcli` included, is a reference: a decision that matches one still needs its own argument here.
 - Ground each contract decision in published technical standards, and cite the provision. Where none applies, follow established published practice backed by agent evaluation evidence. Label each decision as normative, guidance, draft or aclx choice.
-- Order the roadmap by dependency within the contract: a direction starts once the directions its contract builds on are settled. One map is open at a time, and it is specified and implemented before the next opens. The order and its reasons are in the [roadmap](https://github.com/duyquangnvx/issues/issues/1070).
+- Order the roadmap by dependency within the contract: a direction starts once the directions its contract builds on are settled. One map is worked at a time, and it is specified and implemented before the next opens, unless it pauses for evidence another direction supplies. The order and its reasons are in the [roadmap](https://github.com/duyquangnvx/issues/issues/1070).
+- A direction is done when the [Showcase](GLOSSARY.md#packages) runs it, failure cases included. A Showcase command that is hard to write is a reason to revisit the contract, never to give the Showcase a shortcut.
+- An ADR lands on `main` with the direction that implements it, so the docs never describe behaviour the package lacks. Until then its map links to it.
 - Keep seams internal to `@aclx/core`. Open one to the outside only when something outside core has to plug into it and a declaration on `defineCli` cannot carry it.
 
 ## Project status
