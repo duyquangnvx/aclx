@@ -9,7 +9,7 @@ import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { cli } from "../cli.ts";
-import { PACKAGE_ROOT, start, TOKEN } from "./start.ts";
+import { ANA, PACKAGE_ROOT, start, TOKEN } from "./start.ts";
 
 const manifestSchema = z.object({ bin: z.object({ podyard: z.string() }) });
 
@@ -74,7 +74,7 @@ describe("the built binary", () => {
       createdAt: "2026-03-01T08:00:00.000Z",
     };
     const { service } = await start({
-      accounts: [{ token: TOKEN, senderEmailVerified: true, shows: [tideTables] }],
+      accounts: [{ ...ANA, shows: [tideTables] }],
     });
 
     const { stdout, stderr, exitCode } = await runBinary(["show", "get", "Tide Tables"], {

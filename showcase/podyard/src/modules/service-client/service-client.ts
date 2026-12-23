@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { jsonReply } from "./json.ts";
 import { exchange, type HttpReply, type HttpRequest, type NoReply } from "./lib/exchange.ts";
 
 const MS_PER_SECOND = 1000;
@@ -47,23 +48,28 @@ export type Result<T, O extends Outcome, S extends number = never> =
   | { readonly ok: true; readonly value: T }
   | Failure<O, S>;
 
+export interface RequestBody {
+  readonly type: string;
+  readonly content: string | Uint8Array;
+}
+
 interface ReadRequest<T, S extends number> {
   readonly path: readonly string[];
   readonly query?: Readonly<Record<string, string>>;
-  readonly reply: z.ZodType<T>;
+  readonly reply: (body: Uint8Array) => T;
   readonly refusals?: readonly S[];
 }
 
 interface WriteRequest<T, S extends number> extends ReadRequest<T, S> {
-  readonly method: "POST";
-  readonly json: unknown;
+  readonly method: "POST" | "PUT" | "PATCH" | "DELETE";
+  readonly body?: RequestBody;
 }
 
 /**
  * Sends each request to the Podcast service once, and says what its reply, or the lack of one, means. A `read`
  * changes nothing, so its failures are always `not_applied`. A request gives its path as segments that are not encoded
- * yet, and in `refusals` the statuses that refuse this very request, beyond those any request can get. A reply with
- * another status, or that does not match `reply`, is `unreadable`.
+ * yet, and in `refusals` the statuses that refuse this very request, beyond those any request can get. `reply` reads
+ * the body of a success, or throws; a reply it cannot read, or with any other status, is `unreadable`.
  */
 export interface ServiceClient {
   readonly read: <T, const S extends number = never>(
@@ -81,7 +87,7 @@ interface Connection {
 }
 
 const retryAfterSchema = z.string().regex(/^\d+$/u).transform(Number);
-const problemSchema = z.object({ detail: z.string() });
+const problemOf = jsonReply(z.object({ detail: z.string() }));
 
 function refused<S extends number>(status: S, message: string): EachRefused<S>;
 function refused(status: number, message: string): Refused<number> {
@@ -92,11 +98,9 @@ function documentedMeaning<T, S extends number>(
   { status, headers, body }: HttpReply,
   { reply, refusals = [] }: ReadRequest<T, S>,
 ): Result<T, never, S> {
-  if (status >= 200 && status < 300) return { ok: true, value: reply.parse(JSON.parse(body)) };
+  if (status >= 200 && status < 300) return { ok: true, value: reply(body) };
   const refusal = refusals.find((documented) => documented === status);
-  if (refusal !== undefined) {
-    return refused(refusal, problemSchema.parse(JSON.parse(body)).detail);
-  }
+  if (refusal !== undefined) return refused(refusal, problemOf(body).detail);
   const notApplied = { ok: false, outcome: "not_applied" } as const;
   switch (status) {
     case 401:
@@ -151,9 +155,12 @@ export function createServiceClient({ url, token, timeoutMs }: Connection): Serv
 
   return {
     read: async (request) => send(request, { method: "GET", headers: {} }, "not_applied"),
-    write: async ({ method, json, ...request }) => {
-      const headers = { "content-type": "application/json" };
-      return send(request, { method, headers, body: JSON.stringify(json) }, "unknown");
+    write: async ({ method, body, ...request }) => {
+      const init =
+        body === undefined
+          ? { method, headers: {} }
+          : { method, headers: { "content-type": body.type }, body: body.content };
+      return send(request, init, "unknown");
     },
   };
 }

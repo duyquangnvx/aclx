@@ -2,7 +2,7 @@ import { assertFail } from "@aclx/core/testing";
 import type { StartingAccount } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
-import { META, start, TOKEN } from "./start.ts";
+import { ANA, META, start } from "./start.ts";
 
 const TIDE_TABLES = {
   id: "show_tide",
@@ -27,10 +27,10 @@ const NAMED_LIKE_AN_ID = {
 };
 
 const accounts: readonly StartingAccount[] = [
-  { token: TOKEN, senderEmailVerified: true, shows: [TIDE_TABLES, NIGHT_TRAINS, NAMED_LIKE_AN_ID] },
+  { ...ANA, shows: [TIDE_TABLES, NIGHT_TRAINS, NAMED_LIKE_AN_ID] },
   {
+    ...ANA,
     token: "token-ben",
-    senderEmailVerified: true,
     shows: [{ ...TIDE_TABLES, id: "show_ben", title: "Ben's Bikes" }],
   },
 ];
@@ -76,7 +76,7 @@ describe("show get", () => {
       id: `show_${index}`,
     }));
     const { podyard } = await start({
-      accounts: [{ token: TOKEN, senderEmailVerified: true, shows: [NIGHT_TRAINS, ...shows] }],
+      accounts: [{ ...ANA, shows: [NIGHT_TRAINS, ...shows] }],
     });
 
     const { envelope, exitCode } = await podyard.run("show get", { show: "Tide Tables" });

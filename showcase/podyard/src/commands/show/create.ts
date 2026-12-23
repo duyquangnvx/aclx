@@ -1,6 +1,7 @@
 import { defineCommand, next } from "@aclx/core";
 import { z } from "zod";
 
+import { jsonBody, jsonReply } from "../../modules/service-client/json.ts";
 import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
 import { showSchema } from "./show.ts";
 
@@ -26,8 +27,8 @@ export default defineCommand({
     const created = await deps.service.write({
       method: "POST",
       path: ["shows"],
-      json: { title, description },
-      reply: showSchema,
+      body: jsonBody({ title, description }),
+      reply: jsonReply(showSchema),
     });
     if (!created.ok) {
       return serviceFailure(created, { check: next("show get", { show: title }) });

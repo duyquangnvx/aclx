@@ -1,20 +1,20 @@
 import http, { type IncomingHttpHeaders, type IncomingMessage } from "node:http";
 import https from "node:https";
-import { text } from "node:stream/consumers";
+import { buffer } from "node:stream/consumers";
 
 import { z } from "zod";
 
 export interface HttpRequest {
   readonly method: string;
   readonly headers: Readonly<Record<string, string>>;
-  readonly body?: string;
+  readonly body?: string | Uint8Array;
 }
 
 export interface HttpReply {
   readonly kind: "reply";
   readonly status: number;
   readonly headers: IncomingHttpHeaders;
-  readonly body: string;
+  readonly body: Uint8Array;
 }
 
 /** No reply came. `sent` is false only when no connection was made, so that the service cannot have seen the request. */
@@ -50,7 +50,7 @@ export async function exchange(
         .end(body);
     });
     const { statusCode: status = 0, headers: replied } = response;
-    return { kind: "reply", status, headers: replied, body: await text(response) };
+    return { kind: "reply", status, headers: replied, body: await buffer(response) };
   } catch (error) {
     if (timeout.signal.aborted) return { kind: "no-reply", cause: "timeout", sent: true };
     if (error instanceof TypeError) throw error;

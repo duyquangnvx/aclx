@@ -4,6 +4,7 @@ import { testCli, type TestClient } from "@aclx/core/testing";
 import {
   type PodcastService,
   type PodcastServiceOptions,
+  type StartingAccount,
   startPodcastService,
 } from "@aclx/podcast-service";
 import { expect, onTestFinished } from "vitest";
@@ -16,17 +17,25 @@ export const TOKEN = "token-ana";
 
 export const META = { runId: expect.any(String) as unknown, durationMs: 0, warnings: [] };
 
+export const ANA: StartingAccount = {
+  token: TOKEN,
+  senderEmailVerified: true,
+  shows: [],
+  episodes: [],
+};
+
 type Setup = Partial<PodcastServiceOptions> & {
   readonly env?: Readonly<Record<string, string>>;
 };
 
-/** Starts a Podcast service with one empty account, and `podyard` signed in to it. */
+/** Starts a Podcast service that holds the account of Ana, empty by default, and `podyard` signed in to it. */
 export async function start({ env = {}, ...options }: Setup = {}): Promise<{
   readonly service: PodcastService;
   readonly podyard: TestClient;
 }> {
   const service = await startPodcastService({
-    accounts: [{ token: TOKEN, senderEmailVerified: true, shows: [] }],
+    accounts: [ANA],
+    processingMs: 0,
     faults: [],
     ...options,
   });

@@ -1,6 +1,7 @@
 import { defineCommand, fail } from "@aclx/core";
 import { z } from "zod";
 
+import { jsonReply } from "../../modules/service-client/json.ts";
 import type { Result, ServiceClient } from "../../modules/service-client/service-client.ts";
 import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
 import { type Show, showSchema } from "./show.ts";
@@ -20,7 +21,7 @@ async function showsTitled(
   const page = await service.read({
     path: ["shows"],
     query: { title, limit: LARGEST_PAGE, ...(cursor === undefined ? {} : { cursor }) },
-    reply: showPageSchema,
+    reply: jsonReply(showPageSchema),
   });
   if (!page.ok) return page;
   const { items, nextCursor } = page.value;
@@ -44,7 +45,7 @@ export default defineCommand({
   run: async ({ input: { show }, deps: { service } }) => {
     const byId = await service.read({
       path: ["shows", show],
-      reply: showSchema,
+      reply: jsonReply(showSchema),
       refusals: [403, 404],
     });
     if (byId.ok) return byId.value;

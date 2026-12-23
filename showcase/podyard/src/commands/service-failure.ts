@@ -10,6 +10,8 @@ type Outcome = Failure["outcome"];
 
 type ServiceCode = (typeof SERVICE_ERRORS)[number] | "AUTH_REQUIRED";
 
+type RefusalStatus = 403 | 404 | 410;
+
 type RefusalCode = "NOT_FOUND" | "PERMISSION_DENIED";
 
 type Reported<C extends ServiceCode | RefusalCode, O extends Outcome> = Failed<
@@ -33,11 +35,11 @@ export function serviceFailure<O extends Outcome>(
   options?: Options,
 ): Reported<ServiceCode, O>;
 export function serviceFailure<O extends Outcome>(
-  failure: Failure<O, 403 | 404>,
+  failure: Failure<O, RefusalStatus>,
   options?: Options,
 ): Reported<ServiceCode | RefusalCode, O>;
 export function serviceFailure(
-  failure: Failure<Outcome, 403 | 404>,
+  failure: Failure<Outcome, RefusalStatus>,
   { check }: Options = {},
 ): Reported<ServiceCode | RefusalCode, Outcome> {
   switch (failure.reason) {
