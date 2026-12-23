@@ -14,16 +14,25 @@ export function json(status: number, value: unknown): Reply {
   };
 }
 
-/** An RFC 9457 problem document whose meaning is that of its status code. */
+interface ProblemType {
+  readonly type: string;
+  readonly title: string;
+}
+
+/** An RFC 9457 problem document. Without a `problemType` its meaning is that of its status code. */
 export function problem(
   status: number,
   detail: string,
   headers: Readonly<Record<string, string>> = {},
+  problemType: ProblemType = {
+    type: "about:blank",
+    title: STATUS_CODES[status] ?? "Unknown Error",
+  },
 ): Reply {
-  const title = STATUS_CODES[status] ?? "Unknown Error";
+  const { type, title } = problemType;
   return {
     status,
     headers: { ...headers, "content-type": "application/problem+json" },
-    body: JSON.stringify({ type: "about:blank", title, status, detail }),
+    body: JSON.stringify({ type, title, status, detail }),
   };
 }

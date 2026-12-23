@@ -84,6 +84,7 @@ export async function startPodcastService({
     if (token === undefined || !tokens.has(token)) return UNAUTHORIZED;
     return handle({
       token,
+      headers: request.headers,
       query,
       body,
       create: (content, make) =>
