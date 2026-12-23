@@ -73,7 +73,7 @@ The name of one kind of failure from the framework's closed catalog, which fixes
 _Avoid_: error type, status, reason
 
 **Expected failure**:
-A failure a command declares it may report, by Error code, and its handler returns as a value; anything a handler throws instead is unexpected.
+A failure a command declares it may report, by Error code, and its handler or its plan returns as a value; anything either throws instead is unexpected.
 _Avoid_: business error, handled error, exception
 
 **Recovery**:

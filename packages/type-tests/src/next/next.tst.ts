@@ -1,5 +1,5 @@
 import { defineCli, defineCommand, fail, next, type Suggestion } from "@aclx/core";
-import { testCli } from "@aclx/core/testing";
+import { assertFail, assertOk, testCli } from "@aclx/core/testing";
 import { describe, expect, test } from "tstyche";
 import { z } from "zod";
 
@@ -31,6 +31,14 @@ describe("next()", () => {
     expect(cli.name).type.toBe<"tracker">();
     expect(close.output).type.toBe<z.ZodObject<{ id: z.ZodString; closed: z.ZodBoolean }>>();
     expect(testCli(cli).run("close", { id: "1" })).type.not.toBe<unknown>();
+  });
+
+  test("keeps the plan and the codes of commands whose plans suggest each other typed", async () => {
+    const result = await testCli(cli).run("close", { id: "1" }, { flags: { dryRun: true } });
+
+    expect(assertFail).type.not.toBeCallableWith(result, "RATE_LIMITED");
+    assertOk(result);
+    expect(result.envelope.plan).type.toBe<{ closes: string }>();
   });
 
   test("is the command option of fail()", () => {
