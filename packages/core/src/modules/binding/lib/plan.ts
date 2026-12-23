@@ -61,11 +61,13 @@ function checkKey(key: string): void {
   }
 }
 
+/** The JSON Schema of the Input document as Binding parses it; a part JSON Schema cannot represent takes any value. */
+export function wireSchemaOf(input: Shape): z.core.JSONSchema.BaseSchema {
+  return z.toJSONSchema(z.object(wireShapeOf(input)), { io: "input", unrepresentable: "any" });
+}
+
 function fieldsOf(input: Shape, positional: readonly string[]): Field[] {
-  const schema = z.toJSONSchema(z.object(wireShapeOf(input)), {
-    io: "input",
-    unrepresentable: "any",
-  });
+  const schema = wireSchemaOf(input);
   const required = new Set(schema.required ?? []);
   return Object.entries(input).map(([key, field]) => ({
     key,

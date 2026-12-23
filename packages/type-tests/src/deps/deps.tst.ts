@@ -63,6 +63,18 @@ describe("a handler's fail()", () => {
     });
   });
 
+  test("takes the registered factory's codes in a plan too", () => {
+    defineCommand({
+      description: "Save",
+      output: z.string(),
+      execution: { effect: "write", idempotency: "keyed" },
+      errors: ["NOT_FOUND"],
+      planOutput: z.string(),
+      plan: ({ deps }) => (deps.region === "eu" ? fail("AUTH_REQUIRED") : fail("NOT_FOUND")),
+      run: ({ plan }) => plan,
+    });
+  });
+
   test("rejects a code neither declares", () => {
     expect(
       defineCommand({
@@ -75,6 +87,10 @@ describe("a handler's fail()", () => {
     ).type.toRaiseError();
   });
 });
+
+async function refusing() {
+  return fail("INVALID_INPUT", { issues: [{ path: ["id"], message: "Expected better" }] });
+}
 
 describe("defineCli's deps", () => {
   test("a registered CLI without a factory is an error naming the fix", () => {
@@ -111,6 +127,19 @@ describe("defineCli's deps", () => {
         deps: { errors: ["AUTH_REQUIRED"], load: async () => ({ default: suggesting }) },
       }),
     ).type.toRaiseError("The deps factory's fail() cannot suggest a command; only handlers do");
+  });
+
+  test("a factory cannot fail('INVALID_INPUT'), which reports on the input it never gets", () => {
+    expect<DepsFactory>().type.not.toBeAssignableFrom(refusing);
+    expect(
+      defineCli({
+        name: "x",
+        commands: {},
+        deps: { load: async () => ({ default: refusing }) },
+      }),
+    ).type.toRaiseError(
+      "The deps factory cannot fail('INVALID_INPUT'), since it never gets the input; only a handler or a plan does",
+    );
   });
 
   test("deps.errors takes only codes a handler may return", () => {

@@ -8,14 +8,14 @@ import {
   isDeclarableCode,
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
-import type { Failed, HandlerOutcome } from "../envelope/fail.ts";
+import type { Failed, HandlerOutcome, InvalidInput, JudgedFlag } from "../envelope/fail.ts";
 import {
   type CollectionArgs,
   type CollectionChecks,
   checkCollectionOutput,
 } from "../schema/collection.ts";
 import { checkTypePlacement } from "../schema/placement.ts";
-import type { DirectionChecks, Returned } from "../schema/resource.ts";
+import type { DirectionChecks, Returned, ReturnedData } from "../schema/resource.ts";
 import type { Dirs } from "../workspace/dirs.ts";
 import {
   checkDeps,
@@ -82,6 +82,10 @@ type HandlerFailure<E extends DeclarableCode, X extends DeclaredEffect> = X exte
     ? Failed<E, HandlerOutcome, Strategy>
     : Failed<E, "not_applied", Strategy> | Failed<E, MayHaveApplied, Exclude<Strategy, "retry">>;
 
+type FlagOf<O> = CollectionArgs<O> extends { readonly paging: unknown } ? JudgedFlag : never;
+
+type InputRefused<I extends Shape, O> = InvalidInput<keyof I & string, FlagOf<O>>;
+
 type MaybePromise<T> = Promise<T> | T;
 
 /** Files a handler hands to the framework. */
@@ -121,12 +125,27 @@ type RunArgs<I extends Shape, O, X extends DeclaredEffect, PO extends z.core.$Zo
   ([PO] extends [never] ? unknown : { readonly plan: z.output<PO> });
 
 type HandlerReturn<
+  I extends Shape,
   O extends z.core.$ZodType,
   X extends DeclaredEffect,
   E extends DeclarableCode,
 > = MaybePromise<
+  | NoInfer<Returned<O>>
   // oxlint-disable-next-line typescript/no-redundant-type-constituents -- FactoryCode is never until the app registers Register['deps'].
-  NoInfer<Returned<O>> | HandlerFailure<NoInfer<E> | FactoryCode, NoInfer<X>>
+  | HandlerFailure<NoInfer<E> | FactoryCode, NoInfer<X>>
+  | InputRefused<NoInfer<I>, NoInfer<O>>
+>;
+
+type PlanReturn<
+  I extends Shape,
+  O,
+  PO extends z.core.$ZodType,
+  E extends DeclarableCode,
+> = MaybePromise<
+  | ReturnedData<NoInfer<PO>>
+  // oxlint-disable-next-line typescript/no-redundant-type-constituents -- FactoryCode is never until the app registers Register['deps'].
+  | Failed<NoInfer<E> | FactoryCode, "not_applied", Strategy>
+  | InputRefused<NoInfer<I>, NoInfer<O>>
 >;
 
 export interface Command<
@@ -144,8 +163,8 @@ export interface Command<
   readonly cli?: BindingOptions;
   readonly examples?: readonly ExampleOf<I>[];
   readonly planOutput?: PO;
-  readonly plan?: (args: PlanArgs<I, O, X>) => MaybePromise<z.input<PO>>;
-  run(args: RunArgs<I, O, X, PO>): HandlerReturn<O, X, E>;
+  readonly plan?: (args: PlanArgs<I, O, X>) => PlanReturn<I, O, PO, E>;
+  run(args: RunArgs<I, O, X, PO>): HandlerReturn<I, O, X, E>;
 }
 
 type NoPlan = { readonly planOutput?: never; readonly plan?: never };
@@ -154,6 +173,7 @@ type PlanPairing<
   I extends Shape,
   O,
   X extends DeclaredEffect,
+  E extends DeclarableCode,
   PO extends z.core.$ZodType,
 > = X extends { readonly effect: "read" }
   ? NoPlan
@@ -163,7 +183,7 @@ type PlanPairing<
         readonly planOutput: PO;
         readonly plan: (
           args: PlanArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>>,
-        ) => MaybePromise<z.input<NoInfer<PO>>>;
+        ) => PlanReturn<I, O, PO, E>;
       };
 
 type CommandDefinition<
@@ -183,8 +203,8 @@ type CommandDefinition<
     readonly file?: F;
   };
   readonly planOutput?: PO;
-  run(args: RunArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>, NoInfer<PO>>): HandlerReturn<O, X, E>;
-} & PlanPairing<I, O, X, PO>;
+  run(args: RunArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>, NoInfer<PO>>): HandlerReturn<I, O, X, E>;
+} & PlanPairing<I, O, X, E, PO>;
 
 type LoadedArgs = FrameworkArgs & {
   readonly input: Readonly<Record<string, unknown>>;

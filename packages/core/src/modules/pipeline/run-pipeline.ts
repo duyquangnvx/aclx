@@ -29,7 +29,7 @@ import { appDirs } from "../workspace/dirs.ts";
 import { keepOversized, sizeOf } from "./lib/budget.ts";
 import { budgetOf, deliver, type Delivered, list } from "./lib/delivery.ts";
 import {
-  declaredFailure,
+  returnedFailure,
   fault,
   internal,
   outcomesOf,
@@ -95,7 +95,7 @@ async function execute(
     const debug = debugWithoutBinding(resolution.rest);
     return internal({ path, debug }, "not_started", strategy, thrown);
   }
-  if (!bound.ok) return { kind: "failure", error: invalidInput(path, bound.issues) };
+  if (!bound.ok) return { kind: "failure", error: invalidInput(path, "not_started", bound.issues) };
   const { debug, verbose, dryRun, yes, idempotencyKey } = bound.framework;
   const running: Running = {
     cli,
@@ -193,6 +193,7 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
     if (command.planOutput === undefined) {
       return fault(running, "not_applied", new TypeError(NO_PLAN_OUTPUT));
     }
+    if (isFailed(planned)) return returnedFailure(running, "plan", planned);
     const plan = z.safeParse(command.planOutput, planned);
     if (!plan.success) return fault(running, "not_applied", plan.error);
     if (dryRun) {
@@ -211,7 +212,7 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
   } catch (thrown) {
     return fault(running, running.outcomes.thrown, thrown);
   }
-  if (isFailed(returned)) return declaredFailure(running, returned);
+  if (isFailed(returned)) return returnedFailure(running, "run", returned);
   const parsed = z.safeParse(command.output, returned);
   if (parsed.success) {
     return deliver(delivered, parsed.data);

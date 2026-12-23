@@ -7,6 +7,7 @@ import {
   type ErrorCode,
   fail,
   type FileRef,
+  type ImageRef,
   page,
   t,
 } from "@aclx/core";
@@ -53,13 +54,21 @@ const report = defineCommand({
   run: () => ({ title: "r", file: content.bytes(new Uint8Array()) }),
 });
 
+const cover = defineCommand({
+  description: "Render a cover",
+  output: z.object({ cover: t.image({ format: ["png", "jpeg"] }) }),
+  execution: { effect: "read" },
+  run: () => ({ cover: new Uint8Array() }),
+});
+
 const clean = defineCommand({
   description: "Remove old files",
   input: { older: z.number() },
   output: z.object({ removed: z.number() }),
   execution: { effect: "destructive", idempotency: "natural" },
+  errors: ["NOT_FOUND"],
   planOutput: z.object({ remove: z.array(z.string()) }),
-  plan: () => ({ remove: ["a"] }),
+  plan: ({ input }) => (input.older < 0 ? fail("NOT_FOUND") : { remove: ["a"] }),
   run: ({ plan }) => ({ removed: plan.remove.length }),
 });
 
@@ -103,6 +112,7 @@ const cli = defineCli({
     summary: async () => ({ input: summary.input, default: summary }),
     version: async () => ({ input: version.input, default: version }),
     report: async () => ({ input: report.input, default: report }),
+    cover: async () => ({ input: cover.input, default: cover }),
     issues: async () => ({ input: issues.input, default: issues }),
     events: async () => ({ input: events.input, default: events }),
     issue: defineGroup({
@@ -178,6 +188,8 @@ describe("a typed run", () => {
     const { envelope } = await client.run("summary");
     if (!envelope.ok && envelope.error.code === "INVALID_INPUT") {
       expect(envelope.error.issues[0]?.kind).type.toBeAssignableTo<string | undefined>();
+      expect(envelope.error.issues[0]?.path).type.toBe<readonly (string | number)[] | undefined>();
+      expect(envelope.error.issues[0]?.message).type.toBe<string | undefined>();
     }
     if (!envelope.ok) {
       expect(envelope.error.code).type.toBe<FrameworkCode>();
@@ -193,6 +205,13 @@ describe("a typed run", () => {
       file: FileRef;
       extra?: FileRef | undefined;
     }>();
+  });
+
+  test("types an image in data with the media types of its list of formats", async () => {
+    const result = await client.run("cover");
+    assertOk(result);
+
+    expect(result.envelope.data).type.toBe<{ cover: ImageRef<"image/png" | "image/jpeg"> }>();
   });
 });
 
@@ -279,6 +298,14 @@ describe("a typed run's flags", () => {
     expect(result).type.toBe<CommandResult<"clean", true>>();
     assertOk(result);
     expect(result.envelope.plan).type.toBe<{ remove: string[] }>();
+  });
+
+  test("with dryRun: true type the failure by the codes the command declares", async () => {
+    const result = await client.run("clean", { older: -1 }, { flags: { dryRun: true } });
+
+    expect(assertFail).type.not.toBeCallableWith(result, "CONFLICT");
+    assertFail(result, "NOT_FOUND");
+    expect(result.envelope.error.code).type.toBe<"NOT_FOUND">();
   });
 
   test("without dryRun type the Envelope as data", async () => {

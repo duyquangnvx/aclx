@@ -4,7 +4,7 @@ import {
   isDeclarableCode,
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
-import type { Failed } from "../envelope/fail.ts";
+import type { AnyInvalidInput, Failed, ReturnedFailure } from "../envelope/fail.ts";
 import type { Dirs } from "../workspace/dirs.ts";
 
 /** The read-only view of the Host that the Dependencies factory receives. */
@@ -18,7 +18,7 @@ export type HostView = {
 type RegisteredDeps = Register extends { readonly deps: infer D } ? D : never;
 
 /** The app's Dependencies as handlers receive them: `Register['deps']` without the factory's `fail()` results. */
-export type Deps = Exclude<RegisteredDeps, Failed>;
+export type Deps = Exclude<RegisteredDeps, ReturnedFailure>;
 
 /** The codes the registered factory's `fail()` returns, which a handler's `fail()` may return too; read from `Register['deps']` because `Register['cli']` would make every handler's type depend on its own CLI. */
 export type FactoryCode = Extract<RegisteredDeps, Failed>["code"];
@@ -58,6 +58,9 @@ type Undeclared<C extends string> = `The deps factory's fail('${C}') needs '${C}
 
 type Suggests = "The deps factory's fail() cannot suggest a command; only handlers do";
 
+type NoInput =
+  "The deps factory cannot fail('INVALID_INPUT'), since it never gets the input; only a handler or a plan does";
+
 type FailureProblem<E extends DeclarableCode, F extends Failed> = [Exclude<F["code"], E>] extends [
   never,
 ]
@@ -66,8 +69,10 @@ type FailureProblem<E extends DeclarableCode, F extends Failed> = [Exclude<F["co
     : Suggests
   : Undeclared<Exclude<F["code"], E>>;
 
-type ValueProblem<E extends DeclarableCode, V> = [Exclude<V, Failed>] extends [Deps]
-  ? FailureProblem<E, Extract<V, Failed>>
+type ValueProblem<E extends DeclarableCode, V> = [Exclude<V, ReturnedFailure>] extends [Deps]
+  ? [Extract<V, AnyInvalidInput>] extends [never]
+    ? FailureProblem<E, Extract<V, Failed>>
+    : NoInput
   : WrongShape;
 
 type FactoryProblem<E extends DeclarableCode, M> = M extends {

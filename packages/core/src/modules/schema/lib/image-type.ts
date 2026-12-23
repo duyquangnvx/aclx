@@ -16,7 +16,6 @@ import { defineType, type OpenedFile, type ResourceType } from "./define-type.ts
 import { type FileSource, fileSource, preparedName, PATH_WIRE } from "./file-type.ts";
 import {
   IMAGE_FORMATS,
-  IMAGE_MEDIA_TYPES,
   type ImageFormat,
   type ImageHeader,
   type MediaTypeOf,
@@ -43,27 +42,24 @@ type Accepted<M extends string> =
   | { readonly ok: true; readonly mimeType: M; readonly header: ImageHeader }
   | { readonly ok: false; readonly message: string };
 
-type Accept<M extends string> = (header: ImageHeader | null, where: string) => Accepted<M>;
+type FormatInfo<M extends string> = { readonly mediaType: M; readonly label: string };
 
-const ANY_IMAGE = "a PNG, JPEG, GIF or WebP image";
+function anyOf(labels: readonly string[]): string {
+  const allButLast = labels.slice(0, -1).join(", ");
+  return [allButLast, ...labels.slice(-1)].filter((part) => part !== "").join(" or ");
+}
 
-const acceptAny: Accept<MediaTypeOf<ImageFormat>> = (header, where) =>
-  header === null
-    ? { ok: false, message: `Expected ${ANY_IMAGE} ${where}` }
-    : { ok: true, mimeType: IMAGE_FORMATS[header.format].mediaType, header };
-
-function acceptOnly<F extends ImageFormat>(format: F): Accept<MediaTypeOf<F>> {
-  const expected = `Expected a ${IMAGE_FORMATS[format].label} image`;
-  return (header, where) => {
-    if (header === null) return { ok: false, message: `${expected} ${where}` };
-    if (header.format !== format) {
-      return {
-        ok: false,
-        message: `${expected} ${where}, got ${IMAGE_FORMATS[header.format].label}`,
-      };
-    }
-    return { ok: true, mimeType: IMAGE_FORMATS[format].mediaType, header };
-  };
+function accept<M extends string>(
+  formats: readonly FormatInfo<M>[],
+  header: ImageHeader | null,
+  where: string,
+): Accepted<M> {
+  const expected = `Expected a ${anyOf(formats.map(({ label }) => label))} image ${where}`;
+  if (header === null) return { ok: false, message: expected };
+  const got = IMAGE_FORMATS[header.format];
+  const format = formats.find(({ mediaType }) => mediaType === got.mediaType);
+  if (format === undefined) return { ok: false, message: `${expected}, got ${got.label}` };
+  return { ok: true, mimeType: format.mediaType, header };
 }
 
 function whereOf(opened: OpenedFile): string {
@@ -80,7 +76,7 @@ async function bytesOf(content: Exclude<FileContent, FileRef>): Promise<Uint8Arr
 
 type ImageType<M extends string> = ResourceType<ImageSource<M>, FileContent, ImageRef<M>>;
 
-function imageType<M extends string>(mediaTypes: readonly M[], accept: Accept<M>): ImageType<M> {
+function imageType<M extends string>(formats: readonly FormatInfo<M>[]): ImageType<M> {
   const sized = <T>(
     base: T,
     { mimeType, header }: { readonly mimeType: M; readonly header: ImageHeader },
@@ -91,7 +87,7 @@ function imageType<M extends string>(mediaTypes: readonly M[], accept: Accept<M>
     height: header.height,
   });
   const ensure = async (file: HeaderSource, where: string) => {
-    const accepted = accept(await readImageHeader(file), where);
+    const accepted = accept(formats, await readImageHeader(file), where);
     if (!accepted.ok) throw new TypeError(`t.image() output: ${accepted.message}`);
     return accepted;
   };
@@ -103,7 +99,7 @@ function imageType<M extends string>(mediaTypes: readonly M[], accept: Accept<M>
         const opened = await io.open(wire);
         if (!opened.ok) return opened;
         const { source } = opened;
-        const accepted = accept(await readImageHeader(source), whereOf(source));
+        const accepted = accept(formats, await readImageHeader(source), whereOf(source));
         if (!accepted.ok) return accepted;
         return { ok: true, source: sized(fileSource(source, accepted.mimeType), accepted) };
       },
@@ -112,7 +108,7 @@ function imageType<M extends string>(mediaTypes: readonly M[], accept: Accept<M>
       accepts: isContent,
       reference: z.object({
         path: absolutePathSchema,
-        mimeType: z.enum(mediaTypes),
+        mimeType: z.enum(formats.map(({ mediaType }) => mediaType)),
         size: z.number(),
         width: z.number(),
         height: z.number(),
@@ -142,12 +138,16 @@ export function image(options?: {
   readonly format?: undefined;
 }): ImageType<MediaTypeOf<ImageFormat>>;
 export function image<const F extends ImageFormat>(options: {
-  readonly format: F;
+  readonly format: F | readonly [F, ...F[]];
 }): ImageType<MediaTypeOf<F>>;
 export function image<F extends ImageFormat>(
-  options: { readonly format?: F } = {},
+  options: { readonly format?: F | readonly [F, ...F[]] } = {},
 ): ImageType<MediaTypeOf<F>> | ImageType<MediaTypeOf<ImageFormat>> {
   const { format } = options;
-  if (format === undefined) return imageType(IMAGE_MEDIA_TYPES, acceptAny);
-  return imageType([IMAGE_FORMATS[format].mediaType], acceptOnly(format));
+  if (format === undefined) return imageType(Object.values(IMAGE_FORMATS));
+  const formats: readonly F[] = typeof format === "string" ? [format] : format;
+  if (formats.length === 0) {
+    throw new TypeError("t.image() expected at least one format, got an empty list");
+  }
+  return imageType(formats.map((name) => IMAGE_FORMATS[name]));
 }

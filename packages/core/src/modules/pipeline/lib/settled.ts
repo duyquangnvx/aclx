@@ -1,5 +1,5 @@
 import type { Cli, LoadedCommand } from "../../definition/define.ts";
-import type { IdempotencyKey } from "../../binding/binding.ts";
+import { type IdempotencyKey, judgedIssues } from "../../binding/binding.ts";
 import {
   type CatalogError,
   type DeclaredEffect,
@@ -9,11 +9,16 @@ import {
   type Outcome,
   type RecoveryStrategy,
 } from "../../envelope/catalog.ts";
-import { catalogError, type CollectionMeta, type Warning } from "../../envelope/envelope.ts";
-import type { Failed } from "../../envelope/fail.ts";
+import {
+  catalogError,
+  type CollectionMeta,
+  invalidInput,
+  type Warning,
+} from "../../envelope/envelope.ts";
+import type { AnyInvalidInput, JudgedFlag, ReturnedFailure } from "../../envelope/fail.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
 import type { Budget } from "./budget.ts";
-import { misuseOf } from "./misuse.ts";
+import { type FailingStage, misuseOf } from "./misuse.ts";
 import { renderSuggestion } from "./suggest.ts";
 
 export type Settled =
@@ -91,11 +96,38 @@ export function fault(running: Running, outcome: Outcome, thrown: unknown): Sett
   return internal(running, outcome, strategy, thrown);
 }
 
-export async function declaredFailure(running: Running, failed: Failed): Promise<Settled> {
-  const misuse = misuseOf(running.command, running.cli.deps?.errors ?? [], failed);
-  if (misuse !== null) {
-    return fault(running, running.outcomes.thrown, new TypeError(misuse));
+function misused(running: Running, stage: FailingStage, misuse: string): Settled {
+  const worst = stage === "plan" ? "not_applied" : running.outcomes.thrown;
+  return fault(running, worst, new TypeError(misuse));
+}
+
+function inputRefused(
+  running: Running,
+  stage: FailingStage,
+  failed: AnyInvalidInput,
+  flags: readonly JudgedFlag[],
+): Settled {
+  const judged = judgedIssues(running.command, failed.issues, flags);
+  if (judged.ok) {
+    return {
+      kind: "failure",
+      error: invalidInput(running.path, "not_applied", judged.issues),
+    };
   }
+  const misuse = `fail('INVALID_INPUT') expected a path into the command's input, or a flag whose value the caller gave to this call, got ${judged.misplaced}`;
+  return misused(running, stage, misuse);
+}
+
+/** Settles a failure `plan` or `run` returned; `flags` are the Framework flags whose value the caller gave to that call. */
+export async function returnedFailure(
+  running: Running,
+  stage: FailingStage,
+  failed: ReturnedFailure,
+  flags: readonly JudgedFlag[] = [],
+): Promise<Settled> {
+  if (failed.code === "INVALID_INPUT") return inputRefused(running, stage, failed, flags);
+  const misuse = misuseOf(running.command, running.cli.deps?.errors ?? [], stage, failed);
+  if (misuse !== null) return misused(running, stage, misuse);
   const { code, details, message, outcome, strategy, command } = failed;
   const suggested =
     command === undefined ? undefined : await renderSuggestion(running.cli, command);

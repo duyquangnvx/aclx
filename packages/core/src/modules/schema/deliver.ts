@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { fileIdentity } from "../workspace/file-identity.ts";
 import { extensionOf } from "../workspace/media-types.ts";
 import type { Destination, FileRef, WritableContent } from "../workspace/workspace.ts";
 import { writable } from "./content.ts";
@@ -106,6 +107,14 @@ function defaultName(path: Path, mimeType: string, fallbackName: string): string
   return extension === null ? base : `${base}.${extension}`;
 }
 
+function sameArtifact(taken: string, chosen: string): Error {
+  return new Error(
+    taken === chosen
+      ? `Two outputs name the same Artifact '${chosen}'; give each a distinct name`
+      : `Two outputs name Artifacts '${taken}' and '${chosen}', which some systems take for the same file; give each a distinct name`,
+  );
+}
+
 async function deliverAll(
   leaves: readonly Pending[],
   options: DeliveryOptions,
@@ -117,7 +126,7 @@ async function deliverAll(
     }
   | Failed
 > {
-  const names = new Set<string>();
+  const names = new Map<string, string>();
   const staged: Staged[] = [];
   const waiting = new Set<number>();
   const artifacts: FileRef[] = [];
@@ -184,12 +193,10 @@ async function deliverAll(
           chosen,
           path.length === 0 ? "The output" : `The output field '${path.join(".")}'`,
         );
-        if (names.has(chosen)) {
-          throw new Error(
-            `Two outputs name the same Artifact '${chosen}'; give each a distinct name`,
-          );
-        }
-        names.add(chosen);
+        const identity = fileIdentity(chosen);
+        const taken = names.get(identity);
+        if (taken !== undefined) throw sameArtifact(taken, chosen);
+        names.set(identity, chosen);
         return new Promise<FileRef>((resolve, reject) => {
           staged.push({ leaf, name: chosen, mimeType, content, resolve, reject });
           waiting.add(leaf);
