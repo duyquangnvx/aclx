@@ -40,7 +40,8 @@ async function change(
   if (changed.reason === "refused" && changed.status === 409) {
     return inAnotherShow(changed.message, progress);
   }
-  return progress === undefined ? serviceFailure(changed) : serviceFailure(changed, { progress });
+  if (progress === undefined) return serviceFailure(changed);
+  return serviceFailure(changed, { progress: { message: progress, outcome: "partial" } });
 }
 
 export const input = {

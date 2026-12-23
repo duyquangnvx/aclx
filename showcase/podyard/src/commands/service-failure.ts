@@ -20,37 +20,39 @@ type Reported<C extends ServiceCode | RefusalCode, O extends Outcome | "partial"
   undefined
 >;
 
-type Options = {
-  readonly check?: Suggestion;
+type Progress<P extends "partial"> = {
+  readonly message: string;
+  readonly outcome?: P | undefined;
+};
+
+type Options<P extends "partial"> = {
+  readonly check?: Suggestion | undefined;
+  readonly progress?: Progress<P>;
 };
 
 /**
  * Reports a failed request as the Expected failure of the command that sent it: `check` is the command to suggest when
- * something may have changed, and `progress`, in full sentences, what the command had changed before, which makes the
- * outcome `partial`. A command reports a refusal with any other status itself, and a reply that could not be read is
- * thrown, since only the framework reports `INTERNAL`.
+ * something may have changed, and `progress` says, in full sentences, how far the Run came, with the outcome `partial`
+ * when it had changed something before. A command reports a refusal with any other status itself, and a reply that could
+ * not be read is thrown, since only the framework reports `INTERNAL`.
  */
-export function serviceFailure(
-  failure: Failure<Outcome, RefusalStatus>,
-  options: Options & { readonly progress: string },
-): Reported<ServiceCode | RefusalCode, "partial">;
-export function serviceFailure<O extends Outcome>(
+export function serviceFailure<O extends Outcome, P extends "partial" = never>(
   failure: Failure<O>,
-  options?: Options,
-): Reported<ServiceCode, O | "not_applied">;
-export function serviceFailure<O extends Outcome>(
+  options?: Options<P>,
+): Reported<ServiceCode, O | "not_applied" | NoInfer<P>>;
+export function serviceFailure<O extends Outcome, P extends "partial" = never>(
   failure: Failure<O, RefusalStatus>,
-  options?: Options,
-): Reported<ServiceCode | RefusalCode, O | "not_applied">;
+  options?: Options<P>,
+): Reported<ServiceCode | RefusalCode, O | "not_applied" | NoInfer<P>>;
 export function serviceFailure(
   failure: Failure<Outcome, RefusalStatus>,
-  { check, progress }: Options & { readonly progress?: string } = {},
+  { check, progress }: Options<"partial"> = {},
 ): Reported<ServiceCode | RefusalCode, Outcome | "partial"> {
   if (failure.reason === "unreadable") throw failure.error;
-  const outcome: Outcome | "partial" = progress === undefined ? failure.outcome : "partial";
+  const outcome = progress?.outcome ?? failure.outcome;
   const command = outcome === "not_applied" ? undefined : check;
   const told = (message: string) => ({
-    message: progress === undefined ? message : `${progress} ${message}`,
+    message: progress === undefined ? message : `${progress.message} ${message}`,
     outcome,
     command,
   });

@@ -50,7 +50,7 @@ export type Result<T, O extends Outcome, S extends number = never> =
 
 export interface RequestBody {
   readonly type: string;
-  readonly content: string | Uint8Array;
+  readonly content: string | Uint8Array | Blob;
 }
 
 interface ReadRequest<T, S extends number> {
