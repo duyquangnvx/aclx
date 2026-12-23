@@ -1,6 +1,7 @@
 import { defineCommand, next } from "@aclx/core";
 import { z } from "zod";
 
+import type { Failure } from "../../modules/service-client/service-client.ts";
 import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
 import { mp3 } from "./audio.ts";
 import { type Episode, episodeSchema } from "./episode.ts";
@@ -29,13 +30,14 @@ type Stopped = {
   readonly episodes: readonly Recording[];
   readonly created: readonly Episode[];
   readonly failed: Recording;
-  readonly uncertain: boolean;
+  readonly failure: Failure;
 };
 
-function whatHappened({ episodes, created, failed, uncertain }: Stopped): string {
+function whatHappened({ episodes, created, failed, failure }: Stopped): string {
   const name = inputPathOf(created.length);
   const ids = created.map(({ id }, index) => `${inputPathOf(index)} as ${id}`);
   const notTried = episodes.map((_, index) => inputPathOf(index)).slice(created.length + 1);
+  const uncertain = failure.outcome === "unknown";
   const state = uncertain ? "may or may not have been created" : "was not created";
   const sentences = [
     ...(ids.length === 0 ? [] : [`Created: ${ids.join(", ")}`]),
@@ -44,7 +46,11 @@ function whatHappened({ episodes, created, failed, uncertain }: Stopped): string
   ];
   if (uncertain) {
     const check = `Look for ${name} among the account's Drafts, listed page by page with the newest last`;
-    return `${[...sentences, check].join(". ")}, then import again only what was not created.`;
+    const timedOut = failure.reason === "unavailable" && failure.cause === "timeout";
+    const then = timedOut
+      ? ". If it is not there, wait and look again, since a slow upload can still arrive. Then"
+      : ", then";
+    return `${[...sentences, check].join(". ")}${then} import again only what was not created.`;
   }
   const advice = ids.length === 0 ? [] : ["Import again only what was not created"];
   return `${[...sentences, ...advice].join(". ")}.`;
@@ -72,11 +78,11 @@ export default defineCommand({
     for (const recording of episodes) {
       const uploaded = await uploadEpisode(service, recording);
       if (!uploaded.ok) {
-        const uncertain = uploaded.outcome === "unknown";
         return serviceFailure(uploaded, {
-          check: uncertain ? next("episode list", { status: "draft" }) : undefined,
+          check:
+            uploaded.outcome === "unknown" ? next("episode list", { status: "draft" }) : undefined,
           progress: {
-            message: whatHappened({ episodes, created, failed: recording, uncertain }),
+            message: whatHappened({ episodes, created, failed: recording, failure: uploaded }),
             outcome: created.length > 0 ? "partial" : undefined,
           },
         });

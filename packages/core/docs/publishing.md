@@ -51,11 +51,21 @@ description: Look up and refund orders of the shop with the `shop` CLI. Use when
 
 {{context}}
 
-Read an order before you refund it.
+Read an order before you refund it. `refunds.md`, in the folder that `data.docs` names, says what a partial refund does.
 ```
 
 The user installs them with `shop self skills install`, which copies them to where agents look for skills, in the home directory, or in the project with `--project`. In each copy, the line `{{context}}` becomes one that shows the agent the output of `shop --context`, or tells it to run that. `shop self skills status` shows which copies are out of date, and `uninstall` removes them. Every CLI has these commands.
 
 ## Before a release
 
-Let [`checkCli`](testing.md#check-the-whole-cli) pass: it also finds declared docs that are missing. It looks at the working copy, so check with `npm pack --dry-run` that the package holds the same files.
+Let [`checkCli`](testing.md#check-the-whole-cli) pass. Of what you ship, it only finds a `docs`, `changelog` or `skills` path that you set in `defineCli` and that does not exist. Look at the rest with the built CLI:
+
+```sh
+node dist/main.js --context
+node dist/main.js self skills install --dry-run --debug
+npm pack --dry-run
+```
+
+- `--context` says `null` for docs or a changelog it did not find.
+- `self skills install --dry-run` lists every skill under `plan.changes`. It fails with `INTERNAL` when a `SKILL.md` is wrong, for example when its `name` is not the name of its folder, and `--debug` says what is wrong.
+- `npm pack --dry-run` lists the files of the package. The first two read the working copy, so make sure that `docs`, `skills` and `CHANGELOG.md` are in this list as well.

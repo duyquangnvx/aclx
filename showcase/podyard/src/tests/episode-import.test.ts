@@ -212,18 +212,36 @@ const TIMED_OUT =
 const LIMITED = "The Podcast service is limiting requests and did not carry this one out";
 const CANNOT_ANSWER = "The Podcast service cannot answer now and did not carry the request out";
 
+const AFTER_LOOKING = "newest last, then import again only what was not created.";
+const AFTER_WAITING =
+  "newest last. If it is not there, wait and look again, since a slow upload can still arrive. Then import again only what was not created.";
+
 const UNCERTAIN_FAULTS = [
-  { fault: { kind: "drop-reply" }, applied: 1, reason: LOST, cause: "network" },
-  { fault: { kind: "drop-request" }, applied: 0, reason: LOST, cause: "network" },
+  {
+    fault: { kind: "drop-reply" },
+    applied: 1,
+    advice: AFTER_LOOKING,
+    reason: LOST,
+    cause: "network",
+  },
+  {
+    fault: { kind: "drop-request" },
+    applied: 0,
+    advice: AFTER_LOOKING,
+    reason: LOST,
+    cause: "network",
+  },
   {
     fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "before" },
     applied: 1,
+    advice: AFTER_WAITING,
     reason: TIMED_OUT,
     cause: "timeout",
   },
   {
     fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "after" },
     applied: 0,
+    advice: AFTER_WAITING,
     reason: TIMED_OUT,
     cause: "timeout",
   },
@@ -256,7 +274,7 @@ describe("episode import when its first item fails", () => {
   test.for(UNCERTAIN_FAULTS)(
     "fails as unknown after $fault, with $applied applied",
     { timeout: SLOW_TEST_MS },
-    async ({ fault, applied, reason, cause }) => {
+    async ({ fault, applied, advice, reason, cause }) => {
       const { service, podyard, cwd } = await startWithFerry({
         env,
         faults: [{ operation: "createEpisode", call: 1, ...fault }],
@@ -268,7 +286,7 @@ describe("episode import when its first item fails", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `episodes.0 ("The last ferry") may or may not have been created. Not tried: episodes.1, episodes.2. Look for episodes.0 among the account's Drafts, listed page by page with the newest last, then import again only what was not created. ${reason}`,
+          message: `episodes.0 ("The last ferry") may or may not have been created. Not tried: episodes.1, episodes.2. Look for episodes.0 among the account's Drafts, listed page by page with the ${advice} ${reason}`,
           outcome: "unknown",
           recovery: LOOK_AMONG_DRAFTS,
           details: { cause },
@@ -330,7 +348,7 @@ describe("episode import when a later item fails", () => {
   test.for(UNCERTAIN_FAULTS)(
     "fails as partial and says that the item is uncertain after $fault, with $applied applied",
     { timeout: SLOW_TEST_MS },
-    async ({ fault, applied, reason, cause }) => {
+    async ({ fault, applied, advice, reason, cause }) => {
       const { service, podyard, cwd } = await startWithFerry({
         env,
         faults: [{ operation: "createEpisode", call: 2, ...fault }],
@@ -342,7 +360,7 @@ describe("episode import when a later item fails", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `Created: episodes.0 as ${service.writes()[0]?.id}. episodes.1 ("Slack water") may or may not have been created. Not tried: episodes.2. Look for episodes.1 among the account's Drafts, listed page by page with the newest last, then import again only what was not created. ${reason}`,
+          message: `Created: episodes.0 as ${service.writes()[0]?.id}. episodes.1 ("Slack water") may or may not have been created. Not tried: episodes.2. Look for episodes.1 among the account's Drafts, listed page by page with the ${advice} ${reason}`,
           outcome: "partial",
           recovery: LOOK_AMONG_DRAFTS,
           details: { cause },

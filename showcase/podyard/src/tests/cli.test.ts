@@ -1,41 +1,15 @@
-import { fork } from "node:child_process";
-import { once } from "node:events";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { text } from "node:stream/consumers";
-
 import { checkCli } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
-import { z } from "zod";
 
 import { cli } from "../cli.ts";
+import { runBinary } from "./binary.ts";
 import { ANA, PACKAGE_ROOT, start, TOKEN } from "./start.ts";
-
-const manifestSchema = z.object({ bin: z.object({ podyard: z.string() }) });
 
 const RUN_META = {
   runId: expect.any(String) as unknown,
   durationMs: expect.any(Number) as unknown,
   warnings: [],
 };
-
-async function runBinary(
-  args: readonly string[],
-  env: Readonly<Record<string, string>>,
-): Promise<{ readonly stdout: string; readonly stderr: string; readonly exitCode: number | null }> {
-  const manifest = await readFile(join(PACKAGE_ROOT, "package.json"), "utf8");
-  const { bin } = manifestSchema.parse(JSON.parse(manifest));
-  const child = fork(join(PACKAGE_ROOT, bin.podyard), args, { env, execArgv: [], silent: true });
-  if (child.stdout === null || child.stderr === null) {
-    throw new Error("Expected the binary's output to be piped");
-  }
-  const [stdout, stderr] = await Promise.all([
-    text(child.stdout),
-    text(child.stderr),
-    once(child, "exit"),
-  ]);
-  return { stdout, stderr, exitCode: child.exitCode };
-}
 
 describe("podyard", () => {
   test("passes the framework's check of the whole CLI", async () => {
@@ -77,10 +51,14 @@ describe("the built binary", () => {
       accounts: [{ ...ANA, shows: [tideTables] }],
     });
 
-    const { stdout, stderr, exitCode } = await runBinary(["show", "get", "Tide Tables"], {
-      PODYARD_URL: service.url,
-      PODYARD_TOKEN: TOKEN,
-    });
+    const { stdout, stderr, exitCode } = await runBinary(
+      PACKAGE_ROOT,
+      ["show", "get", "Tide Tables"],
+      {
+        PODYARD_URL: service.url,
+        PODYARD_TOKEN: TOKEN,
+      },
+    );
 
     expect(JSON.parse(stdout)).toEqual({ ok: true, data: tideTables, meta: RUN_META });
     expect(stderr).toBe("");
@@ -93,6 +71,7 @@ describe("the built binary", () => {
     });
 
     const { stdout, stderr, exitCode } = await runBinary(
+      PACKAGE_ROOT,
       ["show", "create", "--title", "Night Trains", "--description", "Sleeper cars"],
       { PODYARD_URL: service.url, PODYARD_TOKEN: TOKEN },
     );
