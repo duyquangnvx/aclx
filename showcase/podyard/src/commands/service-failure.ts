@@ -50,6 +50,12 @@ export function serviceFailure<O extends Outcome, P extends "partial" = never>(
         ...told(failure.message, failure.outcome, options),
         cause: failure.cause,
       });
+    case "misconfigured": {
+      const { message, outcome, command } = told(failure.message, failure.outcome, options);
+      return outcome === "not_applied"
+        ? fail("UNAVAILABLE", { message, cause: "network", strategy: "manual" })
+        : fail("UNAVAILABLE", { message, cause: "network", outcome, command });
+    }
     case "rate-limited":
       return fail("RATE_LIMITED", {
         ...told(

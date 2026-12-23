@@ -6,7 +6,8 @@ export const SLOW_TEST_MS = 15_000;
 /** Makes `podyard` stop waiting long before a reply held for `HOLD_MS`, but after the request has arrived. */
 export const TIMEOUT_ENV = { PODYARD_TIMEOUT_MS: String(TIMEOUT_MS) };
 
-export const CLOSED = "The connection to the Podcast service closed before its reply arrived";
+export const CLOSED =
+  "The connection to the Podcast service closed before its reply arrived (ECONNRESET)";
 export const SILENT = "The Podcast service did not reply within 2000 ms";
 export const MAYBE = ", so the request may or may not have been carried out";
 const BUSY = "The Podcast service cannot answer now and did not carry the request out";

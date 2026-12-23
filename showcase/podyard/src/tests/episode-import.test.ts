@@ -276,7 +276,7 @@ test("episode import fails as not applied when the service refuses the connectio
     ok: false,
     error: {
       code: "UNAVAILABLE",
-      message: `episodes.0 ("The last ferry") was not created. Not tried: episodes.1, episodes.2. Cannot connect to the Podcast service at ${service.url}`,
+      message: `episodes.0 ("The last ferry") was not created. Not tried: episodes.1, episodes.2. Cannot connect to the Podcast service at ${service.url} (ECONNREFUSED)`,
       outcome: "not_applied",
       recovery: { strategy: "retry" },
       details: { cause: "network" },

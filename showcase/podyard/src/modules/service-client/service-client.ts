@@ -47,6 +47,12 @@ export type Failure<O extends Outcome = Outcome, R extends Refusal = never> =
   | {
       readonly ok: false;
       readonly outcome: "not_applied";
+      readonly reason: "misconfigured";
+      readonly message: string;
+    }
+  | {
+      readonly ok: false;
+      readonly outcome: "not_applied";
       readonly reason: "rate-limited";
       readonly retryAfterMs: number;
     }
@@ -169,20 +175,47 @@ function structuredFieldString(visibleAscii: string): string {
   return `"${visibleAscii.replaceAll(/["\\]/gu, String.raw`\$&`)}"`;
 }
 
+function lost<O extends Outcome>(
+  cause: "timeout" | "network",
+  what: string,
+  ifSent: O,
+): Failure<O> {
+  const doubt = ifSent === "unknown" ? ", so the request may or may not have been carried out" : "";
+  return { ok: false, outcome: ifSent, reason: "unavailable", cause, message: `${what}${doubt}` };
+}
+
+function unreadable<O extends Outcome>(what: string, cause: unknown, ifSent: O): Failure<O> {
+  const error = new Error(`Cannot read the reply to ${what}`, { cause });
+  return { ok: false, outcome: ifSent, reason: "unreadable", error };
+}
+
 export function createServiceClient({ url, token, timeoutMs }: Connection): ServiceClient {
-  const notAnswered = <O extends Outcome>({ cause, sent }: NoReply, ifSent: O): Failure<O> => {
-    const failure = { ok: false, reason: "unavailable", cause } as const;
-    if (!sent) {
-      const message = `Cannot connect to the Podcast service at ${url}`;
-      return { ...failure, outcome: "not_applied", message };
+  const notAnswered = <O extends Outcome>(
+    noReply: NoReply,
+    request: string,
+    ifSent: O,
+  ): Failure<O> => {
+    const notApplied = { ok: false, outcome: "not_applied" } as const;
+    switch (noReply.kind) {
+      case "timeout": {
+        const what = `The Podcast service did not reply within ${timeoutMs} ms`;
+        return lost("timeout", what, ifSent);
+      }
+      case "connection-lost": {
+        const what = `The connection to the Podcast service closed before its reply arrived (${noReply.reason})`;
+        return lost("network", what, ifSent);
+      }
+      case "not-connected": {
+        const message = `Cannot connect to the Podcast service at ${url} (${noReply.reason})`;
+        return { ...notApplied, reason: "unavailable", cause: "network", message };
+      }
+      case "not-secure": {
+        const message = `Cannot make a secure connection to the Podcast service at ${url} (${noReply.reason}). Ask the user to check the URL and the service's certificate`;
+        return { ...notApplied, reason: "misconfigured", message };
+      }
+      case "not-http":
+        return unreadable(`${request} as HTTP`, noReply.error, ifSent);
     }
-    const what =
-      cause === "timeout"
-        ? `The Podcast service did not reply within ${timeoutMs} ms`
-        : "The connection to the Podcast service closed before its reply arrived";
-    const message =
-      ifSent === "unknown" ? `${what}, so the request may or may not have been carried out` : what;
-    return { ...failure, outcome: ifSent, message };
   };
 
   const send = async <T, R extends Refusal, O extends Outcome>(
@@ -194,13 +227,12 @@ export function createServiceClient({ url, token, timeoutMs }: Connection): Serv
     target.search = new URLSearchParams(request.query).toString();
     const headers = { ...init.headers, authorization: `Bearer ${token}` };
     const answer = await exchange(target, { ...init, headers }, timeoutMs);
-    if (answer.kind === "no-reply") return notAnswered(answer, ifSent);
+    const sent = `${init.method} ${target.href}`;
+    if (answer.kind !== "reply") return notAnswered(answer, sent, ifSent);
     try {
       return documentedMeaning(answer, request);
     } catch (cause) {
-      const what = `Cannot read the reply to ${init.method} ${target.href}, status ${answer.status}`;
-      const error = new Error(what, { cause });
-      return { ok: false, outcome: ifSent, reason: "unreadable", error };
+      return unreadable(`${sent}, status ${answer.status}`, cause, ifSent);
     }
   };
 

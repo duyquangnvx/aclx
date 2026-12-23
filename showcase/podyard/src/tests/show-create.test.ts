@@ -259,7 +259,7 @@ describe("show create", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `Cannot connect to the Podcast service at ${url}`,
+          message: `Cannot connect to the Podcast service at ${url} (ECONNREFUSED)`,
           outcome: "not_applied",
           recovery: { strategy: "retry" },
           details: { cause: "network" },
