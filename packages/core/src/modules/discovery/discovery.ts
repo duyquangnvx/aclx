@@ -1,4 +1,4 @@
-import { END_OF_FLAGS } from "../binding/reserved.ts";
+import { beforeEndOfFlags } from "../binding/reserved.ts";
 import { locateCommand } from "../command-tree/resolve.ts";
 import { selfCommands } from "../command-tree/self.ts";
 import type { Commands } from "../command-tree/tree.ts";
@@ -33,8 +33,7 @@ function isDiscoveryFlag(token: string): token is DiscoveryFlag {
 
 /** The first Discovery flag before `--`, wherever it stands among the other arguments. */
 export function findDiscoveryFlag(argv: readonly string[]): DiscoveryFlag | undefined {
-  const end = argv.indexOf(END_OF_FLAGS);
-  return (end === -1 ? argv : argv.slice(0, end)).find(isDiscoveryFlag);
+  return beforeEndOfFlags(argv).find(isDiscoveryFlag);
 }
 
 function failed(

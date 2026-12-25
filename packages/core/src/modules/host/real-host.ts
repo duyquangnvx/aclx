@@ -7,24 +7,27 @@ import { buffer } from "node:stream/consumers";
 import { setImmediate as eventLoopTurn, setTimeout as sleep } from "node:timers/promises";
 import { isatty } from "node:tty";
 
-import type { Host, Interrupt, UncaughtErrors } from "./host.ts";
+import { type Host, INTERRUPTS, type PayloadStream, type UncaughtErrors } from "./host.ts";
 import { findPackageRoot } from "./package-root.ts";
 
 const STDIN_FD = 0;
 const STDOUT_FD = 1;
 const STDERR_FD = 2;
-const INTERRUPTS: readonly Interrupt[] = ["SIGINT", "SIGTERM"];
 const TIME_TO_READ_THE_OUTPUT_MS = 2000;
 
-async function writtenOut(stream: NodeJS.WriteStream): Promise<void> {
+async function queueEmptied(stream: NodeJS.WriteStream): Promise<void> {
   return new Promise((resolve) => {
-    stream.once("error", () => {
-      resolve();
-    });
     stream.write("", () => {
       resolve();
     });
   });
+}
+
+function ignoreClosedReader(): void {}
+
+async function writtenOut(stream: NodeJS.WriteStream): Promise<void> {
+  stream.on("error", ignoreClosedReader);
+  await queueEmptied(stream);
 }
 
 async function drained(stream: NodeJS.WriteStream): Promise<void> {
@@ -36,17 +39,17 @@ async function drained(stream: NodeJS.WriteStream): Promise<void> {
   await eventLoopTurn();
 }
 
-async function queueEmptied(stream: NodeJS.WriteStream): Promise<void> {
-  if (stream.writableLength === 0) return;
-  await new Promise<void>((resolve) => {
-    stream.write("", () => {
-      resolve();
-    });
-  });
+function stdoutStream(): PayloadStream {
+  return {
+    isTTY: isatty(STDOUT_FD),
+    write: (chunk) => void process.stdout.write(chunk),
+    drained: async () => drained(process.stdout),
+  };
 }
 
 async function outputReadOrTimeUp(): Promise<void> {
-  const read = Promise.all([queueEmptied(process.stdout), queueEmptied(process.stderr)]);
+  const queued = [process.stdout, process.stderr].filter((stream) => stream.writableLength > 0);
+  const read = Promise.all(queued.map(queueEmptied));
   await Promise.race([read, sleep(TIME_TO_READ_THE_OUTPUT_MS, undefined, { ref: false })]);
 }
 
@@ -116,11 +119,7 @@ export function createRealHost(): Host {
       isTTY: isatty(STDIN_FD),
       bytes: async () => new Uint8Array(await buffer(process.stdin)),
     },
-    stdout: {
-      isTTY: isatty(STDOUT_FD),
-      write: (chunk) => void process.stdout.write(chunk),
-      drained: async () => drained(process.stdout),
-    },
+    stdout: stdoutStream(),
     stderr: { isTTY: isatty(STDERR_FD), write: (chunk) => void process.stderr.write(chunk) },
     uncaught: uncaughtErrors(),
     now: () => Date.now(),

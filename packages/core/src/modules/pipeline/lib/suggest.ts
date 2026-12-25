@@ -31,11 +31,13 @@ function dropped(path: string, problem: string): Suggested {
   return { ok: false, warning: droppedSuggestion(path, problem) };
 }
 
-function passes(shape: Shape, input: Suggestion["input"]): boolean {
+function schemaProblem(shape: Shape, input: Suggestion["input"]): string | null {
   try {
-    return parsesAsInput(shape, input);
+    return parsesAsInput(shape, input)
+      ? null
+      : "the suggested input does not pass its input schema";
   } catch {
-    return false;
+    return "its input schema threw while the framework checked the suggested input";
   }
 }
 
@@ -63,9 +65,8 @@ export async function renderSuggestion(
     return dropped(path, "its module's input export is not the input it passes to defineCommand");
   }
   const shape = command.input ?? {};
-  if (!passes(shape, input)) {
-    return dropped(path, "the suggested input does not pass its input schema");
-  }
+  const refused = schemaProblem(shape, input);
+  if (refused !== null) return dropped(path, refused);
   if (jsonProblem(input) !== null) {
     return dropped(path, "the suggested input holds a value that is not JSON");
   }

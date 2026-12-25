@@ -165,7 +165,7 @@ describe("a next the framework cannot render", () => {
       problem: "has an input whose check throws",
       suggested: suggestion("throwing", { at: "nowhere" }),
       message:
-        "Dropped the suggested command 'throwing': the suggested input does not pass its input schema",
+        "Dropped the suggested command 'throwing': its input schema threw while the framework checked the suggested input",
     },
   ])("is dropped with a warning when it $problem", async ({ suggested, message }) => {
     const cli = starting(() => pending(RUNNING, suggested));

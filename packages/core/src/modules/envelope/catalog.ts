@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { Interrupt } from "../host/host.ts";
+import { type Interrupt, INTERRUPTS } from "../host/host.ts";
 import type { FileRef } from "../workspace/workspace.ts";
 
 export type Outcome = "not_started" | "not_applied" | "applied" | "partial" | "unknown";
@@ -176,7 +176,7 @@ const CATALOG: {
   CANCELLED: {
     class: "interrupt",
     message: "The Run was interrupted",
-    details: z.object({ signal: z.enum(["SIGINT", "SIGTERM"]) }),
+    details: z.object({ signal: z.enum(INTERRUPTS) }),
   },
   INTERNAL: { class: "cli", message: "Unexpected error", details: null },
   ARTIFACT_WRITE_FAILED: {

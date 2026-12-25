@@ -11,7 +11,7 @@ import {
   type ReadArgv,
   timeoutIn,
 } from "../binding/binding.ts";
-import { END_OF_FLAGS } from "../binding/reserved.ts";
+import { beforeEndOfFlags } from "../binding/reserved.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import { SELF, selfCommands } from "../command-tree/self.ts";
 import { type Cli, type LoadedCommand, loadedCommand } from "../definition/define.ts";
@@ -47,6 +47,7 @@ import {
   strategyOf,
   withNext,
 } from "./lib/settled.ts";
+import { callApp } from "./lib/app-code.ts";
 import { type Cancellation, cancellationSince } from "./lib/cancellation.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
 import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
@@ -87,7 +88,7 @@ async function execute(
     return { settled: { kind: "failure", error }, debug: false };
   }
   const { path } = resolution;
-  cancellation.limit(timeoutIn(resolution.rest));
+  cancellation.replaceTimeout(timeoutIn(resolution.rest));
   const started: Started = { path, execution: undefined, keyGiven: false, cancellation };
   let debug = debugWithoutBinding(resolution.rest);
   let command: LoadedCommand;
@@ -106,7 +107,7 @@ async function execute(
       paging: spec?.pagination !== undefined,
     });
     ({ debug } = read.framework);
-    cancellation.limit(read.framework.timeout);
+    cancellation.replaceTimeout(read.framework.timeout);
     bound = await cancellation.wait(async () => bindInput(read, host));
   } catch (thrown) {
     return { settled: fault(started, "prepare", thrown), debug };
@@ -176,7 +177,7 @@ async function runBound(
   let handlerMayStillRun = false;
   try {
     const settled = await callHandlers(handling, { ...base, deps: built.deps });
-    handlerMayStillRun = settled.kind === "failure" && settled.abandoned === true;
+    handlerMayStillRun = settled.kind === "failure" && settled.handlerMayStillRun === true;
     return settled;
   } finally {
     const failed = handlerMayStillRun ? null : await disposeDeps(built.deps, host, cancellation);
@@ -231,9 +232,7 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
   if (command.plan !== undefined) {
     let planned: unknown;
     try {
-      planned = await host.runHandler(async () =>
-        running.cancellation.wait(() => command.plan?.(args)),
-      );
+      planned = await callApp(host, running.cancellation, () => command.plan?.(args));
     } catch (thrown) {
       return fault(running, "plan", thrown);
     }
@@ -260,9 +259,7 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
   }
   let returned: unknown;
   try {
-    returned = await host.runHandler(async () =>
-      running.cancellation.wait(() => command.run(runArgs)),
-    );
+    returned = await callApp(host, running.cancellation, () => command.run(runArgs));
   } catch (thrown) {
     return fault(running, "run", thrown);
   }
@@ -276,8 +273,7 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
 }
 
 function debugWithoutBinding(argv: readonly string[]): boolean {
-  const end = argv.indexOf(END_OF_FLAGS);
-  return (end === -1 ? argv : argv.slice(0, end)).includes(DEBUG_FLAG);
+  return beforeEndOfFlags(argv).includes(DEBUG_FLAG);
 }
 
 type Answering = {

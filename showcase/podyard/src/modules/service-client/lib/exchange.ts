@@ -23,8 +23,8 @@ export interface HttpReply {
 }
 
 /**
- * Why there is no reply to read. After `not-connected` and `not-secure` the service cannot have seen the request, and
- * after `not-secure` a repeat fails in the same way.
+ * Why there is no reply to read. After `not-sent`, `not-connected` and `not-secure` the service cannot have seen the
+ * request, and after `not-secure` a repeat fails in the same way.
  */
 export type NoReply =
   | { readonly kind: "timeout" | "stopped" | "not-sent" }

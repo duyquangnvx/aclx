@@ -45,7 +45,7 @@ export type Settled =
       readonly kind: "failure";
       readonly error: CatalogError;
       readonly artifacts?: readonly FileRef[];
-      readonly abandoned?: true;
+      readonly handlerMayStillRun?: true;
     }
   | {
       readonly kind: "fault";
@@ -117,7 +117,7 @@ export function fault(started: Started, stage: Stage, thrown: unknown): Settled 
   const outcome = outcomeOf(stage, started.execution);
   const stop = stopped(started, { outcome });
   if (stop !== null) {
-    if (thrown instanceof Abandoned) return { ...stop, abandoned: true };
+    if (thrown instanceof Abandoned) return { ...stop, handlerMayStillRun: true };
     return { kind: "fault", error: stop.error, thrown };
   }
   return internal(started, outcome, thrown);

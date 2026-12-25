@@ -12,6 +12,7 @@ import {
   type FileRef,
   openCallerFile,
 } from "../../workspace/workspace.ts";
+import { callApp } from "./app-code.ts";
 import { type Budget, DEFAULT_OUTPUT_BUDGET } from "./budget.ts";
 import { cleanUp, destinationOf } from "./destination.ts";
 import { jsonLines, type Keep, type Listed, walkPages } from "./pages.ts";
@@ -162,8 +163,7 @@ async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathe
   const walked = await walkPages({
     ...listed,
     stop: () => stopped(running, { outcome: outcomeOf("run", command.execution) }),
-    call: async (pageArgs) =>
-      host.runHandler(async () => running.cancellation.wait(() => command.run(pageArgs))),
+    call: async (pageArgs) => callApp(host, running.cancellation, () => command.run(pageArgs)),
     keep,
   });
   if (walked.ok) return walked;

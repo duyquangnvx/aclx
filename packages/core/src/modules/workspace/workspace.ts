@@ -43,11 +43,7 @@ export interface Temporary {
   removeTemporary(): Promise<Cleanup>;
 }
 
-/**
- * Where delivered Content is written: the Run's Artifact directory, or the caller's `--output` path. A write that is
- * under way when the `over` it was opened with is aborted fails, and so does every later one: no file appears or changes.
- * Call `removeTemporary` once after the last write.
- */
+/** Where delivered Content is written: the Run's Artifact directory, or the caller's `--output` path; call `removeTemporary` once after the last write. Once the `over` it was opened with is aborted, every write fails, one that is under way included, and no file appears or changes. */
 export interface Destination extends Temporary {
   write(name: string, content: WritableContent, mimeType: string): Promise<WriteResult>;
 }
