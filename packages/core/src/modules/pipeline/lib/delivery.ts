@@ -1,6 +1,6 @@
 import type { DeliveryMode } from "../../binding/binding.ts";
 import type { Cli } from "../../definition/define.ts";
-import type { CatalogError, Outcome } from "../../envelope/catalog.ts";
+import type { CatalogError } from "../../envelope/catalog.ts";
 import { catalogError, type CollectionMeta } from "../../envelope/envelope.ts";
 import type { Host } from "../../host/host.ts";
 import { isContent, writable } from "../../schema/content.ts";
@@ -19,12 +19,13 @@ import {
   strategyOf,
 } from "./settled.ts";
 import { withSpool } from "./spool.ts";
+import { outcomeOf, type Stage } from "./stage.ts";
 
-export function budgetOf(cli: Cli, running: Running, outcome: Outcome): Budget {
+export function budgetOf(cli: Cli, running: Running, stage: Stage): Budget {
   const { command, keyGiven } = running;
   return {
     limit: cli.outputBudget ?? DEFAULT_OUTPUT_BUDGET,
-    outcome,
+    outcome: outcomeOf(stage, command.execution),
     execution: command.execution,
     keyGiven,
   };
@@ -41,15 +42,14 @@ export type Delivered = {
 function settleDelivered(run: Delivered, data: unknown, artifacts: readonly FileRef[]): Settled {
   const { cli, host, running, mode } = run;
   if (mode.kind !== "value") {
-    const budget =
-      mode.kind === "envelope" ? budgetOf(cli, running, running.outcomes.succeeded) : null;
+    const budget = mode.kind === "envelope" ? budgetOf(cli, running, "deliver") : null;
     return { kind: "success", result: { data }, artifacts, budget };
   }
   let text: string | null;
   try {
     text = valueText(JSON.parse(JSON.stringify(data)), mode.path);
   } catch (thrown) {
-    return fault(running, running.outcomes.succeeded, thrown);
+    return fault(running, "deliver", thrown);
   }
   if (text !== null) host.stdout.write(`${text}\n`);
   return printed(running, artifacts);
@@ -68,7 +68,7 @@ async function writeToStdout(run: Delivered, data: unknown): Promise<Settled> {
     if (written instanceof Uint8Array) host.stdout.write(written);
     else for await (const chunk of written) host.stdout.write(chunkBytes(chunk));
   } catch (thrown) {
-    return fault(running, running.outcomes.succeeded, thrown);
+    return fault(running, "deliver", thrown);
   }
   return printed(running, []);
 }
@@ -79,7 +79,6 @@ export async function deliver(run: Delivered, data: unknown): Promise<Settled> {
   const { path, command } = running;
   const { destination, references, named } = destinationOf(run.cli.name, run.host, run.runId, mode);
   const fallbackName = path.replaceAll(" ", "-");
-  const outcome = running.outcomes.succeeded;
   let delivered: Delivery;
   try {
     delivered = await deliverContent(command.output, data, {
@@ -88,14 +87,14 @@ export async function deliver(run: Delivered, data: unknown): Promise<Settled> {
       references,
     });
   } catch (thrown) {
-    return fault(running, outcome, thrown);
+    return fault(running, "deliver", thrown);
   } finally {
     await cleanUp(destination, running.report);
   }
   if (delivered.ok) {
     return settleDelivered(run, delivered.data, mode.kind === "file" ? [] : delivered.artifacts);
   }
-  if (delivered.failure === "content_failed") return fault(running, outcome, delivered.cause);
+  if (delivered.failure === "content_failed") return fault(running, "deliver", delivered.cause);
   const artifacts = mode.kind === "file" ? [] : delivered.artifacts;
   return {
     kind: "failure",
@@ -105,7 +104,7 @@ export async function deliver(run: Delivered, data: unknown): Promise<Settled> {
 }
 
 function writeFailed(running: Running, target: string, cause: unknown): CatalogError {
-  const outcome = running.outcomes.succeeded;
+  const outcome = outcomeOf("deliver", running.command.execution);
   const code = errorCode(cause);
   return catalogError({
     code: "ARTIFACT_WRITE_FAILED",
@@ -138,8 +137,8 @@ async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathe
       settled: await returnedFailure(running, "run", walked.failed, walked.flags),
     };
   }
-  const outcome = walked.kind === "thrown" ? running.outcomes.thrown : running.outcomes.succeeded;
-  return { ok: false, settled: fault(running, outcome, walked.thrown) };
+  const stage = walked.kind === "thrown" ? "run" : "deliver";
+  return { ok: false, settled: fault(running, stage, walked.thrown) };
 }
 
 async function spoolToStdout(run: Delivered, listed: Listed): Promise<Settled> {
@@ -152,7 +151,7 @@ async function spoolToStdout(run: Delivered, listed: Listed): Promise<Settled> {
       return printed(running, []);
     });
   } catch (thrown) {
-    return fault(running, running.outcomes.succeeded, thrown);
+    return fault(running, "deliver", thrown);
   }
 }
 
@@ -189,6 +188,6 @@ export async function list(run: Delivered, listed: Listed): Promise<Settled> {
       budget: null,
     };
   }
-  const budget = budgetOf(cli, running, running.outcomes.succeeded);
+  const budget = budgetOf(cli, running, "deliver");
   return { kind: "success", result: { data: items }, meta, artifacts: [], budget };
 }

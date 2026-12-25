@@ -2,7 +2,14 @@ import { inspect } from "node:util";
 
 import { z } from "zod";
 
-import { type Bound, bindInput, type DeliveryMode, type Listing } from "../binding/binding.ts";
+import {
+  type Bound,
+  bindInput,
+  type DeliveryMode,
+  type Listing,
+  readArgv,
+  type ReadArgv,
+} from "../binding/binding.ts";
 import { END_OF_FLAGS } from "../binding/reserved.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import { SELF, selfCommands } from "../command-tree/self.ts";
@@ -33,7 +40,6 @@ import {
   returnedFailure,
   fault,
   internal,
-  outcomesOf,
   type Running,
   type Settled,
   stopped,
@@ -79,31 +85,28 @@ async function execute(
   }
   const { path } = resolution;
   let command: LoadedCommand;
+  let read: ReadArgv;
   let bound: Bound;
   let spec: CollectionSpec | undefined;
   try {
     command = loadedCommand(path, (await resolution.load()).default);
     spec = collectionOf(command.output);
-    bound = await bindInput(
-      command,
-      resolution.rest,
-      {
-        dryRun: command.plan !== undefined,
-        idempotencyKey: command.execution.idempotency === "keyed",
-        output: resourceTypeOf(command.output) !== undefined || spec !== undefined,
-        value: spec === undefined,
-        fields: spec !== undefined,
-        paging: spec?.pagination !== undefined,
-      },
-      host,
-    );
+    read = readArgv(command, resolution.rest, {
+      dryRun: command.plan !== undefined,
+      idempotencyKey: command.execution.idempotency === "keyed",
+      output: resourceTypeOf(command.output) !== undefined || spec !== undefined,
+      value: spec === undefined,
+      fields: spec !== undefined,
+      paging: spec?.pagination !== undefined,
+    });
+    bound = await bindInput(read, host);
   } catch (thrown) {
     const strategy = deriveStrategy("INTERNAL", "not_started", undefined);
     const debug = debugWithoutBinding(resolution.rest);
     return internal({ path, debug }, "not_started", strategy, thrown);
   }
   if (!bound.ok) return { kind: "failure", error: invalidInput(path, "not_started", bound.issues) };
-  const { debug, verbose, dryRun, yes, idempotencyKey, timeout } = bound.framework;
+  const { debug, verbose, dryRun, yes, idempotencyKey, timeout } = read.framework;
   using cancellation = watchDeadline(startedAt, timeout);
   const running: Running = {
     cli,
@@ -114,7 +117,6 @@ async function execute(
     idempotencyKey,
     debug,
     verbose,
-    outcomes: outcomesOf(command.execution),
     cancellation,
   };
   const stop = stopped(running, { outcome: "not_started" });
@@ -124,7 +126,7 @@ async function execute(
     try {
       needed = needsConfirmation(command, bound.input);
     } catch (thrown) {
-      return fault(running, "not_started", thrown);
+      return fault(running, "prepare", thrown);
     }
     if (needed && !yes) return { kind: "failure", error: confirmationRequired(path, command) };
   }
@@ -162,7 +164,7 @@ function buildFailure(
   built: Exclude<Built, { readonly kind: "built" }>,
   running: Running,
 ): Settled {
-  if (built.kind === "thrown") return fault(running, "not_started", built.thrown);
+  if (built.kind === "thrown") return fault(running, "prepare", built.thrown);
   const { code, details, message, strategy, command } = built.failed;
   if (command !== undefined) running.report(droppedSuggestion(command.path, FACTORY_SUGGESTS));
   const stop = stopped(running, { outcome: "not_started", message });
@@ -205,19 +207,19 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
     try {
       planned = await host.runHandler(async () => command.plan?.(args));
     } catch (thrown) {
-      return fault(running, "not_applied", thrown);
+      return fault(running, "plan", thrown);
     }
     if (command.planOutput === undefined) {
-      return fault(running, "not_applied", new TypeError(NO_PLAN_OUTPUT));
+      return fault(running, "plan", new TypeError(NO_PLAN_OUTPUT));
     }
     if (isFailed(planned)) return returnedFailure(running, "plan", planned);
     if (pendingParts(planned) !== null) {
-      return fault(running, "not_applied", new TypeError(PENDING_PLAN));
+      return fault(running, "plan", new TypeError(PENDING_PLAN));
     }
     const plan = z.safeParse(command.planOutput, planned);
-    if (!plan.success) return fault(running, "not_applied", plan.error);
+    if (!plan.success) return fault(running, "plan", plan.error);
     if (dryRun) {
-      const budget = budgetOf(cli, running, "not_applied");
+      const budget = budgetOf(cli, running, "plan");
       return { kind: "success", result: { plan: plan.data }, artifacts: [], budget };
     }
     const late = stopped(running, { outcome: "not_applied" });
@@ -232,13 +234,13 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
   try {
     returned = await host.runHandler(() => command.run(runArgs));
   } catch (thrown) {
-    return fault(running, running.outcomes.thrown, thrown);
+    return fault(running, "run", thrown);
   }
   if (isFailed(returned)) return returnedFailure(running, "run", returned);
   const unfinished = pendingParts(returned);
   const data = unfinished === null ? returned : unfinished.data;
   const parsed = z.safeParse(command.output, data);
-  if (!parsed.success) return fault(running, running.outcomes.succeeded, parsed.error);
+  if (!parsed.success) return fault(running, "deliver", parsed.error);
   const settled = await deliver(delivered, parsed.data);
   return unfinished === null ? settled : withNext(running, settled, unfinished.next);
 }

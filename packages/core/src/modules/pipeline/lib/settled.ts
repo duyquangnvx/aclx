@@ -2,7 +2,6 @@ import type { Cli, LoadedCommand } from "../../definition/define.ts";
 import { type IdempotencyKey, judgedIssues } from "../../binding/binding.ts";
 import {
   type CatalogError,
-  type DeclaredEffect,
   defaultMessageOf,
   deriveStrategy,
   type ErrorCode,
@@ -22,6 +21,7 @@ import type { FileRef } from "../../workspace/workspace.ts";
 import type { Budget } from "./budget.ts";
 import type { Cancellation } from "./cancellation.ts";
 import { type FailingStage, misuseOf } from "./misuse.ts";
+import { outcomeOf, type Stage } from "./stage.ts";
 import { renderSuggestion } from "./suggest.ts";
 
 export type Settled =
@@ -61,17 +61,8 @@ export type Running = {
   readonly idempotencyKey: IdempotencyKey | undefined;
   readonly debug: boolean;
   readonly verbose: boolean;
-  readonly outcomes: Outcomes;
   readonly cancellation: Cancellation;
 };
-
-type Outcomes = { readonly succeeded: Outcome; readonly thrown: Outcome };
-
-export function outcomesOf(execution: DeclaredEffect): Outcomes {
-  return execution.effect === "read"
-    ? { succeeded: "not_applied", thrown: "not_applied" }
-    : { succeeded: "applied", thrown: "unknown" };
-}
 
 export function printed(running: Running, artifacts: readonly FileRef[]): Settled {
   return { kind: "printed", artifacts, verbose: running.verbose };
@@ -121,7 +112,8 @@ export function stopped(running: Running, { outcome, message, suggested }: Known
   return { kind: "failure", error };
 }
 
-export function fault(running: Running, outcome: Outcome, thrown: unknown): Settled {
+export function fault(running: Running, stage: Stage, thrown: unknown): Settled {
+  const outcome = outcomeOf(stage, running.command.execution);
   const stop = stopped(running, { outcome });
   if (stop !== null) return { kind: "fault", error: stop.error, thrown, debug: running.debug };
   const strategy = strategyOf(running, "INTERNAL", outcome);
@@ -129,8 +121,7 @@ export function fault(running: Running, outcome: Outcome, thrown: unknown): Sett
 }
 
 function misused(running: Running, stage: FailingStage, misuse: string): Settled {
-  const worst = stage === "plan" ? "not_applied" : running.outcomes.thrown;
-  return fault(running, worst, new TypeError(misuse));
+  return fault(running, stage, new TypeError(misuse));
 }
 
 function inputRefused(
