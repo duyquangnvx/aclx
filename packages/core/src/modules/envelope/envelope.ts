@@ -108,5 +108,5 @@ export function writeEnvelope(envelope: Envelope | DiscoveryEnvelope, host: Host
     return;
   }
   host.stderr.write(line);
-  host.setExitCode(exitCodeOf(envelope.error.code));
+  host.setExitCode(exitCodeOf(envelope.error));
 }

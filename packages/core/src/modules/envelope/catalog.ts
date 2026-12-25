@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { Interrupt } from "../host/host.ts";
 import type { FileRef } from "../workspace/workspace.ts";
 
 export type Outcome = "not_started" | "not_applied" | "applied" | "partial" | "unknown";
@@ -51,6 +52,7 @@ type DetailsByCode = {
   readonly RATE_LIMITED: { readonly retryAfterMs: number };
   readonly UNAVAILABLE: { readonly cause: "timeout" | "network" | "upstream" };
   readonly DEADLINE_EXCEEDED: { readonly timeoutMs: number };
+  readonly CANCELLED: { readonly signal: Interrupt };
   readonly INTERNAL: null;
   readonly ARTIFACT_WRITE_FAILED: null;
 };
@@ -65,6 +67,7 @@ export type UndeclarableCode =
   | "CONFIRMATION_REQUIRED"
   | "OUTPUT_LIMIT_EXCEEDED"
   | "DEADLINE_EXCEEDED"
+  | "CANCELLED"
   | "INTERNAL"
   | "ARTIFACT_WRITE_FAILED";
 
@@ -105,6 +108,8 @@ export type CatalogError = {
 
 type FailureClass = "business" | "usage" | "auth" | "transient" | "cli";
 
+type ClassOf<C extends ErrorCode> = C extends "CANCELLED" ? "interrupt" : FailureClass;
+
 const candidates = z.object({ candidates: z.array(z.string()) });
 
 /** The `issues` of an INVALID_INPUT failure, as a schema for `--schema`. */
@@ -118,7 +123,7 @@ export const ISSUES_SCHEMA: z.core.$ZodType = z.array(
 
 const CATALOG: {
   readonly [C in ErrorCode]: {
-    readonly class: FailureClass;
+    readonly class: ClassOf<C>;
     readonly message: string;
     readonly details: DetailsByCode[C] extends null ? null : z.core.$ZodType;
   };
@@ -168,6 +173,11 @@ const CATALOG: {
     message: "The Run's Timeout ran out",
     details: z.object({ timeoutMs: z.number() }),
   },
+  CANCELLED: {
+    class: "interrupt",
+    message: "The Run was interrupted",
+    details: z.object({ signal: z.enum(["SIGINT", "SIGTERM"]) }),
+  },
   INTERNAL: { class: "cli", message: "Unexpected error", details: null },
   ARTIFACT_WRITE_FAILED: {
     class: "cli",
@@ -184,12 +194,15 @@ const EXIT_CODES: Readonly<Record<FailureClass, number>> = {
   cli: 5,
 };
 
+const INTERRUPT_EXIT_CODES: Readonly<Record<Interrupt, number>> = { SIGINT: 130, SIGTERM: 143 };
+
 const UNDECLARABLE_CODES: ReadonlySet<string> = new Set<UndeclarableCode>([
   "UNKNOWN_COMMAND",
   "INVALID_INPUT",
   "CONFIRMATION_REQUIRED",
   "OUTPUT_LIMIT_EXCEEDED",
   "DEADLINE_EXCEEDED",
+  "CANCELLED",
   "INTERNAL",
   "ARTIFACT_WRITE_FAILED",
 ]);
@@ -212,8 +225,15 @@ export function detailsSchemaOf(code: ErrorCode): z.core.$ZodType | null {
   return CATALOG[code].details;
 }
 
-export function exitCodeOf(code: ErrorCode): number {
-  return EXIT_CODES[CATALOG[code].class];
+/** Every exit code a failure with this code can have. */
+export function exitCodesOf(code: ErrorCode): readonly number[] {
+  if (code === "CANCELLED") return Object.values(INTERRUPT_EXIT_CODES);
+  return [EXIT_CODES[CATALOG[code].class]];
+}
+
+export function exitCodeOf(error: CatalogError): number {
+  if (error.code === "CANCELLED") return INTERRUPT_EXIT_CODES[error.details.signal];
+  return EXIT_CODES[CATALOG[error.code].class];
 }
 
 export function defaultMessageOf(code: ErrorCode): string {
@@ -244,6 +264,7 @@ function adviceOfCode(code: ErrorCode): RecoveryStrategy {
       return "manual";
     case "business":
     case "cli":
+    case "interrupt":
       return "none";
   }
 }
@@ -254,7 +275,9 @@ function afterPossibleChange(
   keyGiven: boolean,
 ): RecoveryStrategy {
   if (idempotency === "natural") {
-    return CATALOG[code].class === "cli" ? "reconcile" : adviceOfCode(code);
+    const { class: failureClass } = CATALOG[code];
+    const saysNothingAboutARepeat = failureClass === "cli" || failureClass === "interrupt";
+    return saysNothingAboutARepeat ? "reconcile" : adviceOfCode(code);
   }
   return idempotency === "keyed" && keyGiven ? "retry_same_key" : "reconcile";
 }

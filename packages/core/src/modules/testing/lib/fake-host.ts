@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 
-import type { Host } from "../../host/host.ts";
+import type { Host, Interrupt } from "../../host/host.ts";
 import { catchStrayOutput } from "../../host/stray-output.ts";
 
 export const FIXED_TIME: number = Date.UTC(2026, 0, 1);
@@ -22,6 +22,9 @@ function uuidv7At(time: number, sequence: number): string {
 
 async function drained(): Promise<void> {}
 
+/** Called when the Run starts to listen for Interrupts, with the function that sends it one. */
+export type Interrupts = (send: (signal: Interrupt) => void) => void;
+
 type FakeHostOptions = {
   readonly argv: readonly string[];
   readonly packageRoot: string | null;
@@ -33,6 +36,7 @@ type FakeHostOptions = {
   readonly env: Readonly<Record<string, string>>;
   readonly now: number;
   readonly tty: boolean;
+  readonly interrupts?: Interrupts | undefined;
 };
 
 export function createFakeHost({
@@ -46,6 +50,7 @@ export function createFakeHost({
   env,
   now,
   tty,
+  interrupts,
 }: FakeHostOptions): FakeHost {
   const stdout: Buffer[] = [];
   const stderr: Buffer[] = [];
@@ -68,6 +73,10 @@ export function createFakeHost({
     runId: () => uuidv7At(now, nextSequence()),
     setExitCode: (code) => {
       exitCode = code;
+    },
+    onInterrupt: (listener) => {
+      interrupts?.(listener);
+      return { [Symbol.dispose]: () => {} };
     },
     end: async () => {},
     runHandler: catchStrayOutput,

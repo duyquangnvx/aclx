@@ -1,6 +1,6 @@
 ---
 title: What happens in a Run
-description: The order in which the framework calls your code, where the output goes, what a thrown error becomes, how --timeout stops a Run, and when the process ends.
+description: The order in which the framework calls your code, where the output goes, what a thrown error becomes, how --timeout and Ctrl+C stop a Run, and when the process ends.
 ---
 
 # What happens in a Run
@@ -19,7 +19,7 @@ A **Run** is one invocation of a command. The framework goes through these steps
 | 8. Write the [files](files.md) the result holds | `ARTIFACT_WRITE_FAILED`                                                       | `applied`; `not_applied` on a `read` command |
 | 9. Dispose the Dependencies, write the Envelope | `OUTPUT_LIMIT_EXCEEDED` when it is [too large](collections.md#the-size-limit) | `applied`; `not_applied` on a `read` command |
 
-`--help`, `--schema`, `--context` and `--version` are answered before step 1 and call none of your handlers. A Run that the caller limits with [`--timeout`](#limit-a-run-with---timeout) can also fail with `DEADLINE_EXCEEDED`.
+`--help`, `--schema`, `--context` and `--version` are answered before step 1 and call none of your handlers. At any step a Run can also be stopped: by its [`--timeout`](#limit-a-run-with---timeout) with `DEADLINE_EXCEEDED`, or by [Ctrl+C or SIGTERM](#ctrlc-and-sigterm) with `CANCELLED`.
 
 ## Where the output goes
 
@@ -93,7 +93,7 @@ export default defineCommand({
 
 ## When your code throws
 
-Return a failure you expect with [`fail()`](failures.md), and throw for the rest. The framework catches whatever `plan`, `run` or the factory throws and reports `INTERNAL` with exit code 5, or `DEADLINE_EXCEEDED` when [the Timeout](#limit-a-run-with---timeout) has run out. The Envelope says only `Unexpected error in <command>`. `--debug` prints the error and its stack on stderr, before the Envelope.
+Return a failure you expect with [`fail()`](failures.md), and throw for the rest. The framework catches whatever `plan`, `run` or the factory throws and reports `INTERNAL` with exit code 5, or `DEADLINE_EXCEEDED` or `CANCELLED` when the Run [was stopped](#after-a-run-is-stopped). The Envelope says only `Unexpected error in <command>`. `--debug` prints the error and its stack on stderr, before the Envelope.
 
 What a throw from `run` says about the change depends on the command:
 
@@ -150,24 +150,44 @@ $ shop order export-wait export_3 --timeout 30s
 
 `sleep` throws once `signal` is aborted, and that is all this command needs: it changes nothing. A command that changes something says [what it knows about the change](failures.md#a-write-that-was-cut-off).
 
-What happens after the time is up:
+## Ctrl+C and SIGTERM
+
+Ctrl+C (SIGINT) and SIGTERM stop a Run in the same way, and you declare nothing for them. The framework aborts the same `signal`, so a handler that follows it for `--timeout` needs nothing more:
+
+```text
+$ shop order export-wait export_3
+^C{"ok":false,"error":{"code":"CANCELLED","message":"SIGINT interrupted the Run","outcome":"not_applied","recovery":{"strategy":"none"},"details":{"signal":"SIGINT"}},"meta":{...}}
+```
+
+- The exit code is 130 after SIGINT and 143 after SIGTERM.
+- The strategy is never `retry`, since someone stopped the Run on purpose. It is `none` when nothing changed. When something may have, it is `reconcile`, or `retry_same_key` with [a key](#execution).
+- The first cause counts. A second Ctrl+C, or a Timeout that runs out later, changes nothing.
+- Do not listen for these signals yourself. A listener that calls `process.exit` costs the caller the Envelope.
+- Once the Envelope is written out, the two signals end the process at once, as in any program. That matters when your code left something running.
+- `--help`, `--schema`, `--context` and `--version` do not catch them, and no Run catches SIGHUP, SIGQUIT or SIGBREAK.
+
+**On Windows only Ctrl+C reaches a program.** Whatever stops a process there in another way ends it at once, without an Envelope: `kill()` in Node, `taskkill /F`, an agent harness that gives up. Ctrl+Break and closing the window do so too. Nothing in the process can prevent it, so a caller that needs an answer passes `--timeout`.
+
+## After a Run is stopped
+
+The same happens after the time is up and after Ctrl+C or SIGTERM. Below, the **code of the cause** is `DEADLINE_EXCEEDED` or `CANCELLED`.
 
 - **Your code has 500 ms to finish**, the disposal of the [Dependencies](dependencies.md) included. This is the **Grace period**.
-- **Your code fails in that time:** the framework reports `DEADLINE_EXCEEDED`, whatever you returned or threw. You never have to find out why a request was aborted.
+- **Your code fails in that time:** the framework reports the code of the cause, whatever you returned or threw. You never have to find out why a request was aborted.
 - **Your code succeeds in that time:** the caller gets the result, with exit code 0.
 - **`plan` returns:** `run` is not called. A `--dry-run` still returns the plan.
 - **A page of `--all` arrives:** `run` is not called for a further page, and the Run fails. When it was the last page, the caller gets the whole list.
 - **A file is being written:** it may be finished in that time, and the Run is then a success. If it is not, [no file appears](files.md#when-a-run-is-stopped).
 - **Bytes, a file on disk or a complete list go to stdout, with `--output -`:** they may be sent in that time, and the Run is then a success. If stdout is read too slowly, the Run fails, and stdout holds only a part.
 - **A stream you returned is being sent to stdout, with `--output -`:** nothing more is sent. If something was left, the Run fails, and stdout holds only the part before that.
-- **Your code does not finish:** the framework reports `DEADLINE_EXCEEDED` without waiting any longer. The `outcome` is that of the step the Run was in, as in [the table](#what-happens-in-a-run): `not_started` up to the factory, `not_applied` in `plan`, in `run` as [after a throw](#when-your-code-throws), and after `run` as in steps 7 and 8. It does not dispose the Dependencies, since your handler or a stream it returned may still use them.
+- **Your code does not finish:** the framework reports the code of the cause without waiting any longer. The `outcome` is that of the step the Run was in, as in [the table](#what-happens-in-a-run): `not_started` up to the factory, `not_applied` in `plan`, in `run` as [after a throw](#when-your-code-throws), and after `run` as in steps 7 and 8. It does not dispose the Dependencies, since your handler or a stream it returned may still use them.
 - **Only the disposal does not finish:** the result stands, with a `DISPOSE_FAILED` warning.
 
 When the framework stopped waiting for something, it ends the process as soon as the Envelope is written out, so whatever your code was still doing stops there. In every other Run the process ends by itself, once nothing keeps it alive.
 
-A handler that blocks the event loop, with a long computation or a synchronous call such as `execFileSync`, delays all of this. The time is noticed only when the handler gives the event loop back, and a handler that never does gets no Envelope. Move such work to a child process or a worker, and wait for that with `signal`.
+A handler that blocks the event loop, with a long computation or a synchronous call such as `execFileSync`, delays all of this. The end of the time, Ctrl+C and SIGTERM are noticed only when the handler gives the event loop back. A handler that never does gets no Envelope, and Ctrl+C does not end it. Move such work to a child process or a worker, and wait for that with `signal`.
 
-`signal` is there without `--timeout` too, so you never have to check for it. Without a Timeout the framework waits for your code, and for the disposal, as long as they take.
+`signal` is there without `--timeout` too, so you never have to check for it. As long as nothing stops the Run, the framework waits for your code, and for the disposal, as long as they take.
 
 ## Execution
 

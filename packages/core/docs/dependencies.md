@@ -84,7 +84,7 @@ It runs once in each Run that reaches a handler, with `--dry-run` too. It does n
 
 - It returns `fail()` with a code in `deps.errors`. The Run ends with that code and the `outcome` `not_started`. Every command may report these codes, and a handler may return them too, such as `AUTH_REQUIRED` when the service refuses the key.
 - It may be `async`. When it throws, the Run ends with `INTERNAL`.
-- When the object it returns has a `[Symbol.asyncDispose]` method, the framework awaits it after the handler. When the caller's time has run out, it waits [500 ms at most](runs.md#limit-a-run-with---timeout), and it leaves out the disposal while a handler is still running.
+- When the object it returns has a `[Symbol.asyncDispose]` method, the framework awaits it after the handler. When the Run was stopped, it waits [500 ms at most](runs.md#after-a-run-is-stopped), and it leaves out the disposal while a handler is still running.
 
 Besides `env` and [`signal`](#stop-requests-with-signal), the factory gets `cwd`, `warn`, and `dirs`, the folders for the CLI's own configuration and cache. `dirs` holds paths only, so create the folder before you write to it. Read the environment here and not in a handler: a [test](testing.md) passes an environment of its own.
 
@@ -163,7 +163,7 @@ export declare function createShop(url: string, key: string, signal: AbortSignal
 
 ## Stop requests with `signal`
 
-`signal` is aborted when the caller's [`--timeout`](runs.md#limit-a-run-with---timeout) runs out. The factory gets the same one as `plan` and `run`, so give it to the client once and no handler has to pass it on. The client passes it to each request, beside a limit of its own:
+`signal` is aborted when the caller's [`--timeout`](runs.md#limit-a-run-with---timeout) runs out, and on [Ctrl+C or SIGTERM](runs.md#ctrlc-and-sigterm). The factory gets the same one as `plan` and `run`, so give it to the client once and no handler has to pass it on. The client passes it to each request, beside a limit of its own:
 
 ```ts
 // src/exchange.ts
@@ -183,7 +183,7 @@ export async function post(url: URL, body: string, signal: AbortSignal): Promise
 }
 ```
 
-A request that was cut off may still have reached the service, so it is a lost reply like any other. The client need not tell the two limits apart: the framework reports `DEADLINE_EXCEEDED` when the caller's ran out, and [keeps what the handler says about the change](failures.md#a-write-that-was-cut-off).
+A request that was cut off may still have reached the service, so it is a lost reply like any other. The client need not tell why it was: the framework reports `DEADLINE_EXCEEDED` when the caller's limit ran out and `CANCELLED` after Ctrl+C, and [keeps what the handler says about the change](failures.md#a-write-that-was-cut-off).
 
 ## One CLI in a program
 
