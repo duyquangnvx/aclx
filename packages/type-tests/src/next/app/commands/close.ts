@@ -1,4 +1,4 @@
-import { defineCommand, fail, next } from "@aclx/core";
+import { defineCommand, fail, next, pending } from "@aclx/core";
 import { z } from "zod";
 
 export const input = { id: z.string(), reason: z.enum(["done", "dup"]).optional() };
@@ -20,6 +20,8 @@ export default defineCommand({
     if (id === "closed") return fail("CONFLICT", { command: next("issue reopen", { id }) });
     if (id === "dup") return fail("CONFLICT", { command: next("close", { id, reason: "dup" }) });
     if (id === "") return fail("NOT_FOUND", { command: next("status") });
+    if (id === "slow") return pending({ id, closed: false }, next("close", { id }));
+    if (id === "queued") return pending({ id, closed: false }, next("issue reopen", { id }));
     return { id, closed: true };
   },
 });

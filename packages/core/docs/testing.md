@@ -27,6 +27,8 @@ const shopThatAnswers = (refund: Refund): Shop => ({
   setPhoto: async () => true,
   expiredCoupons: async () => [],
   removeCoupons: async () => {},
+  startExport: async () => ({ id: "export_1", state: "running" }),
+  exportStatus: async () => null,
 });
 
 test("pays an order back", async () => {
@@ -63,7 +65,7 @@ test("tells the caller to look at the order when no reply came", async () => {
 - **`run("order refund", input, options)`** takes the input as the command declares it, and types the input and the result. Flags such as `--yes`, `--dry-run` and `--limit` go in `options.flags`, as `yes`, `dryRun` and `limit`.
 - **`run(["order", "refund", ...], options)`** takes the arguments as a shell passes them. Use it to test wrong input.
 
-Both return `envelope`, `exitCode`, `stdout`, `stderr` and `artifacts`. After an `INTERNAL`, `thrown` holds the error that caused it.
+Both return `envelope`, `exitCode`, `stdout`, `stderr` and `artifacts`. In a typed run, `envelope.next` is the command that [`pending`](runs.md#when-the-work-goes-on-after-the-run) named. After an `INTERNAL`, `thrown` holds the error that caused it.
 
 A Run gets nothing from the real environment: `env` is empty, stdin is empty, the clock stands still, and the working and home directories are fresh ones, removed at the end of `await using`. Set `env`, `stdin`, `cwd` and the rest for the client or for one Run. See `RunOptions` in [test-cli.d.ts](../dist/modules/testing/test-cli.d.ts).
 

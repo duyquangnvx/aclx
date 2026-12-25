@@ -7,7 +7,7 @@ A TypeScript framework for CLIs that agents call through a shell. This glossary 
 ### Output
 
 **Envelope**:
-The JSON document a command writes for one invocation, discriminated by `ok`: the declared result under `data` (or the dry-run `plan`), framework metadata under `meta`, or the failure under `error`.
+The JSON document a command writes for one invocation, discriminated by `ok`: the declared result under `data` (or the dry-run `plan`), the command that asks about unfinished work under `next`, framework metadata under `meta`, or the failure under `error`.
 _Avoid_: response, wrapper, payload
 
 **Payload**:

@@ -76,7 +76,7 @@ export type Json =
   | readonly Json[]
   | { readonly [key: string]: Json };
 
-/** A command a failure suggests: a Bash line, the argv starting with the binary's name, and the Input document when it is read through `--input -`. */
+/** A suggested command as the Envelope holds it: a Bash line, the argv starting with the binary's name, and the Input document when it is read through `--input -`. */
 export type SuggestedCommand = {
   readonly command: string;
   readonly argv: readonly string[];

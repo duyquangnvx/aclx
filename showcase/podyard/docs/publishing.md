@@ -11,6 +11,8 @@ description: What `episode publish` changes step by step, and how to finish one 
 2. Set the cover, when you gave one.
 3. Add the Episode to the Show, which publishes it.
 
+The Episode is published when the command returns, but its audio may still be `processing`. The result then holds `next`, the `episode get` command that tells you when `audioStatus` is `ready`. Only the transcript waits for that. Without `next`, the audio is ready.
+
 When a step fails, the earlier ones stay done. **Every upload that arrives creates another Episode**, even with the same title and recording. So finish an interrupted publish, and publish again only when you know that no Draft was created.
 
 ## Finish an interrupted publish
