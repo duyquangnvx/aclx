@@ -2,10 +2,10 @@ import { mkdir, rename, rm } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { Readable } from "node:stream";
 
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
-import { defineCli, t } from "../../index.ts";
+import { collection, defineCli, page, t } from "../../index.ts";
 import type { LoadedCommand } from "../definition/define.ts";
 import { testCli } from "../../testing.ts";
 import { tempDir } from "./tests/temp-dir.ts";
@@ -37,7 +37,11 @@ function errno(code: string): NodeJS.ErrnoException {
 
 function isTemporary(path: unknown): boolean {
   const text = String(path);
-  return text.includes(`${sep}tmp${sep}${RUN_ID}`) || text.endsWith(`.${RUN_ID}.tmp`);
+  return (
+    text.includes(`${sep}tmp${sep}${RUN_ID}`) ||
+    text.endsWith(`.${RUN_ID}.tmp`) ||
+    text.includes("aclx-spool-")
+  );
 }
 
 function failCleanup(): void {
@@ -162,5 +166,52 @@ describe("a temporary path the Run cannot remove", () => {
       error: { code: "OUTPUT_LIMIT_EXCEEDED" },
       meta: { warnings: [CLEANUP_FAILED] },
     });
+  });
+});
+
+describe("a temporary path whose removal never ends", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    vi.mocked(rm).mockImplementation(async (path, options) => {
+      if (!isTemporary(path)) return realRm(path, options);
+      setImmediate(() => vi.advanceTimersByTime(30_500));
+      return new Promise(() => {});
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("leaves a written Artifact and its success standing after the Deadline", async () => {
+    const cwd = await tempDir();
+    const result = await runIn(cwd, returning({ log: bytes("x") }), ["--timeout", "30s"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      data: { log: { path: join(cwd, ".fixture", "artifacts", RUN_ID, "log.bin") } },
+      meta: { warnings: [CLEANUP_FAILED] },
+    });
+  });
+});
+
+describe("the spool of --all --output - that the Run cannot remove", () => {
+  test("leaves the items on stdout a success, with the warning under --verbose", async () => {
+    failCleanup();
+    const cwd = await tempDir();
+    const command: LoadedCommand = {
+      description: "List the numbers",
+      output: collection(z.object({ n: z.number() }), {
+        pagination: { defaultLimit: 1, maxLimit: 1 },
+      }),
+      execution: { effect: "read" },
+      errors: [],
+      run: () => page([{ n: 1 }]),
+    };
+    const result = await runIn(cwd, command, ["--all", "--output", "-", "--verbose"]);
+
+    expect(result).toMatchObject({ exitCode: 0, stdout: '{"n":1}\n' });
+    expect(result.stderr).toBe(`${JSON.stringify({ warning: CLEANUP_FAILED })}\n`);
   });
 });

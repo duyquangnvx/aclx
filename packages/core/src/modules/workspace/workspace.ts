@@ -25,7 +25,7 @@ export type FileRef = {
   readonly size: number;
 };
 
-export { errorCode, renameWithRetry };
+export { errorCode, removed, renameWithRetry };
 export type { WritableContent };
 
 type WriteResult =
@@ -38,13 +38,18 @@ type WriteResult =
 
 type Cleanup = "removed" | "left";
 
-/**
- * Where delivered Content is written: the Run's Artifact directory, or the caller's `--output` path.
- * Call `removeTemporary` once after the last write; it never throws and touches only paths this Destination created.
- */
-export interface Destination {
-  write(name: string, content: WritableContent, mimeType: string): Promise<WriteResult>;
+/** What a Run keeps on disk only while it works. `removeTemporary` never throws and touches only paths its owner created. */
+export interface Temporary {
   removeTemporary(): Promise<Cleanup>;
+}
+
+/**
+ * Where delivered Content is written: the Run's Artifact directory, or the caller's `--output` path. A write that is
+ * under way when the `over` it was opened with is aborted fails, and so does every later one: no file appears or changes.
+ * Call `removeTemporary` once after the last write.
+ */
+export interface Destination extends Temporary {
+  write(name: string, content: WritableContent, mimeType: string): Promise<WriteResult>;
 }
 
 export type WorkspaceOptions = {
@@ -92,7 +97,7 @@ function runDirectories(options: WorkspaceOptions) {
 }
 
 /** The Workspace of one Run; nothing on disk exists until the first `write`. */
-export function openWorkspace(options: WorkspaceOptions): Destination {
+export function openWorkspace(options: WorkspaceOptions, over?: AbortSignal): Destination {
   let ownTemporary: string | undefined;
   let created: Promise<void> | undefined;
   const create = async ({ root, temporary, artifacts }: ReturnType<typeof runDirectories>) => {
@@ -105,11 +110,12 @@ export function openWorkspace(options: WorkspaceOptions): Destination {
   return {
     write: async (name, content, mimeType) => {
       try {
+        over?.throwIfAborted();
         const run = runDirectories(options);
         created ??= create(run);
         await created;
         const target = join(run.artifacts, name);
-        const written = await writeAtomically(join(run.temporary, name), target, content);
+        const written = await writeAtomically(join(run.temporary, name), target, content, over);
         if (!written.ok) return failed(written.cause);
         const { size } = await stat(target);
         return { ok: true, ref: { path: absolute(target), mimeType, size } };
@@ -130,12 +136,12 @@ function failed(cause: unknown): WriteResult {
 }
 
 /** The caller's `--output` file: every write replaces it atomically through a temporary file beside it, whatever the name. */
-export function openCallerFile(path: AbsolutePath, runId: string): Destination {
+export function openCallerFile(path: AbsolutePath, runId: string, over: AbortSignal): Destination {
   const temporary = join(dirname(path), `.${basename(path)}.${runId}.tmp`);
   let cleanup: Cleanup = "removed";
   return {
     write: async (_name, content, mimeType) => {
-      const written = await writeAtomically(temporary, path, content);
+      const written = await writeAtomically(temporary, path, content, over);
       if (!written.ok) {
         if (written.temporaryLeft) cleanup = "left";
         return failed(written.cause);

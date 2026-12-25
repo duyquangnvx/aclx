@@ -20,6 +20,8 @@ function uuidv7At(time: number, sequence: number): string {
   return `${timestamp.slice(0, 8)}-${timestamp.slice(8)}-7000-8000-${tail}`;
 }
 
+async function drained(): Promise<void> {}
+
 type FakeHostOptions = {
   readonly argv: readonly string[];
   readonly packageRoot: string | null;
@@ -60,7 +62,7 @@ export function createFakeHost({
       isTTY: tty,
       bytes: async () => (typeof stdin === "string" ? new TextEncoder().encode(stdin) : stdin),
     },
-    stdout: { isTTY: tty, write: (chunk) => void stdout.push(Buffer.from(chunk)) },
+    stdout: { isTTY: tty, write: (chunk) => void stdout.push(Buffer.from(chunk)), drained },
     stderr: { isTTY: tty, write: (chunk) => void stderr.push(Buffer.from(chunk)) },
     now: () => now,
     runId: () => uuidv7At(now, nextSequence()),

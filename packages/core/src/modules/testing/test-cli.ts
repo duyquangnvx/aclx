@@ -90,6 +90,7 @@ async function renderTyped(
 
 const WORKSPACE_PREFIX = "aclx-test-";
 const TEMPORARY_PREFIX = "aclx-test-tmp-";
+const REMOVE_RETRIES = 5;
 
 /** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. Its working directory, its home directory inside it, and the directory it gives the Run as the OS temporary directory, are fresh paths in the real one, created only by what first writes into them and removed when the client is disposed. A typed run renders its input to argv first, as an agent would type it. */
 export function testCli<const T extends Cli>(
@@ -153,8 +154,8 @@ export function testCli<const T extends Cli>(
   return {
     run,
     [Symbol.asyncDispose]: async () => {
-      await rm(workspace, { recursive: true, force: true });
-      await rm(temporary, { recursive: true, force: true });
+      await rm(workspace, { recursive: true, force: true, maxRetries: REMOVE_RETRIES });
+      await rm(temporary, { recursive: true, force: true, maxRetries: REMOVE_RETRIES });
     },
   } as TestClient;
 }

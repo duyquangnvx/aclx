@@ -19,11 +19,13 @@ export class Abandoned extends Error {}
  * earlier one, and changes nothing after the Cancellation. `cause` says why the Run was asked to stop, as the failure
  * reports it, or is null while the Run may go on. `wait` calls `work` and waits for it: as long as it takes while the
  * Run may go on, and until the Grace period is over after the Cancellation; then it rejects with `Abandoned`.
+ * `over` is aborted right after that, so that work the framework no longer waits for changes nothing the caller sees.
  * `abandoned` says whether that happened, so that something the framework no longer waits for may keep the process
  * alive. Disposing it lets the process end before the Deadline.
  */
 export interface Cancellation extends Disposable {
   readonly signal: AbortSignal;
+  readonly over: AbortSignal;
   limit(timeout: Timeout | undefined): void;
   cause(): Cause | null;
   wait<T>(work: () => Promise<T> | T): Promise<T>;
@@ -33,6 +35,7 @@ export interface Cancellation extends Disposable {
 /** The Cancellation of a Run that started at `startedAt` on the monotonic clock of `performance`. */
 export function cancellationSince(startedAt: number): Cancellation {
   const controller = new AbortController();
+  const over = new AbortController();
   const gracePeriodEnd = Promise.withResolvers<typeof OVER>();
   let cause: Cause | null = null;
   let deadline: { readonly at: number; readonly passed: Cause } | undefined;
@@ -44,11 +47,13 @@ export function cancellationSince(startedAt: number): Cancellation {
     cause = by;
     gracePeriodTimer = setTimeout(() => {
       gracePeriodEnd.resolve(OVER);
+      over.abort();
     }, GRACE_PERIOD_MS);
     controller.abort();
   };
   return {
     signal: controller.signal,
+    over: over.signal,
     limit: (timeout) => {
       clearTimeout(deadlineTimer);
       deadline = undefined;

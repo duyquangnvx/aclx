@@ -156,7 +156,11 @@ What happens after the time is up:
 - **Your code fails in that time:** the framework reports `DEADLINE_EXCEEDED`, whatever you returned or threw. You never have to find out why a request was aborted.
 - **Your code succeeds in that time:** the caller gets the result, with exit code 0.
 - **`plan` returns:** `run` is not called. A `--dry-run` still returns the plan.
-- **Your code does not finish:** the framework reports `DEADLINE_EXCEEDED` without waiting any longer. The `outcome` is that of the step the Run was in, as in [the table](#what-happens-in-a-run): `not_started` up to the factory, `not_applied` in `plan`, and in `run` as [after a throw](#when-your-code-throws). It does not dispose the Dependencies, since your handler may still use them.
+- **A page of `--all` arrives:** `run` is not called for a further page, and the Run fails. When it was the last page, the caller gets the whole list.
+- **A file is being written:** it may be finished in that time, and the Run is then a success. If it is not, [no file appears](files.md#when-a-run-is-stopped).
+- **Bytes, a file on disk or a complete list go to stdout, with `--output -`:** they may be sent in that time, and the Run is then a success. If stdout is read too slowly, the Run fails, and stdout holds only a part.
+- **A stream you returned is being sent to stdout, with `--output -`:** nothing more is sent. If something was left, the Run fails, and stdout holds only the part before that.
+- **Your code does not finish:** the framework reports `DEADLINE_EXCEEDED` without waiting any longer. The `outcome` is that of the step the Run was in, as in [the table](#what-happens-in-a-run): `not_started` up to the factory, `not_applied` in `plan`, in `run` as [after a throw](#when-your-code-throws), and after `run` as in steps 7 and 8. It does not dispose the Dependencies, since your handler or a stream it returned may still use them.
 - **Only the disposal does not finish:** the result stands, with a `DISPOSE_FAILED` warning.
 
 When the framework stopped waiting for something, it ends the process as soon as the Envelope is written out, so whatever your code was still doing stops there. In every other Run the process ends by itself, once nothing keeps it alive.
