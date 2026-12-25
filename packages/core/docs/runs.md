@@ -1,6 +1,6 @@
 ---
 title: What happens in a Run
-description: The order in which the framework calls your code, where the output goes, what a thrown error becomes, and how --timeout stops a Run.
+description: The order in which the framework calls your code, where the output goes, what a thrown error becomes, how --timeout stops a Run, and when the process ends.
 ---
 
 # What happens in a Run
@@ -152,12 +152,18 @@ $ shop order export-wait export_3 --timeout 30s
 
 What happens after the time is up:
 
-- **Your code fails:** the framework reports `DEADLINE_EXCEEDED`, whatever you returned or threw. You never have to find out why a request was aborted.
-- **Your code succeeds:** the caller gets the result, with exit code 0.
+- **Your code has 500 ms to finish**, the disposal of the [Dependencies](dependencies.md) included. This is the **Grace period**.
+- **Your code fails in that time:** the framework reports `DEADLINE_EXCEEDED`, whatever you returned or threw. You never have to find out why a request was aborted.
+- **Your code succeeds in that time:** the caller gets the result, with exit code 0.
 - **`plan` returns:** `run` is not called. A `--dry-run` still returns the plan.
-- **Your code ignores `signal`:** the Run goes on until it returns. A handler that blocks the event loop also delays the moment when `signal` is aborted.
+- **Your code does not finish:** the framework reports `DEADLINE_EXCEEDED` without waiting any longer. The `outcome` is that of the step the Run was in, as in [the table](#what-happens-in-a-run): `not_started` up to the factory, `not_applied` in `plan`, and in `run` as [after a throw](#when-your-code-throws). It does not dispose the Dependencies, since your handler may still use them.
+- **Only the disposal does not finish:** the result stands, with a `DISPOSE_FAILED` warning.
 
-`signal` is there without `--timeout` too, so you never have to check for it.
+When the framework stopped waiting for something, it ends the process as soon as the Envelope is written out, so whatever your code was still doing stops there. In every other Run the process ends by itself, once nothing keeps it alive.
+
+A handler that blocks the event loop, with a long computation or a synchronous call such as `execFileSync`, delays all of this. The time is noticed only when the handler gives the event loop back, and a handler that never does gets no Envelope. Move such work to a child process or a worker, and wait for that with `signal`.
+
+`signal` is there without `--timeout` too, so you never have to check for it. Without a Timeout the framework waits for your code, and for the disposal, as long as they take.
 
 ## Execution
 

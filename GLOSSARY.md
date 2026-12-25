@@ -96,6 +96,10 @@ _Avoid_: expiry
 The request that a Run stop, made when its Deadline passes; work may go on after it.
 _Avoid_: abort, termination
 
+**Grace period**:
+The short time a cancelled Run has to finish before the framework reports it without waiting any longer.
+_Avoid_: shutdown timeout
+
 **Host**:
 Everything a Run reads from or writes to outside the CLI's own code: its arguments, standard streams, environment, working directory, clock and exit code. A real process is one Host; a test supplies another.
 _Avoid_: harness (reserved for the agent harness that runs the CLI), environment, runtime

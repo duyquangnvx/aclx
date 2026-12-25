@@ -2,7 +2,15 @@ import { inspect } from "node:util";
 
 import { z } from "zod";
 
-import { type Bound, bindInput, type DeliveryMode, type Listing } from "../binding/binding.ts";
+import {
+  type Bound,
+  bindInput,
+  type DeliveryMode,
+  type Listing,
+  readArgv,
+  type ReadArgv,
+  timeoutIn,
+} from "../binding/binding.ts";
 import { END_OF_FLAGS } from "../binding/reserved.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import { SELF, selfCommands } from "../command-tree/self.ts";
@@ -32,15 +40,14 @@ import { budgetOf, deliver, type Delivered, list } from "./lib/delivery.ts";
 import {
   returnedFailure,
   fault,
-  internal,
-  outcomesOf,
   type Running,
   type Settled,
+  type Started,
   stopped,
   strategyOf,
   withNext,
 } from "./lib/settled.ts";
-import { watchDeadline } from "./lib/cancellation.ts";
+import { type Cancellation, cancellationSince } from "./lib/cancellation.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
 import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
 
@@ -61,7 +68,7 @@ async function execute(
   cli: Cli,
   host: Host,
   runId: string,
-  startedAt: number,
+  cancellation: Cancellation,
   report: (warning: Warning) => void,
 ): Promise<Settled> {
   const framework = host.argv[0] === SELF;
@@ -78,43 +85,46 @@ async function execute(
     return { kind: "failure", error };
   }
   const { path } = resolution;
+  cancellation.limit(timeoutIn(resolution.rest));
+  const started: Started = {
+    path,
+    execution: undefined,
+    keyGiven: false,
+    debug: debugWithoutBinding(resolution.rest),
+    cancellation,
+  };
   let command: LoadedCommand;
+  let read: ReadArgv;
   let bound: Bound;
   let spec: CollectionSpec | undefined;
   try {
-    command = loadedCommand(path, (await resolution.load()).default);
+    command = loadedCommand(path, (await cancellation.wait(resolution.load)).default);
     spec = collectionOf(command.output);
-    bound = await bindInput(
-      command,
-      resolution.rest,
-      {
-        dryRun: command.plan !== undefined,
-        idempotencyKey: command.execution.idempotency === "keyed",
-        output: resourceTypeOf(command.output) !== undefined || spec !== undefined,
-        value: spec === undefined,
-        fields: spec !== undefined,
-        paging: spec?.pagination !== undefined,
-      },
-      host,
-    );
+    read = readArgv(command, resolution.rest, {
+      dryRun: command.plan !== undefined,
+      idempotencyKey: command.execution.idempotency === "keyed",
+      output: resourceTypeOf(command.output) !== undefined || spec !== undefined,
+      value: spec === undefined,
+      fields: spec !== undefined,
+      paging: spec?.pagination !== undefined,
+    });
+    cancellation.limit(read.framework.timeout);
+    bound = await cancellation.wait(async () => bindInput(read, host));
   } catch (thrown) {
-    const strategy = deriveStrategy("INTERNAL", "not_started", undefined);
-    const debug = debugWithoutBinding(resolution.rest);
-    return internal({ path, debug }, "not_started", strategy, thrown);
+    return fault(started, "prepare", thrown);
   }
   if (!bound.ok) return { kind: "failure", error: invalidInput(path, "not_started", bound.issues) };
-  const { debug, verbose, dryRun, yes, idempotencyKey, timeout } = bound.framework;
-  using cancellation = watchDeadline(startedAt, timeout);
+  const { debug, verbose, dryRun, yes, idempotencyKey } = read.framework;
   const running: Running = {
     cli,
     report,
     path,
     command,
+    execution: command.execution,
     keyGiven: idempotencyKey !== undefined,
     idempotencyKey,
     debug,
     verbose,
-    outcomes: outcomesOf(command.execution),
     cancellation,
   };
   const stop = stopped(running, { outcome: "not_started" });
@@ -124,7 +134,7 @@ async function execute(
     try {
       needed = needsConfirmation(command, bound.input);
     } catch (thrown) {
-      return fault(running, "not_started", thrown);
+      return fault(running, "prepare", thrown);
     }
     if (needed && !yes) return { kind: "failure", error: confirmationRequired(path, command) };
   }
@@ -146,12 +156,15 @@ async function execute(
     ...(listing === undefined ? {} : { fields: listing.fields }),
   };
   if (cli.deps === undefined || framework) return await callHandlers(handling, base);
-  const built = await buildDeps(cli.deps, host, view);
+  const built = await buildDeps(cli.deps, host, view, cancellation);
   if (built.kind !== "built") return buildFailure(built, running);
+  let handlerMayStillRun = false;
   try {
-    return await callHandlers(handling, { ...base, deps: built.deps });
+    const settled = await callHandlers(handling, { ...base, deps: built.deps });
+    handlerMayStillRun = settled.kind === "failure" && settled.abandoned === true;
+    return settled;
   } finally {
-    const failed = await disposeDeps(built.deps, host);
+    const failed = handlerMayStillRun ? null : await disposeDeps(built.deps, host, cancellation);
     if (failed !== null) report(failed);
   }
 }
@@ -162,7 +175,7 @@ function buildFailure(
   built: Exclude<Built, { readonly kind: "built" }>,
   running: Running,
 ): Settled {
-  if (built.kind === "thrown") return fault(running, "not_started", built.thrown);
+  if (built.kind === "thrown") return fault(running, "prepare", built.thrown);
   const { code, details, message, strategy, command } = built.failed;
   if (command !== undefined) running.report(droppedSuggestion(command.path, FACTORY_SUGGESTS));
   const stop = stopped(running, { outcome: "not_started", message });
@@ -203,21 +216,23 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
   if (command.plan !== undefined) {
     let planned: unknown;
     try {
-      planned = await host.runHandler(async () => command.plan?.(args));
+      planned = await host.runHandler(async () =>
+        running.cancellation.wait(() => command.plan?.(args)),
+      );
     } catch (thrown) {
-      return fault(running, "not_applied", thrown);
+      return fault(running, "plan", thrown);
     }
     if (command.planOutput === undefined) {
-      return fault(running, "not_applied", new TypeError(NO_PLAN_OUTPUT));
+      return fault(running, "plan", new TypeError(NO_PLAN_OUTPUT));
     }
     if (isFailed(planned)) return returnedFailure(running, "plan", planned);
     if (pendingParts(planned) !== null) {
-      return fault(running, "not_applied", new TypeError(PENDING_PLAN));
+      return fault(running, "plan", new TypeError(PENDING_PLAN));
     }
     const plan = z.safeParse(command.planOutput, planned);
-    if (!plan.success) return fault(running, "not_applied", plan.error);
+    if (!plan.success) return fault(running, "plan", plan.error);
     if (dryRun) {
-      const budget = budgetOf(cli, running, "not_applied");
+      const budget = budgetOf(cli, running, "plan");
       return { kind: "success", result: { plan: plan.data }, artifacts: [], budget };
     }
     const late = stopped(running, { outcome: "not_applied" });
@@ -230,15 +245,17 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
   }
   let returned: unknown;
   try {
-    returned = await host.runHandler(() => command.run(runArgs));
+    returned = await host.runHandler(async () =>
+      running.cancellation.wait(() => command.run(runArgs)),
+    );
   } catch (thrown) {
-    return fault(running, running.outcomes.thrown, thrown);
+    return fault(running, "run", thrown);
   }
   if (isFailed(returned)) return returnedFailure(running, "run", returned);
   const unfinished = pendingParts(returned);
   const data = unfinished === null ? returned : unfinished.data;
   const parsed = z.safeParse(command.output, data);
-  if (!parsed.success) return fault(running, running.outcomes.succeeded, parsed.error);
+  if (!parsed.success) return fault(running, "deliver", parsed.error);
   const settled = await deliver(delivered, parsed.data);
   return unfinished === null ? settled : withNext(running, settled, unfinished.next);
 }
@@ -248,18 +265,17 @@ function debugWithoutBinding(argv: readonly string[]): boolean {
   return (end === -1 ? argv : argv.slice(0, end)).includes(DEBUG_FLAG);
 }
 
-/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. */
-export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
-  const flag = findDiscoveryFlag(host.argv);
-  if (flag !== undefined) return { ...(await discover(flag, cli, host)), artifacts: [] };
-  const clockAtStart = performance.now();
-  const startedAt = host.now();
-  const runId = host.runId();
-  const warnings: Warning[] = [];
-  const report = (warning: Warning): void => {
-    warnings.push(warning);
-  };
-  const settled = await execute(cli, host, runId, clockAtStart, report);
+type Answering = {
+  readonly cli: Cli;
+  readonly host: Host;
+  readonly runId: string;
+  readonly startedAt: number;
+  readonly warnings: readonly Warning[];
+  readonly report: (warning: Warning) => void;
+};
+
+async function write(settled: Settled, answering: Answering): Promise<RunReport> {
+  const { cli, host, runId, startedAt, warnings, report } = answering;
   const meta = { runId, durationMs: host.now() - startedAt, warnings: [...warnings] };
   const artifacts = settled.artifacts ?? [];
   switch (settled.kind) {
@@ -284,7 +300,11 @@ export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
       }
       const workspace = { cliName: cli.name, env: host.env, cwd: host.cwd, runId };
       const kept = await keepOversized(line, budget, workspace, artifacts, report);
-      const failure: Envelope = { ok: false, error: kept.error, meta: { ...meta, warnings } };
+      const failure: Envelope = {
+        ok: false,
+        error: kept.error,
+        meta: { ...meta, warnings: [...warnings] },
+      };
       writeEnvelope(failure, host);
       return { envelope: failure, artifacts: kept.artifacts };
     }
@@ -300,4 +320,31 @@ export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
       return { envelope, artifacts, thrown: settled.thrown };
     }
   }
+}
+
+async function settle(
+  cli: Cli,
+  host: Host,
+  runId: string,
+  report: (warning: Warning) => void,
+): Promise<{ readonly settled: Settled; readonly abandoned: boolean }> {
+  using cancellation = cancellationSince(performance.now());
+  const settled = await execute(cli, host, runId, cancellation, report);
+  return { settled, abandoned: cancellation.abandoned() };
+}
+
+/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. Ends the process when the framework stopped waiting for something, which would keep it alive. */
+export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
+  const flag = findDiscoveryFlag(host.argv);
+  if (flag !== undefined) return { ...(await discover(flag, cli, host)), artifacts: [] };
+  const startedAt = host.now();
+  const runId = host.runId();
+  const warnings: Warning[] = [];
+  const report = (warning: Warning): void => {
+    warnings.push(warning);
+  };
+  const { settled, abandoned } = await settle(cli, host, runId, report);
+  const answer = await write(settled, { cli, host, runId, startedAt, warnings, report });
+  if (abandoned) await host.end();
+  return answer;
 }

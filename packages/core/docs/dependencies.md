@@ -84,7 +84,7 @@ It runs once in each Run that reaches a handler, with `--dry-run` too. It does n
 
 - It returns `fail()` with a code in `deps.errors`. The Run ends with that code and the `outcome` `not_started`. Every command may report these codes, and a handler may return them too, such as `AUTH_REQUIRED` when the service refuses the key.
 - It may be `async`. When it throws, the Run ends with `INTERNAL`.
-- When the object it returns has a `[Symbol.asyncDispose]` method, the framework awaits it after the handler.
+- When the object it returns has a `[Symbol.asyncDispose]` method, the framework awaits it after the handler. When the caller's time has run out, it waits [500 ms at most](runs.md#limit-a-run-with---timeout), and it leaves out the disposal while a handler is still running.
 
 Besides `env` and [`signal`](#stop-requests-with-signal), the factory gets `cwd`, `warn`, and `dirs`, the folders for the CLI's own configuration and cache. `dirs` holds paths only, so create the folder before you write to it. Read the environment here and not in a handler: a [test](testing.md) passes an environment of its own.
 

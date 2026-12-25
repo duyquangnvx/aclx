@@ -96,6 +96,8 @@ A Run gets nothing from the real environment: `env` is empty, stdin is empty, th
 
 `timeout` is the exception: it runs on real time. Let a client of your own wait for `signal`, as the last test does, and choose a time long enough to reach it on a slow machine. When the time is up earlier, the `outcome` is `not_started` and your client is never called.
 
+A handler that never ends does not hang the test either: the framework stops waiting [500 ms after the Timeout](runs.md#limit-a-run-with---timeout). Where the real CLI then ends the process, the test goes on, and so does whatever the handler left running.
+
 A handler that prints to stdout, with `console.log` for example, fails here with `INTERNAL`. The real CLI does not check this, and the caller could then not read its output.
 
 ## Replace the Dependencies

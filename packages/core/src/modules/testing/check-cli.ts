@@ -8,6 +8,7 @@ import type { z } from "zod";
 import {
   bashLine,
   bindUnresolved,
+  readArgv,
   type Offers,
   parseWire,
   renderInput,
@@ -155,7 +156,8 @@ async function exampleProblem(
   }
   const line = bashLine(rendered);
   const stdin = new TextEncoder().encode(rendered.stdin ?? "");
-  const bound = await bindUnresolved(command, rendered.argv.slice(words.length), NO_OFFERS, {
+  const read = readArgv(command, rendered.argv.slice(words.length), NO_OFFERS);
+  const bound = await bindUnresolved(read, {
     cwd: checking.scratch,
     stdin: { bytes: async () => stdin },
   });

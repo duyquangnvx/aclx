@@ -162,6 +162,55 @@ describe("--timeout on a real process", () => {
   });
 });
 
+const LONG_AFTER_THE_GRACE_PERIOD_MS = 60_000;
+const ROOM_FOR_A_LOADED_MACHINE = { timeout: 2 * LONG_AFTER_THE_GRACE_PERIOD_MS };
+
+describe("the end of the process", ROOM_FOR_A_LOADED_MACHINE, () => {
+  const OUTPUT_LENGTH = 512 * 1024;
+
+  test("comes after the whole Envelope when a handler never ends", () => {
+    const { stdout, stderr, status, signal } = spawnSync(
+      process.execPath,
+      [fixtureBin(), "ignores", "--timeout", "2s"],
+      { encoding: "utf8", timeout: LONG_AFTER_THE_GRACE_PERIOD_MS, maxBuffer: 4 * OUTPUT_LENGTH },
+    );
+
+    expect({ status, signal }).toEqual({ status: 4, signal: null });
+    expect(stdout).toHaveLength(OUTPUT_LENGTH);
+    expect(stderr.endsWith("\n")).toBe(true);
+    expect(JSON.parse(stderr)).toMatchObject({
+      ok: false,
+      error: { code: "DEADLINE_EXCEEDED", outcome: "unknown" },
+      meta: { warnings: [{ code: "APP_WARNING", message: "w".repeat(OUTPUT_LENGTH) }] },
+    });
+  });
+
+  test("comes with the exit code of the failure when nobody reads the Envelope any more", async () => {
+    const child = spawn(process.execPath, [fixtureBin(), "ignores", "--timeout", "2s"], {
+      stdio: ["ignore", "ignore", "pipe"],
+      timeout: LONG_AFTER_THE_GRACE_PERIOD_MS,
+    });
+    child.stderr.destroy();
+
+    const exit = await new Promise((resolve) => {
+      child.on("exit", (exitCode, signal) => {
+        resolve({ exitCode, signal });
+      });
+    });
+
+    expect(exit).toEqual({ exitCode: 4, signal: null });
+  });
+
+  test("is left to Node when the framework stopped waiting for nothing", () => {
+    const { stdout, status } = runBuilt(["lingers", "--timeout", "1h"]);
+
+    const [envelope, ...rest] = stdout.split(/(?<=\n)/v);
+    expect(JSON.parse(envelope ?? "")).toMatchObject({ ok: true, data: null });
+    expect(rest).toEqual(["later\n"]);
+    expect(status).toBe(0);
+  });
+});
+
 describe("--context on a real process", () => {
   test("reports paths against the entry file's package root and loads no command module", () => {
     const root = realpathSync(built);
@@ -218,28 +267,50 @@ describe("--context on a real process", () => {
   });
 });
 
-type Exit = { readonly stdout: string; readonly exitCode: number | null };
+type Exit = {
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly exitCode: number | null;
+};
 
 async function runWithOpenStdin(argv: string[], written: string): Promise<Exit> {
   const child = spawn(process.execPath, [fixtureBin(), ...argv], { stdio: "pipe" });
   child.stdin.write(written);
   let stdout = "";
+  let stderr = "";
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
     stdout += chunk;
   });
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr += chunk;
+  });
   return new Promise((resolve) => {
     child.on("close", (exitCode) => {
-      resolve({ stdout, exitCode });
+      resolve({ stdout, stderr, exitCode });
     });
   });
 }
 
-describe("stdin on a real process", () => {
+describe("stdin on a real process", ROOM_FOR_A_LOADED_MACHINE, () => {
   test("is never awaited when no argument claims it, even left open", async () => {
     const { stdout, exitCode } = await runWithOpenStdin(["echo", "Plan"], "{}");
 
     expect(JSON.parse(stdout)).toMatchObject({ ok: true, data: { title: "Plan" } });
     expect(exitCode).toBe(0);
+  });
+
+  test("that stays open holds back neither the Envelope nor the end of the process", async () => {
+    const { stdout, stderr, exitCode } = await runWithOpenStdin(
+      ["echo", "--input", "-", "--timeout", "2s"],
+      '{"title":',
+    );
+
+    expect(stdout).toBe("");
+    expect(JSON.parse(stderr)).toMatchObject({
+      ok: false,
+      error: { code: "DEADLINE_EXCEEDED", outcome: "not_started" },
+    });
+    expect(exitCode).toBe(4);
   });
 
   test("is read for --input -", () => {

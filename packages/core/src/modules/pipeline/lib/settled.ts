@@ -14,14 +14,16 @@ import {
   catalogError,
   type CollectionMeta,
   invalidInput,
+  suggesting,
   type Warning,
 } from "../../envelope/envelope.ts";
 import type { AnyInvalidInput, JudgedFlag, ReturnedFailure } from "../../envelope/fail.ts";
 import type { Suggestion } from "../../envelope/suggestion.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
 import type { Budget } from "./budget.ts";
-import type { Cancellation } from "./cancellation.ts";
+import { Abandoned, type Cancellation } from "./cancellation.ts";
 import { type FailingStage, misuseOf } from "./misuse.ts";
+import { outcomeOf, type Stage } from "./stage.ts";
 import { renderSuggestion } from "./suggest.ts";
 
 export type Settled =
@@ -43,6 +45,7 @@ export type Settled =
       readonly kind: "failure";
       readonly error: CatalogError;
       readonly artifacts?: readonly FileRef[];
+      readonly abandoned?: true;
     }
   | {
       readonly kind: "fault";
@@ -52,85 +55,78 @@ export type Settled =
       readonly artifacts?: readonly FileRef[];
     };
 
-export type Running = {
-  readonly cli: Cli;
-  readonly report: (warning: Warning) => void;
+/** A Run whose command was found; `execution` is undefined until the command is loaded. */
+export type Started = {
   readonly path: string;
-  readonly command: LoadedCommand;
+  readonly execution: DeclaredEffect | undefined;
   readonly keyGiven: boolean;
-  readonly idempotencyKey: IdempotencyKey | undefined;
   readonly debug: boolean;
-  readonly verbose: boolean;
-  readonly outcomes: Outcomes;
   readonly cancellation: Cancellation;
 };
 
-type Outcomes = { readonly succeeded: Outcome; readonly thrown: Outcome };
-
-export function outcomesOf(execution: DeclaredEffect): Outcomes {
-  return execution.effect === "read"
-    ? { succeeded: "not_applied", thrown: "not_applied" }
-    : { succeeded: "applied", thrown: "unknown" };
-}
+export type Running = Started & {
+  readonly cli: Cli;
+  readonly report: (warning: Warning) => void;
+  readonly command: LoadedCommand;
+  readonly idempotencyKey: IdempotencyKey | undefined;
+  readonly verbose: boolean;
+};
 
 export function printed(running: Running, artifacts: readonly FileRef[]): Settled {
   return { kind: "printed", artifacts, verbose: running.verbose };
 }
 
-export function internal(
-  { path, debug }: Pick<Running, "path" | "debug">,
-  outcome: Outcome,
-  strategy: RecoveryStrategy,
-  thrown: unknown,
-): Settled {
+function internal(started: Started, outcome: Outcome, thrown: unknown): Settled {
+  const { path, debug } = started;
   const error = catalogError({
     code: "INTERNAL",
     message: `Unexpected error in ${path}`,
     outcome,
-    strategy,
+    strategy: strategyOf(started, "INTERNAL", outcome),
     details: null,
   });
   return { kind: "fault", error, thrown, debug };
 }
 
-export function strategyOf(running: Running, code: ErrorCode, outcome: Outcome): RecoveryStrategy {
-  return deriveStrategy(code, outcome, running.command.execution, running.keyGiven);
+export function strategyOf(started: Started, code: ErrorCode, outcome: Outcome): RecoveryStrategy {
+  return deriveStrategy(code, outcome, started.execution, started.keyGiven);
 }
 
 type Known = {
   readonly outcome: Outcome;
   readonly message?: string | undefined;
-  readonly suggested?: SuggestedCommand | undefined;
 };
 
-type Stopped = Extract<Settled, { readonly kind: "failure" }>;
+type Failed = Extract<Settled, { readonly kind: "failure" }>;
 
 /** Settles a cancelled Run with what is known about it, or returns null while the Run may go on. */
-export function stopped(running: Running, { outcome, message, suggested }: Known): Stopped | null {
-  const cause = running.cancellation.cause();
+export function stopped(started: Started, { outcome, message }: Known): Failed | null {
+  const cause = started.cancellation.cause();
   if (cause === null) return null;
   const { code, details } = cause;
   const error = catalogError({
     code,
     message: message === undefined ? cause.message : `${cause.message}. ${message}`,
     outcome,
-    strategy: strategyOf(running, code, outcome),
+    strategy: strategyOf(started, code, outcome),
     details,
-    suggested,
   });
   return { kind: "failure", error };
 }
 
-export function fault(running: Running, outcome: Outcome, thrown: unknown): Settled {
-  const stop = stopped(running, { outcome });
-  if (stop !== null) return { kind: "fault", error: stop.error, thrown, debug: running.debug };
-  const strategy = strategyOf(running, "INTERNAL", outcome);
-  return internal(running, outcome, strategy, thrown);
+/** Settles a Run whose stage ended without a result: it threw, or the framework stopped waiting for it. */
+export function fault(started: Started, stage: Stage, thrown: unknown): Settled {
+  const outcome = outcomeOf(stage, started.execution);
+  const stop = stopped(started, { outcome });
+  if (stop !== null) {
+    if (thrown instanceof Abandoned) return { ...stop, abandoned: true };
+    return { kind: "fault", error: stop.error, thrown, debug: started.debug };
+  }
+  return internal(started, outcome, thrown);
 }
 
 function misused(running: Running, stage: FailingStage, misuse: string): Settled {
-  const worst = stage === "plan" ? "not_applied" : running.outcomes.thrown;
-  return fault(running, worst, new TypeError(misuse));
+  return fault(running, stage, new TypeError(misuse));
 }
 
 function inputRefused(
@@ -157,7 +153,7 @@ async function rendered(
   running: Running,
   suggestion: Suggestion,
 ): Promise<SuggestedCommand | undefined> {
-  const suggested = await renderSuggestion(running.cli, suggestion);
+  const suggested = await renderSuggestion(running.cli, suggestion, running.cancellation);
   if (suggested.ok) return suggested.command;
   running.report(suggested.warning);
   return undefined;
@@ -185,16 +181,18 @@ export async function returnedFailure(
   const misuse = misuseOf(running.command, running.cli.deps?.errors ?? [], stage, failed);
   if (misuse !== null) return misused(running, stage, misuse);
   const { code, details, message, outcome, strategy, command } = failed;
+  const decided = stopped(running, { outcome, message }) ?? {
+    kind: "failure",
+    error: catalogError({
+      code,
+      message: message ?? defaultMessageOf(code),
+      outcome,
+      strategy: strategy ?? strategyOf(running, code, outcome),
+      details,
+    }),
+  };
   const suggested = command === undefined ? undefined : await rendered(running, command);
-  const stop = stopped(running, { outcome, message, suggested });
-  if (stop !== null) return stop;
-  const error = catalogError({
-    code,
-    message: message ?? defaultMessageOf(code),
-    outcome,
-    strategy: strategy ?? strategyOf(running, code, outcome),
-    details,
-    suggested,
-  });
-  return { kind: "failure", error };
+  return suggested === undefined
+    ? decided
+    : { ...decided, error: suggesting(decided.error, suggested) };
 }

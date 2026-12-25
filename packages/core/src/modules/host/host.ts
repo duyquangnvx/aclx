@@ -8,7 +8,7 @@ interface InputStream {
   bytes(): Promise<Uint8Array>;
 }
 
-/** Everything a Run reads from or writes to outside the CLI's own code. */
+/** Everything a Run reads from or writes to outside the CLI's own code. `end` ends the process with the exit code that was set, once everything written to `stdout` and `stderr` has been written out. */
 export interface Host {
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -23,5 +23,6 @@ export interface Host {
   now(): number;
   runId(): string;
   setExitCode(code: number): void;
+  end(): Promise<void>;
   runHandler<T>(run: () => Promise<T> | T): Promise<T>;
 }
