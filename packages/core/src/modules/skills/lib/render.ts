@@ -9,6 +9,9 @@ const NAME_LENGTH = 64;
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/v;
 
 const DESCRIPTION_LENGTH = 1024;
+const DESCRIPTION_RULE = `a description of 1 to ${String(DESCRIPTION_LENGTH)} characters`;
+
+const FIELDS = "a name and a description";
 
 const Frontmatter = z.looseObject(
   {
@@ -19,16 +22,13 @@ const Frontmatter = z.looseObject(
         `a name of 1 to ${String(NAME_LENGTH)} lowercase letters, digits and single hyphens between them`,
       ),
     description: z
-      .unknown()
+      .string(DESCRIPTION_RULE)
       .refine(
-        (text) =>
-          typeof text === "string" &&
-          text.trim() !== "" &&
-          Array.from(text).length <= DESCRIPTION_LENGTH,
-        `a description of 1 to ${String(DESCRIPTION_LENGTH)} characters`,
+        (text) => text.trim() !== "" && Array.from(text).length <= DESCRIPTION_LENGTH,
+        DESCRIPTION_RULE,
       ),
   },
-  "a name and a description",
+  FIELDS,
 );
 
 function contextLines(bin: string, ending: string): string {
@@ -40,6 +40,19 @@ function contextLines(bin: string, ending: string): string {
 }
 
 type Yaml = typeof import("yaml");
+
+function frontmatterValue(document: ReturnType<Yaml["parseDocument"]>, where: string): unknown {
+  const [problem] = document.errors;
+  if (problem !== undefined) {
+    throw new Error(`Expected valid YAML frontmatter in ${where}: ${problem.message}`);
+  }
+  try {
+    return document.toJS();
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Expected valid YAML frontmatter in ${where}: ${detail}`, { cause: error });
+  }
+}
 
 function mergeRule(
   document: ReturnType<Yaml["parseDocument"]>,
@@ -77,13 +90,9 @@ export async function renderSkillFile(
   }
   const yaml = await import("yaml");
   const document = yaml.parseDocument(match.groups?.yaml ?? "");
-  const [problem] = document.errors;
-  if (problem !== undefined) {
-    throw new Error(`Expected valid YAML frontmatter in ${where}: ${problem.message}`);
-  }
-  const parsed = Frontmatter.safeParse(document.toJS());
+  const parsed = Frontmatter.safeParse(frontmatterValue(document, where));
   if (!parsed.success) {
-    const expected = parsed.error.issues.map((issue) => issue.message).join(" and ");
+    const expected = parsed.error.issues[0]?.message ?? FIELDS;
     throw new Error(`Expected ${expected} in the frontmatter of ${where}`);
   }
   if (parsed.data.name !== skill) {

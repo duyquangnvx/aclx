@@ -320,7 +320,23 @@ describe("an invalid Skill source", () => {
       "frontmatter without a description",
       { "skills/fixture-use/SKILL.md": "---\nname: fixture-use\n---\n" },
     ],
+    [
+      "an empty description",
+      { "skills/fixture-use/SKILL.md": '---\nname: fixture-use\ndescription: ""\n---\n' },
+    ],
+    [
+      "a description of 1025 characters",
+      {
+        "skills/fixture-use/SKILL.md": `---\nname: fixture-use\ndescription: ${"a".repeat(1025)}\n---\n`,
+      },
+    ],
+    ["an empty name", { "skills/fixture-use/SKILL.md": skillMd('""') }],
     ["a name in upper case", { "skills/Fixture/SKILL.md": skillMd("Fixture") }],
+    ["a name with an underscore", { "skills/fixture_use/SKILL.md": skillMd("fixture_use") }],
+    ["a name that starts with a hyphen", { "skills/-fixture/SKILL.md": skillMd("-fixture") }],
+    ["a name that ends with a hyphen", { "skills/fixture-/SKILL.md": skillMd("fixture-") }],
+    ["a name with two hyphens in a row", { "skills/fixture--x/SKILL.md": skillMd("fixture--x") }],
+    ["a name of 65 characters", { [`skills/${"a".repeat(65)}/SKILL.md`]: skillMd("a".repeat(65)) }],
     ["a name other than its directory", { "skills/fixture-use/SKILL.md": skillMd("other") }],
     [
       "two context lines",
@@ -341,6 +357,18 @@ describe("an invalid Skill source", () => {
     });
     expect(await readdir(home)).toEqual([]);
   });
+});
+
+test("install stops at the first of two invalid Skill sources", async () => {
+  const { client } = await setup({
+    "skills/a-first/SKILL.md": skillMd("other"),
+    "skills/b-second/SKILL.md": skillMd("other"),
+  });
+
+  const { stderr } = await client.run(["self", "skills", "install", "--debug"]);
+
+  expect(stderr).toContain("to be 'a-first', its directory");
+  expect(stderr).not.toContain("b-second");
 });
 
 describe("the self group", () => {

@@ -57,7 +57,7 @@ Read an order before you refund it. `refunds.md`, in the folder that `data.docs`
 Both fields follow the [Agent Skills specification](https://agentskills.io/specification), and a skill that breaks its rules cannot be installed:
 
 - `name` is the name of the folder: 1 to 64 lowercase letters, digits and hyphens, with no hyphen at the start or end and no two in a row.
-- `description` has 1 to 1024 characters. Say what the skill does and when to use it: an agent chooses a skill by this text.
+- `description` has 1 to 1024 characters, and not only spaces. Say what the skill does and when to use it: an agent chooses a skill by this text.
 
 The user installs them with `shop self skills install`, which copies them to where agents look for skills, in the home directory, or in the project with `--project`. In each copy, the line `{{context}}` becomes one that shows the agent the output of `shop --context`, or tells it to run that. `shop self skills status` shows which copies are out of date, and `uninstall` removes them. Every CLI has these commands.
 

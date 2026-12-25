@@ -7,7 +7,6 @@ import { renderSkillFile, SKILL_FILE } from "./render.ts";
 /** A Skill source rendered for one binary: the files an Installed skill of it holds. */
 export type RenderedSkill = { readonly name: string; readonly files: SkillFiles };
 
-/** Reads and renders one Skill source; throws when it is invalid. */
 export async function renderSource(
   root: string,
   name: string,
@@ -23,8 +22,7 @@ export async function renderSource(
   return { name, files };
 }
 
-/** The name of every Skill source, a directory of `root`, in sorted order. */
-export async function sourceNames(root: string): Promise<readonly string[]> {
+export async function directoryNames(root: string): Promise<readonly string[]> {
   const entries = await readdir(root, { withFileTypes: true });
   return entries
     .filter((entry) => entry.isDirectory())
@@ -39,6 +37,6 @@ export async function renderSources(
 ): Promise<readonly RenderedSkill[]> {
   if (root === null) return [];
   const rendered: RenderedSkill[] = [];
-  for (const name of await sourceNames(root)) rendered.push(await renderSource(root, name, bin));
+  for (const name of await directoryNames(root)) rendered.push(await renderSource(root, name, bin));
   return rendered;
 }

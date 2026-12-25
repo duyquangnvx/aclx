@@ -84,6 +84,42 @@ describe("checkCli on the Skill sources", () => {
     expect(await checkCli(cli, { packageRoot })).toEqual([]);
   });
 
+  test("names the SKILL.md whose YAML refers to an anchor it does not set", async () => {
+    const packageRoot = await packageWith({
+      "skills/fixture-use/SKILL.md": "---\nname: fixture-use\ndescription: *orders\n---\n",
+    });
+
+    expect(await checkCli(cli, { packageRoot })).toMatchObject([
+      {
+        message: expect.stringContaining(
+          `A Skill source is invalid: Expected valid YAML frontmatter in ${join(packageRoot, "skills", "fixture-use", "SKILL.md")}: `,
+        ) as unknown,
+      },
+    ]);
+  });
+
+  test("reports only the first fault of a Skill source", async () => {
+    const packageRoot = await packageWith({
+      "skills/Fixture/SKILL.md": "---\nname: Fixture\n---\n",
+    });
+
+    expect(await checkCli(cli, { packageRoot })).toMatchObject([
+      {
+        message: `A Skill source is invalid: Expected a name of 1 to 64 lowercase letters, digits and single hyphens between them in the frontmatter of ${join(packageRoot, "skills", "Fixture", "SKILL.md")}`,
+      },
+    ]);
+  });
+
+  test("reports an empty name", async () => {
+    const packageRoot = await packageWith({ "skills/fixture-use/SKILL.md": skillMd('""') });
+
+    expect(await checkCli(cli, { packageRoot })).toMatchObject([
+      {
+        message: `A Skill source is invalid: Expected a name of 1 to 64 lowercase letters, digits and single hyphens between them in the frontmatter of ${join(packageRoot, "skills", "fixture-use", "SKILL.md")}`,
+      },
+    ]);
+  });
+
   test("reports frontmatter that holds no fields", async () => {
     const packageRoot = await packageWith({
       "skills/fixture-use/SKILL.md": "---\n---\nUse the CLI.\n",
