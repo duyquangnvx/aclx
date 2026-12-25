@@ -16,6 +16,7 @@ import {
   assertOk,
   type CommandResult,
   type RunFlags,
+  type RunOptions,
   type RunResult,
   testCli,
 } from "@aclx/core/testing";
@@ -167,17 +168,10 @@ describe("a typed run", () => {
   });
 
   test("lets a test send SIGINT and SIGTERM, and no other signal", () => {
-    expect(client.run).type.toBeCallableWith(
-      "version",
-      {},
-      {
-        interrupts: (send) => {
-          expect(send).type.toBeCallableWith("SIGINT");
-          expect(send).type.toBeCallableWith("SIGTERM");
-          expect(send).type.not.toBeCallableWith("SIGHUP");
-        },
-      },
-    );
+    expect<Parameters<NonNullable<RunOptions["interrupts"]>>[0]>().type.toBe<
+      (signal: "SIGINT" | "SIGTERM") => void
+    >();
+    expect(client.run).type.toBeCallableWith("version", {}, { interrupts: () => {} });
   });
 
   test("makes the input optional only when no field is required", () => {
