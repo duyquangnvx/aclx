@@ -2,6 +2,7 @@ import type { DepsDeclaration, HostView } from "../../definition/deps.ts";
 import { type Failed, isFailed } from "../../envelope/fail.ts";
 import type { Warning } from "../../envelope/envelope.ts";
 import type { Host } from "../../host/host.ts";
+import { callApp } from "./app-code.ts";
 import { Abandoned, type Cancellation } from "./cancellation.ts";
 
 const NO_INPUT =
@@ -31,7 +32,7 @@ export async function buildDeps(
   let deps: unknown;
   try {
     const { default: factory } = await cancellation.wait(declaration.load);
-    deps = await host.runHandler(async () => cancellation.wait(() => factory(view)));
+    deps = await callApp(host, cancellation, () => factory(view));
   } catch (thrown) {
     return { kind: "thrown", thrown };
   }
@@ -52,14 +53,12 @@ export async function disposeDeps(
   if (!(Symbol.asyncDispose in deps)) return null;
   const dispose: unknown = deps[Symbol.asyncDispose];
   try {
-    await host.runHandler(async () =>
-      cancellation.wait(async () => {
-        if (typeof dispose !== "function") {
-          throw new TypeError("Expected the Dependencies' [Symbol.asyncDispose] to be a function");
-        }
-        await dispose.call(deps);
-      }),
-    );
+    await callApp(host, cancellation, async () => {
+      if (typeof dispose !== "function") {
+        throw new TypeError("Expected the Dependencies' [Symbol.asyncDispose] to be a function");
+      }
+      await dispose.call(deps);
+    });
   } catch (thrown) {
     return thrown instanceof Abandoned ? DISPOSE_OVERRAN : DISPOSE_FAILED;
   }

@@ -24,14 +24,14 @@ A **Run** is one invocation of a command. The framework goes through these steps
 ## Where the output goes
 
 - **Success:** one JSON line on stdout, exit code 0, nothing on stderr. The result is under `data`, or under `plan` with `--dry-run`. A result whose [work goes on](#when-the-work-goes-on-after-the-run) has `next` too.
-- **Failure:** one JSON line on stderr, a [non-zero exit code](failures.md#error-codes), nothing on stdout. This holds for a failed `--dry-run` too.
+- **Failure:** one JSON line on stderr, a [non-zero exit code](failures.md#error-codes), nothing on stdout. This holds for a failed `--dry-run` too. With `--output -` a stream that fails, or a Run that is [stopped](#after-a-run-is-stopped), can leave a part of the file or list on stdout, so the caller has to look at the exit code.
 - **`--value <path>` and `--output -`:** the bare value or the file on stdout, with no Envelope.
 
 Your code writes to neither stream. To tell the caller something beside the result, call `warn(message)`, an argument of `plan`, `run` and the Dependencies factory. It adds to `meta.warnings` in the Envelope, of a failure too.
 
 ## When the work goes on after the Run
 
-Some commands only start the work: a service accepts a job and finishes it later. Do not wait for it in `run`, since what runs the CLI may stop a command that takes long. Return at once with the ID and the state, wrapped in `pending(data, next(path, input))`, where `next` names the command that reports the state later.
+Some commands only start the work: a service accepts a job and finishes it later. Do not wait for it in `run`, since what runs the CLI may stop a command that takes long. Return at once with the ID and the state, wrapped in `pending(data, next(path, input))`, where `next` names the command that reports the state later. Waiting is right when the caller asks for it, with a command such as [`export-wait`](#limit-a-run-with---timeout) or an input field of its own, such as `--wait`.
 
 ```ts
 // src/commands/order/export.ts
@@ -148,7 +148,7 @@ $ shop order export-wait export_3 --timeout 30s
 {"ok":false,"error":{"code":"DEADLINE_EXCEEDED","message":"The limit of --timeout 30s ran out","outcome":"not_applied","recovery":{"strategy":"retry"},"details":{"timeoutMs":30000}},"meta":{...}}
 ```
 
-`sleep` throws once `signal` is aborted, and that is all this command needs: it changes nothing. A command that changes something says [what it knows about the change](failures.md#a-write-that-was-cut-off).
+`sleep` throws once `signal` is aborted, and that is all this command needs: it changes nothing. A request that fails ends the wait and is reported like any other failure, and the caller goes on waiting by repeating the command. A command that changes something says [what it knows about the change](failures.md#a-write-that-was-cut-off).
 
 ## Ctrl+C and SIGTERM
 
@@ -184,6 +184,8 @@ The same happens after the time is up and after Ctrl+C or SIGTERM. Below, the **
 - **Only the disposal does not finish:** the result stands, with a `DISPOSE_FAILED` warning.
 
 When the framework stopped waiting for something, it ends the process as soon as the Envelope is written out, so whatever your code was still doing stops there. In every other Run the process ends by itself, once nothing keeps it alive.
+
+An error that reaches nobody does not end a stopped Run. When `signal` is aborted in `await a; await b`, both promises can fail while only `a` is awaited, and Node would end the process because of `b`. From that moment on, such an error costs neither the Envelope nor the exit code. `--debug` prints it if it comes before the Envelope. In a Run that nothing stopped, it ends the process, as in any Node program.
 
 A handler that blocks the event loop, with a long computation or a synchronous call such as `execFileSync`, delays all of this. The end of the time, Ctrl+C and SIGTERM are noticed only when the handler gives the event loop back. A handler that never does gets no Envelope, and Ctrl+C does not end it. Move such work to a child process or a worker, and wait for that with `signal`.
 

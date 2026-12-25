@@ -45,13 +45,12 @@ export type Settled =
       readonly kind: "failure";
       readonly error: CatalogError;
       readonly artifacts?: readonly FileRef[];
-      readonly abandoned?: true;
+      readonly handlerMayStillRun?: true;
     }
   | {
       readonly kind: "fault";
       readonly error: CatalogError;
       readonly thrown: unknown;
-      readonly debug: boolean;
       readonly artifacts?: readonly FileRef[];
     };
 
@@ -60,7 +59,6 @@ export type Started = {
   readonly path: string;
   readonly execution: DeclaredEffect | undefined;
   readonly keyGiven: boolean;
-  readonly debug: boolean;
   readonly cancellation: Cancellation;
 };
 
@@ -77,7 +75,7 @@ export function printed(running: Running, artifacts: readonly FileRef[]): Settle
 }
 
 function internal(started: Started, outcome: Outcome, thrown: unknown): Settled {
-  const { path, debug } = started;
+  const { path } = started;
   const error = catalogError({
     code: "INTERNAL",
     message: `Unexpected error in ${path}`,
@@ -85,7 +83,7 @@ function internal(started: Started, outcome: Outcome, thrown: unknown): Settled 
     strategy: strategyOf(started, "INTERNAL", outcome),
     details: null,
   });
-  return { kind: "fault", error, thrown, debug };
+  return { kind: "fault", error, thrown };
 }
 
 export function strategyOf(started: Started, code: ErrorCode, outcome: Outcome): RecoveryStrategy {
@@ -119,8 +117,8 @@ export function fault(started: Started, stage: Stage, thrown: unknown): Settled 
   const outcome = outcomeOf(stage, started.execution);
   const stop = stopped(started, { outcome });
   if (stop !== null) {
-    if (thrown instanceof Abandoned) return { ...stop, abandoned: true };
-    return { kind: "fault", error: stop.error, thrown, debug: started.debug };
+    if (thrown instanceof Abandoned) return { ...stop, handlerMayStillRun: true };
+    return { kind: "fault", error: stop.error, thrown };
   }
   return internal(started, outcome, thrown);
 }

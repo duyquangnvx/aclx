@@ -5,6 +5,7 @@ import { type Cli, fail, pending } from "../../index.ts";
 import type { LoadedCommand } from "../definition/define.ts";
 import { suggestion } from "../envelope/suggestion.ts";
 import { assertFail, testCli } from "../../testing.ts";
+import { cliWith, commandOf, READ, WRITE } from "./tests/command.ts";
 
 const RUN_ID = "019b76da-a800-7000-8000-000000000000";
 const META = { runId: RUN_ID, durationMs: 0, warnings: [] };
@@ -21,20 +22,6 @@ afterEach(() => {
 
 function passDeadline(): void {
   vi.advanceTimersByTime(LIMIT_MS);
-}
-
-const READ = { effect: "read" } as const;
-const done = z.object({ done: z.boolean() });
-
-function commandOf(run: LoadedCommand["run"], rest: Partial<LoadedCommand> = {}): LoadedCommand {
-  return { description: "Work", output: done, execution: READ, errors: [], run, ...rest };
-}
-
-function cliWith(command: LoadedCommand): Cli {
-  return {
-    name: "fixture",
-    commands: { cmd: async () => ({ input: command.input, default: command }) },
-  };
 }
 
 async function runCommand(command: LoadedCommand, argv: readonly string[]) {
@@ -66,8 +53,6 @@ describe("a handler that follows signal past the Deadline", () => {
     });
   });
 });
-
-const WRITE = { effect: "write", idempotency: "none" } as const;
 
 function late(outcome: () => unknown): () => unknown {
   return () => {

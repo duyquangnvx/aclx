@@ -6,6 +6,7 @@ import { type Cli, collection, fail, pending } from "../../index.ts";
 import type { LoadedCommand } from "../definition/define.ts";
 import { suggestion } from "../envelope/suggestion.ts";
 import { testCli } from "../../testing.ts";
+import { cliWith, commandOf, disposing, done, WRITE } from "./tests/command.ts";
 
 const RUN_ID = "019b76da-a800-7000-8000-000000000000";
 const META = { runId: RUN_ID, durationMs: 0, warnings: [] };
@@ -22,19 +23,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const done = z.object({ done: z.boolean() });
-const WRITE = { effect: "write", idempotency: "none" } as const;
-
-function commandOf(run: LoadedCommand["run"], rest: Partial<LoadedCommand> = {}): LoadedCommand {
-  return { description: "Work", output: done, execution: WRITE, errors: [], run, ...rest };
-}
-
-function cliWith(command: LoadedCommand, rest: Partial<Cli> = {}): Cli {
-  return {
-    name: "fixture",
-    commands: { cmd: async () => ({ input: command.input, default: command }) },
-    ...rest,
-  };
+function writing(run: LoadedCommand["run"], rest: Partial<LoadedCommand> = {}): LoadedCommand {
+  return commandOf(run, { execution: WRITE, ...rest });
 }
 
 async function pastTheGracePeriod(): Promise<never> {
@@ -62,7 +52,7 @@ describe("a run that never ends", () => {
   ] as const)(
     "of a $execution.effect command is reported as $outcome",
     async ({ execution, outcome, strategy }) => {
-      const result = await testCli(cliWith(commandOf(pastTheGracePeriod, { execution }))).run(
+      const result = await testCli(cliWith(writing(pastTheGracePeriod, { execution }))).run(
         LIMITED,
       );
 
@@ -102,19 +92,19 @@ describe("a stage before run that never ends", () => {
     },
     {
       stage: "loading the Dependencies module",
-      cli: cliWith(commandOf(run), { deps: { load: pastTheGracePeriod } }),
+      cli: cliWith(writing(run), { deps: { load: pastTheGracePeriod } }),
       outcome: "not_started",
     },
     {
       stage: "the Dependencies factory",
-      cli: cliWith(commandOf(run), {
+      cli: cliWith(writing(run), {
         deps: { load: async () => ({ default: pastTheGracePeriod }) },
       }),
       outcome: "not_started",
     },
     {
       stage: "plan",
-      cli: cliWith(commandOf(run, { planOutput: done, plan: pastTheGracePeriod })),
+      cli: cliWith(writing(run, { planOutput: done, plan: pastTheGracePeriod })),
       outcome: "not_applied",
     },
   ])("is reported as $outcome after $stage, and calls no run", async ({ cli, outcome }) => {
@@ -159,7 +149,7 @@ describe("the Timeout while the command is loading", () => {
   });
 
   test("does not outlast loading when --timeout is the value of another flag", async () => {
-    const command = commandOf(
+    const command = writing(
       () => {
         vi.advanceTimersByTime(LIMIT_MS);
         return { done: true };
@@ -171,13 +161,69 @@ describe("the Timeout while the command is loading", () => {
 
     expect(result.envelope).toEqual({ ok: true, data: { done: true }, meta: META });
   });
+
+  test.each([[], ["a word"], ["--input", "-"], ["--title=x"], ["--yes"]])(
+    "limits loading when --timeout cannot be the value of what stands before it: %s %s",
+    async (...before) => {
+      const result = await testCli({
+        name: "fixture",
+        commands: { cmd: pastTheGracePeriod },
+      }).run(["cmd", ...before, "--timeout", "30s"]);
+
+      expect(result.envelope).toMatchObject({
+        error: { code: "DEADLINE_EXCEEDED", outcome: "not_started" },
+      });
+    },
+  );
+
+  test("counts while the command is loading, also when only its declaration tells what --timeout is", async () => {
+    const command = writing(() => ({ done: true }), { input: { dry: z.boolean() } });
+    const loadedSlowly = async () => {
+      vi.advanceTimersByTime(LIMIT_MS);
+      return { input: command.input, default: command };
+    };
+
+    const result = await testCli({
+      name: "fixture",
+      commands: { cmd: loadedSlowly },
+    }).run(["cmd", "--yes", "--dry", "--timeout", "30s"]);
+
+    expect(result.envelope).toMatchObject({
+      error: { code: "DEADLINE_EXCEEDED", outcome: "not_started" },
+    });
+  });
+
+  test.each([
+    ["--title", "--timeout=30s"],
+    ["-t", "--timeout=30s"],
+    ["--title", "--timeout", "30s"],
+  ])(
+    "does not limit loading when --timeout is the value of another flag: %s %s",
+    async (...argv) => {
+      const command = writing(() => ({ done: true }), {
+        input: { title: z.string(), age: z.string().optional() },
+        cli: { positional: ["age"], alias: { title: "t" } },
+      });
+      const loadedSlowly = async () => {
+        vi.advanceTimersByTime(LIMIT_MS);
+        return { input: command.input, default: command };
+      };
+
+      const result = await testCli({
+        name: "fixture",
+        commands: { cmd: loadedSlowly },
+      }).run(["cmd", "--yes", ...argv]);
+
+      expect(result.envelope).toEqual({ ok: true, data: { done: true }, meta: META });
+    },
+  );
 });
 
 describe("a run that finishes within the Grace period", () => {
   test("is reported with its result, and its Dependencies are disposed", async () => {
     const disposed: string[] = [];
     const cli = cliWith(
-      commandOf(async () => {
+      writing(async () => {
         const slept = sleep(LIMIT_MS + GRACE_PERIOD_MS - 1);
         vi.advanceTimersByTime(LIMIT_MS + GRACE_PERIOD_MS - 1);
         await slept;
@@ -196,7 +242,7 @@ describe("a run that finishes within the Grace period", () => {
 
 describe("a Collection's page that never ends", () => {
   test("is reported as a run that never ends", async () => {
-    const command = commandOf(pastTheGracePeriod, {
+    const command = writing(pastTheGracePeriod, {
       output: collection(done),
       execution: { effect: "read" },
     });
@@ -213,7 +259,7 @@ describe("a handler the framework stopped waiting for", () => {
   test("keeps its Dependencies, which it may still be using", async () => {
     const disposed: string[] = [];
     const deps = { [Symbol.asyncDispose]: async () => void disposed.push("disposed") };
-    const cli = cliWith(commandOf(pastTheGracePeriod), {
+    const cli = cliWith(writing(pastTheGracePeriod), {
       deps: { load: async () => ({ default: () => deps }) },
     });
 
@@ -225,7 +271,7 @@ describe("a handler the framework stopped waiting for", () => {
 
   test("may still throw, which changes nothing", async () => {
     const fails = Promise.withResolvers<never>();
-    const command = commandOf(async () => {
+    const command = writing(async () => {
       void pastTheGracePeriod();
       return fails.promise;
     });
@@ -240,10 +286,6 @@ describe("a handler the framework stopped waiting for", () => {
   });
 });
 
-function disposing(dispose: () => Promise<void>): Partial<Cli> {
-  return { deps: { load: async () => ({ default: () => ({ [Symbol.asyncDispose]: dispose }) }) } };
-}
-
 const NOT_DISPOSED = {
   code: "DISPOSE_FAILED",
   message: "Disposing the Dependencies did not end within the Grace period",
@@ -252,7 +294,7 @@ const NOT_DISPOSED = {
 describe("a disposal that never ends", () => {
   test("leaves a success standing, with a warning", async () => {
     const cli = cliWith(
-      commandOf(() => ({ done: true })),
+      writing(() => ({ done: true })),
       disposing(pastTheGracePeriod),
     );
 
@@ -268,7 +310,7 @@ describe("a disposal that never ends", () => {
 
   test("leaves a failure from before the Deadline standing, with a warning", async () => {
     const cli = cliWith(
-      commandOf(() => fail("NOT_FOUND", { message: "No episode 42" }), { errors: ["NOT_FOUND"] }),
+      writing(() => fail("NOT_FOUND", { message: "No episode 42" }), { errors: ["NOT_FOUND"] }),
       disposing(pastTheGracePeriod),
     );
 
@@ -286,7 +328,7 @@ describe("a disposal without a Cancellation", () => {
   test("is awaited for longer than a Grace period", async () => {
     const disposed: string[] = [];
     const cli = cliWith(
-      commandOf(() => ({ done: true })),
+      writing(() => ({ done: true })),
       disposing(async () => {
         const slept = sleep(GRACE_PERIOD_MS * 10);
         vi.advanceTimersByTime(GRACE_PERIOD_MS * 10);
@@ -314,7 +356,7 @@ describe("a suggested command whose module never loads", () => {
   });
 
   async function runSuggesting(run: LoadedCommand["run"]) {
-    const command = commandOf(run, { errors: ["NOT_FOUND"] });
+    const command = writing(run, { errors: ["NOT_FOUND"] });
     const cli: Cli = {
       ...cliWith(
         command,
@@ -390,7 +432,7 @@ describe("a handler that blocks the event loop past the Deadline and the Grace p
     vi.useRealTimers();
     const disposed: string[] = [];
     const cli = cliWith(
-      commandOf(() => {
+      writing(() => {
         block();
         return { done: true };
       }),
@@ -408,7 +450,7 @@ describe("a handler that blocks the event loop past the Deadline and the Grace p
 
   test("has a Grace period from the moment the event loop is free", async () => {
     vi.useRealTimers();
-    const command = commandOf(async ({ signal }) => {
+    const command = writing(async ({ signal }) => {
       block();
       await once(signal, "abort");
       return { done: true };

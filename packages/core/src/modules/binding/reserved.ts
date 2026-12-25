@@ -25,6 +25,12 @@ export const RESERVED_ALIAS = "h";
 
 export const END_OF_FLAGS = "--";
 
+/** The arguments that can be flags: those before `--`. */
+export function beforeEndOfFlags(argv: readonly string[]): readonly string[] {
+  const end = argv.indexOf(END_OF_FLAGS);
+  return end === -1 ? argv : argv.slice(0, end);
+}
+
 export type ReservedName = (typeof RESERVED_NAMES)[number];
 
 export type ReservedFlag = ReservedName | `${typeof RESERVED_PREFIX}${string}`;

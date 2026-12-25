@@ -2,15 +2,10 @@ import { once } from "node:events";
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { type Cli, fail } from "../../index.ts";
+import { fail } from "../../index.ts";
 import { testCli } from "../../testing.ts";
-import {
-  cliWith,
-  commandOf,
-  interruptedDuring,
-  type Send,
-  terminal,
-} from "./tests/interrupting.ts";
+import { cliWith, commandOf, disposing } from "./tests/command.ts";
+import { interruptedDuring, type Send, terminal } from "./tests/interrupting.ts";
 
 const GRACE_PERIOD_MS = 500;
 
@@ -100,12 +95,6 @@ describe("the first cause", () => {
     });
   });
 });
-
-function disposing(dispose: () => Promise<void>): Partial<Cli> {
-  return {
-    deps: { load: async () => ({ default: () => ({ [Symbol.asyncDispose]: dispose }) }) },
-  };
-}
 
 describe("an Interrupt after the result is decided", () => {
   test.each([

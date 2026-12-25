@@ -73,11 +73,7 @@ export type AtomicWrite =
   | { readonly ok: true }
   | { readonly ok: false; readonly cause: unknown; readonly temporaryLeft: boolean };
 
-/**
- * Creates `temporary`, writes content to it, flushes it to disk and renames it to `target`; it never throws.
- * Once it has created `temporary` it removes it again on any failure, and `temporaryLeft` says that removal failed.
- * Aborting `over` fails the write: `temporary` is not created and `target` not replaced after that.
- */
+/** Creates `temporary`, writes content to it, flushes it to disk and renames it to `target`; once `over` is aborted, it neither creates the one nor replaces the other. It never throws: a failure is returned, and `temporary` is removed again unless `temporaryLeft` says otherwise. */
 export async function writeAtomically(
   temporary: string,
   target: string,

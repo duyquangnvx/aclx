@@ -17,28 +17,19 @@ type Cause = CauseWith<"DEADLINE_EXCEEDED"> | CauseWith<"CANCELLED">;
 /** What `wait` rejects with once the Grace period is over: the framework stopped waiting, and the work may still go on. */
 export class Abandoned extends Error {}
 
-/**
- * The request that a Run stop, and the one Grace period that follows it. `limit` sets the Timeout in place of an
- * earlier one, and changes nothing after the Cancellation. `interrupt` reports an Interrupt; the first cause counts,
- * and a Deadline that has passed by then came first. `cause` says why the Run was asked to stop, as the failure
- * reports it, or is null while the Run may go on. `wait` calls `work` and waits for it: as long as it takes while the
- * Run may go on, and until the Grace period is over after the Cancellation; then it rejects with `Abandoned`.
- * `over` is aborted right after that, so that work the framework no longer waits for changes nothing the caller sees.
- * `abandoned` says whether that happened, so that something the framework no longer waits for may keep the process
- * alive. Disposing it lets the process end before the Deadline, and nothing cancels the Run after that.
- */
+/** The request that a Run stop, for the first cause that occurs, and the one Grace period that every `wait` shares after it: when that is over, `wait` rejects with `Abandoned` and `over` is aborted, so that what is no longer waited for changes nothing the caller sees. Disposing it lets the process end before the Deadline, and nothing cancels the Run after that. */
 export interface Cancellation extends Disposable {
   readonly signal: AbortSignal;
   readonly over: AbortSignal;
-  limit(timeout: Timeout | undefined): void;
+  replaceTimeout(timeout: Timeout | undefined): void;
   readonly interrupt: (by: Interrupt) => void;
   cause(): Cause | null;
   wait<T>(work: () => Promise<T> | T): Promise<T>;
   abandoned(): boolean;
 }
 
-/** The Cancellation of a Run that started at `startedAt` on the monotonic clock of `performance`. */
-export function cancellationSince(startedAt: number): Cancellation {
+/** The Cancellation of a Run that started at `startedAt` on the monotonic clock of `performance`. `beforeAbort` is called once, right before `signal` is aborted. */
+export function cancellationSince(startedAt: number, beforeAbort: () => void): Cancellation {
   const controller = new AbortController();
   const over = new AbortController();
   const gracePeriodEnd = Promise.withResolvers<typeof OVER>();
@@ -55,6 +46,7 @@ export function cancellationSince(startedAt: number): Cancellation {
       gracePeriodEnd.resolve(OVER);
       over.abort();
     }, GRACE_PERIOD_MS);
+    beforeAbort();
     controller.abort();
   };
   const noticeDeadline = (): void => {
@@ -65,7 +57,7 @@ export function cancellationSince(startedAt: number): Cancellation {
   return {
     signal: controller.signal,
     over: over.signal,
-    limit: (timeout) => {
+    replaceTimeout: (timeout) => {
       clearTimeout(deadlineTimer);
       deadline = undefined;
       if (timeout === undefined || cause !== null) return;

@@ -3,7 +3,8 @@ interface OutputStream {
   write(chunk: string | Uint8Array): void;
 }
 
-interface PayloadStream extends OutputStream {
+/** A stream that takes every `write` and queues what its reader has not read yet. `drained` resolves once it can take more without a longer queue, and after the timers that are due had their turn. */
+export interface PayloadStream extends OutputStream {
   drained(): Promise<void>;
 }
 
@@ -12,10 +13,19 @@ interface InputStream {
   bytes(): Promise<Uint8Array>;
 }
 
-/** A process signal by which whoever runs the CLI asks a Run to stop. */
-export type Interrupt = "SIGINT" | "SIGTERM";
+/** The errors that reach nobody, such as a rejection nobody awaits, for which Node ends the process. `outlive` keeps the process and its exit code from then on, `outlived` gives the errors raised since, and `restore` leaves them to Node again. */
+export interface UncaughtErrors {
+  outlive(): void;
+  outlived(): Promise<readonly unknown[]>;
+  restore(): void;
+}
 
-/** Everything a Run reads from or writes to outside the CLI's own code. `end` ends the process with the exit code that was set, once everything written to `stdout` and `stderr` has been written out. `stdout` takes every `write` and queues what its reader has not read yet; `drained` resolves once it can take more without a longer queue, and after the timers that are due had their turn. `onInterrupt` calls `listener` with every Interrupt; without a listener an Interrupt ends the process. Disposing it removes the listener once the output has been written out, so that no Interrupt cuts it off, or a little later when its reader does not take it. */
+export const INTERRUPTS = ["SIGINT", "SIGTERM"] as const;
+
+/** A process signal by which whoever runs the CLI asks a Run to stop. */
+export type Interrupt = (typeof INTERRUPTS)[number];
+
+/** Everything a Run reads from or writes to outside the CLI's own code. `end` ends the process with the exit code that was set, once `stdout` and `stderr` have been written out; disposing what `onInterrupt` returned leaves Interrupts to Node again at that moment too, or a little later when a reader does not take the output. */
 export interface Host {
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -27,6 +37,7 @@ export interface Host {
   readonly stdin: InputStream;
   readonly stdout: PayloadStream;
   readonly stderr: OutputStream;
+  readonly uncaught: UncaughtErrors;
   now(): number;
   runId(): string;
   setExitCode(code: number): void;

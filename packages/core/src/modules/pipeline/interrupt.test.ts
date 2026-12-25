@@ -5,17 +5,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type Cli, collection, fail, page, t } from "../../index.ts";
 import { suggestion } from "../envelope/suggestion.ts";
 import { assertFail, testCli } from "../../testing.ts";
-import {
-  cliWith,
-  commandOf,
-  DESTRUCTIVE,
-  done,
-  interruptedDuring,
-  READ,
-  type Send,
-  terminal,
-  WRITE,
-} from "./tests/interrupting.ts";
+import { cliWith, commandOf, DESTRUCTIVE, done, READ, WRITE } from "./tests/command.ts";
+import { interruptedDuring, type Send, terminal } from "./tests/interrupting.ts";
 
 const RUN_ID = "019b76da-a800-7000-8000-000000000000";
 const META = { runId: RUN_ID, durationMs: 0, warnings: [] };

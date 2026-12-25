@@ -26,9 +26,12 @@ The caller limits any Run with `--timeout`, and whoever runs the CLI can stop it
 
 ### The signal
 
-- Each Run has one [`AbortSignal`](https://nodejs.org/download/release/v24.16.0/docs/api/globals.html#class-abortsignal), present without a Timeout too, so app code never checks for it. `fetch` and most Node APIs take one as it is.
-- Its `reason` is the standard `AbortError` and does not name the cause, so no app comes to depend on it.
-- Following `signal` is up to the app. Code that ignores it is left behind when the Grace period is over.
+- Each Run has one [`AbortSignal`](https://nodejs.org/download/release/v24.16.0/docs/api/globals.html#class-abortsignal), present without a Timeout too, so app code never checks for it. `fetch` and most Node APIs take one as it is. This is guidance: the [DOM standard](https://dom.spec.whatwg.org/#abortcontroller-api-integration) asks the same of web platform APIs whose operations can be aborted.
+- Its `reason` is the standard `AbortError` and does not name the cause, so no app comes to depend on it. This is an aclx choice.
+- Following `signal` is up to the app. Code that ignores it is left behind when the Grace period is over. This is an aclx choice, since nothing in the process can end a function from outside.
+- From the Cancellation until the process ends, an error that reaches nobody neither ends the process nor changes the Envelope or the exit code. Aborting `signal` rejects every promise that follows it, and Node ends the process with exit code 1 for one that nobody awaits at that moment: the second in `await a; await b`, for example. This is an aclx choice. Node [advises against going on after such an error](https://nodejs.org/download/release/v24.16.0/docs/api/process.html#warning-using-uncaughtexception-correctly), because the state of the program is unknown, but a cancelled Run does not go on: it only answers. An error that has nothing to do with the Cancellation cannot be told apart, so it is treated the same. Before a Cancellation, Node's default stays.
+- `--debug` prints such an error before the Envelope, like a thrown one. One that comes later is not printed, since the Envelope is the last line ([ADR 0001](0001-success-on-stdout-failure-envelope-on-stderr.md)).
+- Two errors still end the process as without a Cancellation, because an exit code of 0 would hide that the answer was lost: one of stdout or stderr itself, such as a reader that is gone or a full disk, and one that keeps the framework from writing its answer.
 
 ### Interrupts
 
@@ -47,19 +50,23 @@ The caller limits any Run with `--timeout`, and whoever runs the CLI can stop it
 - The Dependencies are not disposed while a handler may still be using them. Those that a factory builds too late are not disposed either.
 - A result that is decided stands. When only the disposal overruns, the Envelope carries the `DISPOSE_FAILED` warning. When the module of a suggested command does not load in time, that command is dropped with the `NEXT_FAILED` warning, and a failure returned before the Cancellation keeps its code. Saving an Envelope above the Output budget is part of writing the answer, so neither the Cancellation nor the Grace period cuts it short.
 - Without a Cancellation nothing is cut short: a handler and a disposal are awaited for as long as they take.
-- The Timeout has to be known before the command's module and stdin are read, while only the command's declaration says whether `--timeout` is the value of another flag. So loading runs under the `--timeout` that the bare argv shows, and Binding then replaces it with the one it read.
+- The Timeout has to be known before the command's module is loaded, while only the command's declaration says whether `--timeout` is the value of the flag before it. A Run must not fail on a Timeout nobody gave, so loading is limited only when `--timeout` cannot be such a value: nothing stands before it, or a word, a token with `=`, or a Framework flag that takes no value. Otherwise loading has no limit, a module that never finishes loading included. The time still counts from the start of the Run, so a Deadline that passed meanwhile stops the Run once Binding has read the Timeout. This is an aclx choice.
 
 ### Paging and delivery
+
+We know of no standard for what a stopped program does with a result it is delivering, so these are aclx choices, except where a point names a source.
 
 - Between two pages of `--all` the framework looks at the clock and asks for no further page after the Cancellation. The items it has are dropped, as after any page that fails.
 - A file becomes visible in one step, the rename at the end ([ADR 0015](0015-core-takes-one-runtime-dependency-and-writes-the-rest.md)). So its delivery may finish within the Grace period and is then a success, also when it starts after the Cancellation: a handler that succeeds late would lose its result otherwise. Several Artifacts are one delivery.
 - With `--output -` it depends on who holds the result. What the framework holds in full is work that was done: bytes, a file that a File reference names, and the items of a Collection once their last page is there. It may be sent within the Grace period and is then a success. When stdout is read too slowly for that, the Run fails.
 - Of a stream the app returned, no chunk follows the Cancellation. The framework cannot tell how much is left, so a chunk that would come after it ends the Run in the failure. A stream that ends without one is a success.
-- What was sent before a failure stays on stdout. The framework sends in pieces of 64 KiB and waits for the reader before each, so that it notices a slow one, little goes out after the failure, and a stream without an end does not fill the memory.
+- What was sent before a failure stays on stdout. The framework sends in pieces of 64 KiB and waits for the reader before each, so that it notices a slow one, little goes out after the failure, and a stream without an end does not fill the memory. Waiting for the reader is guidance: Node [warns against writing to a stream that is not draining](https://nodejs.org/download/release/v24.16.0/docs/api/stream.html#writablewritechunk-encoding-callback).
 - When the Grace period is over, a delivery that is still under way renames nothing any more, and a stream that still yields is cut off. One gap stays: a rename that was already handed to the system can still take effect after the failure was reported. The file is whole then. Waiting for the rename would trade the answer for a file system that may never reply.
 - Removing temporary files, the spool of `--all --output -` included, never decides the result. When it fails or outlasts the Grace period, the Envelope carries the `CLEANUP_FAILED` warning ([ADR 0003](0003-one-project-workspace-owned-by-core.md)).
 
 ### What the caller is told
+
+These are aclx choices. They apply the outcomes, strategies and exit codes of [ADR 0008](0008-expected-failures-are-returned-from-a-closed-catalog.md), which names the sources of those.
 
 - After the Cancellation, a failure that app code returns or throws within the Grace period becomes `DEADLINE_EXCEEDED` or `CANCELLED`. The message is the framework's sentence naming the limit or the signal, then the handler's own message, which may name what was created. For `fail('INVALID_INPUT')` the messages of its issues take that place. The code's default message and a thrown message are left out.
 - The strategy is derived from the new code ([ADR 0008](0008-expected-failures-are-returned-from-a-closed-catalog.md)), also when the handler chose one: that choice was made for another cause.

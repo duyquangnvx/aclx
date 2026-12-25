@@ -9,9 +9,9 @@ import { z } from "zod";
 import { type Cli, collection, page, t } from "../../index.ts";
 import type { LoadedCommand } from "../definition/define.ts";
 import { testCli } from "../../testing.ts";
+import { LIMIT_MS, ranOut } from "./tests/ran-out.ts";
 import { tempDir } from "./tests/temp-dir.ts";
 
-const LIMIT_MS = 30_000;
 const GRACE_PERIOD_MS = 500;
 const TO_STDOUT = ["export", "--output", "-", "--timeout", "30s"];
 const READ = { effect: "read" } as const;
@@ -33,19 +33,6 @@ function exporting(run: LoadedCommand["run"], execution: LoadedCommand["executio
     run,
   };
   return { name: "fixture", commands: { export: async () => ({ default: command }) } };
-}
-
-function ranOut(outcome: string, strategy: string) {
-  return {
-    ok: false,
-    error: {
-      code: "DEADLINE_EXCEEDED",
-      message: "The limit of --timeout 30s ran out",
-      outcome,
-      recovery: { strategy },
-      details: { timeoutMs: LIMIT_MS },
-    },
-  };
 }
 
 function* oneThenAnotherAfterTheDeadline() {
