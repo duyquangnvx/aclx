@@ -1,7 +1,7 @@
 import { readdir, readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { z } from "zod";
 
 import { defineCli, defineCommand, t } from "../../index.ts";
@@ -22,7 +22,7 @@ function busy(code: string): NodeJS.ErrnoException {
   return Object.assign(new Error(`${code}: resource busy or locked, rename`), { code });
 }
 
-async function writeLog(cwd: string) {
+async function writeLog(cwd: string, argv: readonly string[] = []) {
   const command = defineCommand({
     description: "Write a log",
     output: z.object({ log: t.file({ mimeType: "text/plain" }) }),
@@ -33,7 +33,7 @@ async function writeLog(cwd: string) {
     name: "fixture",
     commands: { cmd: async () => ({ input: command.input, default: command }) },
   });
-  return testCli(cli, { cwd }).run(["cmd"]);
+  return testCli(cli, { cwd }).run(["cmd", ...argv]);
 }
 
 beforeEach(() => {
@@ -78,5 +78,34 @@ describe("the rename into place", () => {
 
     expect(result.envelope).toMatchObject({ ok: false, error: { code: "ARTIFACT_WRITE_FAILED" } });
     expect(vi.mocked(rename)).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the rename into place after the Grace period", () => {
+  test("is not tried again, so no file appears after the failure", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const attempt = Promise.withResolvers<undefined>();
+    vi.mocked(rename).mockImplementationOnce(async () => {
+      setImmediate(() => vi.advanceTimersByTime(30_500));
+      await attempt.promise;
+      throw busy("EBUSY");
+    });
+    const cwd = await tempDir();
+
+    const result = await writeLog(cwd, ["--timeout", "30s"]);
+    attempt.resolve(undefined);
+    await vi.waitFor(async () => {
+      expect(await readdir(join(cwd, ".fixture", "tmp"))).toEqual([]);
+    });
+
+    expect(result.envelope).toMatchObject({
+      ok: false,
+      error: { code: "DEADLINE_EXCEEDED", outcome: "not_applied" },
+    });
+    expect(vi.mocked(rename)).toHaveBeenCalledTimes(1);
+    expect(await readdir(join(cwd, ".fixture", "artifacts", RUN_ID))).toEqual([]);
   });
 });

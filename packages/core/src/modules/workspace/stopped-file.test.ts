@@ -254,3 +254,33 @@ describe("several Artifacts of which some are written when the Run is stopped", 
     expect(await contentOf(artifactIn(cwd, "first.txt"))).toBe("first");
   });
 });
+
+describe("a Resource type that asks for a write only after the framework stopped waiting", () => {
+  test("creates nothing", async () => {
+    const cwd = await tempDir();
+    const later = Promise.withResolvers<undefined>();
+    const refused = Promise.withResolvers<unknown>();
+    const slow = t.defineType({
+      name: "slow",
+      output: {
+        accepts: (value): value is Uint8Array => value instanceof Uint8Array,
+        reference: z.object({ path: z.string() }),
+        deliver: async (content, io) => {
+          setImmediate(() => vi.advanceTimersByTime(LIMIT_MS + GRACE_PERIOD_MS));
+          await later.promise;
+          const write = io.write(content, { mimeType: "text/plain" });
+          write.catch(refused.resolve);
+          return write;
+        },
+      },
+    });
+    const cli = exporting(() => new TextEncoder().encode("late"), { output: slow });
+
+    const result = await testCli(cli, { cwd }).run(LIMITED);
+    later.resolve(undefined);
+    await refused.promise;
+
+    expect(result.envelope).toMatchObject(ranOut("applied", "reconcile"));
+    expect(await readdir(cwd)).toEqual([]);
+  });
+});

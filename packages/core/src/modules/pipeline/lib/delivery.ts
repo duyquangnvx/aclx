@@ -6,7 +6,12 @@ import type { Host } from "../../host/host.ts";
 import { isContent, writable } from "../../schema/content.ts";
 import { type Delivery, deliverContent } from "../../schema/deliver.ts";
 import { valueText } from "../../schema/value-path.ts";
-import { errorCode, type FileRef, openCallerFile } from "../../workspace/workspace.ts";
+import {
+  type AbsolutePath,
+  errorCode,
+  type FileRef,
+  openCallerFile,
+} from "../../workspace/workspace.ts";
 import { type Budget, DEFAULT_OUTPUT_BUDGET } from "./budget.ts";
 import { cleanUp, destinationOf } from "./destination.ts";
 import { jsonLines, type Keep, type Listed, walkPages } from "./pages.ts";
@@ -19,7 +24,7 @@ import {
   stopped,
   strategyOf,
 } from "./settled.ts";
-import { withSpool } from "./spool.ts";
+import { openSpool, type Spool } from "./spool.ts";
 import { outcomeOf, type Stage } from "./stage.ts";
 
 export function budgetOf(cli: Cli, running: Running, stage: Stage): Budget {
@@ -104,7 +109,7 @@ export async function deliver(run: Delivered, data: unknown): Promise<Settled> {
   } catch (thrown) {
     return fault(running, "deliver", thrown);
   } finally {
-    await cleanUp(destination, running.report);
+    await cleanUp(destination, running.report, cancellation);
   }
   if (delivered.ok) {
     return settleDelivered(run, delivered.data, mode.kind === "file" ? [] : delivered.artifacts);
@@ -161,19 +166,49 @@ async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathe
 
 async function spoolToStdout(run: Delivered, listed: Listed): Promise<Settled> {
   const { host, running } = run;
+  const { cancellation } = running;
+  let spool: Spool;
   try {
-    return await withSpool(host.tmpdir, async (spool) => {
-      const gathered = await gather(run, listed, async (items) => spool.append(jsonLines(items)));
-      if (!gathered.ok) return gathered.settled;
-      return print(run, () => spool.chunks());
-    });
+    spool = await cancellation.wait(async () => openSpool(host.tmpdir));
   } catch (thrown) {
     return fault(running, "deliver", thrown);
+  }
+  try {
+    const gathered = await gather(run, listed, async (items) =>
+      cancellation.wait(async () => spool.append(jsonLines(items))),
+    );
+    return gathered.ok ? await print(run, () => spool.chunks()) : gathered.settled;
+  } finally {
+    await cleanUp(spool, running.report, cancellation);
+  }
+}
+
+async function itemsToFile(
+  { runId, running }: Delivered,
+  path: AbsolutePath,
+  items: readonly unknown[],
+  meta: CollectionMeta,
+): Promise<Settled> {
+  const { cancellation, report } = running;
+  const destination = openCallerFile(path, runId, cancellation.over);
+  try {
+    const written = await cancellation.wait(async () =>
+      destination.write(JSONL_NAME, jsonLines(items), JSONL_MEDIA_TYPE),
+    );
+    if (!written.ok) {
+      const error = writeFailed(running, `--output ${path}`, written.cause);
+      return { kind: "failure", error };
+    }
+    return { kind: "success", result: { data: written.ref }, meta, artifacts: [], budget: null };
+  } catch (thrown) {
+    return fault(running, "deliver", thrown);
+  } finally {
+    await cleanUp(destination, report, cancellation);
   }
 }
 
 export async function list(run: Delivered, listed: Listed): Promise<Settled> {
-  const { cli, runId, running, mode } = run;
+  const { cli, running, mode } = run;
   if (mode.kind === "stdout" && listed.listing.paging?.all === true) {
     return spoolToStdout(run, listed);
   }
@@ -183,27 +218,8 @@ export async function list(run: Delivered, listed: Listed): Promise<Settled> {
   });
   if (!gathered.ok) return gathered.settled;
   const { meta } = gathered;
-  if (mode.kind === "stdout") {
-    return print(run, () => [jsonLines(items)]);
-  }
-  if (mode.kind === "file") {
-    const destination = openCallerFile(mode.path, runId, running.cancellation.over);
-    const written = await destination.write(JSONL_NAME, jsonLines(items), JSONL_MEDIA_TYPE);
-    await cleanUp(destination, running.report);
-    if (!written.ok) {
-      return {
-        kind: "failure",
-        error: writeFailed(running, `--output ${mode.path}`, written.cause),
-      };
-    }
-    return {
-      kind: "success",
-      result: { data: written.ref },
-      meta,
-      artifacts: [],
-      budget: null,
-    };
-  }
+  if (mode.kind === "stdout") return print(run, () => [jsonLines(items)]);
+  if (mode.kind === "file") return itemsToFile(run, mode.path, items, meta);
   const budget = budgetOf(cli, running, "deliver");
   return { kind: "success", result: { data: items }, meta, artifacts: [], budget };
 }

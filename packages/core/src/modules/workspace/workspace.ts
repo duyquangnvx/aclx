@@ -25,7 +25,7 @@ export type FileRef = {
   readonly size: number;
 };
 
-export { errorCode, renameWithRetry };
+export { errorCode, removed, renameWithRetry };
 export type { WritableContent };
 
 type WriteResult =
@@ -38,14 +38,18 @@ type WriteResult =
 
 type Cleanup = "removed" | "left";
 
+/** What a Run keeps on disk only while it works. `removeTemporary` never throws and touches only paths its owner created. */
+export interface Temporary {
+  removeTemporary(): Promise<Cleanup>;
+}
+
 /**
  * Where delivered Content is written: the Run's Artifact directory, or the caller's `--output` path. A write that is
  * under way when the `over` it was opened with is aborted fails, and so does every later one: no file appears or changes.
- * Call `removeTemporary` once after the last write; it never throws and touches only paths this Destination created.
+ * Call `removeTemporary` once after the last write.
  */
-export interface Destination {
+export interface Destination extends Temporary {
   write(name: string, content: WritableContent, mimeType: string): Promise<WriteResult>;
-  removeTemporary(): Promise<Cleanup>;
 }
 
 export type WorkspaceOptions = {
