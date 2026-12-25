@@ -25,9 +25,11 @@ export type CollectionMeta = {
   readonly fields: readonly string[];
 };
 
+/** The Envelope of a result; `next` asks about work that goes on after the Run, and only a `pending` result has it. */
 export type Success<D = unknown, M = RunMeta & Partial<CollectionMeta>> = {
   readonly ok: true;
   readonly data: D;
+  readonly next?: SuggestedCommand;
   readonly plan?: never;
   readonly meta: M;
 };
@@ -37,6 +39,7 @@ export type DryRun<P = unknown> = {
   readonly ok: true;
   readonly plan: P;
   readonly data?: never;
+  readonly next?: never;
   readonly meta: RunMeta;
 };
 
@@ -53,7 +56,9 @@ export type RunEnvelope<D, C extends ErrorCode, M = RunMeta> = Success<D, M> | F
 export type DryRunEnvelope<P, C extends ErrorCode> = DryRun<P> | Failure<RunMeta, C>;
 
 /** The Envelope of a Discovery flag: its `meta` carries no `runId`. */
-export type DiscoveryEnvelope<D = unknown> = Success<D, DiscoveryMeta> | Failure<DiscoveryMeta>;
+export type DiscoveryEnvelope<D = unknown> =
+  | (Success<D, DiscoveryMeta> & { readonly next?: never })
+  | Failure<DiscoveryMeta>;
 
 export const SUCCESS_EXIT_CODE = 0;
 
@@ -63,18 +68,22 @@ type ErrorParts<C extends Exclude<ErrorCode, "INVALID_INPUT">> = {
   readonly outcome: Outcome;
   readonly strategy: RecoveryStrategy;
   readonly details: Details<C>;
-  readonly suggested?: SuggestedCommand | undefined;
 };
 
 /** Builds one catalog error; the cast is sound because `details` is typed by the same `code`. */
 export function catalogError<C extends Exclude<ErrorCode, "INVALID_INPUT">>(
   parts: ErrorParts<C>,
 ): CatalogError {
-  const { code, message, outcome, strategy, details, suggested } = parts;
-  const recovery = suggested === undefined ? { strategy } : { strategy, ...suggested };
-  const reported = { code, message, outcome, recovery };
+  const { code, message, outcome, strategy, details } = parts;
+  const reported = { code, message, outcome, recovery: { strategy } };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot correlate a generic code with its member of the CatalogError union.
   return (details === null ? reported : { ...reported, details }) as CatalogError;
+}
+
+/** Adds the command a failure suggests to its Recovery. */
+export function suggesting(error: CatalogError, command: SuggestedCommand): CatalogError {
+  const { strategy } = error.recovery;
+  return { ...error, recovery: { strategy, ...command } };
 }
 
 export function invalidInput(
@@ -99,5 +108,5 @@ export function writeEnvelope(envelope: Envelope | DiscoveryEnvelope, host: Host
     return;
   }
   host.stderr.write(line);
-  host.setExitCode(exitCodeOf(envelope.error.code));
+  host.setExitCode(exitCodeOf(envelope.error));
 }

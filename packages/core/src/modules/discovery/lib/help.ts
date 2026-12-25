@@ -23,6 +23,7 @@ const FRAMEWORK_FLAGS: readonly (readonly [string, string])[] = [
   ["--context", "Report the CLI's name, version, docs and changelog"],
   ["--version", "Print the version"],
   ["--input <path|->", "Read the Input document from a file or stdin"],
+  ["--timeout <duration>", "Stop the Run after a time such as 500ms, 30s, 2m or 1h"],
   ["--yes", "Confirm a command that asks for it"],
   ["--dry-run", "Preview what a command with a plan would do"],
   ["--idempotency-key <key>", "Give a keyed command its Idempotency key"],

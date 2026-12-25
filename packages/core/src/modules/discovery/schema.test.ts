@@ -100,6 +100,8 @@ describe("leaf --schema", () => {
         "INVALID_INPUT",
         "CONFIRMATION_REQUIRED",
         "OUTPUT_LIMIT_EXCEEDED",
+        "DEADLINE_EXCEEDED",
+        "CANCELLED",
         "INTERNAL",
         "ARTIFACT_WRITE_FAILED",
       ],
@@ -121,7 +123,14 @@ describe("leaf --schema", () => {
     });
     expect(await schema(["status", "--schema"])).toMatchObject({
       execution: { effect: "read", idempotency: null, confirm: "never", dryRun: false },
-      errors: ["INVALID_INPUT", "OUTPUT_LIMIT_EXCEEDED", "INTERNAL", "ARTIFACT_WRITE_FAILED"],
+      errors: [
+        "INVALID_INPUT",
+        "OUTPUT_LIMIT_EXCEEDED",
+        "DEADLINE_EXCEEDED",
+        "CANCELLED",
+        "INTERNAL",
+        "ARTIFACT_WRITE_FAILED",
+      ],
     });
   });
 
@@ -142,6 +151,8 @@ describe("leaf --schema", () => {
           "INVALID_INPUT",
           "CONFIRMATION_REQUIRED",
           "OUTPUT_LIMIT_EXCEEDED",
+          "DEADLINE_EXCEEDED",
+          "CANCELLED",
           "INTERNAL",
           "ARTIFACT_WRITE_FAILED",
         ],
@@ -263,9 +274,9 @@ describe("group and root --schema", () => {
       ],
     });
     expect(data).toHaveProperty("errors", {
-      NOT_FOUND: { exitCode: 1, details: null },
+      NOT_FOUND: { exitCodes: [1], details: null },
       AMBIGUOUS: {
-        exitCode: 1,
+        exitCodes: [1],
         details: {
           $schema: DRAFT,
           type: "object",
@@ -274,14 +285,14 @@ describe("group and root --schema", () => {
           additionalProperties: false,
         },
       },
-      CONFLICT: { exitCode: 1, details: null },
-      USER_ACTION_REQUIRED: { exitCode: 1, details: null },
+      CONFLICT: { exitCodes: [1], details: null },
+      USER_ACTION_REQUIRED: { exitCodes: [1], details: null },
       UNKNOWN_COMMAND: {
-        exitCode: 2,
+        exitCodes: [2],
         details: expect.objectContaining({ required: ["candidates"] }) as unknown,
       },
       INVALID_INPUT: {
-        exitCode: 2,
+        exitCodes: [2],
         details: null,
         issues: {
           $schema: DRAFT,
@@ -308,27 +319,47 @@ describe("group and root --schema", () => {
           },
         },
       },
-      CONFIRMATION_REQUIRED: { exitCode: 2, details: null },
+      CONFIRMATION_REQUIRED: { exitCodes: [2], details: null },
       OUTPUT_LIMIT_EXCEEDED: {
-        exitCode: 2,
+        exitCodes: [2],
         details: expect.objectContaining({ required: ["size", "limit", "envelope"] }) as unknown,
       },
-      AUTH_REQUIRED: { exitCode: 3, details: null },
-      PERMISSION_DENIED: { exitCode: 3, details: null },
+      AUTH_REQUIRED: { exitCodes: [3], details: null },
+      PERMISSION_DENIED: { exitCodes: [3], details: null },
       RATE_LIMITED: {
-        exitCode: 4,
+        exitCodes: [4],
         details: expect.objectContaining({
           properties: { retryAfterMs: { type: "number" } },
         }) as unknown,
       },
       UNAVAILABLE: {
-        exitCode: 4,
+        exitCodes: [4],
         details: expect.objectContaining({
           properties: { cause: { type: "string", enum: ["timeout", "network", "upstream"] } },
         }) as unknown,
       },
-      INTERNAL: { exitCode: 5, details: null },
-      ARTIFACT_WRITE_FAILED: { exitCode: 5, details: null },
+      DEADLINE_EXCEEDED: {
+        exitCodes: [4],
+        details: {
+          $schema: DRAFT,
+          type: "object",
+          properties: { timeoutMs: { type: "number" } },
+          required: ["timeoutMs"],
+          additionalProperties: false,
+        },
+      },
+      CANCELLED: {
+        exitCodes: [130, 143],
+        details: {
+          $schema: DRAFT,
+          type: "object",
+          properties: { signal: { type: "string", enum: ["SIGINT", "SIGTERM"] } },
+          required: ["signal"],
+          additionalProperties: false,
+        },
+      },
+      INTERNAL: { exitCodes: [5], details: null },
+      ARTIFACT_WRITE_FAILED: { exitCodes: [5], details: null },
     });
   });
 

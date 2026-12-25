@@ -77,7 +77,9 @@ These are the codes your code can return. Some take details, which `fail()` requ
 | `RATE_LIMITED`         | The service asks to wait                                                         | 4         | `retry`                 |
 | `UNAVAILABLE`          | A service timed out, could not be reached or is down                             | 4         | `retry`                 |
 
-The framework alone reports the others: `UNKNOWN_COMMAND`, `CONFIRMATION_REQUIRED` and `OUTPUT_LIMIT_EXCEEDED` (exit code 2), `INTERNAL` and `ARTIFACT_WRITE_FAILED` (exit code 5). There is no `fail("INTERNAL")`: [throw](runs.md#when-your-code-throws) instead.
+The framework alone reports the others: `UNKNOWN_COMMAND`, `CONFIRMATION_REQUIRED` and `OUTPUT_LIMIT_EXCEEDED` (exit code 2), `DEADLINE_EXCEEDED` (exit code 4), `CANCELLED` (exit code 130 after Ctrl+C, 143 after SIGTERM), `INTERNAL` and `ARTIFACT_WRITE_FAILED` (exit code 5). There is no `fail("INTERNAL")`: [throw](runs.md#when-your-code-throws) instead. `--schema` without a command lists every code with its `details` and its `exitCodes`.
+
+`UNAVAILABLE` with the cause `timeout` and `DEADLINE_EXCEEDED` are about different limits. Return the first when the service did not answer within the limit of your client. The framework reports the second when the caller's [`--timeout`](runs.md#limit-a-run-with---timeout) ran out.
 
 Each code has a default message. Pass a `message` that names the thing and says what to do, since the caller reads it to decide.
 
@@ -96,17 +98,40 @@ The default is wrong for a write whose reply was lost, because it tells the call
 
 On a `read` command and in a `plan`, `not_applied` is the only one there is.
 
+## A write that was cut off
+
+When [`--timeout`](runs.md#limit-a-run-with---timeout) runs out, or [Ctrl+C or SIGTERM](runs.md#ctrlc-and-sigterm) stops the Run, `signal` ends the request your handler waits for. Report it as you report a lost reply, with any code the command declares. `refund` above does so without a line of its own, because [its client](dependencies.md#stop-requests-with-signal) returns `no-reply` for both:
+
+```text
+$ shop order refund order_7 --amount 20 --yes --timeout 30s
+{"ok":false,"error":{"code":"DEADLINE_EXCEEDED","message":"The limit of --timeout 30s ran out. The connection closed before the shop replied","outcome":"unknown","recovery":{"strategy":"reconcile","command":"shop order get order_7","argv":["shop","order","get","order_7"]},"details":{"timeoutMs":30000}},"meta":{...}}
+```
+
+After Ctrl+C the code is `CANCELLED` and the message starts with `SIGINT interrupted the Run`. The rest is the same.
+
+The framework replaces the code, its details and the strategy. It keeps the rest of what you returned:
+
+- **`outcome`**, `unknown` here. Return `partial` when an earlier step was done, and `not_applied` when the request never left.
+- **`message`**, after the framework's own sentence. Name what was created, so that the caller can finish the work.
+- **`command`**, the check to run next.
+
+`fail("UNAVAILABLE", ...)` still needs a `cause` here. Any will do, since the framework puts the `details` of the Timeout or the signal in its place.
+
+When your handler throws instead, or has not returned [500 ms later](runs.md#after-a-run-is-stopped), a `write` or `destructive` command reports `unknown` and suggests no command.
+
 ## Recovery
 
 The framework derives `recovery.strategy`, its advice to the caller:
 
-| `outcome`                         | The command's Idempotency | Strategy                                                               |
-| --------------------------------- | ------------------------- | ---------------------------------------------------------------------- |
-| `not_applied`                     | any                       | The code's own, see above                                              |
-| `unknown`, `partial` or `applied` | `natural`                 | The code's own; `reconcile` for `INTERNAL` and `ARTIFACT_WRITE_FAILED` |
-| `unknown`, `partial` or `applied` | `keyed`, with a key given | `retry_same_key`                                                       |
-| `unknown`, `partial` or `applied` | `keyed` without a key     | `reconcile`                                                            |
-| `unknown`, `partial` or `applied` | `none`                    | `reconcile`                                                            |
+| `outcome`                         | The command's Idempotency | Strategy                                                                            |
+| --------------------------------- | ------------------------- | ----------------------------------------------------------------------------------- |
+| `not_applied`                     | any                       | The code's own, see above                                                           |
+| `unknown`, `partial` or `applied` | `natural`                 | The code's own; `reconcile` for `INTERNAL`, `ARTIFACT_WRITE_FAILED` and `CANCELLED` |
+| `unknown`, `partial` or `applied` | `keyed`, with a key given | `retry_same_key`                                                                    |
+| `unknown`, `partial` or `applied` | `keyed` without a key     | `reconcile`                                                                         |
+| `unknown`, `partial` or `applied` | `none`                    | `reconcile`                                                                         |
+
+For `DEADLINE_EXCEEDED` the code's own strategy is `retry`: repeat the call, with a longer `--timeout` if it needs one. For `CANCELLED` it is `none`: someone stopped the Run on purpose.
 
 - `reconcile` means: look at the current state before you do anything else.
 - `manual` means: a person has to act.

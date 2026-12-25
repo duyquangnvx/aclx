@@ -16,6 +16,7 @@ import {
   assertOk,
   type CommandResult,
   type RunFlags,
+  type RunOptions,
   type RunResult,
   testCli,
 } from "@aclx/core/testing";
@@ -140,6 +141,8 @@ type FrameworkCode =
   | "INVALID_INPUT"
   | "CONFIRMATION_REQUIRED"
   | "OUTPUT_LIMIT_EXCEEDED"
+  | "DEADLINE_EXCEEDED"
+  | "CANCELLED"
   | "INTERNAL"
   | "ARTIFACT_WRITE_FAILED";
 
@@ -162,6 +165,13 @@ describe("a typed run", () => {
     expect(client.run).type.not.toBeCallableWith("close", { id: 1, count: 1 });
     expect(client.run).type.not.toBeCallableWith("close", { id: "1", count: 1, bogus: true });
     expect(client.run).type.not.toBeCallableWith("close", { id: "1", count: 1, reason: "wontfix" });
+  });
+
+  test("lets a test send SIGINT and SIGTERM, and no other signal", () => {
+    expect<Parameters<NonNullable<RunOptions["interrupts"]>>[0]>().type.toBe<
+      (signal: "SIGINT" | "SIGTERM") => void
+    >();
+    expect(client.run).type.toBeCallableWith("version", {}, { interrupts: () => {} });
   });
 
   test("makes the input optional only when no field is required", () => {
@@ -225,6 +235,11 @@ describe("a typed run's flags", () => {
     );
   });
 
+  test("take timeout on every command", () => {
+    expect(client.run).type.toBeCallableWith("summary", {}, { flags: { timeout: "30s" } });
+    expect(client.run).type.not.toBeCallableWith("summary", {}, { flags: { timeout: 30 } });
+  });
+
   test("take dryRun only on a command with a plan", () => {
     expect(client.run).type.toBeCallableWith("clean", { older: 1 }, { flags: { dryRun: true } });
     expect(client.run).type.not.toBeCallableWith(
@@ -261,6 +276,7 @@ describe("a typed run's flags", () => {
   test("are typed per command", () => {
     expect<RunFlags<"clean">>().type.toBe<{
       readonly yes?: boolean;
+      readonly timeout?: string;
       readonly dryRun?: boolean;
       readonly idempotencyKey?: never;
       readonly output?: never;

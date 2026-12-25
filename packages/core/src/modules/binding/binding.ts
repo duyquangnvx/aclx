@@ -7,6 +7,7 @@ import { chooseDelivery, type DeliveryMode } from "./lib/delivery.ts";
 import { chooseListing, type Listing } from "./lib/listing.ts";
 import {
   type BindingOptions,
+  type BindingPlan,
   displayName,
   type Field,
   FILE_SUFFIX,
@@ -21,7 +22,7 @@ export { bashLine } from "./lib/bash.ts";
 export { jsonProblem } from "./lib/render.ts";
 import type { FrameworkFlags, Offers } from "./lib/framework.ts";
 import { formOf, type InputIo, readSources } from "./lib/sources.ts";
-import { type Read, STDIN, tokenize } from "./lib/tokenize.ts";
+import { type Read, STDIN, tokenize, type Tokens } from "./lib/tokenize.ts";
 import type { Wire } from "./lib/wire.ts";
 
 export type { DeliveryMode } from "./lib/delivery.ts";
@@ -30,16 +31,17 @@ export type { BindingOptions, Shape } from "./lib/plan.ts";
 export type { InputIo } from "./lib/sources.ts";
 export type { RenderedCall } from "./lib/render.ts";
 export type { IdempotencyKey, Offers } from "./lib/framework.ts";
+export type { Timeout } from "./lib/timeout.ts";
+export { timeoutIn } from "./lib/timeout-in-argv.ts";
 
-export type Bound = { readonly framework: FrameworkFlags } & (
+export type Bound =
   | {
       readonly ok: true;
       readonly input: Readonly<Record<string, unknown>>;
       readonly mode: DeliveryMode;
       readonly listing: Listing | undefined;
     }
-  | { readonly ok: false; readonly issues: readonly InputIssue[] }
-);
+  | { readonly ok: false; readonly issues: readonly InputIssue[] };
 
 /** Throws when an input shape and its Binding options do not give each field one argv form of its own. */
 export function checkBinding(input: Shape, options?: BindingOptions): void {
@@ -166,28 +168,34 @@ export type Bindable = {
   readonly output: z.core.$ZodType;
 };
 
-type Parsed = { readonly framework: FrameworkFlags } & (
+/** An argv read against a command's declaration: its Framework flags are known, while the files and stdin it names are still unread and its problems unreported. */
+export type ReadArgv = {
+  readonly framework: FrameworkFlags;
+  readonly command: Bindable;
+  readonly plan: BindingPlan;
+  readonly tokens: Tokens;
+};
+
+/** Reads argv after the Command path; `bindInput` does the rest. */
+export function readArgv(command: Bindable, argv: readonly string[], offers: Offers): ReadArgv {
+  const plan = planBinding(command.input ?? {}, command.cli);
+  const tokens = tokenize(plan, argv, offers);
+  return { framework: tokens.framework, command, plan, tokens };
+}
+
+type Parsed =
   | {
       readonly ok: true;
       readonly parsed: Readonly<Record<string, unknown>>;
       readonly mode: DeliveryMode;
       readonly listing: Listing | undefined;
       readonly stdin: () => Promise<Uint8Array>;
-      readonly fields: readonly Field[];
     }
-  | { readonly ok: false; readonly issues: readonly InputIssue[] }
-);
+  | { readonly ok: false; readonly issues: readonly InputIssue[] };
 
-async function parseArgv(
-  command: Bindable,
-  argv: readonly string[],
-  offers: Offers,
-  io: InputIo,
-): Promise<Parsed> {
+async function parseInput(read: ReadArgv, io: InputIo): Promise<Parsed> {
+  const { command, plan, tokens, framework } = read;
   const input = command.input ?? {};
-  const plan = planBinding(input, command.cli);
-  const tokens = tokenize(plan, argv, offers);
-  const { framework } = tokens;
   const stdin = once(async () => io.stdin.bytes());
   const sourced = await readSources(tokens, new Set(Object.keys(input)), {
     cwd: io.cwd,
@@ -204,7 +212,7 @@ async function parseArgv(
     ...(listed === undefined || listed.ok ? [] : listed.issues),
     ...(chosen.ok && listed?.ok === true ? spooling(chosen.mode, listed.listing) : []),
   ];
-  if (!sourced.complete) return { ok: false, issues, framework };
+  if (!sourced.complete) return { ok: false, issues };
   const { document } = sourced;
   const parsed = parseWire(input, document);
   const failedKeys = new Set(issues.map((issue) => issue.path[0]));
@@ -215,54 +223,42 @@ async function parseArgv(
     ),
   ];
   if (all.length > 0 || !parsed.success || !chosen.ok || listed?.ok === false) {
-    return { ok: false, issues: all, framework };
+    return { ok: false, issues: all };
   }
   const conflict = stdinConflict(tokens.reads, stdinClaimsIn(parsed.data), plan.fields);
-  if (conflict !== null) return { ok: false, issues: [conflict], framework };
+  if (conflict !== null) return { ok: false, issues: [conflict] };
   return {
     ok: true,
     parsed: parsed.data,
-    framework,
     mode: chosen.mode,
     listing: listed?.listing,
     stdin,
-    fields: plan.fields,
   };
 }
 
-/** Binds argv after the Command path, the files and stdin it names, to the command's input shape, parses the result and resolves its Resource types, collecting every problem; also checks the delivery flags against its output. */
-export async function bindInput(
-  command: Bindable,
-  argv: readonly string[],
-  offers: Offers,
-  io: InputIo,
-): Promise<Bound> {
-  const bound = await parseArgv(command, argv, offers, io);
+/** Binds an argv, the files and stdin it names, to the command's input shape, parses the result and resolves its Resource types, collecting every problem; also checks the delivery flags against its output. */
+export async function bindInput(read: ReadArgv, io: InputIo): Promise<Bound> {
+  const bound = await parseInput(read, io);
   if (!bound.ok) return bound;
-  const { framework, mode, listing, stdin, fields } = bound;
+  const { mode, listing, stdin } = bound;
   const resolved = await resolveInput(bound.parsed, { cwd: io.cwd, stdin });
   if (!resolved.ok) {
     const unresolvable = resolved.failures.map(({ path, message }): InputIssue => ({
       path,
       kind: "unresolvable",
-      message: `${nameAt(path, fields)}: ${message}`,
+      message: `${nameAt(path, read.plan.fields)}: ${message}`,
     }));
-    return { ok: false, issues: unresolvable, framework };
+    return { ok: false, issues: unresolvable };
   }
-  return { ok: true, input: resolved.input, framework, mode, listing };
+  return { ok: true, input: resolved.input, mode, listing };
 }
 
 /** Binds argv like `bindInput` but stops after the wire parse and the stdin claim check, so each Resource field holds its unresolved wire value, equal to what the same parse gives for the Input document directly. */
-export async function bindUnresolved(
-  command: Bindable,
-  argv: readonly string[],
-  offers: Offers,
-  io: InputIo,
-): Promise<Bound> {
-  const bound = await parseArgv(command, argv, offers, io);
+export async function bindUnresolved(read: ReadArgv, io: InputIo): Promise<Bound> {
+  const bound = await parseInput(read, io);
   if (!bound.ok) return bound;
-  const { framework, mode, listing } = bound;
-  return { ok: true, input: bound.parsed, framework, mode, listing };
+  const { mode, listing } = bound;
+  return { ok: true, input: bound.parsed, mode, listing };
 }
 
 /** Renders an Input document after the given leading words (the binary or Command path) and the given Framework flags as the argv that binds back to it; a value with no argv form makes the whole call `--input -` with the document on stdin. Throws a TypeError on a value that is not JSON, and on a flag that is not one of `RenderedFlags` or has the wrong type. */

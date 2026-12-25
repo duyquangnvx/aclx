@@ -7,7 +7,7 @@ A TypeScript framework for CLIs that agents call through a shell. This glossary 
 ### Output
 
 **Envelope**:
-The JSON document a command writes for one invocation, discriminated by `ok`: the declared result under `data` (or the dry-run `plan`), framework metadata under `meta`, or the failure under `error`.
+The JSON document a command writes for one invocation, discriminated by `ok`: the declared result under `data` (or the dry-run `plan`), the command that asks about unfinished work under `next`, framework metadata under `meta`, or the failure under `error`.
 _Avoid_: response, wrapper, payload
 
 **Payload**:
@@ -84,8 +84,28 @@ _Avoid_: hint, action, fix
 One invocation of a command, identified by a time-sortable id that names its Artifact directory and appears in every Envelope it produces.
 _Avoid_: request, operation (reserved for a Run the framework can later look up and recover)
 
+**Timeout**:
+How long the caller allows one Run to take, given with `--timeout`.
+_Avoid_: time limit, request timeout (a client's own)
+
+**Deadline**:
+The moment a Run's Timeout ends.
+_Avoid_: expiry
+
+**Interrupt**:
+A SIGINT or SIGTERM that whoever runs the CLI sends to its process.
+_Avoid_: kill, signal (the `AbortSignal` a handler gets)
+
+**Cancellation**:
+The request that a Run stop, made by its Deadline or by an Interrupt; work may go on after it.
+_Avoid_: abort, termination
+
+**Grace period**:
+The short time a cancelled Run has to finish before the framework reports it without waiting any longer.
+_Avoid_: shutdown timeout
+
 **Host**:
-Everything a Run reads from or writes to outside the CLI's own code: its arguments, standard streams, environment, working directory, clock and exit code. A real process is one Host; a test supplies another.
+Everything a Run reads from or writes to outside the CLI's own code: its arguments, standard streams, environment, working directory, clock, exit code and the Interrupts sent to it. A real process is one Host; a test supplies another.
 _Avoid_: harness (reserved for the agent harness that runs the CLI), environment, runtime
 
 **Dependencies**:

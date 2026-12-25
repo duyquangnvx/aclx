@@ -10,6 +10,7 @@ description: Run commands in process with testCli and Dependencies of your own, 
 ```ts
 // src/refund.test.ts
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { test } from "node:test";
 
 import { assertFail, assertOk, testCli } from "@aclx/core/testing";
@@ -27,6 +28,8 @@ const shopThatAnswers = (refund: Refund): Shop => ({
   setPhoto: async () => true,
   expiredCoupons: async () => [],
   removeCoupons: async () => {},
+  startExport: async () => ({ id: "export_1", state: "running" }),
+  exportStatus: async () => null,
 });
 
 test("pays an order back", async () => {
@@ -56,16 +59,76 @@ test("tells the caller to look at the order when no reply came", async () => {
   assert.equal(result.envelope.error.recovery.command, "shop order get order_7");
   assert.equal(result.exitCode, 4);
 });
+
+test("tells the caller to look at the order when the time ran out", async () => {
+  await using shop = testCli(cli, {
+    deps: ({ signal }) => ({
+      shop: {
+        ...shopThatAnswers({ ok: true, value: "refund_1" }),
+        refund: async () => {
+          await once(signal, "abort");
+          return { ok: false, reason: "no-reply" };
+        },
+      },
+    }),
+  });
+
+  const result = await shop.run(
+    "order refund",
+    { id: "order_7", amount: 20 },
+    { flags: { yes: true, timeout: "500ms" } },
+  );
+
+  assertFail(result, "DEADLINE_EXCEEDED");
+  assert.equal(result.envelope.error.outcome, "unknown");
+  assert.equal(result.envelope.error.recovery.command, "shop order get order_7");
+});
+
+test("tells the caller to look at the order after Ctrl+C", async () => {
+  const { promise: interrupt, resolve: interrupts } =
+    Promise.withResolvers<(signal: "SIGINT" | "SIGTERM") => void>();
+  await using shop = testCli(cli, {
+    deps: () => ({
+      shop: {
+        ...shopThatAnswers({ ok: true, value: "refund_1" }),
+        refund: async () => {
+          (await interrupt)("SIGINT");
+          return { ok: false, reason: "no-reply" };
+        },
+      },
+    }),
+  });
+
+  const result = await shop.run(
+    "order refund",
+    { id: "order_7", amount: 20 },
+    { flags: { yes: true }, interrupts },
+  );
+
+  assertFail(result, "CANCELLED");
+  assert.equal(result.exitCode, 130);
+  assert.equal(result.envelope.error.outcome, "unknown");
+});
 ```
 
 ## Two ways to call `run`
 
-- **`run("order refund", input, options)`** takes the input as the command declares it, and types the input and the result. Flags such as `--yes`, `--dry-run` and `--limit` go in `options.flags`, as `yes`, `dryRun` and `limit`.
+- **`run("order refund", input, options)`** takes the input as the command declares it, and types the input and the result. Flags such as `--yes`, `--dry-run` and `--timeout` go in `options.flags`, as `yes`, `dryRun` and `timeout`.
 - **`run(["order", "refund", ...], options)`** takes the arguments as a shell passes them. Use it to test wrong input.
 
-Both return `envelope`, `exitCode`, `stdout`, `stderr` and `artifacts`. After an `INTERNAL`, `thrown` holds the error that caused it.
+Both return `envelope`, `exitCode`, `stdout`, `stderr` and `artifacts`. In a typed run, `envelope.next` is the command that [`pending`](runs.md#when-the-work-goes-on-after-the-run) named. When your code threw, `thrown` holds the error.
 
 A Run gets nothing from the real environment: `env` is empty, stdin is empty, the clock stands still, and the working and home directories are fresh ones, removed at the end of `await using`. Set `env`, `stdin`, `cwd` and the rest for the client or for one Run. See `RunOptions` in [test-cli.d.ts](../dist/modules/testing/test-cli.d.ts).
+
+`timeout` is the exception: it runs on real time. Let a client of your own wait for `signal`, as the third test does, and choose a time long enough to reach it on a slow machine. When the time is up earlier, the `outcome` is `not_started` and your client is never called.
+
+A handler that sleeps between two requests, such as [`export-wait`](runs.md#limit-a-run-with---timeout), need not make its test wait. Use the fake timers of your test runner, and move them on each time your client has answered. They must cover `setTimeout`, `clearTimeout`, `performance` and `node:timers/promises`. In Vitest that is `vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"], fakeNodeBuiltins: true })`. Without `fakeNodeBuiltins` a `sleep` from `node:timers/promises` really sleeps.
+
+`interrupts` stands in for [Ctrl+C and SIGTERM](runs.md#ctrlc-and-sigterm), and no signal reaches the test process. The framework calls it when the Run starts, with a function that interrupts this one Run. Pass the `resolve` of a promise, as the last test does, and the promise gives you that function. Call it with `"SIGINT"` or `"SIGTERM"` at the moment you want to test, such as in a client of your own. It has no effect after the Run.
+
+A handler that never ends does not hang the test once the Run is stopped: the framework stops waiting [500 ms later](runs.md#after-a-run-is-stopped). Where the real CLI then ends the process, the test goes on, and so does whatever the handler left running.
+
+A promise that follows `signal` and that nobody awaits when the Run is stopped, such as `b` in `await a; await b`, fails the test even if every assertion holds: the test runner reports it as an unhandled rejection. [The real CLI](runs.md#after-a-run-is-stopped) answers all the same. Await such promises together, with `await Promise.all([a, b])`.
 
 A handler that prints to stdout, with `console.log` for example, fails here with `INTERNAL`. The real CLI does not check this, and the caller could then not read its output.
 

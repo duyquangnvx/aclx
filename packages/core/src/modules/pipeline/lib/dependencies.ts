@@ -2,6 +2,8 @@ import type { DepsDeclaration, HostView } from "../../definition/deps.ts";
 import { type Failed, isFailed } from "../../envelope/fail.ts";
 import type { Warning } from "../../envelope/envelope.ts";
 import type { Host } from "../../host/host.ts";
+import { callApp } from "./app-code.ts";
+import { Abandoned, type Cancellation } from "./cancellation.ts";
 
 const NO_INPUT =
   "fail('INVALID_INPUT') in the Dependencies factory: only a handler or a plan gets the input it reports on";
@@ -9,6 +11,11 @@ const NO_INPUT =
 const DISPOSE_FAILED: Warning = {
   code: "DISPOSE_FAILED",
   message: "Disposing the Dependencies failed",
+};
+
+const DISPOSE_OVERRAN: Warning = {
+  code: DISPOSE_FAILED.code,
+  message: "Disposing the Dependencies did not end within the Grace period",
 };
 
 export type Built =
@@ -20,11 +27,12 @@ export async function buildDeps(
   declaration: DepsDeclaration,
   host: Host,
   view: HostView,
+  cancellation: Cancellation,
 ): Promise<Built> {
   let deps: unknown;
   try {
-    const { default: factory } = await declaration.load();
-    deps = await host.runHandler(async () => factory(view));
+    const { default: factory } = await cancellation.wait(declaration.load);
+    deps = await callApp(host, cancellation, () => factory(view));
   } catch (thrown) {
     return { kind: "thrown", thrown };
   }
@@ -36,19 +44,23 @@ export async function buildDeps(
   return { kind: "thrown", thrown: new TypeError(misuse) };
 }
 
-export async function disposeDeps(deps: unknown, host: Host): Promise<Warning | null> {
+export async function disposeDeps(
+  deps: unknown,
+  host: Host,
+  cancellation: Cancellation,
+): Promise<Warning | null> {
   if ((typeof deps !== "object" && typeof deps !== "function") || deps === null) return null;
   if (!(Symbol.asyncDispose in deps)) return null;
   const dispose: unknown = deps[Symbol.asyncDispose];
   try {
-    await host.runHandler(async () => {
+    await callApp(host, cancellation, async () => {
       if (typeof dispose !== "function") {
         throw new TypeError("Expected the Dependencies' [Symbol.asyncDispose] to be a function");
       }
       await dispose.call(deps);
     });
-  } catch {
-    return DISPOSE_FAILED;
+  } catch (thrown) {
+    return thrown instanceof Abandoned ? DISPOSE_OVERRAN : DISPOSE_FAILED;
   }
   return null;
 }

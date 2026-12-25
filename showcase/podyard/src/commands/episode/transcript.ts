@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { content, defineCommand, fail, t } from "@aclx/core";
 import { z } from "zod";
 
@@ -6,6 +8,7 @@ import { resourceFailure, SERVICE_ERRORS } from "../service-failure.ts";
 import type { Episode } from "./episode.ts";
 import { getEpisode } from "./requests.ts";
 
+const ASK_AGAIN_MS = 2000;
 const LONGEST_TITLE = 50;
 const WEBVTT_SIGNATURE = /^WEBVTT(?:[ \t\r\n]|$)/u;
 const WORDS = /[\p{L}\p{M}\p{N}_]+/gu;
@@ -33,6 +36,12 @@ export const input = {
     .boolean()
     .optional()
     .describe("Return a WebVTT subtitle file, with the time of each line, instead of text"),
+  wait: z
+    .boolean()
+    .optional()
+    .describe(
+      "Wait until the audio is ready, instead of failing while it is processing; --timeout limits the wait",
+    ),
 };
 
 export default defineCommand({
@@ -46,27 +55,35 @@ export default defineCommand({
   execution: { effect: "read" },
   cli: { positional: ["episode"] },
   errors: [...SERVICE_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "CONFLICT"],
-  run: async ({ input: { episode, subtitles = false }, deps: { service } }) => {
-    const transcript = await service.read({
-      path: ["episodes", episode, "transcript"],
-      query: { format: subtitles ? "vtt" : "text" },
-      reply: subtitles ? webVttReply : textReply,
-      refusals: [403, 404, 409, 410],
-    });
-    if (!transcript.ok) {
+  run: async ({
+    input: { episode, subtitles = false, wait = false },
+    deps: { service },
+    signal,
+  }) => {
+    for (;;) {
+      const transcript = await service.read({
+        path: ["episodes", episode, "transcript"],
+        query: { format: subtitles ? "vtt" : "text" },
+        reply: subtitles ? webVttReply : textReply,
+        refusals: [403, 404, 409, 410],
+      });
+      if (transcript.ok) {
+        if (!subtitles) return { transcript: transcript.value };
+        const found = await getEpisode(service, episode);
+        if (!found.ok) return resourceFailure(found);
+        const file = new TextEncoder().encode(transcript.value);
+        return { transcript: content.bytes(file, { name: subtitlesName(found.value) }) };
+      }
       if (transcript.reason !== "refused" || transcript.refusal !== 409) {
         return resourceFailure(transcript);
       }
-      return fail("CONFLICT", {
-        message: `The audio of the Episode ${episode} is still being processed, so it has no transcript yet`,
-        strategy: "retry",
-      });
+      if (!wait) {
+        return fail("CONFLICT", {
+          message: `The audio of the Episode ${episode} is still being processed, so it has no transcript yet. Repeat the command with --wait to wait for it, and with --timeout to limit the wait`,
+          strategy: "retry",
+        });
+      }
+      await sleep(ASK_AGAIN_MS, undefined, { signal });
     }
-    if (!subtitles) return { transcript: transcript.value };
-
-    const found = await getEpisode(service, episode);
-    if (!found.ok) return resourceFailure(found);
-    const file = new TextEncoder().encode(transcript.value);
-    return { transcript: content.bytes(file, { name: subtitlesName(found.value) }) };
   },
 });

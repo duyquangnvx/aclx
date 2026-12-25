@@ -1,11 +1,18 @@
 import { z } from "zod";
 
-import { bashLine, jsonProblem, parsesAsInput, renderInput } from "../../binding/binding.ts";
+import {
+  bashLine,
+  jsonProblem,
+  parsesAsInput,
+  renderInput,
+  type Shape,
+} from "../../binding/binding.ts";
 import { resolveCommand } from "../../command-tree/resolve.ts";
 import { type Cli, type LoadedCommand, loadedCommand } from "../../definition/define.ts";
 import type { SuggestedCommand } from "../../envelope/catalog.ts";
 import type { Warning } from "../../envelope/envelope.ts";
 import type { Suggestion } from "../../envelope/suggestion.ts";
+import type { Cancellation } from "./cancellation.ts";
 
 export type Suggested =
   | { readonly ok: true; readonly command: SuggestedCommand }
@@ -24,8 +31,22 @@ function dropped(path: string, problem: string): Suggested {
   return { ok: false, warning: droppedSuggestion(path, problem) };
 }
 
-/** Loads the one command a failure suggests and renders it for Bash and as argv; any step that fails drops it with a warning that never carries a thrown message. */
-export async function renderSuggestion(cli: Cli, suggestion: Suggestion): Promise<Suggested> {
+function schemaProblem(shape: Shape, input: Suggestion["input"]): string | null {
+  try {
+    return parsesAsInput(shape, input)
+      ? null
+      : "the suggested input does not pass its input schema";
+  } catch {
+    return "its input schema threw while the framework checked the suggested input";
+  }
+}
+
+/** Loads the one command a handler suggests and renders it for Bash and as argv; any step that fails drops it with a warning that never carries a thrown message. */
+export async function renderSuggestion(
+  cli: Cli,
+  suggestion: Suggestion,
+  cancellation: Cancellation,
+): Promise<Suggested> {
   const { path, input } = suggestion;
   const words = path.split(" ");
   const resolution = resolveCommand(cli.commands, words);
@@ -35,7 +56,7 @@ export async function renderSuggestion(cli: Cli, suggestion: Suggestion): Promis
   let module: Awaited<ReturnType<typeof resolution.load>>;
   let command: LoadedCommand;
   try {
-    module = await resolution.load();
+    module = await cancellation.wait(resolution.load);
     command = loadedCommand(path, module.default);
   } catch {
     return dropped(path, "its module could not be loaded");
@@ -44,9 +65,8 @@ export async function renderSuggestion(cli: Cli, suggestion: Suggestion): Promis
     return dropped(path, "its module's input export is not the input it passes to defineCommand");
   }
   const shape = command.input ?? {};
-  if (!parsesAsInput(shape, input)) {
-    return dropped(path, "the suggested input does not pass its input schema");
-  }
+  const refused = schemaProblem(shape, input);
+  if (refused !== null) return dropped(path, refused);
   if (jsonProblem(input) !== null) {
     return dropped(path, "the suggested input holds a value that is not JSON");
   }

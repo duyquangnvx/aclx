@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { describe, expect, test } from "vitest";
 
-import { defineCli, defineCommand } from "../../index.ts";
+import { type Cli, defineCli, defineCommand } from "../../index.ts";
 import { testCli } from "../../testing.ts";
 
 type Shape = Readonly<Record<string, z.ZodType>>;
@@ -36,6 +36,7 @@ describe("an input key that binds to a Reserved name", () => {
   test.each([
     ["dryRun", "--dry-run"],
     ["output", "--output"],
+    ["timeout", "--timeout"],
   ])("'%s' is rejected at defineCommand, naming %s", (key, flag) => {
     expect(() => echoCommand({ [key]: z.string() })).toThrow(
       `defineCommand: input key '${key}' binds to ${flag}, a Reserved name`,
@@ -148,6 +149,81 @@ describe("Framework flags every command has", () => {
     expect(await run(input, ["--title", "a", "--no-yes"])).toEqual([
       { path: [], kind: "unknown_flag", message: "Unknown flag '--no-yes'" },
     ]);
+  });
+});
+
+describe("--timeout", () => {
+  const input = { title: z.string().optional() };
+
+  test.each(["500ms", "30s", "2m", "1h", "2147483647ms", "596h"])("accepts %s", async (text) => {
+    expect(await run(input, ["--timeout", text])).toEqual({ input: {} });
+    expect(await run(input, [`--timeout=${text}`, "--title", "a"])).toEqual({
+      input: { title: "a" },
+    });
+  });
+
+  test.each([
+    ["no unit", "30"],
+    ["zero", "0s"],
+    ["a sign", "+30s"],
+    ["a negative", "-30s"],
+    ["a fraction", "1.5s"],
+    ["a compound duration", "1m30s"],
+    ["an unknown unit", "1d"],
+    ["a capital unit", "30S"],
+    ["a space", "30 s"],
+    ["no amount", "s"],
+    ["nothing", ""],
+    ["more than the longest timer", "2147483648ms"],
+    ["more than the longest timer in hours", "597h"],
+    ["more digits than a number holds", `${"9".repeat(400)}s`],
+  ])("refuses %s: '%s'", async (_, text) => {
+    expect(await run(input, ["--timeout", text])).toEqual([
+      {
+        path: [],
+        kind: "invalid",
+        message: `--timeout: expected a positive whole number with a unit (ms, s, m or h), such as 30s, up to 2147483647ms, got '${text}'`,
+      },
+    ]);
+  });
+
+  test.each([[["--timeout"]], [["--timeout", "--"]]])("needs a value in %j", async (argv) => {
+    expect(await run(input, argv)).toEqual([
+      { path: [], kind: "invalid", message: "--timeout expects a value" },
+    ]);
+  });
+
+  test("takes a single value", async () => {
+    expect(await run(input, ["--timeout", "30s", "--timeout=30s"])).toEqual([
+      {
+        path: [],
+        kind: "source_conflict",
+        message: "--timeout is given more than once; it takes a single value",
+      },
+    ]);
+  });
+
+  test("fails with not_started and exit code 2 before the Dependencies are built", async () => {
+    let built = false;
+    const command = echoCommand(input);
+    const app: Cli = {
+      name: "fixture",
+      commands: { echo: async () => ({ input: command.input, default: command }) },
+      deps: {
+        load: async () => {
+          built = true;
+          return { default: () => ({}) };
+        },
+      },
+    };
+
+    const result = await testCli(app).run(["echo", "--timeout", "30"]);
+
+    expect(result).toMatchObject({
+      exitCode: 2,
+      envelope: { error: { code: "INVALID_INPUT", outcome: "not_started" } },
+    });
+    expect(built).toBe(false);
   });
 });
 

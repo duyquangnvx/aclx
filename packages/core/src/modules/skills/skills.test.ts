@@ -414,6 +414,18 @@ describe("the self group", () => {
     expect(built).toBe(false);
   });
 
+  test("takes --timeout as every command does", async () => {
+    const { client } = await setup();
+
+    const accepted = await client.run(["self", "skills", "status", "--timeout", "1h"]);
+    const refused = await client.run(["self", "skills", "status", "--timeout", "30"]);
+
+    expect(accepted.exitCode).toBe(0);
+    expect(refused.envelope).toMatchObject({
+      error: { code: "INVALID_INPUT", issues: [{ kind: "invalid" }] },
+    });
+  });
+
   test("lists its children when a group is named alone", async () => {
     const { client } = await setup();
 

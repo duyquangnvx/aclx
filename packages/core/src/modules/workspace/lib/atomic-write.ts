@@ -32,8 +32,14 @@ async function* guarded(source: Readable): AsyncGenerator {
   }
 }
 
-/** Renames `from` to `to`, retrying a bounded number of times while Windows reports the path as busy. */
-export async function renameWithRetry(from: string, to: string, attempt = 1): Promise<void> {
+/** Renames `from` to `to`, retrying a bounded number of times while Windows reports the path as busy. Makes no attempt once `over` is aborted. */
+export async function renameWithRetry(
+  from: string,
+  to: string,
+  over?: AbortSignal,
+  attempt = 1,
+): Promise<void> {
+  over?.throwIfAborted();
   try {
     await rename(from, to);
   } catch (error) {
@@ -42,11 +48,15 @@ export async function renameWithRetry(from: string, to: string, attempt = 1): Pr
       throw error;
     }
     await sleep(RENAME_BACKOFF_MS * attempt);
-    await renameWithRetry(from, to, attempt + 1);
+    await renameWithRetry(from, to, over, attempt + 1);
   }
 }
 
-async function fill(file: FileHandle, content: WritableContent): Promise<void> {
+async function fill(
+  file: FileHandle,
+  content: WritableContent,
+  signal: AbortSignal | undefined,
+): Promise<void> {
   if (content instanceof Uint8Array) {
     try {
       await file.writeFile(content);
@@ -55,7 +65,7 @@ async function fill(file: FileHandle, content: WritableContent): Promise<void> {
       await file.close();
     }
   } else {
-    await pipeline(guarded(content), file.createWriteStream({ flush: true }));
+    await pipeline(guarded(content), file.createWriteStream({ flush: true }), { signal });
   }
 }
 
@@ -63,24 +73,23 @@ export type AtomicWrite =
   | { readonly ok: true }
   | { readonly ok: false; readonly cause: unknown; readonly temporaryLeft: boolean };
 
-/**
- * Creates `temporary`, writes content to it, flushes it to disk and renames it to `target`; it never throws.
- * Once it has created `temporary` it removes it again on any failure, and `temporaryLeft` says that removal failed.
- */
+/** Creates `temporary`, writes content to it, flushes it to disk and renames it to `target`; once `over` is aborted, it neither creates the one nor replaces the other. It never throws: a failure is returned, and `temporary` is removed again unless `temporaryLeft` says otherwise. */
 export async function writeAtomically(
   temporary: string,
   target: string,
   content: WritableContent,
+  over?: AbortSignal,
 ): Promise<AtomicWrite> {
   let file: FileHandle;
   try {
+    over?.throwIfAborted();
     file = await open(temporary, "wx", FILE_MODE);
   } catch (cause) {
     return { ok: false, cause, temporaryLeft: false };
   }
   try {
-    await fill(file, content);
-    await renameWithRetry(temporary, target);
+    await fill(file, content, over);
+    await renameWithRetry(temporary, target, over);
     return { ok: true };
   } catch (cause) {
     const temporaryLeft = !(await removed(temporary));

@@ -1,44 +1,23 @@
 import { type SpawnSyncReturns, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { pathToFileURL } from "node:url";
 import process from "node:process";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-const FIXTURE = join(import.meta.dirname, "tests", "fixture");
-const PACKAGE_ROOT = join(import.meta.dirname, "..", "..", "..");
-const TSC = join(
-  dirname(createRequire(import.meta.url).resolve("typescript/package.json")),
-  "bin",
-  "tsc",
-);
+import { buildFixture, fixtureBinIn } from "./tests/build-fixture.ts";
+
 const SUCCESS_LINE =
   /^\{"ok":true,"data":\{"message":"hello"\},"meta":\{"runId":"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}","durationMs":\d+,"warnings":\[\]\}\}\n$/u;
+
+const FIXTURE = join("modules", "host", "tests", "fixture");
 
 let built = "";
 
 beforeAll(() => {
-  const cache = join(PACKAGE_ROOT, "node_modules", ".cache");
-  mkdirSync(cache, { recursive: true });
-  built = mkdtempSync(join(cache, "aclx-fixture-"));
-  const build = spawnSync(
-    process.execPath,
-    [TSC, "-p", join(FIXTURE, "tsconfig.json"), "--outDir", built],
-    { encoding: "utf8" },
-  );
-  if (build.status !== 0) {
-    throw new Error(`Expected the fixture CLI to build, tsc said: ${build.stdout}${build.stderr}`);
-  }
-  writeFileSync(join(built, "package.json"), JSON.stringify({ type: "module", version: "1.2.3" }));
-  writeFileSync(join(built, "CHANGELOG.md"), "# Changelog\n");
-  mkdirSync(join(built, "docs"));
-  mkdirSync(join(built, "skills", "fixture-use"), { recursive: true });
-  writeFileSync(
-    join(built, "skills", "fixture-use", "SKILL.md"),
-    "---\nname: fixture-use\ndescription: Use the fixture\n---\n{{context}}\n",
-  );
+  built = buildFixture();
 });
 
 afterAll(() => {
@@ -46,20 +25,16 @@ afterAll(() => {
 });
 
 function fixtureBin(): string {
-  return join(built, "modules", "host", "tests", "fixture", "bin.js");
+  return fixtureBinIn(built);
 }
 
 function fixtureModule(urls: readonly string[], name: string): string[] {
-  const module = pathToFileURL(
-    join(realpathSync(built), "modules", "host", "tests", "fixture", name),
-  );
+  const module = pathToFileURL(join(realpathSync(built), FIXTURE, name));
   return urls.filter((url) => url === module.href);
 }
 
 function commandModules(urls: readonly string[]): string[] {
-  const commands = pathToFileURL(
-    join(realpathSync(built), "modules", "host", "tests", "fixture", "commands"),
-  );
+  const commands = pathToFileURL(join(realpathSync(built), FIXTURE, "commands"));
   return urls.filter((url) => url.startsWith(`${commands.href}/`));
 }
 
@@ -128,6 +103,154 @@ describe("run(cli) on a real process", () => {
   });
 });
 
+describe("--timeout on a real process", () => {
+  const WELL_BEFORE_THE_DEADLINE_MS = 60_000;
+
+  test("does not hold back the end of a Run that finishes early", () => {
+    const { stdout, status, signal } = spawnSync(
+      process.execPath,
+      [fixtureBin(), "greet", "--timeout", "1h"],
+      { encoding: "utf8", timeout: WELL_BEFORE_THE_DEADLINE_MS },
+    );
+
+    expect(stdout).toMatch(SUCCESS_LINE);
+    expect({ status, signal }).toEqual({ status: 0, signal: null });
+  });
+
+  test("ends a handler that only waits for signal", () => {
+    const { stdout, stderr, status } = runBuilt(["waits", "--timeout", "200ms"]);
+
+    expect(stdout).toBe("");
+    expect(JSON.parse(stderr)).toMatchObject({
+      ok: false,
+      error: { code: "DEADLINE_EXCEEDED", outcome: "not_applied", details: { timeoutMs: 200 } },
+    });
+    expect(status).toBe(4);
+  });
+
+  test("writes nothing but the Envelope when the Deadline passed while the command loaded", () => {
+    const { stdout, stderr, status } = runBuilt(["waits", "--timeout", "1ms"]);
+
+    expect(stdout).toBe("");
+    expect(stderr).toMatch(/^\{"ok":false,"error":\{"code":"DEADLINE_EXCEEDED",.*\}\n$/u);
+    expect(status).toBe(4);
+  });
+});
+
+const LONG_AFTER_THE_GRACE_PERIOD_MS = 60_000;
+const ROOM_FOR_A_LOADED_MACHINE = { timeout: 2 * LONG_AFTER_THE_GRACE_PERIOD_MS };
+
+const SMALL_HEAP_MB = 64;
+const SLOW_READER_MS = 10;
+
+async function readSlowly(command: string) {
+  const argv = [fixtureBin(), command, "--output", "-", "--timeout", "2s"];
+  const child = spawn(process.execPath, argv, {
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, NODE_OPTIONS: `--max-old-space-size=${SMALL_HEAP_MB}` },
+    timeout: LONG_AFTER_THE_GRACE_PERIOD_MS,
+  });
+  let sent = 0;
+  child.stdout.on("data", (chunk: Uint8Array) => {
+    sent += chunk.length;
+    child.stdout.pause();
+    setTimeout(() => child.stdout.resume(), SLOW_READER_MS);
+  });
+  const [stderr, exit] = await Promise.all([
+    text(child.stderr),
+    new Promise((resolve) => {
+      child.on("exit", (exitCode, signal) => {
+        resolve({ exitCode, signal });
+      });
+    }),
+  ]);
+  return { stderr, exit, sent };
+}
+
+describe("the end of the process", ROOM_FOR_A_LOADED_MACHINE, () => {
+  const OUTPUT_LENGTH = 512 * 1024;
+  const HELD_LENGTH = 64 * 1024 * 1024;
+
+  test("comes after the whole Envelope when a handler never ends", () => {
+    const { stdout, stderr, status, signal } = spawnSync(
+      process.execPath,
+      [fixtureBin(), "ignores", "--timeout", "2s"],
+      { encoding: "utf8", timeout: LONG_AFTER_THE_GRACE_PERIOD_MS, maxBuffer: 4 * OUTPUT_LENGTH },
+    );
+
+    expect({ status, signal }).toEqual({ status: 4, signal: null });
+    expect(stdout).toHaveLength(OUTPUT_LENGTH);
+    expect(stderr.endsWith("\n")).toBe(true);
+    expect(JSON.parse(stderr)).toMatchObject({
+      ok: false,
+      error: { code: "DEADLINE_EXCEEDED", outcome: "unknown" },
+      meta: { warnings: [{ code: "APP_WARNING", message: "w".repeat(OUTPUT_LENGTH) }] },
+    });
+  });
+
+  test("comes with the exit code of the failure when nobody reads the Envelope any more", async () => {
+    const child = spawn(process.execPath, [fixtureBin(), "ignores", "--timeout", "2s"], {
+      stdio: ["ignore", "ignore", "pipe"],
+      timeout: LONG_AFTER_THE_GRACE_PERIOD_MS,
+    });
+    child.stderr.destroy();
+
+    const exit = await new Promise((resolve) => {
+      child.on("exit", (exitCode, signal) => {
+        resolve({ exitCode, signal });
+      });
+    });
+
+    expect(exit).toEqual({ exitCode: 4, signal: null });
+  });
+
+  test.each([
+    { to: "stdout", output: () => "-", sent: "one\n" },
+    { to: "a file", output: () => join(built, "streamed.txt"), sent: "" },
+  ])("comes after the Envelope when a stream to $to never ends", ({ output, sent }) => {
+    const { stdout, stderr, status, signal } = spawnSync(
+      process.execPath,
+      [fixtureBin(), "streams", "--output", output(), "--timeout", "2s"],
+      { encoding: "utf8", timeout: LONG_AFTER_THE_GRACE_PERIOD_MS },
+    );
+
+    expect({ status, signal, stdout }).toEqual({ status: 4, signal: null, stdout: sent });
+    expect(JSON.parse(stderr)).toMatchObject({
+      ok: false,
+      error: { code: "DEADLINE_EXCEEDED", outcome: "not_applied" },
+    });
+    expect(existsSync(join(built, "streamed.txt"))).toBe(false);
+  });
+
+  test("comes with the failure when a stream yields faster than stdout is read", async () => {
+    const { exit, stderr, sent } = await readSlowly("floods");
+
+    expect(exit).toEqual({ exitCode: 4, signal: null });
+    expect(JSON.parse(stderr)).toMatchObject({ ok: false, error: { code: "DEADLINE_EXCEEDED" } });
+    expect(sent).toBeGreaterThan(0);
+  });
+
+  test("comes with the failure when bytes are not read within the Grace period", async () => {
+    const { exit, stderr, sent } = await readSlowly("holds");
+
+    expect(exit).toEqual({ exitCode: 4, signal: null });
+    expect(JSON.parse(stderr)).toMatchObject({
+      ok: false,
+      error: { code: "DEADLINE_EXCEEDED", outcome: "not_applied" },
+    });
+    expect(sent).toBeLessThan(HELD_LENGTH);
+  });
+
+  test("is left to Node when the framework stopped waiting for nothing", () => {
+    const { stdout, status } = runBuilt(["lingers", "--timeout", "1h"]);
+
+    const [envelope, ...rest] = stdout.split(/(?<=\n)/v);
+    expect(JSON.parse(envelope ?? "")).toMatchObject({ ok: true, data: null });
+    expect(rest).toEqual(["later\n"]);
+    expect(status).toBe(0);
+  });
+});
+
 describe("--context on a real process", () => {
   test("reports paths against the entry file's package root and loads no command module", () => {
     const root = realpathSync(built);
@@ -184,28 +307,50 @@ describe("--context on a real process", () => {
   });
 });
 
-type Exit = { readonly stdout: string; readonly exitCode: number | null };
+type Exit = {
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly exitCode: number | null;
+};
 
 async function runWithOpenStdin(argv: string[], written: string): Promise<Exit> {
   const child = spawn(process.execPath, [fixtureBin(), ...argv], { stdio: "pipe" });
   child.stdin.write(written);
   let stdout = "";
+  let stderr = "";
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
     stdout += chunk;
   });
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr += chunk;
+  });
   return new Promise((resolve) => {
     child.on("close", (exitCode) => {
-      resolve({ stdout, exitCode });
+      resolve({ stdout, stderr, exitCode });
     });
   });
 }
 
-describe("stdin on a real process", () => {
+describe("stdin on a real process", ROOM_FOR_A_LOADED_MACHINE, () => {
   test("is never awaited when no argument claims it, even left open", async () => {
     const { stdout, exitCode } = await runWithOpenStdin(["echo", "Plan"], "{}");
 
     expect(JSON.parse(stdout)).toMatchObject({ ok: true, data: { title: "Plan" } });
     expect(exitCode).toBe(0);
+  });
+
+  test("that stays open holds back neither the Envelope nor the end of the process", async () => {
+    const { stdout, stderr, exitCode } = await runWithOpenStdin(
+      ["echo", "--input", "-", "--timeout", "2s"],
+      '{"title":',
+    );
+
+    expect(stdout).toBe("");
+    expect(JSON.parse(stderr)).toMatchObject({
+      ok: false,
+      error: { code: "DEADLINE_EXCEEDED", outcome: "not_started" },
+    });
+    expect(exitCode).toBe(4);
   });
 
   test("is read for --input -", () => {

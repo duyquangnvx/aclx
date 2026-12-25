@@ -274,6 +274,7 @@ describe("the handler's keys", () => {
           readonly artifacts: Artifacts;
           readonly warn: (message: string) => void;
           readonly dirs: Dirs;
+          readonly signal: AbortSignal;
         }>();
         return { done: true };
       },
@@ -285,8 +286,9 @@ describe("the handler's keys", () => {
       ...command,
       execution: { effect: "write", idempotency: "keyed" },
       planOutput: z.null(),
-      plan: ({ idempotencyKey }) => {
+      plan: ({ idempotencyKey, signal }) => {
         expect(idempotencyKey).type.toBe<IdempotencyKey | undefined>();
+        expect(signal).type.toBe<AbortSignal>();
         return null;
       },
       run: ({ idempotencyKey, plan }) => {

@@ -11,7 +11,7 @@ import type { DiscoveryEnvelope, Envelope } from "../envelope/envelope.ts";
 import type { FileRef } from "../workspace/workspace.ts";
 import { runnerPackageRoot } from "../host/package-root.ts";
 import { runPipeline } from "../pipeline/run-pipeline.ts";
-import { createFakeHost, FIXED_TIME } from "./lib/fake-host.ts";
+import { createFakeHost, FIXED_TIME, type Interrupts } from "./lib/fake-host.ts";
 import type {
   CommandEnvelope,
   CommandPath,
@@ -48,6 +48,7 @@ export type RunOptions = {
   readonly now?: number;
   readonly tty?: boolean;
   readonly deps?: ReplacementFactory;
+  readonly interrupts?: Interrupts;
 };
 
 /** A typed run's options: the Run's own, plus the Framework flags the command offers. */
@@ -90,6 +91,7 @@ async function renderTyped(
 
 const WORKSPACE_PREFIX = "aclx-test-";
 const TEMPORARY_PREFIX = "aclx-test-tmp-";
+const REMOVE_RETRIES = 5;
 
 /** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. Its working directory, its home directory inside it, and the directory it gives the Run as the OS temporary directory, are fresh paths in the real one, created only by what first writes into them and removed when the client is disposed. A typed run renders its input to argv first, as an agent would type it. */
 export function testCli<const T extends Cli>(
@@ -119,6 +121,7 @@ export function testCli<const T extends Cli>(
       env: perRun.env ?? options.env ?? {},
       now: perRun.now ?? options.now ?? FIXED_TIME,
       tty: perRun.tty ?? options.tty ?? false,
+      interrupts: perRun.interrupts ?? options.interrupts,
     });
     const factory = perRun.deps ?? options.deps;
     const target: Cli =
@@ -153,8 +156,8 @@ export function testCli<const T extends Cli>(
   return {
     run,
     [Symbol.asyncDispose]: async () => {
-      await rm(workspace, { recursive: true, force: true });
-      await rm(temporary, { recursive: true, force: true });
+      await rm(workspace, { recursive: true, force: true, maxRetries: REMOVE_RETRIES });
+      await rm(temporary, { recursive: true, force: true, maxRetries: REMOVE_RETRIES });
     },
   } as TestClient;
 }

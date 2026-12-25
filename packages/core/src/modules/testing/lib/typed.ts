@@ -82,7 +82,10 @@ type CollectionFlag<D> = D extends {
   : { readonly fields?: never } & PagingFlags<false>;
 
 type FlagsOf<D> = Simplify<
-  { readonly yes?: boolean } & DryRunFlag<D> & KeyFlag<D> & OutputFlag<D> & CollectionFlag<D>
+  { readonly yes?: boolean; readonly timeout?: string } & DryRunFlag<D> &
+    KeyFlag<D> &
+    OutputFlag<D> &
+    CollectionFlag<D>
 >;
 
 /** The Framework flags a typed run of the command at `P` may pass, each only where the command offers it. */

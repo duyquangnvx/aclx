@@ -1,6 +1,6 @@
 ---
 title: Publish an Episode
-description: What `episode publish` changes step by step, and how to finish one that stopped halfway without creating the Episode twice.
+description: What `episode publish` changes step by step, how to finish one that stopped halfway without creating the Episode twice, and how to wait for the transcript.
 ---
 
 # Publish an Episode
@@ -10,6 +10,8 @@ description: What `episode publish` changes step by step, and how to finish one 
 1. Upload the recording. This creates the Episode as a **Draft**, an Episode that is in no Show yet.
 2. Set the cover, when you gave one.
 3. Add the Episode to the Show, which publishes it.
+
+The Episode is published when the command returns, but its audio may still be `processing`. The result then holds `next`, the `episode get` command that tells you when `audioStatus` is `ready`. Only [the transcript](#wait-for-the-transcript) waits for that. Without `next`, the audio is ready.
 
 When a step fails, the earlier ones stay done. **Every upload that arrives creates another Episode**, even with the same title and recording. So finish an interrupted publish, and publish again only when you know that no Draft was created.
 
@@ -47,7 +49,7 @@ The newest Draft comes last. Yours has the title you gave and a `createdAt`, in 
 If it is there, [finish it](#finish-the-draft). If it is not, it depends on how the publish ended:
 
 - **`UNAVAILABLE` with the cause `network`:** publish again.
-- **`UNAVAILABLE` with the cause `timeout`:** the upload can still arrive. Wait and list the Drafts again before you publish again.
+- **`UNAVAILABLE` with the cause `timeout`, `DEADLINE_EXCEEDED` or `CANCELLED`:** the upload can still arrive. Wait and list the Drafts again before you publish again.
 - **`INTERNAL`, or the command was killed:** the Episode may be published already, so look for it in the Show in the same way. If it is there, every step is done. If it is not, publish again, but after a kill wait and look in both lists once more first.
 
   ```sh
@@ -58,15 +60,42 @@ If it is there, [finish it](#finish-the-draft). If it is not, it depends on how 
 
 A result holds the description, so with a long one it can exceed the output limit. The command then fails with `OUTPUT_LIMIT_EXCEEDED`, with the outcome `applied`. Do not run it again: the whole result is in the file that `error.details.envelope.path` names.
 
+## Wait for the transcript
+
+```sh
+podyard episode transcript <episode-id> --wait --timeout 90s
+```
+
+`--wait` asks again every 2 seconds until the audio is ready, and then returns the text, or a WebVTT file with `--subtitles`. Without `--timeout` it waits for as long as the audio takes.
+
+The command changes nothing, so you may always repeat it:
+
+- **`DEADLINE_EXCEEDED`:** the audio was not ready within the limit. Run the same command again to go on waiting.
+- **Any other failure:** it ended the wait. Follow `error.recovery` as for any command. If that is `retry`, the repeat goes on waiting.
+
+Without `--wait`, the command fails with `CONFLICT` while the audio is processing.
+
+## Limit how long it takes
+
+Every command accepts `--timeout`, a whole number with a unit, such as `500ms`, `90s` or `5m`. It limits the whole command, with all its requests:
+
+```sh
+podyard episode publish ferry.mp3 --title 'The last ferry' --description 'One night at the harbour' --show <show-id> --timeout 90s
+```
+
+Choose a limit that ends before whatever runs `podyard` stops waiting. A command that is killed cannot say what it changed.
+
+When the time is up, the command stops its request and fails with `DEADLINE_EXCEEDED`. After Ctrl+C it does the same with `CANCELLED`. Either way, [finish the interrupted publish](#finish-an-interrupted-publish). If nothing was created, publish again, after `DEADLINE_EXCEEDED` with a longer `--timeout`.
+
 ## Upload a large recording
 
-`PODYARD_TIMEOUT_MS` limits each request as a whole, the upload included. When the upload of a large recording times out, raise the limit for the next call:
+`PODYARD_TIMEOUT_MS` limits each request as a whole, the upload included, whatever `--timeout` allows. When it runs out, the command fails with `UNAVAILABLE` and the cause `timeout`. Raise it for the next call:
 
 ```sh
 PODYARD_TIMEOUT_MS=120000 podyard episode publish ferry.mp3 --title 'The last ferry' --description 'One night at the harbour' --show <show-id>
 ```
 
-`episode publish` sends up to four requests, so let the command itself run for longer than one of them may take.
+`episode publish` sends up to four requests, so let the command itself run for longer than one of them may take, and choose a `--timeout` that leaves room for that.
 
 ## Publish several recordings
 

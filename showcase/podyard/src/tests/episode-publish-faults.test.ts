@@ -5,11 +5,17 @@ import type { PodcastService } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS, jpegCover, recording, request, TIDE_TABLES } from "./episodes.ts";
-import { LOST, MAYBE, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import { HOLD_MS, LOST, MAYBE, REFUSED, SLOW_TEST_MS, STOPPED, TIMEOUT_ENV } from "./faults.ts";
 import { startStandIn } from "./stand-in.ts";
 import { META, start } from "./start.ts";
 
 const RACE_MS = 1500;
+
+const RUN_TIMEOUT = { timeout: "5s" } as const;
+const OUT_OF_TIME = {
+  code: "DEADLINE_EXCEEDED",
+  details: { timeoutMs: 5000 },
+};
 
 const PUBLISH_AGAIN = "publish again";
 const WAIT_FIRST =
@@ -219,6 +225,70 @@ describe.each(LATER_STEPS)(
     });
   },
 );
+
+describe("episode publish when --timeout runs out", () => {
+  test.each([
+    { apply: "before", applied: 1 },
+    { apply: "after", applied: 0 },
+  ] as const)(
+    "during the upload, is unknown and suggests to list the Drafts, with $applied write applied",
+    async ({ apply, applied }) => {
+      const { service, podyard } = await start({
+        accounts: ACCOUNTS,
+        faults: [
+          { operation: "createEpisode", call: 1, kind: "hold-reply", holdMs: HOLD_MS, apply },
+        ],
+      });
+
+      const { envelope, exitCode } = await podyard.run("episode publish", await publishInput(), {
+        flags: RUN_TIMEOUT,
+      });
+
+      expect(envelope).toEqual({
+        ok: false,
+        error: {
+          ...OUT_OF_TIME,
+          message: `The limit of --timeout 5s ran out. The Draft "Night crossing" may or may not have been created, and no later step was tried. Look for it among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one. If it is not there, ${WAIT_FIRST}. If it is there, finish it with episode update: set the cover, add the Episode to the Show. ${STOPPED}${MAYBE}`,
+          outcome: "unknown",
+          recovery: LOOK_AMONG_DRAFTS,
+        },
+        meta: META,
+      });
+      expect(exitCode).toBe(4);
+      expect(service.writes()).toHaveLength(applied);
+    },
+    SLOW_TEST_MS,
+  );
+
+  test.each(LATER_STEPS)(
+    "during $operation, is partial and names the Draft and what is left",
+    async ({ operation, left, writesBefore }) => {
+      const { service, podyard } = await start({
+        accounts: ACCOUNTS,
+        faults: [{ operation, call: 1, kind: "hold-reply", holdMs: HOLD_MS, apply: "after" }],
+      });
+
+      const { envelope, exitCode } = await podyard.run("episode publish", await publishInput(), {
+        flags: RUN_TIMEOUT,
+      });
+
+      const id = service.writes()[0]?.id;
+      expect(envelope).toEqual({
+        ok: false,
+        error: {
+          ...OUT_OF_TIME,
+          message: `The limit of --timeout 5s ran out. Created the Draft ${id}. Not known to be done: ${left}. ${FINISH} ${STOPPED}${MAYBE}`,
+          outcome: "partial",
+          recovery: lookAt(id),
+        },
+        meta: META,
+      });
+      expect(exitCode).toBe(4);
+      expect(service.writes()).toHaveLength(writesBefore);
+    },
+    SLOW_TEST_MS,
+  );
+});
 
 test.each([
   { operation: "createEpisode", applied: 1 },

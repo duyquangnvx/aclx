@@ -1,6 +1,6 @@
 ---
 title: What happens in a Run
-description: The order in which the framework calls your code, where the output goes, and what a thrown error becomes.
+description: The order in which the framework calls your code, where the output goes, what a thrown error becomes, how --timeout and Ctrl+C stop a Run, and when the process ends.
 ---
 
 # What happens in a Run
@@ -19,19 +19,81 @@ A **Run** is one invocation of a command. The framework goes through these steps
 | 8. Write the [files](files.md) the result holds | `ARTIFACT_WRITE_FAILED`                                                       | `applied`; `not_applied` on a `read` command |
 | 9. Dispose the Dependencies, write the Envelope | `OUTPUT_LIMIT_EXCEEDED` when it is [too large](collections.md#the-size-limit) | `applied`; `not_applied` on a `read` command |
 
-`--help`, `--schema`, `--context` and `--version` are answered before step 1 and call none of your handlers.
+`--help`, `--schema`, `--context` and `--version` are answered before step 1 and call none of your handlers. At any step a Run can also be stopped: by its [`--timeout`](#limit-a-run-with---timeout) with `DEADLINE_EXCEEDED`, or by [Ctrl+C or SIGTERM](#ctrlc-and-sigterm) with `CANCELLED`.
 
 ## Where the output goes
 
-- **Success:** one JSON line on stdout, exit code 0, nothing on stderr. The result is under `data`, or under `plan` with `--dry-run`.
-- **Failure:** one JSON line on stderr, a [non-zero exit code](failures.md#error-codes), nothing on stdout. This holds for a failed `--dry-run` too.
+- **Success:** one JSON line on stdout, exit code 0, nothing on stderr. The result is under `data`, or under `plan` with `--dry-run`. A result whose [work goes on](#when-the-work-goes-on-after-the-run) has `next` too.
+- **Failure:** one JSON line on stderr, a [non-zero exit code](failures.md#error-codes), nothing on stdout. This holds for a failed `--dry-run` too. With `--output -` a stream that fails, or a Run that is [stopped](#after-a-run-is-stopped), can leave a part of the file or list on stdout, so the caller has to look at the exit code.
 - **`--value <path>` and `--output -`:** the bare value or the file on stdout, with no Envelope.
 
 Your code writes to neither stream. To tell the caller something beside the result, call `warn(message)`, an argument of `plan`, `run` and the Dependencies factory. It adds to `meta.warnings` in the Envelope, of a failure too.
 
+## When the work goes on after the Run
+
+Some commands only start the work: a service accepts a job and finishes it later. Do not wait for it in `run`, since what runs the CLI may stop a command that takes long. Return at once with the ID and the state, wrapped in `pending(data, next(path, input))`, where `next` names the command that reports the state later. Waiting is right when the caller asks for it, with a command such as [`export-wait`](#limit-a-run-with---timeout) or an input field of its own, such as `--wait`.
+
+```ts
+// src/commands/order/export.ts
+import { defineCommand, next, pending } from "@aclx/core";
+
+import { exportSchema } from "../../shop.js";
+
+export const input = {};
+
+export default defineCommand({
+  description: "Export every order to a file in the shop",
+  input,
+  output: exportSchema,
+  execution: { effect: "write", idempotency: "none" },
+  run: async ({ deps: { shop } }) => {
+    const started = await shop.startExport();
+    if (started.state === "ready") return started;
+    return pending(started, next("order export-status", { id: started.id }));
+  },
+});
+```
+
+```text
+$ shop order export
+{"ok":true,"data":{"id":"export_3","state":"running"},"next":{"command":"shop order export-status export_3","argv":["shop","order","export-status","export_3"]},"meta":{...}}
+```
+
+`order export-status` is a `read` command of its own:
+
+```ts
+// src/commands/order/export-status.ts
+import { defineCommand, fail } from "@aclx/core";
+import { z } from "zod";
+
+import { exportSchema } from "../../shop.js";
+
+export const input = {
+  id: z.string().min(1).describe("The export's ID"),
+};
+
+export default defineCommand({
+  description: "Say whether an export is ready",
+  input,
+  output: exportSchema,
+  execution: { effect: "read" },
+  cli: { positional: ["id"] },
+  errors: ["NOT_FOUND"],
+  run: async ({ input: { id }, deps: { shop } }) => {
+    const found = await shop.exportStatus(id);
+    return found ?? fail("NOT_FOUND", { message: `No export has the ID ${id}` });
+  },
+});
+```
+
+- Use `pending` only while the work is not finished. The caller takes a result without `next` as finished.
+- The data is checked and delivered like any other result, [files](files.md) included. It cannot be [a Collection](collections.md), and a `plan` cannot return `pending`.
+- `next(path, input)` is typed and rendered as [in a failure](failures.md#recovery). When the framework cannot render it, the success stays, without `next` and with a `NEXT_FAILED` warning.
+- `next` counts towards [the size limit](collections.md#the-size-limit). `--value` and `--output -` do not show it.
+
 ## When your code throws
 
-Return a failure you expect with [`fail()`](failures.md), and throw for the rest. The framework catches whatever `plan`, `run` or the factory throws and reports `INTERNAL` with exit code 5. The Envelope says only `Unexpected error in <command>`. `--debug` prints the error and its stack on stderr, before the Envelope.
+Return a failure you expect with [`fail()`](failures.md), and throw for the rest. The framework catches whatever `plan`, `run` or the factory throws and reports `INTERNAL` with exit code 5, or `DEADLINE_EXCEEDED` or `CANCELLED` when the Run [was stopped](#after-a-run-is-stopped). The Envelope says only `Unexpected error in <command>`. `--debug` prints the error and its stack on stderr, before the Envelope.
 
 What a throw from `run` says about the change depends on the command:
 
@@ -41,6 +103,93 @@ What a throw from `run` says about the change depends on the command:
 | `write` or `destructive` | `unknown`               | It may have changed something: [check first](failures.md#recovery), or repeat with the same Idempotency key when one was given |
 
 So a throw is right when a write was sent and its reply makes no sense. When you know that nothing changed, or that only part of it did, return `fail()` with that `outcome`.
+
+## Limit a Run with `--timeout`
+
+Every command accepts `--timeout`, and you declare nothing for it. The value is a whole number with a unit: `500ms`, `30s`, `2m` or `1h`. Any other form is `INVALID_INPUT`. Without the flag a Run has no limit.
+
+The time starts with step 1 of the Run. When it is up, the framework aborts `signal`, an [`AbortSignal`](https://nodejs.org/api/globals.html#class-abortsignal) that `plan`, `run` and the Dependencies factory receive. Pass it to whatever you wait for: [a client](dependencies.md#stop-requests-with-signal), `fetch`, or a timer.
+
+```ts
+// src/commands/order/export-wait.ts
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { defineCommand, fail } from "@aclx/core";
+import { z } from "zod";
+
+import { exportSchema } from "../../shop.js";
+
+const ASK_AGAIN_MS = 2000;
+
+export const input = {
+  id: z.string().min(1).describe("The export's ID"),
+};
+
+export default defineCommand({
+  description: "Wait until an export is ready",
+  input,
+  output: exportSchema,
+  execution: { effect: "read" },
+  cli: { positional: ["id"] },
+  errors: ["NOT_FOUND"],
+  run: async ({ input: { id }, deps: { shop }, signal }) => {
+    for (;;) {
+      const found = await shop.exportStatus(id);
+      if (found === null) return fail("NOT_FOUND", { message: `No export has the ID ${id}` });
+      if (found.state === "ready") return found;
+      await sleep(ASK_AGAIN_MS, undefined, { signal });
+    }
+  },
+});
+```
+
+```text
+$ shop order export-wait export_3 --timeout 30s
+{"ok":false,"error":{"code":"DEADLINE_EXCEEDED","message":"The limit of --timeout 30s ran out","outcome":"not_applied","recovery":{"strategy":"retry"},"details":{"timeoutMs":30000}},"meta":{...}}
+```
+
+`sleep` throws once `signal` is aborted, and that is all this command needs: it changes nothing. A request that fails ends the wait and is reported like any other failure, and the caller goes on waiting by repeating the command. A command that changes something says [what it knows about the change](failures.md#a-write-that-was-cut-off).
+
+## Ctrl+C and SIGTERM
+
+Ctrl+C (SIGINT) and SIGTERM stop a Run in the same way, and you declare nothing for them. The framework aborts the same `signal`, so a handler that follows it for `--timeout` needs nothing more:
+
+```text
+$ shop order export-wait export_3
+^C{"ok":false,"error":{"code":"CANCELLED","message":"SIGINT interrupted the Run","outcome":"not_applied","recovery":{"strategy":"none"},"details":{"signal":"SIGINT"}},"meta":{...}}
+```
+
+- The exit code is 130 after SIGINT and 143 after SIGTERM.
+- The strategy is never `retry`, since someone stopped the Run on purpose. It is `none` when nothing changed. When something may have, it is `reconcile`, or `retry_same_key` with [a key](#execution).
+- The first cause counts. A second Ctrl+C, or a Timeout that runs out later, changes nothing.
+- Do not listen for these signals yourself. A listener that calls `process.exit` costs the caller the Envelope.
+- Once the Envelope is written out, the two signals end the process at once, as in any program. That matters when your code left something running.
+- `--help`, `--schema`, `--context` and `--version` do not catch them, and no Run catches SIGHUP, SIGQUIT or SIGBREAK.
+
+**On Windows only Ctrl+C reaches a program.** Whatever stops a process there in another way ends it at once, without an Envelope: `kill()` in Node, `taskkill /F`, an agent harness that gives up. Ctrl+Break and closing the window do so too. Nothing in the process can prevent it, so a caller that needs an answer passes `--timeout`.
+
+## After a Run is stopped
+
+The same happens after the time is up and after Ctrl+C or SIGTERM. Below, the **code of the cause** is `DEADLINE_EXCEEDED` or `CANCELLED`.
+
+- **Your code has 500 ms to finish**, the disposal of the [Dependencies](dependencies.md) included. This is the **Grace period**.
+- **Your code fails in that time:** the framework reports the code of the cause, whatever you returned or threw. You never have to find out why a request was aborted.
+- **Your code succeeds in that time:** the caller gets the result, with exit code 0.
+- **`plan` returns:** `run` is not called. A `--dry-run` still returns the plan.
+- **A page of `--all` arrives:** `run` is not called for a further page, and the Run fails. When it was the last page, the caller gets the whole list.
+- **A file is being written:** it may be finished in that time, and the Run is then a success. If it is not, [no file appears](files.md#when-a-run-is-stopped).
+- **Bytes, a file on disk or a complete list go to stdout, with `--output -`:** they may be sent in that time, and the Run is then a success. If stdout is read too slowly, the Run fails, and stdout holds only a part.
+- **A stream you returned is being sent to stdout, with `--output -`:** nothing more is sent. If something was left, the Run fails, and stdout holds only the part before that.
+- **Your code does not finish:** the framework reports the code of the cause without waiting any longer. The `outcome` is that of the step the Run was in, as in [the table](#what-happens-in-a-run): `not_started` up to the factory, `not_applied` in `plan`, in `run` as [after a throw](#when-your-code-throws), and after `run` as in steps 7 and 8. It does not dispose the Dependencies, since your handler or a stream it returned may still use them.
+- **Only the disposal does not finish:** the result stands, with a `DISPOSE_FAILED` warning.
+
+When the framework stopped waiting for something, it ends the process as soon as the Envelope is written out, so whatever your code was still doing stops there. In every other Run the process ends by itself, once nothing keeps it alive.
+
+An error that reaches nobody does not end a stopped Run. When `signal` is aborted in `await a; await b`, both promises can fail while only `a` is awaited, and Node would end the process because of `b`. From that moment on, such an error costs neither the Envelope nor the exit code. `--debug` prints it if it comes before the Envelope. In a Run that nothing stopped, it ends the process, as in any Node program.
+
+A handler that blocks the event loop, with a long computation or a synchronous call such as `execFileSync`, delays all of this. The end of the time, Ctrl+C and SIGTERM are noticed only when the handler gives the event loop back. A handler that never does gets no Envelope, and Ctrl+C does not end it. Move such work to a child process or a worker, and wait for that with `signal`.
+
+`signal` is there without `--timeout` too, so you never have to check for it. As long as nothing stops the Run, the framework waits for your code, and for the disposal, as long as they take.
 
 ## Execution
 

@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 
-import type { Host } from "../../host/host.ts";
+import type { Host, Interrupt } from "../../host/host.ts";
 import { catchStrayOutput } from "../../host/stray-output.ts";
 
 export const FIXED_TIME: number = Date.UTC(2026, 0, 1);
@@ -20,6 +20,11 @@ function uuidv7At(time: number, sequence: number): string {
   return `${timestamp.slice(0, 8)}-${timestamp.slice(8)}-7000-8000-${tail}`;
 }
 
+async function drained(): Promise<void> {}
+
+/** Called when the Run starts to listen for Interrupts, with the function that sends it one. */
+export type Interrupts = (send: (signal: Interrupt) => void) => void;
+
 type FakeHostOptions = {
   readonly argv: readonly string[];
   readonly packageRoot: string | null;
@@ -31,6 +36,7 @@ type FakeHostOptions = {
   readonly env: Readonly<Record<string, string>>;
   readonly now: number;
   readonly tty: boolean;
+  readonly interrupts?: Interrupts | undefined;
 };
 
 export function createFakeHost({
@@ -44,6 +50,7 @@ export function createFakeHost({
   env,
   now,
   tty,
+  interrupts,
 }: FakeHostOptions): FakeHost {
   const stdout: Buffer[] = [];
   const stderr: Buffer[] = [];
@@ -60,13 +67,19 @@ export function createFakeHost({
       isTTY: tty,
       bytes: async () => (typeof stdin === "string" ? new TextEncoder().encode(stdin) : stdin),
     },
-    stdout: { isTTY: tty, write: (chunk) => void stdout.push(Buffer.from(chunk)) },
+    stdout: { isTTY: tty, write: (chunk) => void stdout.push(Buffer.from(chunk)), drained },
     stderr: { isTTY: tty, write: (chunk) => void stderr.push(Buffer.from(chunk)) },
+    uncaught: { outlive: () => {}, outlived: async () => [], restore: () => {} },
     now: () => now,
     runId: () => uuidv7At(now, nextSequence()),
     setExitCode: (code) => {
       exitCode = code;
     },
+    onInterrupt: (listener) => {
+      interrupts?.(listener);
+      return { [Symbol.dispose]: () => {} };
+    },
+    end: async () => {},
     runHandler: catchStrayOutput,
     stdoutText: () => Buffer.concat(stdout).toString("utf8"),
     stderrText: () => Buffer.concat(stderr).toString("utf8"),

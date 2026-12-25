@@ -53,7 +53,7 @@ With `pagination`, the caller gets `--limit`, `--cursor` and `--all`, and `run` 
 - `cursor` is `undefined` for the first page. After that it is a `nextCursor` you returned, or whatever the caller typed. Refuse one you do not know with the issue `{ flag: "cursor", message }` above.
 - `nextCursor` is `null` or left out on the last page.
 
-**`--all` calls `run` once for each page**, with the same `limit` and each `nextCursor` in turn, until there is none. The Dependencies are built once for all of them. The caller gets a single Envelope with every item. When one page fails, the whole Run fails with that failure and the caller gets no items. Do not write a loop or an `--all` of your own.
+**`--all` calls `run` once for each page**, with the same `limit` and each `nextCursor` in turn, until there is none. The Dependencies are built once for all of them. The caller gets a single Envelope with every item. When one page fails, the whole Run fails with that failure and the caller gets no items. The same holds when the Run [is stopped](runs.md#after-a-run-is-stopped) before the last page. With `--output -` nothing is sent before the last page has arrived. Do not write a loop or an `--all` of your own.
 
 Without `pagination`, `run` gets no `paging`, and `page(items)` holds the whole list.
 
