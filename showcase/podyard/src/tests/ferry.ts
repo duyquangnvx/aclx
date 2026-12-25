@@ -24,6 +24,21 @@ export const WITH_FERRY: readonly StartingAccount[] = [
   { ...ANA, token: "token-ben", episodes: [{ ...FERRY, id: "episode_ben" }] },
 ];
 
+/** The transcript that the Podcast service gives for every Episode. */
+export const TEXT =
+  "Welcome back. Thank you for listening.\nToday we take our time with one story.\nThat is all for now. Until next time.\n";
+export const SUBTITLES = `WEBVTT
+
+00:00:00.000 --> 00:00:04.000
+Welcome back. Thank you for listening.
+
+00:00:04.000 --> 00:00:09.000
+Today we take our time with one story.
+
+00:00:09.000 --> 00:00:13.000
+That is all for now. Until next time.
+`;
+
 export async function deleteFerry(service: PodcastService): Promise<void> {
   const deleted = await fetch(`${service.url}/episodes/${FERRY.id}`, {
     method: "DELETE",
