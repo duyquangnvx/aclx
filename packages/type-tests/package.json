@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typetest": "node src/package-docs.ts && tstyche"
+    "typetest": "node src/package-docs.ts && pnpm run \"/^tstyche:/\"",
+    "tstyche:5.9": "tstyche --target 5.9",
+    "tstyche:6.0": "tstyche --target 6.0",
+    "tstyche:7.1": "tstyche --target 7.1"
   },
   "devDependencies": {
     "@aclx/core": "workspace:*",
