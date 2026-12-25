@@ -126,6 +126,8 @@ A Run gets nothing from the real environment: `env` is empty, stdin is empty, th
 
 A handler that never ends does not hang the test once the Run is stopped: the framework stops waiting [500 ms later](runs.md#after-a-run-is-stopped). Where the real CLI then ends the process, the test goes on, and so does whatever the handler left running.
 
+A promise that follows `signal` and that nobody awaits when the Run is stopped, such as `b` in `await a; await b`, fails the test even if every assertion holds: the test runner reports it as an unhandled rejection. [The real CLI](runs.md#after-a-run-is-stopped) answers all the same. Await such promises together, with `await Promise.all([a, b])`.
+
 A handler that prints to stdout, with `console.log` for example, fails here with `INTERNAL`. The real CLI does not check this, and the caller could then not read its output.
 
 ## Replace the Dependencies

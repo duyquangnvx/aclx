@@ -37,8 +37,8 @@ export interface Cancellation extends Disposable {
   abandoned(): boolean;
 }
 
-/** The Cancellation of a Run that started at `startedAt` on the monotonic clock of `performance`. */
-export function cancellationSince(startedAt: number): Cancellation {
+/** The Cancellation of a Run that started at `startedAt` on the monotonic clock of `performance`. `beforeAbort` is called once, right before `signal` is aborted. */
+export function cancellationSince(startedAt: number, beforeAbort: () => void): Cancellation {
   const controller = new AbortController();
   const over = new AbortController();
   const gracePeriodEnd = Promise.withResolvers<typeof OVER>();
@@ -55,6 +55,7 @@ export function cancellationSince(startedAt: number): Cancellation {
       gracePeriodEnd.resolve(OVER);
       over.abort();
     }, GRACE_PERIOD_MS);
+    beforeAbort();
     controller.abort();
   };
   const noticeDeadline = (): void => {

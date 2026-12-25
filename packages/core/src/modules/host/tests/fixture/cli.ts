@@ -3,6 +3,7 @@ import { type Cli, defineCli } from "../../../../index.ts";
 const commands = defineCli({
   name: "fixture",
   commands: {
+    drops: async () => import("./commands/drops.ts"),
     echo: async () => import("./commands/echo.ts"),
     floods: async () => import("./commands/floods.ts"),
     follows: async () => import("./commands/follows.ts"),

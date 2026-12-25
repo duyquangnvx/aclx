@@ -29,6 +29,9 @@ The caller limits any Run with `--timeout`, and whoever runs the CLI can stop it
 - Each Run has one [`AbortSignal`](https://nodejs.org/download/release/v24.16.0/docs/api/globals.html#class-abortsignal), present without a Timeout too, so app code never checks for it. `fetch` and most Node APIs take one as it is.
 - Its `reason` is the standard `AbortError` and does not name the cause, so no app comes to depend on it.
 - Following `signal` is up to the app. Code that ignores it is left behind when the Grace period is over.
+- From the Cancellation until the process ends, an error that reaches nobody neither ends the process nor changes the Envelope or the exit code. Aborting `signal` rejects every promise that follows it, and Node ends the process with exit code 1 for one that nobody awaits at that moment: the second in `await a; await b`, for example. This is an aclx choice. Node [advises against going on after such an error](https://nodejs.org/download/release/v24.16.0/docs/api/process.html#warning-using-uncaughtexception-correctly), because the state of the program is unknown, but a cancelled Run does not go on: it only answers. An error that has nothing to do with the Cancellation cannot be told apart, so it is treated the same. Before a Cancellation, Node's default stays.
+- `--debug` prints such an error before the Envelope, like a thrown one. One that comes later is not printed, since the Envelope is the last line ([ADR 0001](0001-success-on-stdout-failure-envelope-on-stderr.md)).
+- Two errors still end the process as without a Cancellation, because an exit code of 0 would hide that the answer was lost: one of stdout or stderr itself, such as a reader that is gone or a full disk, and one that keeps the framework from writing its answer.
 
 ### Interrupts
 

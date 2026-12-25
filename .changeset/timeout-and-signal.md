@@ -10,6 +10,8 @@ A Run that ignores `signal` is answered too. 500 ms later the framework stops wa
 
 This also covers what comes after the handler. `--all` asks for no further page once the Run is stopped. A file for `--output <path>` or an Artifact is finished within those 500 ms, or does not appear at all. With `--output -`, bytes, files on disk and complete lists are sent within the 500 ms too. Of a stream that the handler returned nothing more is sent, and the failure goes to stderr. Make a stream you return fail when `signal` is aborted: one that just ends looks complete.
 
+Once a Run is stopped, an error that nobody handles, such as the rejection of a second request that follows `signal`, costs neither the Envelope nor the exit code. `--debug` prints it when it comes before the Envelope.
+
 `--output -` now sends no faster than the caller reads stdout, so a returned stream no longer has to fit in memory.
 
 Temporary pages of `--all --output -` that cannot be removed no longer fail a Run that has sent every item. They give the `CLEANUP_FAILED` warning, as other temporary files do.

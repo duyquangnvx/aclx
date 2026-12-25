@@ -64,13 +64,15 @@ const NO_PLAN_OUTPUT = "a command with a plan needs planOutput, the schema of it
 
 const PENDING_PLAN = "pending() is a result of run: a plan starts no work";
 
+type Executed = { readonly settled: Settled; readonly debug: boolean };
+
 async function execute(
   cli: Cli,
   host: Host,
   runId: string,
   cancellation: Cancellation,
   report: (warning: Warning) => void,
-): Promise<Settled> {
+): Promise<Executed> {
   const framework = host.argv[0] === SELF;
   const commands = framework ? selfCommands(cli, host) : cli.commands;
   const resolution = resolveCommand(commands, host.argv);
@@ -82,17 +84,12 @@ async function execute(
       strategy: deriveStrategy("UNKNOWN_COMMAND", "not_started", undefined),
       details: { candidates: resolution.candidates },
     });
-    return { kind: "failure", error };
+    return { settled: { kind: "failure", error }, debug: false };
   }
   const { path } = resolution;
   cancellation.limit(timeoutIn(resolution.rest));
-  const started: Started = {
-    path,
-    execution: undefined,
-    keyGiven: false,
-    debug: debugWithoutBinding(resolution.rest),
-    cancellation,
-  };
+  const started: Started = { path, execution: undefined, keyGiven: false, cancellation };
+  let debug = debugWithoutBinding(resolution.rest);
   let command: LoadedCommand;
   let read: ReadArgv;
   let bound: Bound;
@@ -108,13 +105,17 @@ async function execute(
       fields: spec !== undefined,
       paging: spec?.pagination !== undefined,
     });
+    ({ debug } = read.framework);
     cancellation.limit(read.framework.timeout);
     bound = await cancellation.wait(async () => bindInput(read, host));
   } catch (thrown) {
-    return fault(started, "prepare", thrown);
+    return { settled: fault(started, "prepare", thrown), debug };
   }
-  if (!bound.ok) return { kind: "failure", error: invalidInput(path, "not_started", bound.issues) };
-  const { debug, verbose, dryRun, yes, idempotencyKey } = read.framework;
+  if (!bound.ok) {
+    const error = invalidInput(path, "not_started", bound.issues);
+    return { settled: { kind: "failure", error }, debug };
+  }
+  const { verbose, dryRun, yes, idempotencyKey } = read.framework;
   const running: Running = {
     cli,
     report,
@@ -123,22 +124,37 @@ async function execute(
     execution: command.execution,
     keyGiven: idempotencyKey !== undefined,
     idempotencyKey,
-    debug,
     verbose,
     cancellation,
   };
+  const { input, listing, mode } = bound;
+  const handling: Handling = { cli, host, runId, running, dryRun, mode, spec, listing };
+  return { settled: await runBound(handling, { framework, input, yes }), debug };
+}
+
+type BoundInput = {
+  readonly framework: boolean;
+  readonly input: HandlerArgs["input"];
+  readonly yes: boolean;
+};
+
+async function runBound(
+  handling: Handling,
+  { framework, input, yes }: BoundInput,
+): Promise<Settled> {
+  const { cli, host, running, dryRun, listing } = handling;
+  const { path, command, cancellation, report } = running;
   const stop = stopped(running, { outcome: "not_started" });
   if (stop !== null) return stop;
   if (!dryRun) {
     let needed: boolean;
     try {
-      needed = needsConfirmation(command, bound.input);
+      needed = needsConfirmation(command, input);
     } catch (thrown) {
       return fault(running, "prepare", thrown);
     }
     if (needed && !yes) return { kind: "failure", error: confirmationRequired(path, command) };
   }
-  const { listing } = bound;
   const warn = (message: string): void => {
     report({ code: APP_WARNING, message });
   };
@@ -146,9 +162,8 @@ async function execute(
   const { signal } = cancellation;
   const dirs = appDirs({ cliName: cli.name, env, cwd, home, platform });
   const view: HostView = { env, cwd, dirs, warn, signal };
-  const handling: Handling = { cli, host, runId, running, dryRun, mode: bound.mode, spec, listing };
   const base = {
-    input: bound.input,
+    input,
     artifacts: { ref: async (file: string) => refFile(file, host.cwd) },
     warn,
     dirs,
@@ -270,12 +285,20 @@ type Answering = {
   readonly host: Host;
   readonly runId: string;
   readonly startedAt: number;
+  readonly debug: boolean;
   readonly warnings: readonly Warning[];
   readonly report: (warning: Warning) => void;
 };
 
+async function printErrors(settled: Settled, host: Host): Promise<void> {
+  const errors = new Set(await host.uncaught.outlived());
+  if (settled.kind === "fault") errors.add(settled.thrown);
+  for (const error of errors) host.stderr.write(`${inspect(error)}\n`);
+}
+
 async function write(settled: Settled, answering: Answering): Promise<RunReport> {
-  const { cli, host, runId, startedAt, warnings, report } = answering;
+  const { cli, host, runId, startedAt, debug, warnings, report } = answering;
+  if (debug) await printErrors(settled, host);
   const meta = { runId, durationMs: host.now() - startedAt, warnings: [...warnings] };
   const artifacts = settled.artifacts ?? [];
   switch (settled.kind) {
@@ -315,7 +338,6 @@ async function write(settled: Settled, answering: Answering): Promise<RunReport>
     }
     case "fault": {
       const envelope: Envelope = { ok: false, error: settled.error, meta };
-      if (settled.debug) host.stderr.write(`${inspect(settled.thrown)}\n`);
       writeEnvelope(envelope, host);
       return { envelope, artifacts, thrown: settled.thrown };
     }
@@ -328,16 +350,18 @@ async function settle(
   runId: string,
   created: Cancellation,
   report: (warning: Warning) => void,
-): Promise<{ readonly settled: Settled; readonly abandoned: boolean }> {
+): Promise<Executed & { readonly abandoned: boolean }> {
   using cancellation = created;
-  const settled = await execute(cli, host, runId, cancellation, report);
-  return { settled, abandoned: cancellation.abandoned() };
+  const executed = await execute(cli, host, runId, cancellation, report);
+  return { ...executed, abandoned: cancellation.abandoned() };
 }
 
 type Answered = { readonly answer: RunReport; readonly abandoned: boolean };
 
 async function answered(cli: Cli, host: Host): Promise<Answered> {
-  const cancellation = cancellationSince(performance.now());
+  const cancellation = cancellationSince(performance.now(), () => {
+    host.uncaught.outlive();
+  });
   using untilAnswered = new DisposableStack();
   untilAnswered.use(host.onInterrupt(cancellation.interrupt));
   const startedAt = host.now();
@@ -346,8 +370,8 @@ async function answered(cli: Cli, host: Host): Promise<Answered> {
   const report = (warning: Warning): void => {
     warnings.push(warning);
   };
-  const { settled, abandoned } = await settle(cli, host, runId, cancellation, report);
-  const answer = await write(settled, { cli, host, runId, startedAt, warnings, report });
+  const { settled, debug, abandoned } = await settle(cli, host, runId, cancellation, report);
+  const answer = await write(settled, { cli, host, runId, startedAt, debug, warnings, report });
   return { answer, abandoned };
 }
 

@@ -12,6 +12,16 @@ interface InputStream {
   bytes(): Promise<Uint8Array>;
 }
 
+/**
+ * The errors that reach nobody, such as a rejection nobody awaits, for which Node ends the process. `outlive` keeps the
+ * process and its exit code from then on, `outlived` gives the errors raised since, and `restore` leaves them to Node again.
+ */
+export interface UncaughtErrors {
+  outlive(): void;
+  outlived(): Promise<readonly unknown[]>;
+  restore(): void;
+}
+
 /** A process signal by which whoever runs the CLI asks a Run to stop. */
 export type Interrupt = "SIGINT" | "SIGTERM";
 
@@ -27,6 +37,7 @@ export interface Host {
   readonly stdin: InputStream;
   readonly stdout: PayloadStream;
   readonly stderr: OutputStream;
+  readonly uncaught: UncaughtErrors;
   now(): number;
   runId(): string;
   setExitCode(code: number): void;

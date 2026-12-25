@@ -7,7 +7,7 @@ import { buffer } from "node:stream/consumers";
 import { setImmediate as eventLoopTurn, setTimeout as sleep } from "node:timers/promises";
 import { isatty } from "node:tty";
 
-import type { Host, Interrupt } from "./host.ts";
+import type { Host, Interrupt, UncaughtErrors } from "./host.ts";
 import { findPackageRoot } from "./package-root.ts";
 
 const STDIN_FD = 0;
@@ -50,6 +50,56 @@ async function outputReadOrTimeUp(): Promise<void> {
   await Promise.race([read, sleep(TIME_TO_READ_THE_OUTPUT_MS, undefined, { ref: false })]);
 }
 
+function ignoreLateHandler(): void {}
+
+function uncaughtErrors(): UncaughtErrors {
+  const heard: unknown[] = [];
+  let outliving = false;
+  const hear = (error: unknown): void => {
+    heard.push(error);
+  };
+  const restore = (): void => {
+    outliving = false;
+    process.off("uncaughtException", hear);
+    process.off("rejectionHandled", ignoreLateHandler);
+  };
+  const leaveLostOutputToNode = (output: NodeJS.WriteStream): void => {
+    output.on("error", (error) => {
+      if (output.listenerCount("error") > 1) return;
+      restore();
+      throw error;
+    });
+  };
+  return {
+    outlive: () => {
+      outliving = true;
+      process.on("uncaughtException", hear);
+      process.on("rejectionHandled", ignoreLateHandler);
+      leaveLostOutputToNode(process.stdout);
+      leaveLostOutputToNode(process.stderr);
+    },
+    outlived: async () => {
+      if (!outliving) return [];
+      await eventLoopTurn();
+      return [...heard];
+    },
+    restore,
+  };
+}
+
+function exit(): never {
+  // oxlint-disable-next-line local/no-process -- Work the framework stopped waiting for keeps the process alive, and both streams have been written out.
+  process.exit();
+}
+
+function exitEvenIfAnExitListenerThrows(): never {
+  try {
+    exit();
+  } catch {
+    exit();
+  }
+}
+
 export function createRealHost(): Host {
   return {
     argv: process.argv.slice(2),
@@ -72,6 +122,7 @@ export function createRealHost(): Host {
       drained: async () => drained(process.stdout),
     },
     stderr: { isTTY: isatty(STDERR_FD), write: (chunk) => void process.stderr.write(chunk) },
+    uncaught: uncaughtErrors(),
     now: () => Date.now(),
     runId: () => randomUUIDv7(),
     setExitCode: (code) => {
@@ -89,8 +140,7 @@ export function createRealHost(): Host {
     },
     end: async () => {
       await Promise.all([writtenOut(process.stdout), writtenOut(process.stderr)]);
-      // oxlint-disable-next-line local/no-process -- Work the framework stopped waiting for keeps the process alive, and both streams have been written out.
-      process.exit();
+      exitEvenIfAnExitListenerThrows();
     },
     runHandler: async (run) => run(),
   };

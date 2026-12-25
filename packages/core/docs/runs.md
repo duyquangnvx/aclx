@@ -185,6 +185,8 @@ The same happens after the time is up and after Ctrl+C or SIGTERM. Below, the **
 
 When the framework stopped waiting for something, it ends the process as soon as the Envelope is written out, so whatever your code was still doing stops there. In every other Run the process ends by itself, once nothing keeps it alive.
 
+An error that reaches nobody does not end a stopped Run. When `signal` is aborted in `await a; await b`, both promises can fail while only `a` is awaited, and Node would end the process because of `b`. From that moment on, such an error costs neither the Envelope nor the exit code. `--debug` prints it if it comes before the Envelope. In a Run that nothing stopped, it ends the process, as in any Node program.
+
 A handler that blocks the event loop, with a long computation or a synchronous call such as `execFileSync`, delays all of this. The end of the time, Ctrl+C and SIGTERM are noticed only when the handler gives the event loop back. A handler that never does gets no Envelope, and Ctrl+C does not end it. Move such work to a child process or a worker, and wait for that with `signal`.
 
 `signal` is there without `--timeout` too, so you never have to check for it. As long as nothing stops the Run, the framework waits for your code, and for the disposal, as long as they take.
