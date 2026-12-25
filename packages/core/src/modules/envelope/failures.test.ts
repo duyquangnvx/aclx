@@ -114,9 +114,6 @@ describe("the catalog", () => {
 
 describe("the outcome a handler reports", () => {
   test.each([
-    ["natural", "applied", "retry"],
-    ["natural", "partial", "retry"],
-    ["natural", "unknown", "retry"],
     ["keyed", "applied", "reconcile"],
     ["keyed", "partial", "reconcile"],
     ["none", "unknown", "reconcile"],
@@ -132,6 +129,37 @@ describe("the outcome a handler reports", () => {
       expect(result).toMatchObject({
         exitCode: 1,
         envelope: { error: { code: "CONFLICT", outcome, recovery: { strategy } } },
+      });
+    },
+  );
+
+  test.each([
+    { failure: fail("NOT_FOUND", { outcome: "partial" }), strategy: "none" },
+    {
+      failure: fail("AMBIGUOUS", { candidates: ["a", "b"], outcome: "partial" }),
+      strategy: "correct_input",
+    },
+    { failure: fail("CONFLICT", { outcome: "applied" }), strategy: "reconcile" },
+    { failure: fail("CONFLICT", { outcome: "partial" }), strategy: "reconcile" },
+    { failure: fail("CONFLICT", { outcome: "unknown" }), strategy: "reconcile" },
+    { failure: fail("USER_ACTION_REQUIRED", { outcome: "partial" }), strategy: "manual" },
+    { failure: fail("AUTH_REQUIRED", { outcome: "partial" }), strategy: "manual" },
+    { failure: fail("PERMISSION_DENIED", { outcome: "partial" }), strategy: "manual" },
+    {
+      failure: fail("RATE_LIMITED", { retryAfterMs: 1000, outcome: "partial" }),
+      strategy: "retry",
+    },
+    { failure: fail("UNAVAILABLE", { cause: "timeout", outcome: "unknown" }), strategy: "retry" },
+  ] as const)(
+    "on a natural write leaves the advice to the code: $failure.code, $failure.outcome gives $strategy",
+    async ({ failure, strategy }) => {
+      const { code, outcome } = failure;
+      const result = await runCommand(
+        failing({ effect: "write", idempotency: "natural" }, () => failure, [code]),
+      );
+
+      expect(result.envelope).toMatchObject({
+        error: { code, outcome, recovery: { strategy } },
       });
     },
   );
@@ -165,7 +193,7 @@ describe("a failure the framework raises around the handler", () => {
   const boom = new Error("boom");
 
   test.each([
-    ["natural", "retry"],
+    ["natural", "reconcile"],
     ["keyed", "reconcile"],
     ["none", "reconcile"],
   ] as const)(
@@ -195,7 +223,7 @@ describe("a failure the framework raises around the handler", () => {
     );
 
     expect(result.envelope).toMatchObject({
-      error: { code: "INTERNAL", outcome: "applied", recovery: { strategy: "retry" } },
+      error: { code: "INTERNAL", outcome: "applied", recovery: { strategy: "reconcile" } },
     });
   });
 

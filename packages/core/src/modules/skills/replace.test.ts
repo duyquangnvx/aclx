@@ -64,7 +64,7 @@ describe("replacing an Installed skill's directory", () => {
 
     expect(result.envelope).toMatchObject({
       ok: false,
-      error: { code: "INTERNAL", outcome: "unknown", recovery: { strategy: "retry" } },
+      error: { code: "INTERNAL", outcome: "unknown", recovery: { strategy: "reconcile" } },
     });
     expect(await readFile(join(skills, "fixture-use", "SKILL.md"), "utf8")).toContain("Old.");
     expect(await readdir(skills)).toEqual(["fixture-use"]);

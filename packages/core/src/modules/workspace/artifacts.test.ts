@@ -403,7 +403,7 @@ describe("a union of plain data and a Resource type", () => {
 describe("a failed Artifact write", () => {
   test.each([
     [{ effect: "read" } as const, "not_applied", "none"],
-    [{ effect: "write", idempotency: "natural" } as const, "applied", "retry"],
+    [{ effect: "write", idempotency: "natural" } as const, "applied", "reconcile"],
     [{ effect: "destructive", idempotency: "none" } as const, "applied", "reconcile"],
   ])("on %o is ARTIFACT_WRITE_FAILED, exit 5, outcome %s", async (execution, outcome, strategy) => {
     const cwd = await tempDir();

@@ -223,15 +223,7 @@ function codeRule(code: ErrorCode, outcome: Outcome): RecoveryStrategy | null {
   return null;
 }
 
-function afterPossibleChange(
-  idempotency: Idempotency | undefined,
-  keyGiven: boolean,
-): RecoveryStrategy {
-  if (idempotency === "natural") return "retry";
-  return idempotency === "keyed" && keyGiven ? "retry_same_key" : "reconcile";
-}
-
-function beforeAnyChange(code: ErrorCode): RecoveryStrategy {
+function adviceOfCode(code: ErrorCode): RecoveryStrategy {
   if (code === "AMBIGUOUS") return "correct_input";
   if (code === "CONFLICT") return "reconcile";
   if (code === "USER_ACTION_REQUIRED") return "manual";
@@ -248,8 +240,19 @@ function beforeAnyChange(code: ErrorCode): RecoveryStrategy {
   }
 }
 
+function afterPossibleChange(
+  code: ErrorCode,
+  idempotency: Idempotency | undefined,
+  keyGiven: boolean,
+): RecoveryStrategy {
+  if (idempotency === "natural") {
+    return CATALOG[code].class === "cli" ? "reconcile" : adviceOfCode(code);
+  }
+  return idempotency === "keyed" && keyGiven ? "retry_same_key" : "reconcile";
+}
+
 /**
- * Derives a failure's recovery strategy from the outcome, the Idempotency and whether the caller gave an
+ * Derives a failure's recovery strategy from the code, the outcome, the Idempotency and whether the caller gave an
  * Idempotency key; a code's own rule wins.
  */
 export function deriveStrategy(
@@ -261,7 +264,7 @@ export function deriveStrategy(
   return (
     codeRule(code, outcome) ??
     (mayHaveApplied(outcome)
-      ? afterPossibleChange(declared?.idempotency, keyGiven)
-      : beforeAnyChange(code))
+      ? afterPossibleChange(code, declared?.idempotency, keyGiven)
+      : adviceOfCode(code))
   );
 }
