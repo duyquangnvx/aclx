@@ -174,6 +174,7 @@ describe("testCli", () => {
           | "CONFIRMATION_REQUIRED"
           | "OUTPUT_LIMIT_EXCEEDED"
           | "DEADLINE_EXCEEDED"
+          | "CANCELLED"
           | "INTERNAL"
           | "ARTIFACT_WRITE_FAILED"
         >

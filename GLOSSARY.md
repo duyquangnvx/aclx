@@ -92,8 +92,12 @@ _Avoid_: time limit, request timeout (a client's own)
 The moment a Run's Timeout ends.
 _Avoid_: expiry
 
+**Interrupt**:
+A SIGINT or SIGTERM that whoever runs the CLI sends to its process.
+_Avoid_: kill, signal (the `AbortSignal` a handler gets)
+
 **Cancellation**:
-The request that a Run stop, made when its Deadline passes; work may go on after it.
+The request that a Run stop, made by its Deadline or by an Interrupt; work may go on after it.
 _Avoid_: abort, termination
 
 **Grace period**:
@@ -101,7 +105,7 @@ The short time a cancelled Run has to finish before the framework reports it wit
 _Avoid_: shutdown timeout
 
 **Host**:
-Everything a Run reads from or writes to outside the CLI's own code: its arguments, standard streams, environment, working directory, clock and exit code. A real process is one Host; a test supplies another.
+Everything a Run reads from or writes to outside the CLI's own code: its arguments, standard streams, environment, working directory, clock, exit code and the Interrupts sent to it. A real process is one Host; a test supplies another.
 _Avoid_: harness (reserved for the agent harness that runs the CLI), environment, runtime
 
 **Dependencies**:

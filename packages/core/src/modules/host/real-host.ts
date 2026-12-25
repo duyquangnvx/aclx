@@ -4,15 +4,17 @@ import { homedir, tmpdir } from "node:os";
 import { dirname } from "node:path";
 import process from "node:process";
 import { buffer } from "node:stream/consumers";
-import { setImmediate as eventLoopTurn } from "node:timers/promises";
+import { setImmediate as eventLoopTurn, setTimeout as sleep } from "node:timers/promises";
 import { isatty } from "node:tty";
 
-import type { Host } from "./host.ts";
+import type { Host, Interrupt } from "./host.ts";
 import { findPackageRoot } from "./package-root.ts";
 
 const STDIN_FD = 0;
 const STDOUT_FD = 1;
 const STDERR_FD = 2;
+const INTERRUPTS: readonly Interrupt[] = ["SIGINT", "SIGTERM"];
+const TIME_TO_READ_THE_OUTPUT_MS = 2000;
 
 async function writtenOut(stream: NodeJS.WriteStream): Promise<void> {
   return new Promise((resolve) => {
@@ -32,6 +34,20 @@ async function drained(stream: NodeJS.WriteStream): Promise<void> {
     });
   }
   await eventLoopTurn();
+}
+
+async function queueEmptied(stream: NodeJS.WriteStream): Promise<void> {
+  if (stream.writableLength === 0) return;
+  await new Promise<void>((resolve) => {
+    stream.write("", () => {
+      resolve();
+    });
+  });
+}
+
+async function outputReadOrTimeUp(): Promise<void> {
+  const read = Promise.all([queueEmptied(process.stdout), queueEmptied(process.stderr)]);
+  await Promise.race([read, sleep(TIME_TO_READ_THE_OUTPUT_MS, undefined, { ref: false })]);
 }
 
 export function createRealHost(): Host {
@@ -60,6 +76,16 @@ export function createRealHost(): Host {
     runId: () => randomUUIDv7(),
     setExitCode: (code) => {
       process.exitCode = code;
+    },
+    onInterrupt: (listener) => {
+      for (const signal of INTERRUPTS) process.on(signal, listener);
+      return {
+        [Symbol.dispose]: () => {
+          void outputReadOrTimeUp().then(() => {
+            for (const signal of INTERRUPTS) process.off(signal, listener);
+          });
+        },
+      };
     },
     end: async () => {
       await Promise.all([writtenOut(process.stdout), writtenOut(process.stderr)]);

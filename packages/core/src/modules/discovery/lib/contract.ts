@@ -108,6 +108,7 @@ function frameworkCodes(command: LoadedCommand): readonly ErrorCode[] {
     ...(confirmOf(command.execution) === "never" ? [] : ["CONFIRMATION_REQUIRED" as const]),
     "OUTPUT_LIMIT_EXCEEDED",
     "DEADLINE_EXCEEDED",
+    "CANCELLED",
     "INTERNAL",
     "ARTIFACT_WRITE_FAILED",
   ];

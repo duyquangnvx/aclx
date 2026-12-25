@@ -83,6 +83,36 @@ test("tells the caller to look at the order when the time ran out", async () => 
   assert.equal(result.envelope.error.outcome, "unknown");
   assert.equal(result.envelope.error.recovery.command, "shop order get order_7");
 });
+
+test("tells the caller to look at the order after Ctrl+C", async () => {
+  let interrupt = (_signal: "SIGINT" | "SIGTERM"): void => {};
+  await using shop = testCli(cli, {
+    deps: () => ({
+      shop: {
+        ...shopThatAnswers({ ok: true, value: "refund_1" }),
+        refund: async () => {
+          interrupt("SIGINT");
+          return { ok: false, reason: "no-reply" };
+        },
+      },
+    }),
+  });
+
+  const result = await shop.run(
+    "order refund",
+    { id: "order_7", amount: 20 },
+    {
+      flags: { yes: true },
+      interrupts: (send) => {
+        interrupt = send;
+      },
+    },
+  );
+
+  assertFail(result, "CANCELLED");
+  assert.equal(result.exitCode, 130);
+  assert.equal(result.envelope.error.outcome, "unknown");
+});
 ```
 
 ## Two ways to call `run`
@@ -94,9 +124,11 @@ Both return `envelope`, `exitCode`, `stdout`, `stderr` and `artifacts`. In a typ
 
 A Run gets nothing from the real environment: `env` is empty, stdin is empty, the clock stands still, and the working and home directories are fresh ones, removed at the end of `await using`. Set `env`, `stdin`, `cwd` and the rest for the client or for one Run. See `RunOptions` in [test-cli.d.ts](../dist/modules/testing/test-cli.d.ts).
 
-`timeout` is the exception: it runs on real time. Let a client of your own wait for `signal`, as the last test does, and choose a time long enough to reach it on a slow machine. When the time is up earlier, the `outcome` is `not_started` and your client is never called.
+`timeout` is the exception: it runs on real time. Let a client of your own wait for `signal`, as the third test does, and choose a time long enough to reach it on a slow machine. When the time is up earlier, the `outcome` is `not_started` and your client is never called.
 
-A handler that never ends does not hang the test either: the framework stops waiting [500 ms after the Timeout](runs.md#limit-a-run-with---timeout). Where the real CLI then ends the process, the test goes on, and so does whatever the handler left running.
+`interrupts` stands in for [Ctrl+C and SIGTERM](runs.md#ctrlc-and-sigterm), and no signal reaches the test process. The framework calls it when the Run starts, with a function that interrupts this one Run. Keep that function and call it with `"SIGINT"` or `"SIGTERM"` at the moment you want to test, such as in a client of your own, as the last test does. It has no effect after the Run.
+
+A handler that never ends does not hang the test once the Run is stopped: the framework stops waiting [500 ms later](runs.md#after-a-run-is-stopped). Where the real CLI then ends the process, the test goes on, and so does whatever the handler left running.
 
 A handler that prints to stdout, with `console.log` for example, fails here with `INTERNAL`. The real CLI does not check this, and the caller could then not read its output.
 

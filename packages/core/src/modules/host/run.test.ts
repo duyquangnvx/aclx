@@ -1,53 +1,23 @@
 import { type SpawnSyncReturns, spawn, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { pathToFileURL } from "node:url";
 import process from "node:process";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-const FIXTURE = join(import.meta.dirname, "tests", "fixture");
-const PACKAGE_ROOT = join(import.meta.dirname, "..", "..", "..");
-const TSC = join(
-  dirname(createRequire(import.meta.url).resolve("typescript/package.json")),
-  "bin",
-  "tsc",
-);
+import { buildFixture, fixtureBinIn } from "./tests/build-fixture.ts";
+
 const SUCCESS_LINE =
   /^\{"ok":true,"data":\{"message":"hello"\},"meta":\{"runId":"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}","durationMs":\d+,"warnings":\[\]\}\}\n$/u;
+
+const FIXTURE = join("modules", "host", "tests", "fixture");
 
 let built = "";
 
 beforeAll(() => {
-  const cache = join(PACKAGE_ROOT, "node_modules", ".cache");
-  mkdirSync(cache, { recursive: true });
-  built = mkdtempSync(join(cache, "aclx-fixture-"));
-  const build = spawnSync(
-    process.execPath,
-    [TSC, "-p", join(FIXTURE, "tsconfig.json"), "--outDir", built],
-    { encoding: "utf8" },
-  );
-  if (build.status !== 0) {
-    throw new Error(`Expected the fixture CLI to build, tsc said: ${build.stdout}${build.stderr}`);
-  }
-  writeFileSync(join(built, "package.json"), JSON.stringify({ type: "module", version: "1.2.3" }));
-  writeFileSync(join(built, "CHANGELOG.md"), "# Changelog\n");
-  mkdirSync(join(built, "docs"));
-  mkdirSync(join(built, "skills", "fixture-use"), { recursive: true });
-  writeFileSync(
-    join(built, "skills", "fixture-use", "SKILL.md"),
-    "---\nname: fixture-use\ndescription: Use the fixture\n---\n{{context}}\n",
-  );
+  built = buildFixture();
 });
 
 afterAll(() => {
@@ -55,20 +25,16 @@ afterAll(() => {
 });
 
 function fixtureBin(): string {
-  return join(built, "modules", "host", "tests", "fixture", "bin.js");
+  return fixtureBinIn(built);
 }
 
 function fixtureModule(urls: readonly string[], name: string): string[] {
-  const module = pathToFileURL(
-    join(realpathSync(built), "modules", "host", "tests", "fixture", name),
-  );
+  const module = pathToFileURL(join(realpathSync(built), FIXTURE, name));
   return urls.filter((url) => url === module.href);
 }
 
 function commandModules(urls: readonly string[]): string[] {
-  const commands = pathToFileURL(
-    join(realpathSync(built), "modules", "host", "tests", "fixture", "commands"),
-  );
+  const commands = pathToFileURL(join(realpathSync(built), FIXTURE, "commands"));
   return urls.filter((url) => url.startsWith(`${commands.href}/`));
 }
 

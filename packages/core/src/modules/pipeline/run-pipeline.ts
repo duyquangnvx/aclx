@@ -326,25 +326,36 @@ async function settle(
   cli: Cli,
   host: Host,
   runId: string,
+  created: Cancellation,
   report: (warning: Warning) => void,
 ): Promise<{ readonly settled: Settled; readonly abandoned: boolean }> {
-  using cancellation = cancellationSince(performance.now());
+  using cancellation = created;
   const settled = await execute(cli, host, runId, cancellation, report);
   return { settled, abandoned: cancellation.abandoned() };
 }
 
-/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. Ends the process when the framework stopped waiting for something, which would keep it alive. */
-export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
-  const flag = findDiscoveryFlag(host.argv);
-  if (flag !== undefined) return { ...(await discover(flag, cli, host)), artifacts: [] };
+type Answered = { readonly answer: RunReport; readonly abandoned: boolean };
+
+async function answered(cli: Cli, host: Host): Promise<Answered> {
+  const cancellation = cancellationSince(performance.now());
+  using untilAnswered = new DisposableStack();
+  untilAnswered.use(host.onInterrupt(cancellation.interrupt));
   const startedAt = host.now();
   const runId = host.runId();
   const warnings: Warning[] = [];
   const report = (warning: Warning): void => {
     warnings.push(warning);
   };
-  const { settled, abandoned } = await settle(cli, host, runId, report);
+  const { settled, abandoned } = await settle(cli, host, runId, cancellation, report);
   const answer = await write(settled, { cli, host, runId, startedAt, warnings, report });
+  return { answer, abandoned };
+}
+
+/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. Ends the process when the framework stopped waiting for something, which would keep it alive. */
+export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
+  const flag = findDiscoveryFlag(host.argv);
+  if (flag !== undefined) return { ...(await discover(flag, cli, host)), artifacts: [] };
+  const { answer, abandoned } = await answered(cli, host);
   if (abandoned) await host.end();
   return answer;
 }

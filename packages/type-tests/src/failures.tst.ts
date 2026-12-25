@@ -35,6 +35,7 @@ describe("fail", () => {
     expect(fail).type.not.toBeCallableWith("CONFIRMATION_REQUIRED");
     expect(fail).type.not.toBeCallableWith("ARTIFACT_WRITE_FAILED");
     expect(fail).type.not.toBeCallableWith("DEADLINE_EXCEEDED", { timeoutMs: 1 });
+    expect(fail).type.not.toBeCallableWith("CANCELLED", { signal: "SIGINT" });
     expect(fail).type.not.toBeCallableWith("NOPE");
   });
 
@@ -78,6 +79,7 @@ describe("a handler's returned failure", () => {
     expect(defineCommand).type.not.toBeCallableWith(declaring("OUTPUT_LIMIT_EXCEEDED"));
     expect(defineCommand).type.not.toBeCallableWith(declaring("INTERNAL"));
     expect(defineCommand).type.not.toBeCallableWith(declaring("DEADLINE_EXCEEDED"));
+    expect(defineCommand).type.not.toBeCallableWith(declaring("CANCELLED"));
     expect(defineCommand).type.not.toBeCallableWith(declaring("ARTIFACT_WRITE_FAILED"));
     expect(defineCommand).type.toBeCallableWith(declaring("NOT_FOUND"));
   });
@@ -132,6 +134,9 @@ describe("the failure Envelope", () => {
       readonly candidates: readonly string[];
     }>();
     expect<ErrorOf<"DEADLINE_EXCEEDED">["details"]>().type.toBe<{ readonly timeoutMs: number }>();
+    expect<ErrorOf<"CANCELLED">["details"]>().type.toBe<{
+      readonly signal: "SIGINT" | "SIGTERM";
+    }>();
     expect<ErrorOf<"NOT_FOUND">>().type.not.toHaveProperty("details");
     expect<ErrorOf<"INTERNAL">["recovery"]["strategy"]>().type.toBe<
       "retry" | "retry_same_key" | "reconcile" | "correct_input" | "manual" | "none"

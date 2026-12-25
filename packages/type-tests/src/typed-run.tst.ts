@@ -141,6 +141,7 @@ type FrameworkCode =
   | "CONFIRMATION_REQUIRED"
   | "OUTPUT_LIMIT_EXCEEDED"
   | "DEADLINE_EXCEEDED"
+  | "CANCELLED"
   | "INTERNAL"
   | "ARTIFACT_WRITE_FAILED";
 
@@ -163,6 +164,20 @@ describe("a typed run", () => {
     expect(client.run).type.not.toBeCallableWith("close", { id: 1, count: 1 });
     expect(client.run).type.not.toBeCallableWith("close", { id: "1", count: 1, bogus: true });
     expect(client.run).type.not.toBeCallableWith("close", { id: "1", count: 1, reason: "wontfix" });
+  });
+
+  test("lets a test send SIGINT and SIGTERM, and no other signal", () => {
+    expect(client.run).type.toBeCallableWith(
+      "version",
+      {},
+      {
+        interrupts: (send) => {
+          expect(send).type.toBeCallableWith("SIGINT");
+          expect(send).type.toBeCallableWith("SIGTERM");
+          expect(send).type.not.toBeCallableWith("SIGHUP");
+        },
+      },
+    );
   });
 
   test("makes the input optional only when no field is required", () => {
