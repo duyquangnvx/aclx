@@ -124,29 +124,43 @@ type RunArgs<I extends Shape, O, X extends DeclaredEffect, PO extends z.core.$Zo
 > &
   ([PO] extends [never] ? unknown : { readonly plan: z.output<PO> });
 
+type LiteralHint =
+  | ""
+  | 0
+  | 0n
+  | false
+  | readonly [LiteralHint?, ...LiteralHint[]]
+  | { readonly [key: string]: LiteralHint };
+
 type HandlerReturn<
   I extends Shape,
   O extends z.core.$ZodType,
   X extends DeclaredEffect,
   E extends DeclarableCode,
+  Hint = never,
 > = MaybePromise<
+  | NoInfer<Hint>
   | NoInfer<Returned<O>>
   // oxlint-disable-next-line typescript/no-redundant-type-constituents -- FactoryCode is never until the app registers Register['deps'].
   | HandlerFailure<NoInfer<E> | FactoryCode, NoInfer<X>>
   | InputRefused<NoInfer<I>, NoInfer<O>>
 >;
 
+type PlanFailure<I extends Shape, O, PO extends z.core.$ZodType, E extends DeclarableCode> = [
+  PO,
+] extends [never]
+  ? never
+  : | // oxlint-disable-next-line typescript/no-redundant-type-constituents -- FactoryCode is never until the app registers Register['deps'].
+      Failed<NoInfer<E> | FactoryCode, "not_applied", Strategy>
+    | InputRefused<NoInfer<I>, NoInfer<O>>;
+
 type PlanReturn<
   I extends Shape,
   O,
   PO extends z.core.$ZodType,
   E extends DeclarableCode,
-> = MaybePromise<
-  | ReturnedData<NoInfer<PO>>
-  // oxlint-disable-next-line typescript/no-redundant-type-constituents -- FactoryCode is never until the app registers Register['deps'].
-  | Failed<NoInfer<E> | FactoryCode, "not_applied", Strategy>
-  | InputRefused<NoInfer<I>, NoInfer<O>>
->;
+  Hint = never,
+> = MaybePromise<NoInfer<Hint> | ReturnedData<NoInfer<PO>> | PlanFailure<I, O, PO, E>>;
 
 export interface Command<
   I extends Shape,
@@ -167,24 +181,20 @@ export interface Command<
   run(args: RunArgs<I, O, X, PO>): HandlerReturn<I, O, X, E>;
 }
 
-type NoPlan = { readonly planOutput?: never; readonly plan?: never };
+type NoPlan = {
+  readonly planOutput?: never;
+  readonly plan?: {
+    readonly "aclx: a plan needs a planOutput, on a command that is not read": never;
+  };
+};
 
-type PlanPairing<
-  I extends Shape,
-  O,
-  X extends DeclaredEffect,
-  E extends DeclarableCode,
-  PO extends z.core.$ZodType,
-> = X extends { readonly effect: "read" }
+type PlanPairing<X extends DeclaredEffect, PO extends z.core.$ZodType> = X extends {
+  readonly effect: "read";
+}
   ? NoPlan
   : [PO] extends [never]
     ? NoPlan
-    : {
-        readonly planOutput: PO;
-        readonly plan: (
-          args: PlanArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>>,
-        ) => PlanReturn<I, O, PO, E>;
-      };
+    : { readonly planOutput: PO; readonly plan: unknown };
 
 type CommandDefinition<
   I extends Shape,
@@ -194,6 +204,7 @@ type CommandDefinition<
   PO extends z.core.$ZodType,
   P extends readonly string[],
   F extends readonly string[],
+  Hint,
 > = Omit<Command<I, O, X, E, PO>, "errors" | "cli" | "examples" | "planOutput" | "plan" | "run"> & {
   readonly errors?: readonly E[];
   readonly examples?: readonly ExampleOf<NoInfer<I>>[];
@@ -203,8 +214,13 @@ type CommandDefinition<
     readonly file?: F;
   };
   readonly planOutput?: PO;
-  run(args: RunArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>, NoInfer<PO>>): HandlerReturn<I, O, X, E>;
-} & PlanPairing<I, O, X, E, PO>;
+  readonly plan?: (
+    args: PlanArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>>,
+  ) => PlanReturn<I, O, PO, E, Hint>;
+  run(
+    args: RunArgs<NoInfer<I>, NoInfer<O>, NoInfer<X>, NoInfer<PO>>,
+  ): HandlerReturn<I, O, X, E, Hint>;
+} & PlanPairing<X, PO>;
 
 type LoadedArgs = FrameworkArgs & {
   readonly input: Readonly<Record<string, unknown>>;
@@ -289,8 +305,9 @@ export function defineCommand<
   const P extends readonly (keyof I & string)[] = [],
   const F extends readonly (keyof I & string)[] = [],
   PO extends z.core.$ZodType = never,
+  Hint extends LiteralHint = never,
 >(
-  definition: CommandDefinition<I, O, X, E, PO, P, F> &
+  definition: CommandDefinition<I, O, X, E, PO, P, F, Hint> &
     BindingChecks<I, P, F> &
     DirectionChecks<I, O> &
     CollectionChecks<O, X>,
@@ -310,7 +327,8 @@ export function defineCommand<
       `defineCommand() expected errors to list catalog codes a handler may return, got ${rejected.join(", ")}`,
     );
   }
-  return { ...definition, errors };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `Hint` is inferred from nothing, so it is always `never` (ADR 0005), which TypeScript cannot know here.
+  return { ...definition, errors } as Command<I, O, X, E, NoInfer<PO>>;
 }
 
 /** Groups commands under one name with a description that `--help` shows without loading them. */

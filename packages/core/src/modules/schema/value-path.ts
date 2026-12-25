@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { holdsAnywhere } from "./lib/holds.ts";
 import { resourceTypeOf } from "./resource.ts";
 
 export type ValuePath = readonly string[];
@@ -30,7 +31,8 @@ function reach(schema: z.core.$ZodType, path: ValuePath, at: number): Reached {
     schema instanceof z.ZodOptional ||
     schema instanceof z.ZodNullable ||
     schema instanceof z.ZodDefault ||
-    schema instanceof z.ZodReadonly
+    schema instanceof z.ZodReadonly ||
+    schema instanceof z.ZodLazy
   ) {
     return reach(schema.unwrap(), path, at);
   }
@@ -127,11 +129,15 @@ function scalarName(schema: z.core.$ZodType): string {
   return schema._zod.def.type;
 }
 
-function leavesOf(schema: z.core.$ZodType, path: ValuePath): readonly Found[] {
+function leavesOf(
+  schema: z.core.$ZodType,
+  path: ValuePath,
+  above: readonly z.core.$ZodType[] = [],
+): readonly Found[] {
   const reference = resourceTypeOf(schema)?.output?.reference;
-  if (reference !== undefined) return leavesOf(reference, path);
+  if (reference !== undefined) return leavesOf(reference, path, above);
   if (schema instanceof z.ZodNullable) {
-    return leavesOf(schema.unwrap(), path).map((found) => ({
+    return leavesOf(schema.unwrap(), path, above).map((found) => ({
       path: found.path,
       types: [...found.types, "null"],
     }));
@@ -139,17 +145,23 @@ function leavesOf(schema: z.core.$ZodType, path: ValuePath): readonly Found[] {
   if (
     schema instanceof z.ZodOptional ||
     schema instanceof z.ZodDefault ||
-    schema instanceof z.ZodReadonly
+    schema instanceof z.ZodReadonly ||
+    schema instanceof z.ZodLazy
   ) {
-    return leavesOf(schema.unwrap(), path);
+    return leavesOf(schema.unwrap(), path, above);
   }
   if (schema instanceof z.ZodUnion) {
     const options: readonly z.core.$ZodType[] = schema.options;
-    return options.flatMap((option) => leavesOf(option, path));
+    return options.flatMap((option) => leavesOf(option, path, above));
   }
   if (schema instanceof z.ZodObject) {
+    if (above.some((outer) => holdsAnywhere(schema, (part) => part === outer))) {
+      return [{ path, types: ["object"] }];
+    }
     const shape: Readonly<Record<string, z.core.$ZodType>> = schema.shape;
-    return Object.entries(shape).flatMap(([key, field]) => leavesOf(field, [...path, key]));
+    return Object.entries(shape).flatMap(([key, field]) =>
+      leavesOf(field, [...path, key], [...above, schema]),
+    );
   }
   if (schema instanceof z.ZodArray) return [{ path, types: ["array"] }];
   if (schema instanceof z.ZodRecord) return [{ path, types: ["object"] }];

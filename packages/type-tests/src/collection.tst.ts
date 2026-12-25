@@ -128,7 +128,7 @@ describe("a Collection command", () => {
 
 describe("page()", () => {
   test("takes an optional next cursor and total", () => {
-    expect(page([1])).type.toBe<Page<number>>();
+    expect(page([1])).type.toBe<Page<1>>();
     expect(page).type.toBeCallableWith([1], { nextCursor: null });
     expect(page).type.not.toBeCallableWith([1], { nextCursor: 2 });
     expect(page).type.not.toBeCallableWith([1], { total: "2" });

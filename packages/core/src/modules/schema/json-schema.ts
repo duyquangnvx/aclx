@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { holdsResourceType } from "./lib/holds.ts";
 import { resourceTypeOf } from "./resource.ts";
 
 export type JsonSchema = z.core.JSONSchema.BaseSchema;
@@ -15,6 +16,7 @@ const TYPE_VENDOR_NAME = `${VENDOR_PREFIX}type`;
 type Origins = Map<z.core.$ZodType, { readonly from: z.core.$ZodType; readonly extra: JsonSchema }>;
 
 function substituted(schema: z.core.$ZodType, io: Io, origins: Origins): z.core.$ZodType {
+  if (!holdsResourceType(schema)) return schema;
   const type = resourceTypeOf(schema);
   const side = io === "input" ? type?.input?.wire : type?.output?.reference;
   if (type !== undefined && side !== undefined) {

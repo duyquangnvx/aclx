@@ -124,6 +124,30 @@ describe("a handler's returned value", () => {
     });
   });
 
+  test("may be anything where the output is z.any()", () => {
+    defineCommand({ ...read, output: z.any(), run: () => 1 });
+    defineCommand({
+      ...read,
+      output: z.object({ raw: z.any(), names: z.array(z.string()) }),
+      run: () => ({ raw: { deep: [1, "a"] }, names }),
+    });
+    expect(defineCommand).type.not.toBeCallableWith({
+      ...read,
+      output: z.object({ raw: z.any(), names: z.array(z.string()) }),
+      run: () => ({ raw: 1, names: [1] }),
+    });
+  });
+
+  test("may be anything in a z.any() beside a Resource type", () => {
+    const output = z.object({ file: t.file(), raw: z.any() });
+    defineCommand({ ...read, output, run: () => ({ file: new Uint8Array(), raw: 1 }) });
+    expect(defineCommand).type.not.toBeCallableWith({
+      ...read,
+      output,
+      run: () => ({ file: 1, raw: 1 }),
+    });
+  });
+
   test("of the wrong shape is a type error that names the mismatch", () => {
     const output = z.object({
       names: z.array(z.string()),

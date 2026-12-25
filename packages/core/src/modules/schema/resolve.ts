@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { type DefinedType, type ResolveIo, resourceTypeOf } from "./lib/define-type.ts";
+import { holdsResourceType } from "./lib/holds.ts";
 import { type OpenIo, openWire, STDIN } from "./lib/open.ts";
 
 export type Path = readonly (string | number)[];
@@ -44,6 +45,7 @@ function wireOf(schema: z.core.$ZodType): z.core.$ZodType {
 }
 
 function derive(schema: z.core.$ZodType): z.core.$ZodType {
+  if (!holdsResourceType(schema)) return schema;
   const type = resourceTypeOf(schema);
   if (type !== undefined) {
     const { input } = type;
