@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { ReservedName } from "../reserved.ts";
+import type { Timeout } from "./timeout.ts";
 
 const MAX_KEY_LENGTH = 255;
 
@@ -26,6 +27,7 @@ export type FrameworkFlags = {
   readonly dryRun: boolean;
   readonly idempotencyKey: IdempotencyKey | undefined;
   readonly all: boolean;
+  readonly timeout: Timeout | undefined;
 };
 
 export type ListingFlags = {
@@ -49,13 +51,14 @@ export type Offers = {
   readonly paging: boolean;
 };
 
-type Switch = Exclude<keyof FrameworkFlags, "idempotencyKey">;
+type Switch = Exclude<keyof FrameworkFlags, "idempotencyKey" | "timeout">;
 
 export type FrameworkFlag =
   | { readonly applies: "switch"; readonly name: ReservedName; readonly field: Switch }
   | { readonly applies: "format"; readonly name: "format" }
   | { readonly applies: "input"; readonly name: "input" }
   | { readonly applies: "key"; readonly name: "idempotency-key" }
+  | { readonly applies: "timeout"; readonly name: "timeout" }
   | { readonly applies: "delivery"; readonly name: keyof DeliveryFlags }
   | { readonly applies: "listing"; readonly name: keyof ListingFlags }
   | {
@@ -93,6 +96,7 @@ const FRAMEWORK_FLAGS: { readonly [N in ReservedName]: FrameworkFlag } = {
   limit: never("limit", true, NOT_PAGINATED),
   cursor: never("cursor", true, NOT_PAGINATED),
   all: never("all", false, NOT_PAGINATED),
+  timeout: { applies: "timeout", name: "timeout" },
   yes: { applies: "switch", name: "yes", field: "yes" },
   "dry-run": never("dry-run", false, NO_PLAN),
   "idempotency-key": never("idempotency-key", true, NOT_KEYED),
@@ -135,6 +139,7 @@ export type RenderedFlags = {
   readonly limit?: number;
   readonly cursor?: string;
   readonly all?: boolean;
+  readonly timeout?: string;
 };
 
 export type FlagForm = {
@@ -151,4 +156,5 @@ export const RENDERED_FLAGS: { readonly [K in keyof RenderedFlags]-?: FlagForm }
   limit: { name: "limit", takes: "number" },
   cursor: { name: "cursor", takes: "text" },
   all: { name: "all", takes: "switch" },
+  timeout: { name: "timeout", takes: "text" },
 };

@@ -128,6 +128,32 @@ describe("run(cli) on a real process", () => {
   });
 });
 
+describe("--timeout on a real process", () => {
+  const WELL_BEFORE_THE_DEADLINE_MS = 60_000;
+
+  test("does not hold back the end of a Run that finishes early", () => {
+    const { stdout, status, signal } = spawnSync(
+      process.execPath,
+      [fixtureBin(), "greet", "--timeout", "1h"],
+      { encoding: "utf8", timeout: WELL_BEFORE_THE_DEADLINE_MS },
+    );
+
+    expect(stdout).toMatch(SUCCESS_LINE);
+    expect({ status, signal }).toEqual({ status: 0, signal: null });
+  });
+
+  test("ends a handler that only waits for signal", () => {
+    const { stdout, stderr, status } = runBuilt(["waits", "--timeout", "200ms"]);
+
+    expect(stdout).toBe("");
+    expect(JSON.parse(stderr)).toMatchObject({
+      ok: false,
+      error: { code: "DEADLINE_EXCEEDED", outcome: "not_applied", details: { timeoutMs: 200 } },
+    });
+    expect(status).toBe(4);
+  });
+});
+
 describe("--context on a real process", () => {
   test("reports paths against the entry file's package root and loads no command module", () => {
     const root = realpathSync(built);

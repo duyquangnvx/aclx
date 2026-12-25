@@ -8,6 +8,7 @@ import {
   type ErrorCode,
   type Outcome,
   type RecoveryStrategy,
+  type SuggestedCommand,
 } from "../../envelope/catalog.ts";
 import {
   catalogError,
@@ -18,6 +19,7 @@ import {
 import type { AnyInvalidInput, JudgedFlag, ReturnedFailure } from "../../envelope/fail.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
 import type { Budget } from "./budget.ts";
+import type { Cancellation } from "./cancellation.ts";
 import { type FailingStage, misuseOf } from "./misuse.ts";
 import { renderSuggestion } from "./suggest.ts";
 
@@ -57,6 +59,7 @@ export type Running = {
   readonly debug: boolean;
   readonly verbose: boolean;
   readonly outcomes: Outcomes;
+  readonly cancellation: Cancellation;
 };
 
 type Outcomes = { readonly succeeded: Outcome; readonly thrown: Outcome };
@@ -91,7 +94,33 @@ export function strategyOf(running: Running, code: ErrorCode, outcome: Outcome):
   return deriveStrategy(code, outcome, running.command.execution, running.keyGiven);
 }
 
+type Known = {
+  readonly outcome: Outcome;
+  readonly message?: string | undefined;
+  readonly suggested?: SuggestedCommand | undefined;
+};
+
+type Stopped = Extract<Settled, { readonly kind: "failure" }>;
+
+/** Settles a cancelled Run with what is known about it, or returns null while the Run may go on. */
+export function stopped(running: Running, { outcome, message, suggested }: Known): Stopped | null {
+  const cause = running.cancellation.cause();
+  if (cause === null) return null;
+  const { code, details } = cause;
+  const error = catalogError({
+    code,
+    message: message === undefined ? cause.message : `${cause.message}. ${message}`,
+    outcome,
+    strategy: strategyOf(running, code, outcome),
+    details,
+    suggested,
+  });
+  return { kind: "failure", error };
+}
+
 export function fault(running: Running, outcome: Outcome, thrown: unknown): Settled {
+  const stop = stopped(running, { outcome });
+  if (stop !== null) return { kind: "fault", error: stop.error, thrown, debug: running.debug };
   const strategy = strategyOf(running, "INTERNAL", outcome);
   return internal(running, outcome, strategy, thrown);
 }
@@ -109,10 +138,13 @@ function inputRefused(
 ): Settled {
   const judged = judgedIssues(running.command, failed.issues, flags);
   if (judged.ok) {
-    return {
-      kind: "failure",
-      error: invalidInput(running.path, "not_applied", judged.issues),
-    };
+    const message = judged.issues.map((issue) => issue.message).join("; ");
+    return (
+      stopped(running, { outcome: "not_applied", message }) ?? {
+        kind: "failure",
+        error: invalidInput(running.path, "not_applied", judged.issues),
+      }
+    );
   }
   const misuse = `fail('INVALID_INPUT') expected a path into the command's input, or a flag whose value the caller gave to this call, got ${judged.misplaced}`;
   return misused(running, stage, misuse);
@@ -132,13 +164,16 @@ export async function returnedFailure(
   const suggested =
     command === undefined ? undefined : await renderSuggestion(running.cli, command);
   if (suggested?.ok === false) running.report(suggested.warning);
+  const rendered = suggested?.ok === true ? suggested.command : undefined;
+  const stop = stopped(running, { outcome, message, suggested: rendered });
+  if (stop !== null) return stop;
   const error = catalogError({
     code,
     message: message ?? defaultMessageOf(code),
     outcome,
     strategy: strategy ?? strategyOf(running, code, outcome),
     details,
-    suggested: suggested?.ok === true ? suggested.command : undefined,
+    suggested: rendered,
   });
   return { kind: "failure", error };
 }

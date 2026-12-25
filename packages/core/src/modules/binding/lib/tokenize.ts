@@ -11,6 +11,7 @@ import {
   type Offers,
   parseIdempotencyKey,
 } from "./framework.ts";
+import { parseTimeout, TIMEOUT_RULE } from "./timeout.ts";
 import { type BindingPlan, displayName, type Field, FILE_SUFFIX } from "./plan.ts";
 import { convert, type Converted } from "./wire.ts";
 
@@ -109,6 +110,7 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
       dryRun: false,
       idempotencyKey: undefined,
       all: false,
+      timeout: undefined,
     },
     delivery: { value: undefined, output: undefined },
     listing: { fields: undefined, limit: undefined, cursor: undefined },
@@ -218,6 +220,18 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
           state.issues.push({ path: [], kind: "invalid", message: `${shown}: ${KEY_RULE}` });
         } else if (once()) {
           state.framework.idempotencyKey = key;
+        }
+        return;
+      }
+      case "timeout": {
+        const text = valueOf(inline, shown, []);
+        if (text === null) return;
+        const timeout = parseTimeout(text);
+        if (timeout === null) {
+          const message = `${shown}: ${TIMEOUT_RULE}, got '${text}'`;
+          state.issues.push({ path: [], kind: "invalid", message });
+        } else if (once()) {
+          state.framework.timeout = timeout;
         }
         return;
       }

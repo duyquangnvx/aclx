@@ -140,6 +140,7 @@ type FrameworkCode =
   | "INVALID_INPUT"
   | "CONFIRMATION_REQUIRED"
   | "OUTPUT_LIMIT_EXCEEDED"
+  | "DEADLINE_EXCEEDED"
   | "INTERNAL"
   | "ARTIFACT_WRITE_FAILED";
 
@@ -225,6 +226,11 @@ describe("a typed run's flags", () => {
     );
   });
 
+  test("take timeout on every command", () => {
+    expect(client.run).type.toBeCallableWith("summary", {}, { flags: { timeout: "30s" } });
+    expect(client.run).type.not.toBeCallableWith("summary", {}, { flags: { timeout: 30 } });
+  });
+
   test("take dryRun only on a command with a plan", () => {
     expect(client.run).type.toBeCallableWith("clean", { older: 1 }, { flags: { dryRun: true } });
     expect(client.run).type.not.toBeCallableWith(
@@ -261,6 +267,7 @@ describe("a typed run's flags", () => {
   test("are typed per command", () => {
     expect<RunFlags<"clean">>().type.toBe<{
       readonly yes?: boolean;
+      readonly timeout?: string;
       readonly dryRun?: boolean;
       readonly idempotencyKey?: never;
       readonly output?: never;

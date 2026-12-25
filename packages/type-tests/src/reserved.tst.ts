@@ -19,6 +19,12 @@ describe("an input key that binds to a Reserved name", () => {
     );
   });
 
+  test("covers --timeout", () => {
+    expect(defineCommand({ ...base, input: { timeout: z.string() } })).type.toRaiseError(
+      "Input key 'timeout' binds to --timeout, a Reserved name",
+    );
+  });
+
   test("covers the 'no-' prefix", () => {
     expect(defineCommand({ ...base, input: { noCache: z.boolean() } })).type.toRaiseError(
       "Input key 'noCache' binds to --no-cache, a Reserved name",
