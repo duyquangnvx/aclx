@@ -61,22 +61,37 @@ function chunkBytes(chunk: unknown): string | Uint8Array {
   throw new TypeError("--output - expected the stream to yield bytes or text");
 }
 
-async function writeToStdout(run: Delivered, data: unknown): Promise<Settled> {
+type Chunks = Iterable<unknown> | AsyncIterable<unknown>;
+
+function chunksOf(data: unknown): Chunks {
+  if (!isContent(data)) throw new TypeError("--output - expected the output to be Content");
+  const written = writable(data);
+  return written instanceof Uint8Array ? [written] : written;
+}
+
+async function print(run: Delivered, open: () => Chunks): Promise<Settled> {
   const { host, running } = run;
+  const outcome = outcomeOf("deliver", running.command.execution);
+  const send = async (): Promise<Settled> => {
+    for await (const chunk of open()) {
+      const bytes = chunkBytes(chunk);
+      if (bytes.length === 0) continue;
+      const stop = stopped(running, { outcome });
+      if (stop !== null) return stop;
+      host.stdout.write(bytes);
+    }
+    return printed(running, []);
+  };
   try {
-    if (!isContent(data)) throw new TypeError("--output - expected the output to be Content");
-    const written = writable(data);
-    if (written instanceof Uint8Array) host.stdout.write(written);
-    else for await (const chunk of written) host.stdout.write(chunkBytes(chunk));
+    return await running.cancellation.wait(send);
   } catch (thrown) {
     return fault(running, "deliver", thrown);
   }
-  return printed(running, []);
 }
 
 export async function deliver(run: Delivered, data: unknown): Promise<Settled> {
   const { running, mode } = run;
-  if (mode.kind === "stdout") return writeToStdout(run, data);
+  if (mode.kind === "stdout") return print(run, () => chunksOf(data));
   const { path, command } = running;
   const { destination, references, named } = destinationOf(run.cli.name, run.host, run.runId, mode);
   const fallbackName = path.replaceAll(" ", "-");
@@ -151,8 +166,7 @@ async function spoolToStdout(run: Delivered, listed: Listed): Promise<Settled> {
     return await withSpool(host.tmpdir, async (spool) => {
       const gathered = await gather(run, listed, async (items) => spool.append(jsonLines(items)));
       if (!gathered.ok) return gathered.settled;
-      await spool.drain((chunk) => host.stdout.write(chunk));
-      return printed(running, []);
+      return print(run, () => spool.chunks());
     });
   } catch (thrown) {
     return fault(running, "deliver", thrown);
@@ -160,7 +174,7 @@ async function spoolToStdout(run: Delivered, listed: Listed): Promise<Settled> {
 }
 
 export async function list(run: Delivered, listed: Listed): Promise<Settled> {
-  const { cli, host, runId, running, mode } = run;
+  const { cli, runId, running, mode } = run;
   if (mode.kind === "stdout" && listed.listing.paging?.all === true) {
     return spoolToStdout(run, listed);
   }
@@ -171,8 +185,7 @@ export async function list(run: Delivered, listed: Listed): Promise<Settled> {
   if (!gathered.ok) return gathered.settled;
   const { meta } = gathered;
   if (mode.kind === "stdout") {
-    host.stdout.write(jsonLines(items));
-    return printed(running, []);
+    return print(run, () => [jsonLines(items)]);
   }
   if (mode.kind === "file") {
     const destination = openCallerFile(mode.path, runId);
