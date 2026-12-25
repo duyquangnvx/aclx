@@ -49,15 +49,20 @@ type WithOptional<M> = Simplify<
   { [K in Exclude<keyof M, OptionalKeys<M>>]: M[K] } & { [K in OptionalKeys<M>]?: M[K] }
 >;
 
-type HidesSource<T> = T extends SourceBrand
-  ? true
-  : T extends Opaque
+type IsAny<T> = 0 extends 1 & T ? true : false;
+
+type HidesSource<T> =
+  IsAny<T> extends true
     ? false
-    : T extends object
-      ? true extends { [K in keyof T]-?: HidesSource<T[K]> }[keyof T]
-        ? true
-        : false
-      : false;
+    : T extends SourceBrand
+      ? true
+      : T extends Opaque
+        ? false
+        : T extends object
+          ? true extends { [K in keyof T]-?: HidesSource<T[K]> }[keyof T]
+            ? true
+            : false
+          : false;
 
 interface UnsupportedOutput {
   readonly "aclx: a Resource type in output may sit only in z.object, z.array, z.union, .optional() or .nullable()": never;
