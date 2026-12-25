@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { holds } from "./lib/holds.ts";
+import { holdsInAllowedWrappers } from "./lib/holds.ts";
 import type { Below, Levels, SearchDepth } from "./lib/levels.ts";
 import type { ReturnedData } from "./lib/returned-data.ts";
 
@@ -147,7 +147,7 @@ export function page<const T>(items: readonly T[], options: PageOptions = {}): P
 }
 
 function holdsCollection(schema: z.core.$ZodType): boolean {
-  return holds(schema, (part) => collectionOf(part) !== undefined);
+  return holdsInAllowedWrappers(schema, (part) => collectionOf(part) !== undefined);
 }
 
 /** Throws when an output holds a Collection below its top, or a non-`read` command declares a paginated one. */

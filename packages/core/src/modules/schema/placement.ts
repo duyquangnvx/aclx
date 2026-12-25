@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { resourceTypeOf } from "./lib/define-type.ts";
+import { hidesOrHoldsResourceType } from "./lib/holds.ts";
 
 type Direction = "input" | "output";
 
@@ -8,29 +9,13 @@ type Path = readonly (string | number)[];
 
 const CLOSED_WRAPPERS = "z.object, z.array, z.union, .optional() or .nullable()";
 
-function children(value: unknown, seen: Set<unknown>): z.core.$ZodType[] {
-  if (typeof value !== "object" || value === null || seen.has(value)) return [];
-  seen.add(value);
-  if (value instanceof z.core.$ZodType) return [value];
-  return Object.values(value).flatMap((item: unknown) => children(item, seen));
-}
-
-function leadsToResourceType(schema: z.core.$ZodType, seen: Set<unknown> = new Set()): boolean {
-  if (resourceTypeOf(schema) !== undefined) return true;
-  if (schema instanceof z.ZodLazy) {
-    return children(schema.unwrap(), seen).some((child) => leadsToResourceType(child, seen));
-  }
-  // oxlint-disable-next-line no-underscore-dangle -- Zod 4 exposes a schema's children only through its `_zod` definition.
-  return children({ ...schema._zod.def }, seen).some((child) => leadsToResourceType(child, seen));
-}
-
 function check(
   schema: z.core.$ZodType,
   direction: Direction,
   path: Path,
   above: readonly z.core.$ZodType[] = [],
 ): void {
-  if (!leadsToResourceType(schema)) return;
+  if (!hidesOrHoldsResourceType(schema)) return;
   const where = path.length === 0 ? direction : `${direction} field '${path.join(".")}'`;
   if (above.includes(schema)) {
     throw new Error(
@@ -71,7 +56,7 @@ function check(
   }
 }
 
-/** Throws when a Resource type sits in a direction it has no side for, under another wrapper than the closed list, or refined. */
+/** Throws when a Resource type sits in a direction it has no side for, under another wrapper than the closed list, refined, or inside a schema that refers to itself. */
 export function checkTypePlacement(
   input: Readonly<Record<string, z.core.$ZodType>>,
   output: z.core.$ZodType,

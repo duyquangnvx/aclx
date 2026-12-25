@@ -80,6 +80,42 @@ describe("an output schema that refers to itself", () => {
     expect((await run(step, ["--help"])).stdout).toMatch(/^ {2}next +object; not for --value$/mv);
   });
 
+  test("is listed by --help in a few lines however many ways it refers to itself", async () => {
+    const operator = <const Name extends string>(name: Name) =>
+      z.object({
+        op: z.literal(name),
+        get left(): z.ZodType {
+          return Expression;
+        },
+        get right(): z.ZodType {
+          return Expression;
+        },
+      });
+    const names = ["add", "sub", "mul", "div", "mod", "pow", "min", "max"];
+    const Expression: z.ZodType = z.union([z.number(), ...names.map(operator)]);
+    const command = defineCommand({
+      ...read,
+      output: z.object({ root: Expression }),
+      run: () => ({ root: 1 }),
+    });
+    const { stdout } = await run(command, ["--help"]);
+    expect(stdout).toMatch(/^ {2}root\.left +number or object; not for --value$/mv);
+    expect(stdout.split("\n").length).toBeLessThan(20);
+  });
+
+  test("may refer to itself through z.lazy()", async () => {
+    const Lazy: z.ZodType = z.object({ title: z.string(), next: z.lazy(() => Lazy).optional() });
+    const command = defineCommand({
+      ...read,
+      output: Lazy,
+      run: () => ({ title: "one", next: { title: "two" } }),
+    });
+    expect((await run(command, ["--value", "next.title"])).stdout).toBe("two\n");
+    expect((await run(command, ["--help"])).stdout).toMatch(
+      /^ {2}next +object; not for --value$/mv,
+    );
+  });
+
   test("gives --value any scalar inside it", async () => {
     expect((await run(step, ["--value", "next.title"])).stdout).toBe("two\n");
   });
@@ -170,6 +206,17 @@ test("z.json() and schemas that refer to each other work in input and output", a
   const result = await run(command, ["--person", JSON.stringify(person), "--raw", '{"a":[1]}']);
   expect(result.envelope).toMatchObject({ ok: true, data: { person, raw: { a: [1] } } });
   expect(await checkCli(cliOf(command), { packageRoot: PACKAGE_ROOT })).toEqual([]);
+});
+
+test("--help names the kinds of value z.json() takes", async () => {
+  const command = defineCommand({
+    ...read,
+    output: z.object({ raw: z.json() }),
+    run: () => ({ raw: 1 }),
+  });
+  expect((await run(command, ["--help"])).stdout).toMatch(
+    /^ {2}raw +string or number or boolean or null or array or object; not for --value$/mv,
+  );
 });
 
 test("defineCommand rejects a Resource type inside a schema that refers to itself", () => {

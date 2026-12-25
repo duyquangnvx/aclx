@@ -39,6 +39,12 @@ describe("a literal a handler writes in place", () => {
 
   test("fits when it is the whole output", () => {
     defineCommand({ ...read, output: z.enum(["open", "closed"]), run: () => "open" });
+    defineCommand({ ...write, planOutput: z.enum(["all", "one"]), plan: () => "all" });
+  });
+
+  test("needs as const when it is the whole output of an async handler", () => {
+    const output = z.enum(["open", "closed"]);
+    defineCommand({ ...read, output, run: async () => "open" as const });
   });
 
   test("fits in a handler that reads its arguments or returns fail()", () => {
@@ -118,5 +124,15 @@ describe("a plan without its planOutput", () => {
       errors: ["NOT_FOUND"],
       plan: () => fail("NOT_FOUND"),
     });
+    expect(defineCommand).type.not.toBeCallableWith({
+      ...write,
+      plan: (): never => {
+        throw new Error("no plan");
+      },
+    });
+    // oxlint-disable-next-line typescript/no-unsafe-return -- A plan that returns any is the case under test.
+    expect(defineCommand({ ...write, plan: () => JSON.parse("1") })).type.toRaiseError(
+      "aclx: a plan needs a planOutput, on a command that is not read",
+    );
   });
 });

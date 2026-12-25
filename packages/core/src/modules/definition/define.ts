@@ -181,7 +181,12 @@ export interface Command<
   run(args: RunArgs<I, O, X, PO>): HandlerReturn<I, O, X, E>;
 }
 
-type NoPlan = { readonly planOutput?: never };
+type NoPlan = {
+  readonly planOutput?: never;
+  readonly plan?: {
+    readonly "aclx: a plan needs a planOutput, on a command that is not read": never;
+  };
+};
 
 type PlanPairing<X extends DeclaredEffect, PO extends z.core.$ZodType> = X extends {
   readonly effect: "read";

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { holdsAnywhere } from "./lib/holds.ts";
 import { resourceTypeOf } from "./resource.ts";
 
 export type ValuePath = readonly string[];
@@ -30,7 +31,8 @@ function reach(schema: z.core.$ZodType, path: ValuePath, at: number): Reached {
     schema instanceof z.ZodOptional ||
     schema instanceof z.ZodNullable ||
     schema instanceof z.ZodDefault ||
-    schema instanceof z.ZodReadonly
+    schema instanceof z.ZodReadonly ||
+    schema instanceof z.ZodLazy
   ) {
     return reach(schema.unwrap(), path, at);
   }
@@ -143,7 +145,8 @@ function leavesOf(
   if (
     schema instanceof z.ZodOptional ||
     schema instanceof z.ZodDefault ||
-    schema instanceof z.ZodReadonly
+    schema instanceof z.ZodReadonly ||
+    schema instanceof z.ZodLazy
   ) {
     return leavesOf(schema.unwrap(), path, above);
   }
@@ -152,7 +155,9 @@ function leavesOf(
     return options.flatMap((option) => leavesOf(option, path, above));
   }
   if (schema instanceof z.ZodObject) {
-    if (above.includes(schema)) return [{ path, types: ["object"] }];
+    if (above.some((outer) => holdsAnywhere(schema, (part) => part === outer))) {
+      return [{ path, types: ["object"] }];
+    }
     const shape: Readonly<Record<string, z.core.$ZodType>> = schema.shape;
     return Object.entries(shape).flatMap(([key, field]) =>
       leavesOf(field, [...path, key], [...above, schema]),

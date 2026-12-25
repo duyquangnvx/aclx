@@ -104,7 +104,9 @@ export const Category = z.object({
 });
 ```
 
-`z.json()` takes any JSON value. A schema that refers to itself may not hold `t.file()` or `t.image()`: `defineCommand` throws.
+`z.json()` takes any JSON value. A schema that refers to itself may not hold `t.file()` or `t.image()`: `defineCommand` throws. In any other schema, keep them at most 8 levels deep, because the types do not find them below that.
+
+`run` and `plan` may write a literal in place, such as `{ state: "open" }` for a `z.enum`. Only an `async` one whose whole output is a literal needs `"open" as const`.
 
 Return a list the caller may narrow or page through as [a Collection](collections.md), and bytes as [a file](files.md).
 
