@@ -90,18 +90,17 @@ async function print(run: Delivered, open: () => Chunks): Promise<Settled> {
 }
 
 export async function deliver(run: Delivered, data: unknown): Promise<Settled> {
-  const { running, mode } = run;
+  const { cli, host, runId, running, mode } = run;
   if (mode.kind === "stdout") return print(run, () => chunksOf(data));
-  const { path, command } = running;
-  const { destination, references, named } = destinationOf(run.cli.name, run.host, run.runId, mode);
+  const { path, command, cancellation } = running;
+  const chosen = destinationOf(cli.name, host, runId, mode, cancellation.over);
+  const { destination, references, named } = chosen;
   const fallbackName = path.replaceAll(" ", "-");
   let delivered: Delivery;
   try {
-    delivered = await deliverContent(command.output, data, {
-      destination,
-      fallbackName,
-      references,
-    });
+    delivered = await cancellation.wait(async () =>
+      deliverContent(command.output, data, { destination, fallbackName, references }),
+    );
   } catch (thrown) {
     return fault(running, "deliver", thrown);
   } finally {
@@ -188,7 +187,7 @@ export async function list(run: Delivered, listed: Listed): Promise<Settled> {
     return print(run, () => [jsonLines(items)]);
   }
   if (mode.kind === "file") {
-    const destination = openCallerFile(mode.path, runId);
+    const destination = openCallerFile(mode.path, runId, running.cancellation.over);
     const written = await destination.write(JSONL_NAME, jsonLines(items), JSONL_MEDIA_TYPE);
     await cleanUp(destination, running.report);
     if (!written.ok) {

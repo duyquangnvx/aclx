@@ -21,16 +21,17 @@ export function destinationOf(
   host: Host,
   runId: string,
   mode: DeliveryMode,
+  over: AbortSignal,
 ): Chosen {
   if (mode.kind === "file") {
     return {
-      destination: openCallerFile(mode.path, runId),
+      destination: openCallerFile(mode.path, runId, over),
       references: "copy",
       named: () => `--output ${mode.path}`,
     };
   }
   return {
-    destination: openWorkspace({ cliName, env: host.env, cwd: host.cwd, runId }),
+    destination: openWorkspace({ cliName, env: host.env, cwd: host.cwd, runId }, over),
     references: "keep",
     named: (name) => `the Artifact '${name}'`,
   };
