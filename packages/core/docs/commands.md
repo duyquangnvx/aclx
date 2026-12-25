@@ -108,7 +108,7 @@ export const Category = z.object({
 
 `run` and `plan` may write a literal in place, such as `{ state: "open" }` for a `z.enum`. Only an `async` one whose whole output is a literal needs `"open" as const`.
 
-Return a list the caller may narrow or page through as [a Collection](collections.md), and bytes as [a file](files.md).
+Return a list the caller may narrow or page through as [a Collection](collections.md), and bytes as [a file](files.md). When the work is not finished yet, return the result [with `pending`](runs.md#when-the-work-goes-on-after-the-run).
 
 ## Examples
 

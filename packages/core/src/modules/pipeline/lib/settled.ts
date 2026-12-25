@@ -17,6 +17,7 @@ import {
   type Warning,
 } from "../../envelope/envelope.ts";
 import type { AnyInvalidInput, JudgedFlag, ReturnedFailure } from "../../envelope/fail.ts";
+import type { Suggestion } from "../../envelope/suggestion.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
 import type { Budget } from "./budget.ts";
 import type { Cancellation } from "./cancellation.ts";
@@ -26,7 +27,9 @@ import { renderSuggestion } from "./suggest.ts";
 export type Settled =
   | {
       readonly kind: "success";
-      readonly result: { readonly data: unknown } | { readonly plan: unknown };
+      readonly result:
+        | { readonly data: unknown; readonly next?: SuggestedCommand }
+        | { readonly plan: unknown };
       readonly meta?: CollectionMeta;
       readonly artifacts: readonly FileRef[];
       readonly budget: Budget | null;
@@ -150,6 +153,27 @@ function inputRefused(
   return misused(running, stage, misuse);
 }
 
+async function rendered(
+  running: Running,
+  suggestion: Suggestion,
+): Promise<SuggestedCommand | undefined> {
+  const suggested = await renderSuggestion(running.cli, suggestion);
+  if (suggested.ok) return suggested.command;
+  running.report(suggested.warning);
+  return undefined;
+}
+
+/** Adds the command that asks about unfinished work to a success that is written as an Envelope. */
+export async function withNext(
+  running: Running,
+  settled: Settled,
+  suggestion: Suggestion,
+): Promise<Settled> {
+  if (settled.kind !== "success" || !("data" in settled.result)) return settled;
+  const next = await rendered(running, suggestion);
+  return next === undefined ? settled : { ...settled, result: { ...settled.result, next } };
+}
+
 /** Settles a failure `plan` or `run` returned; `flags` are the Framework flags whose value the caller gave to that call. */
 export async function returnedFailure(
   running: Running,
@@ -161,11 +185,8 @@ export async function returnedFailure(
   const misuse = misuseOf(running.command, running.cli.deps?.errors ?? [], stage, failed);
   if (misuse !== null) return misused(running, stage, misuse);
   const { code, details, message, outcome, strategy, command } = failed;
-  const suggested =
-    command === undefined ? undefined : await renderSuggestion(running.cli, command);
-  if (suggested?.ok === false) running.report(suggested.warning);
-  const rendered = suggested?.ok === true ? suggested.command : undefined;
-  const stop = stopped(running, { outcome, message, suggested: rendered });
+  const suggested = command === undefined ? undefined : await rendered(running, command);
+  const stop = stopped(running, { outcome, message, suggested });
   if (stop !== null) return stop;
   const error = catalogError({
     code,
@@ -173,7 +194,7 @@ export async function returnedFailure(
     outcome,
     strategy: strategy ?? strategyOf(running, code, outcome),
     details,
-    suggested: rendered,
+    suggested,
   });
   return { kind: "failure", error };
 }

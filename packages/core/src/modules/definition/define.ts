@@ -9,7 +9,9 @@ import {
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
 import type { Failed, HandlerOutcome, InvalidInput, JudgedFlag } from "../envelope/fail.ts";
+import type { Pending } from "../envelope/pending.ts";
 import {
+  type Collection,
   type CollectionArgs,
   type CollectionChecks,
   checkCollectionOutput,
@@ -133,6 +135,8 @@ type LiteralHint =
   | readonly [LiteralHint?, ...LiteralHint[]]
   | { readonly [key: string]: LiteralHint };
 
+type PendingResult<O> = O extends Collection<z.ZodObject, boolean> ? never : Pending<Returned<O>>;
+
 type HandlerReturn<
   I extends Shape,
   O extends z.core.$ZodType,
@@ -142,6 +146,7 @@ type HandlerReturn<
 > = MaybePromise<
   | NoInfer<Hint>
   | NoInfer<Returned<O>>
+  | PendingResult<NoInfer<O>>
   // oxlint-disable-next-line typescript/no-redundant-type-constituents -- FactoryCode is never until the app registers Register['deps'].
   | HandlerFailure<NoInfer<E> | FactoryCode, NoInfer<X>>
   | InputRefused<NoInfer<I>, NoInfer<O>>

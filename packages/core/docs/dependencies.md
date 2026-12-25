@@ -48,8 +48,11 @@ export const cli = defineCli({
       commands: { purge: async () => import("./commands/coupon/purge.js") },
     }),
     order: defineGroup({
-      description: "Read orders and pay money back",
+      description: "Read and export orders, and pay money back",
       commands: {
+        export: async () => import("./commands/order/export.js"),
+        "export-status": async () => import("./commands/order/export-status.js"),
+        "export-wait": async () => import("./commands/order/export-wait.js"),
         get: async () => import("./commands/order/get.js"),
         invoice: async () => import("./commands/order/invoice.js"),
         list: async () => import("./commands/order/list.js"),
@@ -106,6 +109,13 @@ export const orderSchema = z.object({
   placedAt: z.iso.datetime(),
 });
 
+export const exportSchema = z.object({
+  id: z.string(),
+  state: z.enum(["running", "ready"]),
+});
+
+export type Export = z.infer<typeof exportSchema>;
+
 export type Order = z.infer<typeof orderSchema>;
 
 export type Refund =
@@ -144,6 +154,8 @@ export interface Shop {
   setPhoto(product: string, photo: Uint8Array, mimeType: string): Promise<boolean>;
   expiredCoupons(campaign: string): Promise<string[] | null>;
   removeCoupons(codes: readonly string[]): Promise<void>;
+  startExport(): Promise<Export>;
+  exportStatus(id: string): Promise<Export | null>;
 }
 
 export declare function createShop(url: string, key: string, signal: AbortSignal): Shop;

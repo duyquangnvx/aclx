@@ -23,11 +23,73 @@ A **Run** is one invocation of a command. The framework goes through these steps
 
 ## Where the output goes
 
-- **Success:** one JSON line on stdout, exit code 0, nothing on stderr. The result is under `data`, or under `plan` with `--dry-run`.
+- **Success:** one JSON line on stdout, exit code 0, nothing on stderr. The result is under `data`, or under `plan` with `--dry-run`. A result whose [work goes on](#when-the-work-goes-on-after-the-run) has `next` too.
 - **Failure:** one JSON line on stderr, a [non-zero exit code](failures.md#error-codes), nothing on stdout. This holds for a failed `--dry-run` too.
 - **`--value <path>` and `--output -`:** the bare value or the file on stdout, with no Envelope.
 
 Your code writes to neither stream. To tell the caller something beside the result, call `warn(message)`, an argument of `plan`, `run` and the Dependencies factory. It adds to `meta.warnings` in the Envelope, of a failure too.
+
+## When the work goes on after the Run
+
+Some commands only start the work: a service accepts a job and finishes it later. Do not wait for it in `run`, since what runs the CLI may stop a command that takes long. Return at once with the ID and the state, wrapped in `pending(data, next(path, input))`, where `next` names the command that reports the state later.
+
+```ts
+// src/commands/order/export.ts
+import { defineCommand, next, pending } from "@aclx/core";
+
+import { exportSchema } from "../../shop.js";
+
+export const input = {};
+
+export default defineCommand({
+  description: "Export every order to a file in the shop",
+  input,
+  output: exportSchema,
+  execution: { effect: "write", idempotency: "none" },
+  run: async ({ deps: { shop } }) => {
+    const started = await shop.startExport();
+    if (started.state === "ready") return started;
+    return pending(started, next("order export-status", { id: started.id }));
+  },
+});
+```
+
+```text
+$ shop order export
+{"ok":true,"data":{"id":"export_3","state":"running"},"next":{"command":"shop order export-status export_3","argv":["shop","order","export-status","export_3"]},"meta":{...}}
+```
+
+`order export-status` is a `read` command of its own:
+
+```ts
+// src/commands/order/export-status.ts
+import { defineCommand, fail } from "@aclx/core";
+import { z } from "zod";
+
+import { exportSchema } from "../../shop.js";
+
+export const input = {
+  id: z.string().min(1).describe("The export's ID"),
+};
+
+export default defineCommand({
+  description: "Say whether an export is ready",
+  input,
+  output: exportSchema,
+  execution: { effect: "read" },
+  cli: { positional: ["id"] },
+  errors: ["NOT_FOUND"],
+  run: async ({ input: { id }, deps: { shop } }) => {
+    const found = await shop.exportStatus(id);
+    return found ?? fail("NOT_FOUND", { message: `No export has the ID ${id}` });
+  },
+});
+```
+
+- Use `pending` only while the work is not finished. The caller takes a result without `next` as finished.
+- The data is checked and delivered like any other result, [files](files.md) included. It cannot be [a Collection](collections.md), and a `plan` cannot return `pending`.
+- `next(path, input)` is typed and rendered as [in a failure](failures.md#recovery). When the framework cannot render it, the success stays, without `next` and with a `NEXT_FAILED` warning.
+- `next` counts towards [the size limit](collections.md#the-size-limit). `--value` and `--output -` do not show it.
 
 ## When your code throws
 
@@ -49,29 +111,32 @@ Every command accepts `--timeout`, and you declare nothing for it. The value is 
 The time starts with step 1 of the Run. When it is up, the framework aborts `signal`, an [`AbortSignal`](https://nodejs.org/api/globals.html#class-abortsignal) that `plan`, `run` and the Dependencies factory receive. Pass it to whatever you wait for: [a client](dependencies.md#stop-requests-with-signal), `fetch`, or a timer.
 
 ```ts
-// src/commands/order/wait.ts
+// src/commands/order/export-wait.ts
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { defineCommand } from "@aclx/core";
+import { defineCommand, fail } from "@aclx/core";
+import { z } from "zod";
 
-import { orderIdSchema, orderSchema } from "../../shop.js";
+import { exportSchema } from "../../shop.js";
 
 const ASK_AGAIN_MS = 2000;
 
 export const input = {
-  id: orderIdSchema.describe("The order's ID"),
+  id: z.string().min(1).describe("The export's ID"),
 };
 
 export default defineCommand({
-  description: "Wait until an order arrives in the shop",
+  description: "Wait until an export is ready",
   input,
-  output: orderSchema,
+  output: exportSchema,
   execution: { effect: "read" },
   cli: { positional: ["id"] },
+  errors: ["NOT_FOUND"],
   run: async ({ input: { id }, deps: { shop }, signal }) => {
     for (;;) {
-      const order = await shop.order(id);
-      if (order !== null) return order;
+      const found = await shop.exportStatus(id);
+      if (found === null) return fail("NOT_FOUND", { message: `No export has the ID ${id}` });
+      if (found.state === "ready") return found;
       await sleep(ASK_AGAIN_MS, undefined, { signal });
     }
   },
@@ -79,7 +144,7 @@ export default defineCommand({
 ```
 
 ```text
-$ shop order wait order_7 --timeout 30s
+$ shop order export-wait export_3 --timeout 30s
 {"ok":false,"error":{"code":"DEADLINE_EXCEEDED","message":"The limit of --timeout 30s ran out","outcome":"not_applied","recovery":{"strategy":"retry"},"details":{"timeoutMs":30000}},"meta":{...}}
 ```
 

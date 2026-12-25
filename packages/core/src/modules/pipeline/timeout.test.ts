@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { type Cli, fail } from "../../index.ts";
+import { type Cli, fail, pending } from "../../index.ts";
 import type { LoadedCommand } from "../definition/define.ts";
 import { suggestion } from "../envelope/suggestion.ts";
 import { assertFail, testCli } from "../../testing.ts";
@@ -385,6 +385,23 @@ describe("a handler that succeeds after the Deadline", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.envelope).toEqual({ ok: true, data: { done: true }, meta: META });
+  });
+
+  test("keeps the command that asks about unfinished work", async () => {
+    const result = await runCommand(
+      commandOf(
+        late(() => pending({ done: false }, suggestion("cmd", {}))),
+        { execution: WRITE },
+      ),
+      ["--timeout", "30s"],
+    );
+
+    expect(result.envelope).toEqual({
+      ok: true,
+      data: { done: false },
+      next: { command: "fixture cmd", argv: ["fixture", "cmd"] },
+      meta: META,
+    });
   });
 
   test("above the Output budget still fails with OUTPUT_LIMIT_EXCEEDED", async () => {

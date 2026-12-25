@@ -1,4 +1,4 @@
-import { defineCommand, fail, next, t } from "@aclx/core";
+import { defineCommand, fail, next, pending, t } from "@aclx/core";
 import { z } from "zod";
 
 import { type ResourceId, resourceIdSchema } from "../../modules/service-client/resource-id.ts";
@@ -121,7 +121,12 @@ export default defineCommand({
       if (!covered.ok) return stoppedAfterUpload(covered, id, left);
     }
     const published = await changeEpisode(service, id, { showId: show });
-    if (published.ok) return published.value;
+    if (published.ok) {
+      const episode = published.value;
+      return episode.audioStatus === "processing"
+        ? pending(episode, next("episode get", { episode: id }))
+        : episode;
+    }
     if (published.reason === "refused" && published.refusal === 409) {
       return fail("CONFLICT", {
         message: `${draftWithout(id, [ADD_TO_SHOW])} ${published.message} An Episode cannot move to another Show`,

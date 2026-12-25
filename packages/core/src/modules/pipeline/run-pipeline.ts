@@ -20,6 +20,7 @@ import {
   writeEnvelope,
 } from "../envelope/envelope.ts";
 import { isFailed } from "../envelope/fail.ts";
+import { pendingParts } from "../envelope/pending.ts";
 import type { Host } from "../host/host.ts";
 import { droppedSuggestion } from "./lib/suggest.ts";
 import { type CollectionSpec, collectionOf } from "../schema/collection.ts";
@@ -37,6 +38,7 @@ import {
   type Settled,
   stopped,
   strategyOf,
+  withNext,
 } from "./lib/settled.ts";
 import { watchDeadline } from "./lib/cancellation.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
@@ -52,6 +54,8 @@ const DEBUG_FLAG = "--debug";
 const APP_WARNING = "APP_WARNING";
 
 const NO_PLAN_OUTPUT = "a command with a plan needs planOutput, the schema of its plan";
+
+const PENDING_PLAN = "pending() is a result of run: a plan starts no work";
 
 async function execute(
   cli: Cli,
@@ -207,6 +211,9 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
       return fault(running, "not_applied", new TypeError(NO_PLAN_OUTPUT));
     }
     if (isFailed(planned)) return returnedFailure(running, "plan", planned);
+    if (pendingParts(planned) !== null) {
+      return fault(running, "not_applied", new TypeError(PENDING_PLAN));
+    }
     const plan = z.safeParse(command.planOutput, planned);
     if (!plan.success) return fault(running, "not_applied", plan.error);
     if (dryRun) {
@@ -228,11 +235,12 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
     return fault(running, running.outcomes.thrown, thrown);
   }
   if (isFailed(returned)) return returnedFailure(running, "run", returned);
-  const parsed = z.safeParse(command.output, returned);
-  if (parsed.success) {
-    return deliver(delivered, parsed.data);
-  }
-  return fault(running, running.outcomes.succeeded, parsed.error);
+  const unfinished = pendingParts(returned);
+  const data = unfinished === null ? returned : unfinished.data;
+  const parsed = z.safeParse(command.output, data);
+  if (!parsed.success) return fault(running, running.outcomes.succeeded, parsed.error);
+  const settled = await deliver(delivered, parsed.data);
+  return unfinished === null ? settled : withNext(running, settled, unfinished.next);
 }
 
 function debugWithoutBinding(argv: readonly string[]): boolean {

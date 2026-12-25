@@ -78,16 +78,16 @@ Every command module needs both exports: the command as `default`, and as `input
 
 These pages are in the package, in `node_modules/@aclx/core/docs/`. They say what the types cannot: what happens when a command runs.
 
-| Page                                    | Read it to                                                                                                                 |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| [commands.md](docs/commands.md)         | Declare a command's input, flags, arguments, Examples and groups                                                           |
-| [runs.md](docs/runs.md)                 | Know what runs when, where output goes and what a thrown error becomes; add `plan`, `confirm` or a key; follow `--timeout` |
-| [failures.md](docs/failures.md)         | Report a failure with `fail()`: which Error code, which `outcome`, which next command                                      |
-| [collections.md](docs/collections.md)   | Return a list, page by page, and know how `--all` and the size limit work                                                  |
-| [dependencies.md](docs/dependencies.md) | Give handlers an API client or configuration from the environment                                                          |
-| [files.md](docs/files.md)               | Take a file or an image as input, or return one                                                                            |
-| [testing.md](docs/testing.md)           | Test commands in process with `testCli`, and check the whole CLI with `checkCli`                                           |
-| [publishing.md](docs/publishing.md)     | Publish the CLI with a binary, and with docs, a changelog and skills that agents can find                                  |
+| Page                                    | Read it to                                                                                            |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| [commands.md](docs/commands.md)         | Declare a command's input, flags, arguments, Examples and groups                                      |
+| [runs.md](docs/runs.md)                 | See what runs when and where output goes; add `plan`, `confirm`, a key or `pending`; obey `--timeout` |
+| [failures.md](docs/failures.md)         | Report a failure with `fail()`: which Error code, which `outcome`, which next command                 |
+| [collections.md](docs/collections.md)   | Return a list, page by page, and know how `--all` and the size limit work                             |
+| [dependencies.md](docs/dependencies.md) | Give handlers an API client or configuration from the environment                                     |
+| [files.md](docs/files.md)               | Take a file or an image as input, or return one                                                       |
+| [testing.md](docs/testing.md)           | Test commands in process with `testCli`, and check the whole CLI with `checkCli`                      |
+| [publishing.md](docs/publishing.md)     | Publish the CLI with a binary, and with docs, a changelog and skills that agents can find             |
 
 The types are the reference for names, options and arguments. Start at [dist/index.d.ts](dist/index.d.ts) and [dist/testing.d.ts](dist/testing.d.ts).
 
