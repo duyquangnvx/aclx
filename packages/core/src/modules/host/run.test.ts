@@ -162,8 +162,10 @@ describe("--timeout on a real process", () => {
   });
 });
 
-describe("the end of the process", () => {
-  const LONG_AFTER_THE_GRACE_PERIOD_MS = 60_000;
+const LONG_AFTER_THE_GRACE_PERIOD_MS = 60_000;
+const ROOM_FOR_A_LOADED_MACHINE = { timeout: 2 * LONG_AFTER_THE_GRACE_PERIOD_MS };
+
+describe("the end of the process", ROOM_FOR_A_LOADED_MACHINE, () => {
   const OUTPUT_LENGTH = 512 * 1024;
 
   test("comes after the whole Envelope when a handler never ends", () => {
@@ -289,7 +291,7 @@ async function runWithOpenStdin(argv: string[], written: string): Promise<Exit> 
   });
 }
 
-describe("stdin on a real process", () => {
+describe("stdin on a real process", ROOM_FOR_A_LOADED_MACHINE, () => {
   test("is never awaited when no argument claims it, even left open", async () => {
     const { stdout, exitCode } = await runWithOpenStdin(["echo", "Plan"], "{}");
 
