@@ -4,10 +4,12 @@ import { join } from "node:path";
 
 import { afterEach } from "vitest";
 
+const REMOVE_RETRIES = 5;
 const made: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(made.splice(0).map(async (dir) => rm(dir, { recursive: true, force: true })));
+  const options = { recursive: true, force: true, maxRetries: REMOVE_RETRIES };
+  await Promise.all(made.splice(0).map(async (dir) => rm(dir, options)));
 });
 
 export async function tempDir(): Promise<string> {

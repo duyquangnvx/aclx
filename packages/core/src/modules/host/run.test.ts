@@ -1,5 +1,13 @@
 import { type SpawnSyncReturns, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -199,6 +207,24 @@ describe("the end of the process", ROOM_FOR_A_LOADED_MACHINE, () => {
     });
 
     expect(exit).toEqual({ exitCode: 4, signal: null });
+  });
+
+  test.each([
+    { to: "stdout", output: () => "-", sent: "one\n" },
+    { to: "a file", output: () => join(built, "streamed.txt"), sent: "" },
+  ])("comes after the Envelope when a stream to $to never ends", ({ output, sent }) => {
+    const { stdout, stderr, status, signal } = spawnSync(
+      process.execPath,
+      [fixtureBin(), "streams", "--output", output(), "--timeout", "2s"],
+      { encoding: "utf8", timeout: LONG_AFTER_THE_GRACE_PERIOD_MS },
+    );
+
+    expect({ status, signal, stdout }).toEqual({ status: 4, signal: null, stdout: sent });
+    expect(JSON.parse(stderr)).toMatchObject({
+      ok: false,
+      error: { code: "DEADLINE_EXCEEDED", outcome: "not_applied" },
+    });
+    expect(existsSync(join(built, "streamed.txt"))).toBe(false);
   });
 
   test("is left to Node when the framework stopped waiting for nothing", () => {
