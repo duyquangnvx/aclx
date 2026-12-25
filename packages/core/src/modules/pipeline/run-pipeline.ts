@@ -9,6 +9,7 @@ import {
   type Listing,
   readArgv,
   type ReadArgv,
+  timeoutIn,
 } from "../binding/binding.ts";
 import { END_OF_FLAGS } from "../binding/reserved.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
@@ -39,14 +40,14 @@ import { budgetOf, deliver, type Delivered, list } from "./lib/delivery.ts";
 import {
   returnedFailure,
   fault,
-  internal,
   type Running,
   type Settled,
+  type Started,
   stopped,
   strategyOf,
   withNext,
 } from "./lib/settled.ts";
-import { watchDeadline } from "./lib/cancellation.ts";
+import { cancellationSince } from "./lib/cancellation.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
 import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
 
@@ -84,12 +85,21 @@ async function execute(
     return { kind: "failure", error };
   }
   const { path } = resolution;
+  using cancellation = cancellationSince(startedAt);
+  cancellation.limit(timeoutIn(resolution.rest));
+  const started: Started = {
+    path,
+    execution: undefined,
+    keyGiven: false,
+    debug: debugWithoutBinding(resolution.rest),
+    cancellation,
+  };
   let command: LoadedCommand;
   let read: ReadArgv;
   let bound: Bound;
   let spec: CollectionSpec | undefined;
   try {
-    command = loadedCommand(path, (await resolution.load()).default);
+    command = loadedCommand(path, (await cancellation.wait(resolution.load)).default);
     spec = collectionOf(command.output);
     read = readArgv(command, resolution.rest, {
       dryRun: command.plan !== undefined,
@@ -99,20 +109,19 @@ async function execute(
       fields: spec !== undefined,
       paging: spec?.pagination !== undefined,
     });
-    bound = await bindInput(read, host);
+    cancellation.limit(read.framework.timeout);
+    bound = await cancellation.wait(async () => bindInput(read, host));
   } catch (thrown) {
-    const strategy = deriveStrategy("INTERNAL", "not_started", undefined);
-    const debug = debugWithoutBinding(resolution.rest);
-    return internal({ path, debug }, "not_started", strategy, thrown);
+    return fault(started, "prepare", thrown);
   }
   if (!bound.ok) return { kind: "failure", error: invalidInput(path, "not_started", bound.issues) };
-  const { debug, verbose, dryRun, yes, idempotencyKey, timeout } = read.framework;
-  using cancellation = watchDeadline(startedAt, timeout);
+  const { debug, verbose, dryRun, yes, idempotencyKey } = read.framework;
   const running: Running = {
     cli,
     report,
     path,
     command,
+    execution: command.execution,
     keyGiven: idempotencyKey !== undefined,
     idempotencyKey,
     debug,
@@ -148,12 +157,15 @@ async function execute(
     ...(listing === undefined ? {} : { fields: listing.fields }),
   };
   if (cli.deps === undefined || framework) return await callHandlers(handling, base);
-  const built = await buildDeps(cli.deps, host, view);
+  const built = await buildDeps(cli.deps, host, view, cancellation);
   if (built.kind !== "built") return buildFailure(built, running);
+  let handlerMayStillRun = false;
   try {
-    return await callHandlers(handling, { ...base, deps: built.deps });
+    const settled = await callHandlers(handling, { ...base, deps: built.deps });
+    handlerMayStillRun = settled.kind === "failure" && settled.abandoned === true;
+    return settled;
   } finally {
-    const failed = await disposeDeps(built.deps, host);
+    const failed = handlerMayStillRun ? null : await disposeDeps(built.deps, host, cancellation);
     if (failed !== null) report(failed);
   }
 }
@@ -205,7 +217,9 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
   if (command.plan !== undefined) {
     let planned: unknown;
     try {
-      planned = await host.runHandler(async () => command.plan?.(args));
+      planned = await host.runHandler(async () =>
+        running.cancellation.wait(() => command.plan?.(args)),
+      );
     } catch (thrown) {
       return fault(running, "plan", thrown);
     }
@@ -232,7 +246,9 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
   }
   let returned: unknown;
   try {
-    returned = await host.runHandler(() => command.run(runArgs));
+    returned = await host.runHandler(async () =>
+      running.cancellation.wait(() => command.run(runArgs)),
+    );
   } catch (thrown) {
     return fault(running, "run", thrown);
   }

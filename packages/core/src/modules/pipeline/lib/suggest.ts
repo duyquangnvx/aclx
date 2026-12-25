@@ -12,6 +12,7 @@ import { type Cli, type LoadedCommand, loadedCommand } from "../../definition/de
 import type { SuggestedCommand } from "../../envelope/catalog.ts";
 import type { Warning } from "../../envelope/envelope.ts";
 import type { Suggestion } from "../../envelope/suggestion.ts";
+import type { Cancellation } from "./cancellation.ts";
 
 export type Suggested =
   | { readonly ok: true; readonly command: SuggestedCommand }
@@ -39,7 +40,11 @@ function passes(shape: Shape, input: Suggestion["input"]): boolean {
 }
 
 /** Loads the one command a handler suggests and renders it for Bash and as argv; any step that fails drops it with a warning that never carries a thrown message. */
-export async function renderSuggestion(cli: Cli, suggestion: Suggestion): Promise<Suggested> {
+export async function renderSuggestion(
+  cli: Cli,
+  suggestion: Suggestion,
+  cancellation: Cancellation,
+): Promise<Suggested> {
   const { path, input } = suggestion;
   const words = path.split(" ");
   const resolution = resolveCommand(cli.commands, words);
@@ -49,7 +54,7 @@ export async function renderSuggestion(cli: Cli, suggestion: Suggestion): Promis
   let module: Awaited<ReturnType<typeof resolution.load>>;
   let command: LoadedCommand;
   try {
-    module = await resolution.load();
+    module = await cancellation.wait(resolution.load);
     command = loadedCommand(path, module.default);
   } catch {
     return dropped(path, "its module could not be loaded");

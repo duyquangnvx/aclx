@@ -127,7 +127,8 @@ async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathe
   const { command } = running;
   const walked = await walkPages({
     ...listed,
-    call: async (pageArgs) => host.runHandler(() => command.run(pageArgs)),
+    call: async (pageArgs) =>
+      host.runHandler(async () => running.cancellation.wait(() => command.run(pageArgs))),
     keep,
   });
   if (walked.ok) return walked;

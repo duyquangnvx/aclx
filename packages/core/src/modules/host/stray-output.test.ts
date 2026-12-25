@@ -44,6 +44,8 @@ const cli = defineCli({
     "console-log": async () => module(command(writers["console-log"], "read")),
     "stdout-write": async () => module(command(writers["stdout-write"], "read")),
     "late-write": async () => module(command(writers["late-write"], "write")),
+    "never-ends": async () =>
+      module(command(async () => new Promise<never>(() => undefined), "read")),
     quiet: async () => module(command(() => undefined, "read")),
   },
 });
@@ -83,6 +85,17 @@ describe("Stray output", () => {
 
     await testCli(cli).run(["console-log"]);
 
+    expect(Reflect.get(console, "log")).toBe(log);
+    expect(Reflect.get(process.stdout, "write")).toBe(write);
+  });
+
+  test("restores them after a Run whose handler never ended", async () => {
+    const log: unknown = Reflect.get(console, "log");
+    const write: unknown = Reflect.get(process.stdout, "write");
+
+    const result = await testCli(cli).run(["never-ends", "--timeout", "100ms"]);
+
+    expect(result.exitCode).toBe(4);
     expect(Reflect.get(console, "log")).toBe(log);
     expect(Reflect.get(process.stdout, "write")).toBe(write);
   });
