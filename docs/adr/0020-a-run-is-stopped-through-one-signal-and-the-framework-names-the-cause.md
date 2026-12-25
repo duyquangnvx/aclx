@@ -50,7 +50,7 @@ The caller limits any Run with `--timeout`, and whoever runs the CLI can stop it
 - The Dependencies are not disposed while a handler may still be using them. Those that a factory builds too late are not disposed either.
 - A result that is decided stands. When only the disposal overruns, the Envelope carries the `DISPOSE_FAILED` warning. When the module of a suggested command does not load in time, that command is dropped with the `NEXT_FAILED` warning, and a failure returned before the Cancellation keeps its code. Saving an Envelope above the Output budget is part of writing the answer, so neither the Cancellation nor the Grace period cuts it short.
 - Without a Cancellation nothing is cut short: a handler and a disposal are awaited for as long as they take.
-- The Timeout has to be known before the command's module and stdin are read, while only the command's declaration says whether `--timeout` is the value of another flag. So loading runs under the `--timeout` that the bare argv shows, and Binding then replaces it with the one it read.
+- The Timeout has to be known before the command's module is loaded, while only the command's declaration says whether `--timeout` is the value of the flag before it. A Run must not fail on a Timeout nobody gave, so loading is limited only when `--timeout` cannot be such a value: nothing stands before it, or a word, a token with `=`, or a Framework flag that takes no value. Otherwise loading has no limit, a module that never finishes loading included. The time still counts from the start of the Run, so a Deadline that passed meanwhile stops the Run once Binding has read the Timeout. This is an aclx choice.
 
 ### Paging and delivery
 

@@ -127,6 +127,12 @@ export function frameworkFlag(name: ReservedName, offers: Offers): FrameworkFlag
   return FRAMEWORK_FLAGS[name];
 }
 
+/** Whether a Reserved name is that of a Framework flag that takes no value, whatever the command. */
+export function takesNoValue(name: ReservedName): boolean {
+  const flag = FRAMEWORK_FLAGS[name];
+  return flag.applies === "switch" || (flag.applies === "never" && !flag.takesValue);
+}
+
 export const FORMATS = ["json"] as const;
 
 /** The Framework flags the renderer writes for a typed run, by the field names a test passes them under. */

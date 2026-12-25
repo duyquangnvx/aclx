@@ -171,6 +171,62 @@ describe("the Timeout while the command is loading", () => {
 
     expect(result.envelope).toEqual({ ok: true, data: { done: true }, meta: META });
   });
+
+  test.each([[], ["a word"], ["--input", "-"], ["--title=x"], ["--yes"]])(
+    "limits loading when --timeout cannot be the value of what stands before it: %s %s",
+    async (...before) => {
+      const result = await testCli({
+        name: "fixture",
+        commands: { cmd: pastTheGracePeriod },
+      }).run(["cmd", ...before, "--timeout", "30s"]);
+
+      expect(result.envelope).toMatchObject({
+        error: { code: "DEADLINE_EXCEEDED", outcome: "not_started" },
+      });
+    },
+  );
+
+  test("counts while the command is loading, also when only its declaration tells what --timeout is", async () => {
+    const command = commandOf(() => ({ done: true }), { input: { dry: z.boolean() } });
+    const loadedSlowly = async () => {
+      vi.advanceTimersByTime(LIMIT_MS);
+      return { input: command.input, default: command };
+    };
+
+    const result = await testCli({
+      name: "fixture",
+      commands: { cmd: loadedSlowly },
+    }).run(["cmd", "--yes", "--dry", "--timeout", "30s"]);
+
+    expect(result.envelope).toMatchObject({
+      error: { code: "DEADLINE_EXCEEDED", outcome: "not_started" },
+    });
+  });
+
+  test.each([
+    ["--title", "--timeout=30s"],
+    ["-t", "--timeout=30s"],
+    ["--title", "--timeout", "30s"],
+  ])(
+    "does not limit loading when --timeout is the value of another flag: %s %s",
+    async (...argv) => {
+      const command = commandOf(() => ({ done: true }), {
+        input: { title: z.string(), age: z.string().optional() },
+        cli: { positional: ["age"], alias: { title: "t" } },
+      });
+      const loadedSlowly = async () => {
+        vi.advanceTimersByTime(LIMIT_MS);
+        return { input: command.input, default: command };
+      };
+
+      const result = await testCli({
+        name: "fixture",
+        commands: { cmd: loadedSlowly },
+      }).run(["cmd", "--yes", ...argv]);
+
+      expect(result.envelope).toEqual({ ok: true, data: { done: true }, meta: META });
+    },
+  );
 });
 
 describe("a run that finishes within the Grace period", () => {
