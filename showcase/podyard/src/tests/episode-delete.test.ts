@@ -307,7 +307,7 @@ describe("episode delete when the delete itself goes wrong", () => {
         code: "INTERNAL",
         message: "Unexpected error in episode delete",
         outcome: "unknown",
-        recovery: { strategy: "retry" },
+        recovery: { strategy: "reconcile" },
       },
       meta: META,
     });

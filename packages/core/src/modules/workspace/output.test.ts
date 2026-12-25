@@ -162,7 +162,7 @@ describe("--output <path>", () => {
         code: "ARTIFACT_WRITE_FAILED",
         message: `Could not write --output ${join(directory, "report.txt")} (ENOENT)`,
         outcome: "applied",
-        recovery: { strategy: "retry" },
+        recovery: { strategy: "reconcile" },
       },
     });
     expect(result.exitCode).toBe(5);

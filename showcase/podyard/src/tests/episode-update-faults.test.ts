@@ -91,7 +91,7 @@ describe("episode update of the title and Show, one request", () => {
         code: "INTERNAL",
         message: "Unexpected error in episode update",
         outcome: "unknown",
-        recovery: { strategy: "retry" },
+        recovery: { strategy: "reconcile" },
       },
       meta: META,
     });
@@ -293,7 +293,7 @@ test.each([
         code: "INTERNAL",
         message: "Unexpected error in episode update",
         outcome: "unknown",
-        recovery: { strategy: "retry" },
+        recovery: { strategy: "reconcile" },
       },
       meta: META,
     });
@@ -353,6 +353,7 @@ describe("episode update when someone else changes the Episode after its cover i
         code: "NOT_FOUND",
         message: `${COVERED}The Episode episode_draft is deleted.`,
         outcome: "partial",
+        recovery: { strategy: "none" },
       },
     });
     expect(exitCode).toBe(1);

@@ -35,10 +35,10 @@ Return a failure you expect with [`fail()`](failures.md), and throw for the rest
 
 What a throw from `run` says about the change depends on the command:
 
-| `execution.effect`       | `outcome` after a throw | What the caller is told                                                                                         |
-| ------------------------ | ----------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `read`                   | `not_applied`           | Nothing changed                                                                                                 |
-| `write` or `destructive` | `unknown`               | It may have changed something: [repeat or check first](failures.md#recovery), as the command's Idempotency says |
+| `execution.effect`       | `outcome` after a throw | What the caller is told                                                                                                        |
+| ------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `read`                   | `not_applied`           | Nothing changed                                                                                                                |
+| `write` or `destructive` | `unknown`               | It may have changed something: [check first](failures.md#recovery), or repeat with the same Idempotency key when one was given |
 
 So a throw is right when a write was sent and its reply makes no sense. When you know that nothing changed, or that only part of it did, return `fail()` with that `outcome`.
 

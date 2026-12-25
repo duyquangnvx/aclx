@@ -65,17 +65,17 @@ With a key, `recovery` is `{"strategy":"retry_same_key"}`.
 
 These are the codes your code can return. Some take details, which `fail()` requires beside the options: see `ErrorCode` and `CatalogError` in [catalog.d.ts](../dist/modules/envelope/catalog.d.ts).
 
-| Code                   | Return it when                                                                   | Exit code | Advice when nothing changed |
-| ---------------------- | -------------------------------------------------------------------------------- | --------- | --------------------------- |
-| `NOT_FOUND`            | The thing the input names does not exist                                         | 1         | `none`                      |
-| `AMBIGUOUS`            | The input matches several things; name them as candidates                        | 1         | `correct_input`             |
-| `CONFLICT`             | The current state does not allow it                                              | 1         | `reconcile`                 |
-| `USER_ACTION_REQUIRED` | A person must do something first, such as set a variable or accept terms         | 1         | `manual`                    |
-| `INVALID_INPUT`        | The input is wrong in a way only your code can tell; [see below](#invalid-input) | 2         | `correct_input`             |
-| `AUTH_REQUIRED`        | There are no credentials, or the service does not accept them                    | 3         | `manual`                    |
-| `PERMISSION_DENIED`    | The credentials are fine, but do not allow this                                  | 3         | `manual`                    |
-| `RATE_LIMITED`         | The service asks to wait                                                         | 4         | `retry`                     |
-| `UNAVAILABLE`          | A service timed out, could not be reached or is down                             | 4         | `retry`                     |
+| Code                   | Return it when                                                                   | Exit code | The code's own strategy |
+| ---------------------- | -------------------------------------------------------------------------------- | --------- | ----------------------- |
+| `NOT_FOUND`            | The thing the input names does not exist                                         | 1         | `none`                  |
+| `AMBIGUOUS`            | The input matches several things; name them as candidates                        | 1         | `correct_input`         |
+| `CONFLICT`             | The current state does not allow it                                              | 1         | `reconcile`             |
+| `USER_ACTION_REQUIRED` | A person must do something first, such as set a variable or accept terms         | 1         | `manual`                |
+| `INVALID_INPUT`        | The input is wrong in a way only your code can tell; [see below](#invalid-input) | 2         | `correct_input`         |
+| `AUTH_REQUIRED`        | There are no credentials, or the service does not accept them                    | 3         | `manual`                |
+| `PERMISSION_DENIED`    | The credentials are fine, but do not allow this                                  | 3         | `manual`                |
+| `RATE_LIMITED`         | The service asks to wait                                                         | 4         | `retry`                 |
+| `UNAVAILABLE`          | A service timed out, could not be reached or is down                             | 4         | `retry`                 |
 
 The framework alone reports the others: `UNKNOWN_COMMAND`, `CONFIRMATION_REQUIRED` and `OUTPUT_LIMIT_EXCEEDED` (exit code 2), `INTERNAL` and `ARTIFACT_WRITE_FAILED` (exit code 5). There is no `fail("INTERNAL")`: [throw](runs.md#when-your-code-throws) instead.
 
@@ -100,15 +100,17 @@ On a `read` command and in a `plan`, `not_applied` is the only one there is.
 
 The framework derives `recovery.strategy`, its advice to the caller:
 
-| `outcome`                         | The command's Idempotency | Strategy                       |
-| --------------------------------- | ------------------------- | ------------------------------ |
-| `not_applied`                     | any                       | The one of the code, see above |
-| `unknown`, `partial` or `applied` | `natural`                 | `retry`                        |
-| `unknown`, `partial` or `applied` | `keyed`, with a key given | `retry_same_key`               |
-| `unknown`, `partial` or `applied` | `keyed` without a key     | `reconcile`                    |
-| `unknown`, `partial` or `applied` | `none`                    | `reconcile`                    |
+| `outcome`                         | The command's Idempotency | Strategy                                                               |
+| --------------------------------- | ------------------------- | ---------------------------------------------------------------------- |
+| `not_applied`                     | any                       | The code's own, see above                                              |
+| `unknown`, `partial` or `applied` | `natural`                 | The code's own; `reconcile` for `INTERNAL` and `ARTIFACT_WRITE_FAILED` |
+| `unknown`, `partial` or `applied` | `keyed`, with a key given | `retry_same_key`                                                       |
+| `unknown`, `partial` or `applied` | `keyed` without a key     | `reconcile`                                                            |
+| `unknown`, `partial` or `applied` | `none`                    | `reconcile`                                                            |
 
-`reconcile` means: look at the current state before you do anything else. `manual` means: a person has to act.
+- `reconcile` means: look at the current state before you do anything else.
+- `manual` means: a person has to act.
+- `none` means: repeating the call does not help. Go by the message and `outcome`.
 
 Pass `strategy` when you know better, as `refund` does for a `CONFLICT` that a smaller amount solves. `retry` is a type error when something may have changed and the Idempotency is not `natural`.
 

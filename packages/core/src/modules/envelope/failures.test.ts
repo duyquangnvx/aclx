@@ -114,9 +114,6 @@ describe("the catalog", () => {
 
 describe("the outcome a handler reports", () => {
   test.each([
-    ["natural", "applied", "retry"],
-    ["natural", "partial", "retry"],
-    ["natural", "unknown", "retry"],
     ["keyed", "applied", "reconcile"],
     ["keyed", "partial", "reconcile"],
     ["none", "unknown", "reconcile"],
@@ -132,6 +129,34 @@ describe("the outcome a handler reports", () => {
       expect(result).toMatchObject({
         exitCode: 1,
         envelope: { error: { code: "CONFLICT", outcome, recovery: { strategy } } },
+      });
+    },
+  );
+
+  test.each([
+    ["NOT_FOUND", {}, "partial", "none"],
+    ["AMBIGUOUS", { candidates: ["a", "b"] }, "partial", "correct_input"],
+    ["CONFLICT", {}, "applied", "reconcile"],
+    ["CONFLICT", {}, "partial", "reconcile"],
+    ["CONFLICT", {}, "unknown", "reconcile"],
+    ["USER_ACTION_REQUIRED", {}, "partial", "manual"],
+    ["AUTH_REQUIRED", {}, "partial", "manual"],
+    ["PERMISSION_DENIED", {}, "partial", "manual"],
+    ["RATE_LIMITED", { retryAfterMs: 1000 }, "partial", "retry"],
+    ["UNAVAILABLE", { cause: "timeout" }, "unknown", "retry"],
+  ] as const)(
+    "on a natural write leaves the advice to the code: %s with %o and %s gives %s",
+    async (code, details, outcome, strategy) => {
+      const result = await runCommand(
+        failing(
+          { effect: "write", idempotency: "natural" },
+          () => fail(code, { ...details, outcome }),
+          [code],
+        ),
+      );
+
+      expect(result.envelope).toMatchObject({
+        error: { code, outcome, recovery: { strategy } },
       });
     },
   );
@@ -165,7 +190,7 @@ describe("a failure the framework raises around the handler", () => {
   const boom = new Error("boom");
 
   test.each([
-    ["natural", "retry"],
+    ["natural", "reconcile"],
     ["keyed", "reconcile"],
     ["none", "reconcile"],
   ] as const)(
@@ -195,7 +220,7 @@ describe("a failure the framework raises around the handler", () => {
     );
 
     expect(result.envelope).toMatchObject({
-      error: { code: "INTERNAL", outcome: "applied", recovery: { strategy: "retry" } },
+      error: { code: "INTERNAL", outcome: "applied", recovery: { strategy: "reconcile" } },
     });
   });
 
