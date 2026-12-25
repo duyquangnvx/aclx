@@ -81,7 +81,7 @@ These pages are in the package, in `node_modules/@aclx/core/docs/`. They say wha
 | Page                                    | Read it to                                                                                             |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | [commands.md](docs/commands.md)         | Declare a command's input, flags, arguments, Examples and groups                                       |
-| [runs.md](docs/runs.md)                 | Know what runs when, where output goes and what a thrown error becomes; add `plan`, `confirm` or a key |
+| [runs.md](docs/runs.md)                 | See what runs when, where output goes, what a throw becomes; add `plan`, `confirm`, a key or `pending` |
 | [failures.md](docs/failures.md)         | Report a failure with `fail()`: which Error code, which `outcome`, which next command                  |
 | [collections.md](docs/collections.md)   | Return a list, page by page, and know how `--all` and the size limit work                              |
 | [dependencies.md](docs/dependencies.md) | Give handlers an API client or configuration from the environment                                      |

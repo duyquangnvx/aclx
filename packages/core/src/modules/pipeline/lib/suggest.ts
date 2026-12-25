@@ -1,6 +1,12 @@
 import { z } from "zod";
 
-import { bashLine, jsonProblem, parsesAsInput, renderInput } from "../../binding/binding.ts";
+import {
+  bashLine,
+  jsonProblem,
+  parsesAsInput,
+  renderInput,
+  type Shape,
+} from "../../binding/binding.ts";
 import { resolveCommand } from "../../command-tree/resolve.ts";
 import { type Cli, type LoadedCommand, loadedCommand } from "../../definition/define.ts";
 import type { SuggestedCommand } from "../../envelope/catalog.ts";
@@ -24,7 +30,15 @@ function dropped(path: string, problem: string): Suggested {
   return { ok: false, warning: droppedSuggestion(path, problem) };
 }
 
-/** Loads the one command a failure suggests and renders it for Bash and as argv; any step that fails drops it with a warning that never carries a thrown message. */
+function passes(shape: Shape, input: Suggestion["input"]): boolean {
+  try {
+    return parsesAsInput(shape, input);
+  } catch {
+    return false;
+  }
+}
+
+/** Loads the one command a handler suggests and renders it for Bash and as argv; any step that fails drops it with a warning that never carries a thrown message. */
 export async function renderSuggestion(cli: Cli, suggestion: Suggestion): Promise<Suggested> {
   const { path, input } = suggestion;
   const words = path.split(" ");
@@ -44,7 +58,7 @@ export async function renderSuggestion(cli: Cli, suggestion: Suggestion): Promis
     return dropped(path, "its module's input export is not the input it passes to defineCommand");
   }
   const shape = command.input ?? {};
-  if (!parsesAsInput(shape, input)) {
+  if (!passes(shape, input)) {
     return dropped(path, "the suggested input does not pass its input schema");
   }
   if (jsonProblem(input) !== null) {

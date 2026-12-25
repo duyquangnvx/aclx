@@ -1,6 +1,6 @@
 const SUGGESTION: unique symbol = Symbol("aclx.next");
 
-/** A command a failure suggests running next; build it with `next(path, input)`. */
+/** A command to run next, which a failure or a `pending` result suggests; build it with `next(path, input)`. */
 export interface Suggestion {
   readonly [SUGGESTION]: true;
   readonly path: string;

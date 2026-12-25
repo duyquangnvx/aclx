@@ -1,14 +1,14 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { assertFail } from "@aclx/core/testing";
-import { describe, expect, test } from "vitest";
+import { assertFail, assertOk } from "@aclx/core/testing";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 
 import { ACCOUNTS, coverFile, jpegCover, recording, temporaryFolder } from "./episodes.ts";
 import { META, start, TOKEN } from "./start.ts";
 
 describe("episode publish", () => {
-  test("uploads the audio, sets the cover, adds the Episode to the Show and says that its audio is still processing", async () => {
+  test("uploads the audio, sets the cover, adds the Episode to the Show and names the command that asks about its audio while it is processing", async () => {
     const { service, podyard } = await start({ accounts: ACCOUNTS, processingMs: 60_000 });
 
     const { envelope, exitCode } = await podyard.run("episode publish", {
@@ -29,6 +29,10 @@ describe("episode publish", () => {
         hasCover: true,
         audioStatus: "processing",
         createdAt: expect.any(String) as unknown,
+      },
+      next: {
+        command: `podyard episode get ${id}`,
+        argv: ["podyard", "episode", "get", id],
       },
       meta: META,
     });
@@ -52,6 +56,38 @@ describe("episode publish", () => {
       },
       { operation: "updateEpisode", token: TOKEN, id, content: { showId: "show_tide" } },
     ]);
+  });
+
+  test("names a command that reports the audio as ready once it is", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const { podyard } = await start({ accounts: ACCOUNTS, processingMs: 60_000 });
+
+    const published = await podyard.run("episode publish", {
+      ...(await recording()),
+      show: "show_tide",
+    });
+    assertOk(published);
+    vi.advanceTimersByTime(60_000);
+    const asked = await podyard.run(published.envelope.next?.argv.slice(1) ?? []);
+
+    expect(asked.envelope).toMatchObject({
+      ok: true,
+      data: { id: published.envelope.data.id, audioStatus: "ready" },
+    });
+  });
+
+  test("names no command when the audio is ready", async () => {
+    const { podyard } = await start({ accounts: ACCOUNTS, processingMs: 0 });
+
+    const published = await podyard.run("episode publish", {
+      ...(await recording()),
+      show: "show_tide",
+    });
+
+    assertOk(published);
+    expect(published.envelope.data.audioStatus).toBe("ready");
+    expect(published.envelope).not.toHaveProperty("next");
   });
 
   test("publishes without a cover when none is given, and says so", async () => {
