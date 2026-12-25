@@ -10,6 +10,8 @@ A Run that ignores `signal` is answered too. 500 ms after the Deadline the frame
 
 The Timeout also covers what comes after the handler. `--all` asks for no further page after the Deadline. A file for `--output <path>` or an Artifact is finished within those 500 ms, or does not appear at all. `--output -` sends nothing more after the Deadline, and the failure goes to stderr. Make a stream you return fail when `signal` is aborted: one that just ends looks complete.
 
+`--output -` now reads a returned stream no faster than the caller reads stdout, so a large file no longer has to fit in memory.
+
 Temporary pages of `--all --output -` that cannot be removed no longer fail a Run that has sent every item. They give the `CLEANUP_FAILED` warning, as other temporary files do.
 
 This breaks two things:

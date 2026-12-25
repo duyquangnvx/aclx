@@ -4,6 +4,7 @@ const commands = defineCli({
   name: "fixture",
   commands: {
     echo: async () => import("./commands/echo.ts"),
+    floods: async () => import("./commands/floods.ts"),
     greet: async () => import("./commands/greet.ts"),
     ignores: async () => import("./commands/ignores.ts"),
     lingers: async () => import("./commands/lingers.ts"),

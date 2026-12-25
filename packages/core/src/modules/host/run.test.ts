@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { text } from "node:stream/consumers";
 import { pathToFileURL } from "node:url";
 import process from "node:process";
 
@@ -175,6 +176,9 @@ const ROOM_FOR_A_LOADED_MACHINE = { timeout: 2 * LONG_AFTER_THE_GRACE_PERIOD_MS 
 
 describe("the end of the process", ROOM_FOR_A_LOADED_MACHINE, () => {
   const OUTPUT_LENGTH = 512 * 1024;
+  const FLOOD = ["floods", "--output", "-", "--timeout", "2s"];
+  const SMALL_HEAP_MB = 64;
+  const SLOW_READER_MS = 10;
 
   test("comes after the whole Envelope when a handler never ends", () => {
     const { stdout, stderr, status, signal } = spawnSync(
@@ -225,6 +229,32 @@ describe("the end of the process", ROOM_FOR_A_LOADED_MACHINE, () => {
       error: { code: "DEADLINE_EXCEEDED", outcome: "not_applied" },
     });
     expect(existsSync(join(built, "streamed.txt"))).toBe(false);
+  });
+
+  test("comes with the failure when a stream yields faster than stdout is read", async () => {
+    const child = spawn(process.execPath, [fixtureBin(), ...FLOOD], {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, NODE_OPTIONS: `--max-old-space-size=${SMALL_HEAP_MB}` },
+      timeout: LONG_AFTER_THE_GRACE_PERIOD_MS,
+    });
+    let sent = 0;
+    child.stdout.on("data", (chunk: Uint8Array) => {
+      sent += chunk.length;
+      child.stdout.pause();
+      setTimeout(() => child.stdout.resume(), SLOW_READER_MS);
+    });
+    const [stderr, exit] = await Promise.all([
+      text(child.stderr),
+      new Promise((resolve) => {
+        child.on("exit", (exitCode, signal) => {
+          resolve({ exitCode, signal });
+        });
+      }),
+    ]);
+
+    expect(exit).toEqual({ exitCode: 4, signal: null });
+    expect(JSON.parse(stderr)).toMatchObject({ ok: false, error: { code: "DEADLINE_EXCEEDED" } });
+    expect(sent).toBeGreaterThan(0);
   });
 
   test("is left to Node when the framework stopped waiting for nothing", () => {

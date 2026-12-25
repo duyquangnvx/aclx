@@ -7,15 +7,7 @@ import { type Cli, collection, page } from "../../index.ts";
 import { testCli } from "../../testing.ts";
 import { tempDir } from "./tests/temp-dir.ts";
 
-vi.mock(import("node:fs/promises"), async (original) => {
-  const actual = await original();
-  return {
-    ...actual,
-    appendFile: vi.fn<typeof actual.appendFile>(actual.appendFile),
-    mkdtemp: vi.fn<typeof actual.mkdtemp>(actual.mkdtemp),
-    rename: vi.fn<typeof actual.rename>(actual.rename),
-  };
-});
+vi.mock(import("node:fs/promises"), { spy: true });
 
 const LIMIT_MS = 30_000;
 const GRACE_PERIOD_MS = 500;

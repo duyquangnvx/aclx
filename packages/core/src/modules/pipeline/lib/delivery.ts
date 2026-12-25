@@ -81,6 +81,7 @@ async function print(run: Delivered, open: () => Chunks): Promise<Settled> {
     for await (const chunk of open()) {
       const bytes = chunkBytes(chunk);
       if (bytes.length === 0) continue;
+      await host.stdout.drained();
       const stop = stopped(running, { outcome });
       if (stop !== null) return stop;
       host.stdout.write(bytes);
