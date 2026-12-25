@@ -24,9 +24,10 @@ export function watchDeadline(startedAt: number, timeout: Timeout | undefined): 
     message: `The limit of --timeout ${timeout.text} ran out`,
     details: { timeoutMs: timeout.ms },
   };
+  const left = Math.max(0, deadline - performance.now());
   const timer = setTimeout(() => {
     controller.abort();
-  }, deadline - performance.now());
+  }, left);
   return {
     signal,
     cause: () => {

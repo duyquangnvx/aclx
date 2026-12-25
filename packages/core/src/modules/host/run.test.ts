@@ -152,6 +152,14 @@ describe("--timeout on a real process", () => {
     });
     expect(status).toBe(4);
   });
+
+  test("writes nothing but the Envelope when the Deadline passed while the command loaded", () => {
+    const { stdout, stderr, status } = runBuilt(["waits", "--timeout", "1ms"]);
+
+    expect(stdout).toBe("");
+    expect(stderr).toMatch(/^\{"ok":false,"error":\{"code":"DEADLINE_EXCEEDED",.*\}\n$/u);
+    expect(status).toBe(4);
+  });
 });
 
 describe("--context on a real process", () => {
