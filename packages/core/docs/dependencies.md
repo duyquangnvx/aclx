@@ -185,6 +185,8 @@ export async function post(url: URL, body: string, signal: AbortSignal): Promise
 
 A request that was cut off may still have reached the service, so it is a lost reply like any other. The client need not tell why it was: the framework reports `DEADLINE_EXCEEDED` when the caller's limit ran out and `CANCELLED` after Ctrl+C, and [keeps what the handler says about the change](failures.md#a-write-that-was-cut-off).
 
+When `signal` is aborted before the request, the request never leaves. A client that wants its handlers to report `not_applied` then checks `signal.aborted` first and returns a reason of its own.
+
 ## One CLI in a program
 
 `Register` is global. Once `Register['deps']` is declared, every `defineCli` in the same TypeScript program needs a factory, a second CLI in a script or a test included. Keep one CLI in a package. A test that needs other Dependencies passes them to [`testCli`](testing.md#replace-the-dependencies).
