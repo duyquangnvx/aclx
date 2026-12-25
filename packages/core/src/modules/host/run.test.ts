@@ -174,11 +174,36 @@ describe("--timeout on a real process", () => {
 const LONG_AFTER_THE_GRACE_PERIOD_MS = 60_000;
 const ROOM_FOR_A_LOADED_MACHINE = { timeout: 2 * LONG_AFTER_THE_GRACE_PERIOD_MS };
 
+const SMALL_HEAP_MB = 64;
+const SLOW_READER_MS = 10;
+
+async function readSlowly(command: string) {
+  const argv = [fixtureBin(), command, "--output", "-", "--timeout", "2s"];
+  const child = spawn(process.execPath, argv, {
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, NODE_OPTIONS: `--max-old-space-size=${SMALL_HEAP_MB}` },
+    timeout: LONG_AFTER_THE_GRACE_PERIOD_MS,
+  });
+  let sent = 0;
+  child.stdout.on("data", (chunk: Uint8Array) => {
+    sent += chunk.length;
+    child.stdout.pause();
+    setTimeout(() => child.stdout.resume(), SLOW_READER_MS);
+  });
+  const [stderr, exit] = await Promise.all([
+    text(child.stderr),
+    new Promise((resolve) => {
+      child.on("exit", (exitCode, signal) => {
+        resolve({ exitCode, signal });
+      });
+    }),
+  ]);
+  return { stderr, exit, sent };
+}
+
 describe("the end of the process", ROOM_FOR_A_LOADED_MACHINE, () => {
   const OUTPUT_LENGTH = 512 * 1024;
-  const FLOOD = ["floods", "--output", "-", "--timeout", "2s"];
-  const SMALL_HEAP_MB = 64;
-  const SLOW_READER_MS = 10;
+  const HELD_LENGTH = 64 * 1024 * 1024;
 
   test("comes after the whole Envelope when a handler never ends", () => {
     const { stdout, stderr, status, signal } = spawnSync(
@@ -232,29 +257,22 @@ describe("the end of the process", ROOM_FOR_A_LOADED_MACHINE, () => {
   });
 
   test("comes with the failure when a stream yields faster than stdout is read", async () => {
-    const child = spawn(process.execPath, [fixtureBin(), ...FLOOD], {
-      stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, NODE_OPTIONS: `--max-old-space-size=${SMALL_HEAP_MB}` },
-      timeout: LONG_AFTER_THE_GRACE_PERIOD_MS,
-    });
-    let sent = 0;
-    child.stdout.on("data", (chunk: Uint8Array) => {
-      sent += chunk.length;
-      child.stdout.pause();
-      setTimeout(() => child.stdout.resume(), SLOW_READER_MS);
-    });
-    const [stderr, exit] = await Promise.all([
-      text(child.stderr),
-      new Promise((resolve) => {
-        child.on("exit", (exitCode, signal) => {
-          resolve({ exitCode, signal });
-        });
-      }),
-    ]);
+    const { exit, stderr, sent } = await readSlowly("floods");
 
     expect(exit).toEqual({ exitCode: 4, signal: null });
     expect(JSON.parse(stderr)).toMatchObject({ ok: false, error: { code: "DEADLINE_EXCEEDED" } });
     expect(sent).toBeGreaterThan(0);
+  });
+
+  test("comes with the failure when bytes are not read within the Grace period", async () => {
+    const { exit, stderr, sent } = await readSlowly("holds");
+
+    expect(exit).toEqual({ exitCode: 4, signal: null });
+    expect(JSON.parse(stderr)).toMatchObject({
+      ok: false,
+      error: { code: "DEADLINE_EXCEEDED", outcome: "not_applied" },
+    });
+    expect(sent).toBeLessThan(HELD_LENGTH);
   });
 
   test("is left to Node when the framework stopped waiting for nothing", () => {

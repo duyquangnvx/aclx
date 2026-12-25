@@ -58,11 +58,11 @@ When the file is the whole output, as in `output: t.file({ mimeType: "applicatio
 
 With [`--timeout`](runs.md#limit-a-run-with---timeout), a file can still be on its way when the time is up. It is written under a temporary name first and gets its own name when it is complete, so the caller never finds half a file:
 
-| The caller gave   | What a stopped Run leaves                                                                                                                                           |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--output <path>` | The whole new file, or what was there before: nothing, or the older file. A temporary file `.<name>.<runId>.tmp` may stay beside it                                 |
-| Neither           | Of several files, those that were complete, in the folder of the Run. The failure does not name them. Temporary files may stay in `.<name of the CLI>/tmp/<runId>/` |
-| `--output -`      | The part sent before the time was up, on stdout. The failure is on stderr, so check the exit code before you use what stdout holds                                  |
+| The caller gave   | What a stopped Run leaves                                                                                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--output <path>` | The whole new file, or what was there before: nothing, or the older file. A temporary file `.<name>.<runId>.tmp` may stay beside it                                                  |
+| Neither           | Of several files, those that were complete, in the folder of the Run. The failure does not name them. Temporary files may stay in `.<name of the CLI>/tmp/<runId>/`                  |
+| `--output -`      | On stdout, the part sent before the time was up; bytes and files on disk are sent for 500 ms more. The failure is on stderr, so check the exit code before you use what stdout holds |
 
 A file that is complete within 500 ms after that makes the Run a success. On a `write` or `destructive` command the failure has `outcome: "applied"`, because `run` had already returned. A `CLEANUP_FAILED` warning says that temporary files may be left.
 

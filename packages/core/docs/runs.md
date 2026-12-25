@@ -158,7 +158,8 @@ What happens after the time is up:
 - **`plan` returns:** `run` is not called. A `--dry-run` still returns the plan.
 - **A page of `--all` arrives:** `run` is not called for a further page, and the Run fails. When it was the last page, the caller gets the whole list.
 - **A file is being written:** it may be finished in that time, and the Run is then a success. If it is not, [no file appears](files.md#when-a-run-is-stopped).
-- **A file or a list is being sent to stdout, with `--output -`:** nothing more is sent. If something was left, the Run fails, and stdout holds only the part before that.
+- **Bytes, a file on disk or a complete list go to stdout, with `--output -`:** they may be sent in that time, and the Run is then a success. If stdout is read too slowly, the Run fails, and stdout holds only a part.
+- **A stream you returned is being sent to stdout, with `--output -`:** nothing more is sent. If something was left, the Run fails, and stdout holds only the part before that.
 - **Your code does not finish:** the framework reports `DEADLINE_EXCEEDED` without waiting any longer. The `outcome` is that of the step the Run was in, as in [the table](#what-happens-in-a-run): `not_started` up to the factory, `not_applied` in `plan`, in `run` as [after a throw](#when-your-code-throws), and after `run` as in steps 7 and 8. It does not dispose the Dependencies, since your handler or a stream it returned may still use them.
 - **Only the disposal does not finish:** the result stands, with a `DISPOSE_FAILED` warning.
 

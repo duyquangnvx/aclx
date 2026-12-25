@@ -3,7 +3,7 @@ import type { Cli } from "../../definition/define.ts";
 import type { CatalogError } from "../../envelope/catalog.ts";
 import { catalogError, type CollectionMeta } from "../../envelope/envelope.ts";
 import type { Host } from "../../host/host.ts";
-import { isContent, writable } from "../../schema/content.ts";
+import { isContent, isFileRef, writable } from "../../schema/content.ts";
 import { type Delivery, deliverContent } from "../../schema/deliver.ts";
 import { valueText } from "../../schema/value-path.ts";
 import {
@@ -66,23 +66,36 @@ function chunkBytes(chunk: unknown): string | Uint8Array {
   throw new TypeError("--output - expected the stream to yield bytes or text");
 }
 
-type Chunks = Iterable<unknown> | AsyncIterable<unknown>;
+const PIECE_LENGTH = 64 * 1024;
 
-function chunksOf(data: unknown): Chunks {
-  if (!isContent(data)) throw new TypeError("--output - expected the output to be Content");
-  const written = writable(data);
-  return written instanceof Uint8Array ? [written] : written;
+type Payload = {
+  readonly chunks: Iterable<unknown> | AsyncIterable<unknown>;
+  readonly heldInFull: boolean;
+};
+
+function* pieces(bytes: Uint8Array): Generator<Uint8Array> {
+  for (let start = 0; start < bytes.length; start += PIECE_LENGTH) {
+    yield bytes.subarray(start, start + PIECE_LENGTH);
+  }
 }
 
-async function print(run: Delivered, open: () => Chunks): Promise<Settled> {
+function payloadOf(data: unknown): Payload {
+  if (!isContent(data)) throw new TypeError("--output - expected the output to be Content");
+  const written = writable(data);
+  if (written instanceof Uint8Array) return { chunks: pieces(written), heldInFull: true };
+  return { chunks: written, heldInFull: isFileRef(data) };
+}
+
+async function print(run: Delivered, open: () => Payload): Promise<Settled> {
   const { host, running } = run;
   const outcome = outcomeOf("deliver", running.command.execution);
   const send = async (): Promise<Settled> => {
-    for await (const chunk of open()) {
+    const { chunks, heldInFull } = open();
+    for await (const chunk of chunks) {
       const bytes = chunkBytes(chunk);
-      if (bytes.length === 0) continue;
       await host.stdout.drained();
-      const stop = stopped(running, { outcome });
+      running.cancellation.over.throwIfAborted();
+      const stop = heldInFull ? null : stopped(running, { outcome });
       if (stop !== null) return stop;
       host.stdout.write(bytes);
     }
@@ -97,7 +110,7 @@ async function print(run: Delivered, open: () => Chunks): Promise<Settled> {
 
 export async function deliver(run: Delivered, data: unknown): Promise<Settled> {
   const { cli, host, runId, running, mode } = run;
-  if (mode.kind === "stdout") return print(run, () => chunksOf(data));
+  if (mode.kind === "stdout") return print(run, () => payloadOf(data));
   const { path, command, cancellation } = running;
   const chosen = destinationOf(cli.name, host, runId, mode, cancellation.over);
   const { destination, references, named } = chosen;
@@ -178,7 +191,9 @@ async function spoolToStdout(run: Delivered, listed: Listed): Promise<Settled> {
     const gathered = await gather(run, listed, async (items) =>
       cancellation.wait(async () => spool.append(jsonLines(items))),
     );
-    return gathered.ok ? await print(run, () => spool.chunks()) : gathered.settled;
+    return gathered.ok
+      ? await print(run, () => ({ chunks: spool.chunks(), heldInFull: true }))
+      : gathered.settled;
   } finally {
     await cleanUp(spool, running.report, cancellation);
   }
@@ -219,7 +234,8 @@ export async function list(run: Delivered, listed: Listed): Promise<Settled> {
   });
   if (!gathered.ok) return gathered.settled;
   const { meta } = gathered;
-  if (mode.kind === "stdout") return print(run, () => [jsonLines(items)]);
+  if (mode.kind === "stdout")
+    return print(run, () => ({ chunks: pieces(jsonLines(items)), heldInFull: true }));
   if (mode.kind === "file") return itemsToFile(run, mode.path, items, meta);
   const budget = budgetOf(cli, running, "deliver");
   return { kind: "success", result: { data: items }, meta, artifacts: [], budget };

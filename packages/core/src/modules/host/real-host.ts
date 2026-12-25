@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname } from "node:path";
 import process from "node:process";
 import { buffer } from "node:stream/consumers";
+import { setImmediate as eventLoopTurn } from "node:timers/promises";
 import { isatty } from "node:tty";
 
 import type { Host } from "./host.ts";
@@ -25,10 +26,12 @@ async function writtenOut(stream: NodeJS.WriteStream): Promise<void> {
 }
 
 async function drained(stream: NodeJS.WriteStream): Promise<void> {
-  if (!stream.writableNeedDrain) return;
-  await new Promise<void>((resolve) => {
-    stream.once("drain", resolve);
-  });
+  if (stream.writableNeedDrain) {
+    await new Promise<void>((resolve) => {
+      stream.once("drain", resolve);
+    });
+  }
+  await eventLoopTurn();
 }
 
 export function createRealHost(): Host {

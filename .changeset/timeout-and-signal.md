@@ -8,9 +8,9 @@ A Run that is stopped fails with the new Error code `DEADLINE_EXCEEDED`, exit co
 
 A Run that ignores `signal` is answered too. 500 ms after the Deadline the framework stops waiting, reports `DEADLINE_EXCEEDED` with the `outcome` of the stage the Run was in, and ends the process once the Envelope is written out. It does not dispose the Dependencies then. When only their disposal takes longer, the result stands with a `DISPOSE_FAILED` warning. The process of a Run that finished by itself still ends by itself.
 
-The Timeout also covers what comes after the handler. `--all` asks for no further page after the Deadline. A file for `--output <path>` or an Artifact is finished within those 500 ms, or does not appear at all. `--output -` sends nothing more after the Deadline, and the failure goes to stderr. Make a stream you return fail when `signal` is aborted: one that just ends looks complete.
+The Timeout also covers what comes after the handler. `--all` asks for no further page after the Deadline. A file for `--output <path>` or an Artifact is finished within those 500 ms, or does not appear at all. With `--output -`, bytes, files on disk and complete lists are sent within the 500 ms too. Of a stream that the handler returned nothing more is sent after the Deadline, and the failure goes to stderr. Make a stream you return fail when `signal` is aborted: one that just ends looks complete.
 
-`--output -` now reads a returned stream no faster than the caller reads stdout, so a large file no longer has to fit in memory.
+`--output -` now sends no faster than the caller reads stdout, so a returned stream no longer has to fit in memory.
 
 Temporary pages of `--all --output -` that cannot be removed no longer fail a Run that has sent every item. They give the `CLEANUP_FAILED` warning, as other temporary files do.
 

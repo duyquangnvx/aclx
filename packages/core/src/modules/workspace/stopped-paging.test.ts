@@ -93,4 +93,16 @@ describe("a Deadline that passes during --all", () => {
     expect(result.exitCode).toBe(0);
     expect(await readFile(join(cwd, "numbers.jsonl"), "utf8")).toBe('{"n":1}\n{"n":2}\n{"n":3}\n');
   });
+
+  test("still sends every item to stdout when the last page arrives", async () => {
+    const { cli } = threePagesWithDeadlineDuring(LAST_PAGE);
+
+    const result = await testCli(cli).run([...ALL, "--output", "-"]);
+
+    expect(result).toMatchObject({
+      exitCode: 0,
+      stdout: '{"n":1}\n{"n":2}\n{"n":3}\n',
+      stderr: "",
+    });
+  });
 });

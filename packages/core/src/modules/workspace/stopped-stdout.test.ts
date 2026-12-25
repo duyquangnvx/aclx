@@ -1,4 +1,6 @@
 import { once } from "node:events";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { addAbortSignal, Readable } from "node:stream";
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -7,6 +9,7 @@ import { z } from "zod";
 import { type Cli, collection, page, t } from "../../index.ts";
 import type { LoadedCommand } from "../definition/define.ts";
 import { testCli } from "../../testing.ts";
+import { tempDir } from "./tests/temp-dir.ts";
 
 const LIMIT_MS = 30_000;
 const GRACE_PERIOD_MS = 500;
@@ -179,8 +182,8 @@ describe("a stream that fails because it follows signal", () => {
   });
 });
 
-describe("a result that reaches stdout only after the Deadline", () => {
-  test("is not sent when it is bytes", async () => {
+describe("a result that is complete only after the Deadline", () => {
+  test("is sent and a success when it is bytes", async () => {
     const cli = exporting(() => {
       vi.advanceTimersByTime(LIMIT_MS);
       return new TextEncoder().encode("late");
@@ -188,20 +191,37 @@ describe("a result that reaches stdout only after the Deadline", () => {
 
     const result = await testCli(cli).run(TO_STDOUT);
 
-    expect(result).toMatchObject({ exitCode: 4, stdout: "" });
-    expect(result.envelope).toMatchObject(ranOut("not_applied", "retry"));
+    expect(result).toMatchObject({ exitCode: 0, stdout: "late", stderr: "" });
   });
 
-  test.each(WAYS)("is not sent when it is the items of $of", async ({ paged }) => {
+  test("is sent and a success when it is a file on disk", async () => {
+    const path = join(await tempDir(), "source.txt");
+    await writeFile(path, "on disk");
+    const cli = exporting(() => {
+      vi.advanceTimersByTime(LIMIT_MS);
+      return { path, mimeType: "text/plain", size: 7 };
+    });
+
+    const result = await testCli(cli).run(TO_STDOUT);
+
+    expect(result).toMatchObject({ exitCode: 0, stdout: "on disk", stderr: "" });
+  });
+
+  test.each(WAYS)("is sent and a success when it is the items of $of", async ({ paged }) => {
     const result = await runListing([{ n: 1 }], paged);
 
-    expect(result).toMatchObject({ exitCode: 4, stdout: "" });
-    expect(result.envelope).toMatchObject(ranOut("not_applied", "retry"));
+    expect(result).toMatchObject({ exitCode: 0, stdout: '{"n":1}\n', stderr: "" });
   });
 
-  test.each(WAYS)("is a success when $of holds no items to send", async ({ paged }) => {
-    const result = await runListing([], paged);
+  test("is not sent when it is a stream", async () => {
+    const cli = exporting(() => {
+      vi.advanceTimersByTime(LIMIT_MS);
+      return Readable.from(["late"]);
+    });
 
-    expect(result).toMatchObject({ exitCode: 0, stdout: "", stderr: "" });
+    const result = await testCli(cli).run(TO_STDOUT);
+
+    expect(result).toMatchObject({ exitCode: 4, stdout: "" });
+    expect(result.envelope).toMatchObject(ranOut("not_applied", "retry"));
   });
 });
