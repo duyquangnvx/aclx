@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { holds } from "./lib/holds.ts";
+import type { Below, Levels, SearchDepth } from "./lib/levels.ts";
 import type { ReturnedData } from "./lib/returned-data.ts";
 
 declare const collectionSide: unique symbol;
@@ -145,14 +147,7 @@ export function page<const T>(items: readonly T[], options: PageOptions = {}): P
 }
 
 function holdsCollection(schema: z.core.$ZodType): boolean {
-  return (
-    collectionOf(schema) !== undefined ||
-    ((schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) &&
-      holdsCollection(schema.unwrap())) ||
-    (schema instanceof z.ZodArray && holdsCollection(schema.element)) ||
-    (schema instanceof z.ZodObject && Object.values(schema.shape).some(holdsCollection)) ||
-    (schema instanceof z.ZodUnion && schema.options.some(holdsCollection))
-  );
+  return holds(schema, (part) => collectionOf(part) !== undefined);
 }
 
 /** Throws when an output holds a Collection below its top, or a non-`read` command declares a paginated one. */
@@ -168,17 +163,19 @@ export function checkCollectionOutput(output: z.core.$ZodType, effect: string): 
   }
 }
 
-type Holds<F> = F extends { readonly [collectionSide]: unknown }
+type Holds<F, L extends Levels = SearchDepth> = F extends { readonly [collectionSide]: unknown }
   ? true
-  : F extends z.ZodOptional<infer G> | z.ZodNullable<infer G> | z.ZodArray<infer G>
-    ? Holds<G>
-    : F extends z.ZodObject<infer S>
-      ? true extends { [K in keyof S]-?: Holds<S[K]> }[keyof S]
-        ? true
-        : false
-      : F extends z.ZodUnion<infer O extends readonly z.ZodType[]>
-        ? Holds<O[number]>
-        : false;
+  : L extends 0
+    ? false
+    : F extends z.ZodOptional<infer G> | z.ZodNullable<infer G> | z.ZodArray<infer G>
+      ? Holds<G, Below<L>>
+      : F extends z.ZodObject<infer S>
+        ? true extends { [K in keyof S]-?: Holds<S[K], Below<L>> }[keyof S]
+          ? true
+          : false
+        : F extends z.ZodUnion<infer O extends readonly z.ZodType[]>
+          ? Holds<O[number], Below<L>>
+          : false;
 
 /** Rejects a Collection below the top of `output`, and pagination on a command that is not `read`. */
 export type CollectionChecks<O, X> = O extends {

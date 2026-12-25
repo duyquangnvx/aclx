@@ -5,6 +5,7 @@ import { extensionOf } from "../workspace/media-types.ts";
 import type { Destination, FileRef, WritableContent } from "../workspace/workspace.ts";
 import { writable } from "./content.ts";
 import { type DefinedType, type DeliverIo, resourceTypeOf } from "./lib/define-type.ts";
+import { holdsResourceType } from "./lib/holds.ts";
 import { assertSafeName } from "./lib/names.ts";
 import { openPath } from "./lib/open.ts";
 
@@ -31,28 +32,12 @@ export type DeliveryOptions = {
   readonly references: "keep" | "copy";
 };
 
-const holdsResourceType = new WeakMap<z.core.$ZodType, boolean>();
-
-function hasResourceType(schema: z.core.$ZodType): boolean {
-  const known = holdsResourceType.get(schema);
-  if (known !== undefined) return known;
-  const found =
-    resourceTypeOf(schema) !== undefined ||
-    (schema instanceof z.ZodOptional && hasResourceType(schema.unwrap())) ||
-    (schema instanceof z.ZodNullable && hasResourceType(schema.unwrap())) ||
-    (schema instanceof z.ZodArray && hasResourceType(schema.element)) ||
-    (schema instanceof z.ZodObject && Object.values(schema.shape).some(hasResourceType)) ||
-    (schema instanceof z.ZodUnion && schema.options.some(hasResourceType));
-  holdsResourceType.set(schema, found);
-  return found;
-}
-
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function walk(schema: z.core.$ZodType, value: unknown, path: Path, leaf: Leaf): unknown {
-  if (!hasResourceType(schema)) return value;
+  if (!holdsResourceType(schema)) return value;
   const type = resourceTypeOf(schema);
   if (type !== undefined) {
     if (type.output === undefined) {

@@ -90,6 +90,22 @@ A key that becomes a flag may not use a name the framework keeps: `help`, `schem
 
 `output` is a zod schema. The framework checks what `run` returns against it and writes the parsed value as `data`, without the keys the schema does not name. A result that does not match is a bug, so it is `INTERNAL`.
 
+A schema may refer to itself, in `output` and in `input`, for a tree of plain data:
+
+```ts
+// src/category.ts
+import { z } from "zod";
+
+export const Category = z.object({
+  name: z.string(),
+  get children() {
+    return z.array(Category);
+  },
+});
+```
+
+`z.json()` takes any JSON value. A schema that refers to itself may not hold `t.file()` or `t.image()`: `defineCommand` throws.
+
 Return a list the caller may narrow or page through as [a Collection](collections.md), and bytes as [a file](files.md).
 
 ## Examples

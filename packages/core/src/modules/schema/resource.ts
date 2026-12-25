@@ -10,6 +10,7 @@ import {
 } from "./lib/define-type.ts";
 import { file } from "./lib/file-type.ts";
 import { image } from "./lib/image-type.ts";
+import type { Below, Levels, SearchDepth } from "./lib/levels.ts";
 import type { Opaque, ReturnedData } from "./lib/returned-data.ts";
 
 export type {
@@ -51,18 +52,20 @@ type WithOptional<M> = Simplify<
 
 type IsAny<T> = 0 extends 1 & T ? true : false;
 
-type HidesSource<T> =
+type HidesSource<T, L extends Levels = SearchDepth> =
   IsAny<T> extends true
     ? false
     : T extends SourceBrand
       ? true
       : T extends Opaque
         ? false
-        : T extends object
-          ? true extends { [K in keyof T]-?: HidesSource<T[K]> }[keyof T]
-            ? true
-            : false
-          : false;
+        : L extends 0
+          ? false
+          : T extends object
+            ? true extends { [K in keyof T]-?: HidesSource<T[K], Below<L>> }[keyof T]
+              ? true
+              : false
+            : false;
 
 interface UnsupportedOutput {
   readonly "aclx: a Resource type in output may sit only in z.object, z.array, z.union, .optional() or .nullable()": never;
@@ -94,20 +97,24 @@ export type Returned<F> =
         : ReturnedData<F>
       : never;
 
-type Lacks<F, Side extends "source" | "content", Missing> = [SidesOf<F>] extends [never]
-  ? F extends z.ZodOptional<infer G>
-    ? Lacks<G, Side, Missing>
-    : F extends z.ZodNullable<infer G>
-      ? Lacks<G, Side, Missing>
-      : F extends z.ZodArray<infer G>
-        ? Lacks<G, Side, Missing>
-        : F extends z.ZodObject<infer S>
-          ? true extends { [K in keyof S]-?: Lacks<S[K], Side, Missing> }[keyof S]
-            ? true
-            : false
-          : F extends z.ZodUnion<infer O extends readonly z.core.$ZodType[]>
-            ? Lacks<O[number], Side, Missing>
-            : false
+type Lacks<F, Side extends "source" | "content", Missing, L extends Levels = SearchDepth> = [
+  SidesOf<F>,
+] extends [never]
+  ? L extends 0
+    ? false
+    : F extends z.ZodOptional<infer G>
+      ? Lacks<G, Side, Missing, Below<L>>
+      : F extends z.ZodNullable<infer G>
+        ? Lacks<G, Side, Missing, Below<L>>
+        : F extends z.ZodArray<infer G>
+          ? Lacks<G, Side, Missing, Below<L>>
+          : F extends z.ZodObject<infer S>
+            ? true extends { [K in keyof S]-?: Lacks<S[K], Side, Missing, Below<L>> }[keyof S]
+              ? true
+              : false
+            : F extends z.ZodUnion<infer O extends readonly z.core.$ZodType[]>
+              ? Lacks<O[number], Side, Missing, Below<L>>
+              : false
   : SidesOf<F> extends { readonly [K in Side]: infer X }
     ? [X] extends [Missing]
       ? true
