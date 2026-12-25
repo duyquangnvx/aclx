@@ -11,6 +11,7 @@ const RESERVED_NAMES = [
   "limit",
   "cursor",
   "all",
+  "timeout",
   "yes",
   "dry-run",
   "idempotency-key",

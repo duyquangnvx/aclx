@@ -77,7 +77,9 @@ These are the codes your code can return. Some take details, which `fail()` requ
 | `RATE_LIMITED`         | The service asks to wait                                                         | 4         | `retry`                 |
 | `UNAVAILABLE`          | A service timed out, could not be reached or is down                             | 4         | `retry`                 |
 
-The framework alone reports the others: `UNKNOWN_COMMAND`, `CONFIRMATION_REQUIRED` and `OUTPUT_LIMIT_EXCEEDED` (exit code 2), `INTERNAL` and `ARTIFACT_WRITE_FAILED` (exit code 5). There is no `fail("INTERNAL")`: [throw](runs.md#when-your-code-throws) instead.
+The framework alone reports the others: `UNKNOWN_COMMAND`, `CONFIRMATION_REQUIRED` and `OUTPUT_LIMIT_EXCEEDED` (exit code 2), `DEADLINE_EXCEEDED` (exit code 4), `INTERNAL` and `ARTIFACT_WRITE_FAILED` (exit code 5). There is no `fail("INTERNAL")`: [throw](runs.md#when-your-code-throws) instead.
+
+`UNAVAILABLE` with the cause `timeout` and `DEADLINE_EXCEEDED` are about different limits. Return the first when the service did not answer within the limit of your client. The framework reports the second when the caller's [`--timeout`](runs.md#limit-a-run-with---timeout) ran out.
 
 Each code has a default message. Pass a `message` that names the thing and says what to do, since the caller reads it to decide.
 
@@ -96,6 +98,23 @@ The default is wrong for a write whose reply was lost, because it tells the call
 
 On a `read` command and in a `plan`, `not_applied` is the only one there is.
 
+## A write that was cut off
+
+When [`--timeout`](runs.md#limit-a-run-with---timeout) runs out, `signal` ends the request your handler waits for. Report it as you report a lost reply, with any code the command declares. `refund` above does so without a line of its own, because [its client](dependencies.md#stop-requests-with-signal) returns `no-reply` for both:
+
+```text
+$ shop order refund order_7 --amount 20 --yes --timeout 30s
+{"ok":false,"error":{"code":"DEADLINE_EXCEEDED","message":"The limit of --timeout 30s ran out. The connection closed before the shop replied","outcome":"unknown","recovery":{"strategy":"reconcile","command":"shop order get order_7","argv":["shop","order","get","order_7"]},"details":{"timeoutMs":30000}},"meta":{...}}
+```
+
+The framework replaces the code, its details and the strategy. It keeps the rest of what you returned:
+
+- **`outcome`**, `unknown` here. Return `partial` when an earlier step was done, and `not_applied` when the request never left.
+- **`message`**, after the framework's own sentence. Name what was created, so that the caller can finish the work.
+- **`command`**, the check to run next.
+
+When your handler throws instead, a `write` or `destructive` command reports `unknown` and suggests no command.
+
 ## Recovery
 
 The framework derives `recovery.strategy`, its advice to the caller:
@@ -107,6 +126,8 @@ The framework derives `recovery.strategy`, its advice to the caller:
 | `unknown`, `partial` or `applied` | `keyed`, with a key given | `retry_same_key`                                                       |
 | `unknown`, `partial` or `applied` | `keyed` without a key     | `reconcile`                                                            |
 | `unknown`, `partial` or `applied` | `none`                    | `reconcile`                                                            |
+
+For `DEADLINE_EXCEEDED` the code's own strategy is `retry`: repeat the call, with a longer `--timeout` if it needs one.
 
 - `reconcile` means: look at the current state before you do anything else.
 - `manual` means: a person has to act.

@@ -1,6 +1,6 @@
 ---
 title: What happens in a Run
-description: The order in which the framework calls your code, where the output goes, and what a thrown error becomes.
+description: The order in which the framework calls your code, where the output goes, what a thrown error becomes, and how --timeout stops a Run.
 ---
 
 # What happens in a Run
@@ -19,7 +19,7 @@ A **Run** is one invocation of a command. The framework goes through these steps
 | 8. Write the [files](files.md) the result holds | `ARTIFACT_WRITE_FAILED`                                                       | `applied`; `not_applied` on a `read` command |
 | 9. Dispose the Dependencies, write the Envelope | `OUTPUT_LIMIT_EXCEEDED` when it is [too large](collections.md#the-size-limit) | `applied`; `not_applied` on a `read` command |
 
-`--help`, `--schema`, `--context` and `--version` are answered before step 1 and call none of your handlers.
+`--help`, `--schema`, `--context` and `--version` are answered before step 1 and call none of your handlers. A Run that the caller limits with [`--timeout`](#limit-a-run-with---timeout) can also fail with `DEADLINE_EXCEEDED`.
 
 ## Where the output goes
 
@@ -93,7 +93,7 @@ export default defineCommand({
 
 ## When your code throws
 
-Return a failure you expect with [`fail()`](failures.md), and throw for the rest. The framework catches whatever `plan`, `run` or the factory throws and reports `INTERNAL` with exit code 5. The Envelope says only `Unexpected error in <command>`. `--debug` prints the error and its stack on stderr, before the Envelope.
+Return a failure you expect with [`fail()`](failures.md), and throw for the rest. The framework catches whatever `plan`, `run` or the factory throws and reports `INTERNAL` with exit code 5, or `DEADLINE_EXCEEDED` when [the Timeout](#limit-a-run-with---timeout) has run out. The Envelope says only `Unexpected error in <command>`. `--debug` prints the error and its stack on stderr, before the Envelope.
 
 What a throw from `run` says about the change depends on the command:
 
@@ -103,6 +103,61 @@ What a throw from `run` says about the change depends on the command:
 | `write` or `destructive` | `unknown`               | It may have changed something: [check first](failures.md#recovery), or repeat with the same Idempotency key when one was given |
 
 So a throw is right when a write was sent and its reply makes no sense. When you know that nothing changed, or that only part of it did, return `fail()` with that `outcome`.
+
+## Limit a Run with `--timeout`
+
+Every command accepts `--timeout`, and you declare nothing for it. The value is a whole number with a unit: `500ms`, `30s`, `2m` or `1h`. Any other form is `INVALID_INPUT`. Without the flag a Run has no limit.
+
+The time starts with step 1 of the Run. When it is up, the framework aborts `signal`, an [`AbortSignal`](https://nodejs.org/api/globals.html#class-abortsignal) that `plan`, `run` and the Dependencies factory receive. Pass it to whatever you wait for: [a client](dependencies.md#stop-requests-with-signal), `fetch`, or a timer.
+
+```ts
+// src/commands/order/export-wait.ts
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { defineCommand, fail } from "@aclx/core";
+import { z } from "zod";
+
+import { exportSchema } from "../../shop.js";
+
+const ASK_AGAIN_MS = 2000;
+
+export const input = {
+  id: z.string().min(1).describe("The export's ID"),
+};
+
+export default defineCommand({
+  description: "Wait until an export is ready",
+  input,
+  output: exportSchema,
+  execution: { effect: "read" },
+  cli: { positional: ["id"] },
+  errors: ["NOT_FOUND"],
+  run: async ({ input: { id }, deps: { shop }, signal }) => {
+    for (;;) {
+      const found = await shop.exportStatus(id);
+      if (found === null) return fail("NOT_FOUND", { message: `No export has the ID ${id}` });
+      if (found.state === "ready") return found;
+      await sleep(ASK_AGAIN_MS, undefined, { signal });
+    }
+  },
+});
+```
+
+```text
+$ shop order export-wait export_3 --timeout 30s
+{"ok":false,"error":{"code":"DEADLINE_EXCEEDED","message":"The limit of --timeout 30s ran out","outcome":"not_applied","recovery":{"strategy":"retry"},"details":{"timeoutMs":30000}},"meta":{...}}
+```
+
+`sleep` throws once `signal` is aborted, and that is all this command needs: it changes nothing. A command that changes something says [what it knows about the change](failures.md#a-write-that-was-cut-off).
+
+What happens after the time is up:
+
+- **Your code fails:** the framework reports `DEADLINE_EXCEEDED`, whatever you returned or threw. You never have to find out why a request was aborted.
+- **Your code succeeds:** the caller gets the result, with exit code 0.
+- **`plan` returns:** `run` is not called. A `--dry-run` still returns the plan.
+- **Your code ignores `signal`:** the Run goes on until it returns. A handler that blocks the event loop also delays the moment when `signal` is aborted.
+
+`signal` is there without `--timeout` too, so you never have to check for it.
 
 ## Execution
 

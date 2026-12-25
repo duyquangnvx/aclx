@@ -36,9 +36,11 @@ import {
   outcomesOf,
   type Running,
   type Settled,
+  stopped,
   strategyOf,
   withNext,
 } from "./lib/settled.ts";
+import { watchDeadline } from "./lib/cancellation.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
 import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
 
@@ -59,6 +61,7 @@ async function execute(
   cli: Cli,
   host: Host,
   runId: string,
+  startedAt: number,
   report: (warning: Warning) => void,
 ): Promise<Settled> {
   const framework = host.argv[0] === SELF;
@@ -100,7 +103,8 @@ async function execute(
     return internal({ path, debug }, "not_started", strategy, thrown);
   }
   if (!bound.ok) return { kind: "failure", error: invalidInput(path, "not_started", bound.issues) };
-  const { debug, verbose, dryRun, yes, idempotencyKey } = bound.framework;
+  const { debug, verbose, dryRun, yes, idempotencyKey, timeout } = bound.framework;
+  using cancellation = watchDeadline(startedAt, timeout);
   const running: Running = {
     cli,
     report,
@@ -111,7 +115,10 @@ async function execute(
     debug,
     verbose,
     outcomes: outcomesOf(command.execution),
+    cancellation,
   };
+  const stop = stopped(running, { outcome: "not_started" });
+  if (stop !== null) return stop;
   if (!dryRun) {
     let needed: boolean;
     try {
@@ -126,17 +133,19 @@ async function execute(
     report({ code: APP_WARNING, message });
   };
   const { env, cwd, home, platform } = host;
+  const { signal } = cancellation;
   const dirs = appDirs({ cliName: cli.name, env, cwd, home, platform });
-  const view: HostView = { env, cwd, dirs, warn };
+  const view: HostView = { env, cwd, dirs, warn, signal };
   const handling: Handling = { cli, host, runId, running, dryRun, mode: bound.mode, spec, listing };
   const base = {
     input: bound.input,
     artifacts: { ref: async (file: string) => refFile(file, host.cwd) },
     warn,
     dirs,
+    signal,
     ...(listing === undefined ? {} : { fields: listing.fields }),
   };
-  if (cli.deps === undefined || framework) return callHandlers(handling, base);
+  if (cli.deps === undefined || framework) return await callHandlers(handling, base);
   const built = await buildDeps(cli.deps, host, view);
   if (built.kind !== "built") return buildFailure(built, running);
   try {
@@ -156,6 +165,8 @@ function buildFailure(
   if (built.kind === "thrown") return fault(running, "not_started", built.thrown);
   const { code, details, message, strategy, command } = built.failed;
   if (command !== undefined) running.report(droppedSuggestion(command.path, FACTORY_SUGGESTS));
+  const stop = stopped(running, { outcome: "not_started", message });
+  if (stop !== null) return stop;
   const error = catalogError({
     code,
     message: message ?? defaultMessageOf(code),
@@ -182,6 +193,8 @@ type HandlerArgs = Parameters<LoadedCommand["run"]>[0];
 async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Settled> {
   const { cli, host, runId, running, dryRun, mode, spec, listing } = handling;
   const { command } = running;
+  const stop = stopped(running, { outcome: "not_started" });
+  if (stop !== null) return stop;
   const args =
     command.execution.idempotency === "keyed"
       ? { ...base, idempotencyKey: running.idempotencyKey }
@@ -207,6 +220,8 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
       const budget = budgetOf(cli, running, "not_applied");
       return { kind: "success", result: { plan: plan.data }, artifacts: [], budget };
     }
+    const late = stopped(running, { outcome: "not_applied" });
+    if (late !== null) return late;
     runArgs = { ...args, plan: plan.data };
   }
   const delivered: Delivered = { cli, host, runId, running, mode };
@@ -237,13 +252,14 @@ function debugWithoutBinding(argv: readonly string[]): boolean {
 export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
   const flag = findDiscoveryFlag(host.argv);
   if (flag !== undefined) return { ...(await discover(flag, cli, host)), artifacts: [] };
+  const clockAtStart = performance.now();
   const startedAt = host.now();
   const runId = host.runId();
   const warnings: Warning[] = [];
   const report = (warning: Warning): void => {
     warnings.push(warning);
   };
-  const settled = await execute(cli, host, runId, report);
+  const settled = await execute(cli, host, runId, clockAtStart, report);
   const meta = { runId, durationMs: host.now() - startedAt, warnings: [...warnings] };
   const artifacts = settled.artifacts ?? [];
   switch (settled.kind) {

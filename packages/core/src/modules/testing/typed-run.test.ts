@@ -99,6 +99,19 @@ describe("a typed run's flags", () => {
     expect(result.envelope).toMatchObject({ ok: true, data: { key: "--k-1" } });
   });
 
+  test("timeout reaches the Run as the caller wrote it", async () => {
+    const accepted = await testCli(cli).run("status", {}, { flags: { timeout: "1h" } });
+    const refused = await testCli(cli).run("status", {}, { flags: { timeout: "-1h" } });
+
+    expect(accepted.exitCode).toBe(0);
+    expect(refused.envelope).toMatchObject({
+      error: {
+        code: "INVALID_INPUT",
+        issues: [{ message: expect.stringContaining("'-1h'") as unknown }],
+      },
+    });
+  });
+
   test("output writes the result to the caller's file", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "aclx-typed-"));
     const result = await testCli(cli, { cwd }).run(
@@ -173,7 +186,7 @@ describe("a typed run's flags", () => {
   test("rejects a key that is no Framework flag of a typed run", async () => {
     // @ts-expect-error -- The type rejects an unknown flag; an untyped caller gets the same answer at render.
     await expect(testCli(cli).run("status", {}, { flags: { bogus: true } })).rejects.toThrow(
-      "Expected flags among yes, dryRun, idempotencyKey, output, fields, limit, cursor, all, got 'bogus'",
+      "Expected flags among yes, dryRun, idempotencyKey, output, fields, limit, cursor, all, timeout, got 'bogus'",
     );
   });
 

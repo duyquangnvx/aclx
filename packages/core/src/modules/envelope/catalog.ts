@@ -50,6 +50,7 @@ type DetailsByCode = {
   readonly PERMISSION_DENIED: null;
   readonly RATE_LIMITED: { readonly retryAfterMs: number };
   readonly UNAVAILABLE: { readonly cause: "timeout" | "network" | "upstream" };
+  readonly DEADLINE_EXCEEDED: { readonly timeoutMs: number };
   readonly INTERNAL: null;
   readonly ARTIFACT_WRITE_FAILED: null;
 };
@@ -63,6 +64,7 @@ export type UndeclarableCode =
   | "INVALID_INPUT"
   | "CONFIRMATION_REQUIRED"
   | "OUTPUT_LIMIT_EXCEEDED"
+  | "DEADLINE_EXCEEDED"
   | "INTERNAL"
   | "ARTIFACT_WRITE_FAILED";
 
@@ -161,6 +163,11 @@ const CATALOG: {
     message: "A service this command needs is unavailable",
     details: z.object({ cause: z.enum(["timeout", "network", "upstream"]) }),
   },
+  DEADLINE_EXCEEDED: {
+    class: "transient",
+    message: "The Run's Timeout ran out",
+    details: z.object({ timeoutMs: z.number() }),
+  },
   INTERNAL: { class: "cli", message: "Unexpected error", details: null },
   ARTIFACT_WRITE_FAILED: {
     class: "cli",
@@ -182,6 +189,7 @@ const UNDECLARABLE_CODES: ReadonlySet<string> = new Set<UndeclarableCode>([
   "INVALID_INPUT",
   "CONFIRMATION_REQUIRED",
   "OUTPUT_LIMIT_EXCEEDED",
+  "DEADLINE_EXCEEDED",
   "INTERNAL",
   "ARTIFACT_WRITE_FAILED",
 ]);

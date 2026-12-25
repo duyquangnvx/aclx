@@ -1,0 +1,35 @@
+# A Run is stopped through one signal, and the framework names the cause
+
+The caller limits any Run with `--timeout`. When the Deadline passes, the framework aborts the one `signal` it gave to the Dependencies factory, `plan` and `run`, and starts no further stage. App code passes `signal` to whatever it waits for and reports what it knows as after any other failure. The framework then replaces the Error code, the exit code and the `details` with those of the cause, and keeps what only the app knows: the `outcome`, the suggested command and the message. We chose this because the two halves of the answer live in different places. A handler sees a request that was cut off and cannot tell why, while the framework knows the cause and not what the request changed.
+
+## Considered Options
+
+- The handler reports the cause itself, by reading `signal.reason` or returning a timeout code: every app would write the same translation, and one that forgets it blames the service for a limit the caller set.
+- Failing a Run that succeeds after its Deadline: simpler to state, but the caller loses the ID of what was created and creates it again.
+- A Timeout the command declares, as a default or a ceiling: no command needs one yet, and one default would have to suit both a lookup and a large upload.
+- Durations without a unit: [POSIX `timeout`](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/timeout.html) reads a bare number as seconds and zero as no limit, while Node's timers count milliseconds, so either reading would surprise someone.
+
+## Consequences
+
+### The Timeout
+
+- `--timeout` takes a positive whole number and a unit: `500ms`, `30s`, `2m`, `1h`. Anything else, a repeated flag included, is `INVALID_INPUT` before the Dependencies are built. [`kubectl wait`](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_wait/) takes the same form. Refusing a fraction and a compound duration is an aclx choice: one duration then has one plain form.
+- The largest value is 2,147,483,647 ms, about 24 days, the [longest delay of a Node timer](https://nodejs.org/download/release/v24.16.0/docs/api/timers.html#settimeoutcallback-delay-args). Node turns a longer one into 1 ms.
+- Without the flag a Run has no limit. This is a common pattern: [gRPC](https://grpc.io/docs/guides/deadlines/) sets no deadline by default either and leaves it to the client. The limit of a single request stays with the app's client.
+- The Timeout starts when the Run starts, before the command is loaded, and ends when the Run has its result. Discovery flags are answered before a Run exists, so they ignore it ([ADR 0004](0004-discovery-runs-before-the-app-and-context-never-fails.md)).
+- The Deadline is measured on the monotonic clock, so a change of the system time does not move it. It is read again whenever a stage ends, because code that blocks the event loop also holds back the timer. Both Hosts use the real clock for it: a Timeout means the same in `testCli`, whose `now` stands still.
+
+### The signal
+
+- Each Run has one [`AbortSignal`](https://nodejs.org/download/release/v24.16.0/docs/api/globals.html#class-abortsignal), present without a Timeout too, so app code never checks for it. `fetch` and most Node APIs take one as it is.
+- Its `reason` is the standard `AbortError` and does not name the cause, so no app comes to depend on it.
+- Following `signal` is up to the app. Code that ignores it holds the Run up until it returns.
+
+### What the caller is told
+
+- After the Deadline, a failure that app code returns or throws becomes `DEADLINE_EXCEEDED`. The message is the framework's sentence naming the limit, then the handler's own message, which may name what was created. For `fail('INVALID_INPUT')` the messages of its issues take that place. The code's default message and a thrown message are left out.
+- The strategy is derived from the new code ([ADR 0008](0008-expected-failures-are-returned-from-a-closed-catalog.md)), also when the handler chose one: that choice was made for another cause.
+- A throw gets the `outcome` of its stage, as without a Deadline: `not_started` before `plan` or `run`, `not_applied` in `plan` and on a `read`, `unknown` in `run` of another command, and `applied` once `run` has returned. The thrown error still reaches `--debug` and `testCli`'s `thrown`.
+- `run` is not called when the Deadline passed during `plan`, even if `plan` returned its result. In a dry run that plan is the result, so it stands.
+- A success after the Deadline stands with exit code 0. When it exceeds the Output budget it fails with `OUTPUT_LIMIT_EXCEEDED` as always, since the Run itself succeeded.
+- Failures the framework finds by itself keep their code after the Deadline: `INVALID_INPUT` from Binding and `ARTIFACT_WRITE_FAILED`. The Deadline did not cause them, and a longer limit would not help.

@@ -16,7 +16,7 @@ import { createShop } from "./shop.js";
 
 const urlSchema = z.url();
 
-export default function createDeps({ env }: HostView) {
+export default function createDeps({ env, signal }: HostView) {
   const url = urlSchema.safeParse(env["SHOP_URL"]);
   if (!url.success) {
     return fail("USER_ACTION_REQUIRED", {
@@ -27,7 +27,7 @@ export default function createDeps({ env }: HostView) {
   if (key === undefined || key === "") {
     return fail("AUTH_REQUIRED", { message: "SHOP_KEY is not set. Ask the user for an API key" });
   }
-  return { shop: createShop(url.data, key) };
+  return { shop: createShop(url.data, key, signal) };
 }
 
 export type AppDeps = Awaited<ReturnType<typeof createDeps>>;
@@ -52,6 +52,7 @@ export const cli = defineCli({
       commands: {
         export: async () => import("./commands/order/export.js"),
         "export-status": async () => import("./commands/order/export-status.js"),
+        "export-wait": async () => import("./commands/order/export-wait.js"),
         get: async () => import("./commands/order/get.js"),
         invoice: async () => import("./commands/order/invoice.js"),
         list: async () => import("./commands/order/list.js"),
@@ -85,7 +86,7 @@ It runs once in each Run that reaches a handler, with `--dry-run` too. It does n
 - It may be `async`. When it throws, the Run ends with `INTERNAL`.
 - When the object it returns has a `[Symbol.asyncDispose]` method, the framework awaits it after the handler.
 
-Besides `env`, the factory gets `cwd`, `warn`, and `dirs`, the folders for the CLI's own configuration and cache. `dirs` holds paths only, so create the folder before you write to it. Read the environment here and not in a handler: a [test](testing.md) passes an environment of its own.
+Besides `env` and [`signal`](#stop-requests-with-signal), the factory gets `cwd`, `warn`, and `dirs`, the folders for the CLI's own configuration and cache. `dirs` holds paths only, so create the folder before you write to it. Read the environment here and not in a handler: a [test](testing.md) passes an environment of its own.
 
 ## The client
 
@@ -157,8 +158,32 @@ export interface Shop {
   exportStatus(id: string): Promise<Export | null>;
 }
 
-export declare function createShop(url: string, key: string): Shop;
+export declare function createShop(url: string, key: string, signal: AbortSignal): Shop;
 ```
+
+## Stop requests with `signal`
+
+`signal` is aborted when the caller's [`--timeout`](runs.md#limit-a-run-with---timeout) runs out. The factory gets the same one as `plan` and `run`, so give it to the client once and no handler has to pass it on. The client passes it to each request, beside a limit of its own:
+
+```ts
+// src/exchange.ts
+const REPLY_WITHIN_MS = 10_000;
+
+export type Exchange =
+  | { readonly ok: true; readonly response: Response }
+  | { readonly ok: false; readonly reason: "no-reply" };
+
+export async function post(url: URL, body: string, signal: AbortSignal): Promise<Exchange> {
+  const limited = AbortSignal.any([signal, AbortSignal.timeout(REPLY_WITHIN_MS)]);
+  try {
+    return { ok: true, response: await fetch(url, { method: "POST", body, signal: limited }) };
+  } catch {
+    return { ok: false, reason: "no-reply" };
+  }
+}
+```
+
+A request that was cut off may still have reached the service, so it is a lost reply like any other. The client need not tell the two limits apart: the framework reports `DEADLINE_EXCEEDED` when the caller's ran out, and [keeps what the handler says about the change](failures.md#a-write-that-was-cut-off).
 
 ## One CLI in a program
 

@@ -37,6 +37,16 @@ describe("--version", () => {
     expect(loaded).toEqual([]);
   });
 
+  test.each([
+    [["greet", "--version", "--timeout"]],
+    [["greet", "--timeout", "nonsense", "--version"]],
+    [["greet", "--timeout", "1ms", "--version"]],
+  ])("answers whatever --timeout says in %j", async (argv) => {
+    const result = await testCli(cli, { packageRoot: FULL }).run(argv);
+
+    expect(result).toMatchObject({ exitCode: 0, stdout: "1.2.3\n", stderr: "" });
+  });
+
   test("is a plain argument after --", async () => {
     const result = await testCli(cli, { packageRoot: FULL }).run(["nope", "--", "--version"]);
 

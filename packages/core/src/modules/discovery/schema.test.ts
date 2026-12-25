@@ -100,6 +100,7 @@ describe("leaf --schema", () => {
         "INVALID_INPUT",
         "CONFIRMATION_REQUIRED",
         "OUTPUT_LIMIT_EXCEEDED",
+        "DEADLINE_EXCEEDED",
         "INTERNAL",
         "ARTIFACT_WRITE_FAILED",
       ],
@@ -121,7 +122,13 @@ describe("leaf --schema", () => {
     });
     expect(await schema(["status", "--schema"])).toMatchObject({
       execution: { effect: "read", idempotency: null, confirm: "never", dryRun: false },
-      errors: ["INVALID_INPUT", "OUTPUT_LIMIT_EXCEEDED", "INTERNAL", "ARTIFACT_WRITE_FAILED"],
+      errors: [
+        "INVALID_INPUT",
+        "OUTPUT_LIMIT_EXCEEDED",
+        "DEADLINE_EXCEEDED",
+        "INTERNAL",
+        "ARTIFACT_WRITE_FAILED",
+      ],
     });
   });
 
@@ -142,6 +149,7 @@ describe("leaf --schema", () => {
           "INVALID_INPUT",
           "CONFIRMATION_REQUIRED",
           "OUTPUT_LIMIT_EXCEEDED",
+          "DEADLINE_EXCEEDED",
           "INTERNAL",
           "ARTIFACT_WRITE_FAILED",
         ],
@@ -326,6 +334,16 @@ describe("group and root --schema", () => {
         details: expect.objectContaining({
           properties: { cause: { type: "string", enum: ["timeout", "network", "upstream"] } },
         }) as unknown,
+      },
+      DEADLINE_EXCEEDED: {
+        exitCode: 4,
+        details: {
+          $schema: DRAFT,
+          type: "object",
+          properties: { timeoutMs: { type: "number" } },
+          required: ["timeoutMs"],
+          additionalProperties: false,
+        },
       },
       INTERNAL: { exitCode: 5, details: null },
       ARTIFACT_WRITE_FAILED: { exitCode: 5, details: null },

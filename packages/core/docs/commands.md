@@ -84,7 +84,7 @@ Full contract: shop product add --schema
 - **`.describe()`** is what `--help` and `--schema` say about the field.
 - **`--input <path|->`** works on every command. It reads the whole input as a JSON object with the same keys.
 
-A key that becomes a flag may not use a name the framework keeps: `help`, `schema`, `context`, `version`, `input`, `output`, `value`, `fields`, `format`, `limit`, `cursor`, `all`, `yes`, `dryRun`, `idempotencyKey`, `verbose`, `debug`, or one that gives a flag starting with `no-`. A command gets `--limit`, `--dry-run` and the like from [a list](collections.md), [a `plan`](runs.md#preview-with-plan) or [its Execution](runs.md#execution), and you never declare those yourself.
+A key that becomes a flag may not use a name the framework keeps: `help`, `schema`, `context`, `version`, `input`, `output`, `value`, `fields`, `format`, `limit`, `cursor`, `all`, `timeout`, `yes`, `dryRun`, `idempotencyKey`, `verbose`, `debug`, or one that gives a flag starting with `no-`. A command gets `--limit`, `--dry-run` and the like from [a list](collections.md), [a `plan`](runs.md#preview-with-plan) or [its Execution](runs.md#execution), and you never declare those yourself.
 
 ## Output
 

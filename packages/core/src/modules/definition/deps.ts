@@ -7,12 +7,13 @@ import {
 import type { AnyInvalidInput, Failed, ReturnedFailure } from "../envelope/fail.ts";
 import type { Dirs } from "../workspace/dirs.ts";
 
-/** The read-only view of the Host that the Dependencies factory receives. */
+/** What the Dependencies factory receives: a read-only view of the Host, and the Run's `signal`. */
 export type HostView = {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
   readonly dirs: Dirs;
   readonly warn: (message: string) => void;
+  readonly signal: AbortSignal;
 };
 
 type RegisteredDeps = Register extends { readonly deps: infer D } ? D : never;

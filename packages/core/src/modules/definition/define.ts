@@ -109,6 +109,7 @@ type FrameworkArgs = {
   readonly artifacts: Artifacts;
   readonly warn: (message: string) => void;
   readonly dirs: Dirs;
+  readonly signal: AbortSignal;
 };
 
 type KeyArgs<X extends DeclaredEffect> = X extends { readonly idempotency: "keyed" }
