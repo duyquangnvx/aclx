@@ -4,7 +4,7 @@ Failure in this repo means an agent acts on a wrong answer from a CLI built on a
 
 - A claim about behavior needs a file and a line as evidence.
 - When a bug is one case of a pattern, say so and list the other cases, so every one gets fixed.
-- When a change reaches `process` or a global stream, check that it goes through the Host (ADR 0014) and never calls `process.exit`.
+- When a change reaches `process` or a global stream, check that it goes through the Host (ADR 0014). Only the Host's `end` calls `process.exit`: after both streams are written out, and only when the framework stopped waiting for something (ADR 0020).
 - When the skills module or the discovery path changes, check that `--context` still loads no skill module, no `yaml`, no command and no Dependencies module (ADR 0004, 0015).
 - When `exports`, `files` or a public type changes, check the type tests on every supported TypeScript and that a user-visible change has a Changeset.
 - Skip lockfiles, generated code, and anything `pnpm check` already checks.

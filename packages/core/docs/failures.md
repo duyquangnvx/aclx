@@ -113,7 +113,7 @@ The framework replaces the code, its details and the strategy. It keeps the rest
 - **`message`**, after the framework's own sentence. Name what was created, so that the caller can finish the work.
 - **`command`**, the check to run next.
 
-When your handler throws instead, a `write` or `destructive` command reports `unknown` and suggests no command.
+When your handler throws instead, or has not returned [500 ms later](runs.md#limit-a-run-with---timeout), a `write` or `destructive` command reports `unknown` and suggests no command.
 
 ## Recovery
 
