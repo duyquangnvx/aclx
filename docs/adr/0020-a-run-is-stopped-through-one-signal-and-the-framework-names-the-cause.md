@@ -37,6 +37,14 @@ The caller limits any Run with `--timeout`. When the Deadline passes, the framew
 - Without a Cancellation nothing is cut short: a handler and a disposal are awaited for as long as they take.
 - The Timeout has to be known before the command's module and stdin are read, while only the command's declaration says whether `--timeout` is the value of another flag. So loading runs under the `--timeout` that the bare argv shows, and Binding then replaces it with the one it read.
 
+### Paging and delivery
+
+- Between two pages of `--all` the framework looks at the clock and asks for no further page after the Deadline. The items it has are dropped, as after any page that fails.
+- A file becomes visible in one step, the rename at the end ([ADR 0015](0015-core-takes-one-runtime-dependency-and-writes-the-rest.md)). So its delivery may finish within the Grace period and is then a success, also when it starts after the Deadline: a handler that succeeds late would lose its result otherwise. Several Artifacts are one delivery.
+- Stdout shows each chunk as it is written. So the first chunk that would come after the Deadline ends the Run in the failure, whether it is part of a stream, a whole file or the items of a Collection. What was written before stays there. An Envelope and `--value` are the answer itself and are written.
+- When the Grace period is over, a delivery that is still under way renames nothing any more, and a stream that still yields is cut off. One gap stays: a rename that was already handed to the system can still take effect after the failure was reported. The file is whole then. Waiting for the rename would trade the answer for a file system that may never reply.
+- Removing temporary files, the spool of `--all --output -` included, never decides the result. When it fails or outlasts the Grace period, the Envelope carries the `CLEANUP_FAILED` warning ([ADR 0003](0003-one-project-workspace-owned-by-core.md)).
+
 ### What the caller is told
 
 - After the Deadline, a failure that app code returns or throws within the Grace period becomes `DEADLINE_EXCEEDED`. The message is the framework's sentence naming the limit, then the handler's own message, which may name what was created. For `fail('INVALID_INPUT')` the messages of its issues take that place. The code's default message and a thrown message are left out.
