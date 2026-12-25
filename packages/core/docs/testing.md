@@ -122,6 +122,8 @@ A Run gets nothing from the real environment: `env` is empty, stdin is empty, th
 
 `timeout` is the exception: it runs on real time. Let a client of your own wait for `signal`, as the third test does, and choose a time long enough to reach it on a slow machine. When the time is up earlier, the `outcome` is `not_started` and your client is never called.
 
+A handler that sleeps between two requests, such as [`export-wait`](runs.md#limit-a-run-with---timeout), need not make its test wait. Use the fake timers of your test runner, and move them on each time your client has answered. They must cover `setTimeout`, `clearTimeout`, `performance` and `node:timers/promises`. In Vitest that is `vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"], fakeNodeBuiltins: true })`. Without `fakeNodeBuiltins` a `sleep` from `node:timers/promises` really sleeps.
+
 `interrupts` stands in for [Ctrl+C and SIGTERM](runs.md#ctrlc-and-sigterm), and no signal reaches the test process. The framework calls it when the Run starts, with a function that interrupts this one Run. Pass the `resolve` of a promise, as the last test does, and the promise gives you that function. Call it with `"SIGINT"` or `"SIGTERM"` at the moment you want to test, such as in a client of your own. It has no effect after the Run.
 
 A handler that never ends does not hang the test once the Run is stopped: the framework stops waiting [500 ms later](runs.md#after-a-run-is-stopped). Where the real CLI then ends the process, the test goes on, and so does whatever the handler left running.

@@ -171,14 +171,14 @@ const REPLY_WITHIN_MS = 10_000;
 
 export type Exchange =
   | { readonly ok: true; readonly response: Response }
-  | { readonly ok: false; readonly reason: "no-reply" };
+  | { readonly ok: false; readonly reason: "no-reply"; readonly cause: unknown };
 
 export async function post(url: URL, body: string, signal: AbortSignal): Promise<Exchange> {
   const limited = AbortSignal.any([signal, AbortSignal.timeout(REPLY_WITHIN_MS)]);
   try {
     return { ok: true, response: await fetch(url, { method: "POST", body, signal: limited }) };
-  } catch {
-    return { ok: false, reason: "no-reply" };
+  } catch (cause) {
+    return { ok: false, reason: "no-reply", cause };
   }
 }
 ```
