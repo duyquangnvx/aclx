@@ -140,7 +140,7 @@ export class Page<T> {
 }
 
 /** Returns a Collection page: its items, the cursor of the next page (none at the end) and the total when known. */
-export function page<T>(items: readonly T[], options: PageOptions = {}): Page<T> {
+export function page<const T>(items: readonly T[], options: PageOptions = {}): Page<T> {
   return new Page(items, options);
 }
 
