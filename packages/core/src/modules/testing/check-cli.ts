@@ -26,6 +26,7 @@ import type { Warning } from "../envelope/envelope.ts";
 import { runnerPackageRoot } from "../host/package-root.ts";
 import { runPipeline } from "../pipeline/run-pipeline.ts";
 import { missingShippedResources } from "../resources/shipped-resources.ts";
+import { type SkillFault, skillFaults } from "../skills/check-sources.ts";
 import { createFakeHost, FIXED_TIME } from "./lib/fake-host.ts";
 
 /** One thing `checkCli` found wrong: where (a Command path, "" for the CLI itself, and an Example's index), what, and the value thrown when there was one. */
@@ -227,11 +228,24 @@ async function contextProblems(checking: Checking): Promise<readonly CliProblem[
   ];
 }
 
+function skillProblem(fault: SkillFault): CliProblem {
+  switch (fault.kind) {
+    case "invalid":
+      return problem("", `A Skill source is invalid: ${messageOf(fault.thrown)}`, fault.thrown);
+    case "none":
+      return problem(
+        "",
+        `The skills directory holds no Skill source: Expected a directory with a SKILL.md in ${fault.root}`,
+      );
+  }
+}
+
 /**
  * Checks before release what only shows at runtime: it loads every command, checks that each
  * module's `input` export is the object it passes to `defineCommand`, generates every `--help` and `--schema`, runs
- * `--context`, checks that every declared Shipped resource exists, and parses each Example without resolving Resource
- * types and round-trips it through render, bind and compare. It never builds the Dependencies and runs no handler.
+ * `--context`, checks that every declared Shipped resource exists, renders every Skill source, and parses each Example
+ * without resolving Resource types and round-trips it through render, bind and compare. It never builds the
+ * Dependencies and runs no handler.
  * The package root defaults to the nearest `package.json` above the runner's working directory.
  */
 export async function checkCli<const T extends Cli>(
@@ -243,5 +257,9 @@ export async function checkCli<const T extends Cli>(
     packageRoot: options.packageRoot ?? runnerPackageRoot(),
     scratch: join(tmpdir(), `${CHECK_PREFIX}${randomUUID()}`),
   };
-  return [...(await contextProblems(checking)), ...(await checkBranch(checking, "", cli.commands))];
+  return [
+    ...(await contextProblems(checking)),
+    ...(await skillFaults(cli, checking.packageRoot)).map(skillProblem),
+    ...(await checkBranch(checking, "", cli.commands)),
+  ];
 }

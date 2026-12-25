@@ -316,6 +316,11 @@ describe("an invalid Skill source", () => {
     ["a SKILL.md without frontmatter", { "skills/fixture-use/SKILL.md": "# Fixture\n" }],
     ["frontmatter that is not YAML", { "skills/fixture-use/SKILL.md": "---\nname: [\n---\n" }],
     ["frontmatter without a name", { "skills/fixture-use/SKILL.md": "---\ndescription: x\n---\n" }],
+    [
+      "frontmatter without a description",
+      { "skills/fixture-use/SKILL.md": "---\nname: fixture-use\n---\n" },
+    ],
+    ["a name in upper case", { "skills/Fixture/SKILL.md": skillMd("Fixture") }],
     ["a name other than its directory", { "skills/fixture-use/SKILL.md": skillMd("other") }],
     [
       "two context lines",

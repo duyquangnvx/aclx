@@ -5,7 +5,31 @@ const MARKER = "{{context}}";
 const FRONTMATTER = /^---\r?\n(?:(?<yaml>[\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/v;
 const ALLOWED_TOOLS = "allowed-tools";
 
-const Frontmatter = z.looseObject({ name: z.string() });
+const NAME_LENGTH = 64;
+const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/v;
+
+const DESCRIPTION_LENGTH = 1024;
+
+const Frontmatter = z.looseObject(
+  {
+    name: z
+      .string("a string name")
+      .refine(
+        (name) => name.length <= NAME_LENGTH && NAME.test(name),
+        `a name of 1 to ${String(NAME_LENGTH)} lowercase letters, digits and single hyphens between them`,
+      ),
+    description: z
+      .unknown()
+      .refine(
+        (text) =>
+          typeof text === "string" &&
+          text.trim() !== "" &&
+          Array.from(text).length <= DESCRIPTION_LENGTH,
+        `a description of 1 to ${String(DESCRIPTION_LENGTH)} characters`,
+      ),
+  },
+  "a name and a description",
+);
 
 function contextLines(bin: string, ending: string): string {
   return [
@@ -37,9 +61,9 @@ function mergeRule(
 }
 
 /**
- * Renders a Skill source's `SKILL.md` for `bin`: checks its frontmatter `name` against the directory and replaces the
- * one `{{context}}` line, adding the context command to `allowed-tools`. Without the marker the text is unchanged.
- * Throws on an invalid source.
+ * Renders a Skill source's `SKILL.md` for `bin`: checks its `name` and `description` by the rules of
+ * https://agentskills.io/specification and replaces the one `{{context}}` line, adding the context command to
+ * `allowed-tools`. Without the marker the text is unchanged. Throws on an invalid source.
  */
 export async function renderSkillFile(
   text: string,
@@ -58,7 +82,10 @@ export async function renderSkillFile(
     throw new Error(`Expected valid YAML frontmatter in ${where}: ${problem.message}`);
   }
   const parsed = Frontmatter.safeParse(document.toJS());
-  if (!parsed.success) throw new Error(`Expected a string name in the frontmatter of ${where}`);
+  if (!parsed.success) {
+    const expected = parsed.error.issues.map((issue) => issue.message).join(" and ");
+    throw new Error(`Expected ${expected} in the frontmatter of ${where}`);
+  }
   if (parsed.data.name !== skill) {
     throw new Error(
       `Expected the name in ${where} to be '${skill}', its directory, got '${parsed.data.name}'`,

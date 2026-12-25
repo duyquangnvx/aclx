@@ -75,7 +75,7 @@ A handler that prints to stdout, with `console.log` for example, fails here with
 
 ## Check the whole CLI
 
-`checkCli` finds what the types cannot see. It loads every command, generates every `--help` and `--schema`, and checks the input of each Example. It runs no handler and builds no Dependencies.
+`checkCli` finds what the types cannot see. It loads every command, generates every `--help` and `--schema`, and checks the input of each Example and [every skill](publishing.md#skills) the package ships. It runs no handler and builds no Dependencies.
 
 ```ts
 // src/cli.test.ts
@@ -91,4 +91,4 @@ test("the CLI has no problems", async () => {
 });
 ```
 
-It returns a list of `{ path, message }`, where `path` is the command, and an empty list when all is well.
+It returns a list of `{ path, message }`, where `path` is the command, or `""` for the CLI itself, and an empty list when all is well.
