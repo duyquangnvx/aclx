@@ -42,7 +42,7 @@ describe("rendering", () => {
 
   test("leaves a SKILL.md without the marker byte for byte, frontmatter included", async () => {
     const text =
-      "---\nname: fixture-use   # kept\nallowed-tools: Read\n---\nBody {{context}} inline.\n";
+      "---\nname: fixture-use   # kept\ndescription: A skill\nallowed-tools: Read\n---\nBody {{context}} inline.\n";
     const { home, client } = await setup({ "skills/fixture-use/SKILL.md": text });
 
     await client.run(["self", "skills", "install"]);
@@ -51,7 +51,8 @@ describe("rendering", () => {
   });
 
   test("keeps CRLF line endings around the rendered lines", async () => {
-    const text = "---\r\nname: fixture-use\r\n---\r\nA\r\n{{context}}\r\nB\r\n";
+    const text =
+      "---\r\nname: fixture-use\r\ndescription: A skill\r\n---\r\nA\r\n{{context}}\r\nB\r\n";
     const { home, client } = await setup({ "skills/fixture-use/SKILL.md": text });
 
     await client.run(["self", "skills", "install"]);
