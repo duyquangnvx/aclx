@@ -5,6 +5,8 @@ const commands = defineCli({
   commands: {
     echo: async () => import("./commands/echo.ts"),
     greet: async () => import("./commands/greet.ts"),
+    ignores: async () => import("./commands/ignores.ts"),
+    lingers: async () => import("./commands/lingers.ts"),
     noisy: async () => import("./commands/noisy.ts"),
     throws: async () => import("./commands/throws.ts"),
     waits: async () => import("./commands/waits.ts"),

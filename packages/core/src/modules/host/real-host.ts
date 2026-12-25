@@ -13,6 +13,17 @@ const STDIN_FD = 0;
 const STDOUT_FD = 1;
 const STDERR_FD = 2;
 
+async function writtenOut(stream: NodeJS.WriteStream): Promise<void> {
+  return new Promise((resolve) => {
+    stream.once("error", () => {
+      resolve();
+    });
+    stream.write("", () => {
+      resolve();
+    });
+  });
+}
+
 export function createRealHost(): Host {
   return {
     argv: process.argv.slice(2),
@@ -35,6 +46,11 @@ export function createRealHost(): Host {
     runId: () => randomUUIDv7(),
     setExitCode: (code) => {
       process.exitCode = code;
+    },
+    end: async () => {
+      await Promise.all([writtenOut(process.stdout), writtenOut(process.stderr)]);
+      // oxlint-disable-next-line local/no-process -- Work the framework stopped waiting for keeps the process alive, and both streams have been written out.
+      process.exit();
     },
     runHandler: async (run) => run(),
   };

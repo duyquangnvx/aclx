@@ -19,13 +19,15 @@ export class Abandoned extends Error {}
  * earlier one, and changes nothing after the Cancellation. `cause` says why the Run was asked to stop, as the failure
  * reports it, or is null while the Run may go on. `wait` calls `work` and waits for it: as long as it takes while the
  * Run may go on, and until the Grace period is over after the Cancellation; then it rejects with `Abandoned`.
- * Disposing it lets the process end before the Deadline.
+ * `abandoned` says whether that happened, so that something the framework no longer waits for may keep the process
+ * alive. Disposing it lets the process end before the Deadline.
  */
 export interface Cancellation extends Disposable {
   readonly signal: AbortSignal;
   limit(timeout: Timeout | undefined): void;
   cause(): Cause | null;
   wait<T>(work: () => Promise<T> | T): Promise<T>;
+  abandoned(): boolean;
 }
 
 /** The Cancellation of a Run that started at `startedAt` on the monotonic clock of `performance`. */
@@ -36,6 +38,7 @@ export function cancellationSince(startedAt: number): Cancellation {
   let deadline: { readonly at: number; readonly passed: Cause } | undefined;
   let deadlineTimer: NodeJS.Timeout | undefined;
   let gracePeriodTimer: NodeJS.Timeout | undefined;
+  let abandoned = false;
   const cancel = (by: Cause): void => {
     if (cause !== null) return;
     cause = by;
@@ -70,9 +73,11 @@ export function cancellationSince(startedAt: number): Cancellation {
     },
     wait: async (work) => {
       const first = await Promise.race([(async () => work())(), gracePeriodEnd.promise]);
-      if (first === OVER) throw new Abandoned("The Grace period is over");
-      return first;
+      if (first !== OVER) return first;
+      abandoned = true;
+      throw new Abandoned("The Grace period is over");
     },
+    abandoned: () => abandoned,
     [Symbol.dispose]: () => {
       clearTimeout(deadlineTimer);
       clearTimeout(gracePeriodTimer);

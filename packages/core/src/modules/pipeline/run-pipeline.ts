@@ -47,7 +47,7 @@ import {
   strategyOf,
   withNext,
 } from "./lib/settled.ts";
-import { cancellationSince } from "./lib/cancellation.ts";
+import { type Cancellation, cancellationSince } from "./lib/cancellation.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
 import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
 
@@ -68,7 +68,7 @@ async function execute(
   cli: Cli,
   host: Host,
   runId: string,
-  startedAt: number,
+  cancellation: Cancellation,
   report: (warning: Warning) => void,
 ): Promise<Settled> {
   const framework = host.argv[0] === SELF;
@@ -85,7 +85,6 @@ async function execute(
     return { kind: "failure", error };
   }
   const { path } = resolution;
-  using cancellation = cancellationSince(startedAt);
   cancellation.limit(timeoutIn(resolution.rest));
   const started: Started = {
     path,
@@ -266,18 +265,17 @@ function debugWithoutBinding(argv: readonly string[]): boolean {
   return (end === -1 ? argv : argv.slice(0, end)).includes(DEBUG_FLAG);
 }
 
-/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. */
-export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
-  const flag = findDiscoveryFlag(host.argv);
-  if (flag !== undefined) return { ...(await discover(flag, cli, host)), artifacts: [] };
-  const clockAtStart = performance.now();
-  const startedAt = host.now();
-  const runId = host.runId();
-  const warnings: Warning[] = [];
-  const report = (warning: Warning): void => {
-    warnings.push(warning);
-  };
-  const settled = await execute(cli, host, runId, clockAtStart, report);
+type Answering = {
+  readonly cli: Cli;
+  readonly host: Host;
+  readonly runId: string;
+  readonly startedAt: number;
+  readonly warnings: readonly Warning[];
+  readonly report: (warning: Warning) => void;
+};
+
+async function write(settled: Settled, answering: Answering): Promise<RunReport> {
+  const { cli, host, runId, startedAt, warnings, report } = answering;
   const meta = { runId, durationMs: host.now() - startedAt, warnings: [...warnings] };
   const artifacts = settled.artifacts ?? [];
   switch (settled.kind) {
@@ -302,7 +300,11 @@ export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
       }
       const workspace = { cliName: cli.name, env: host.env, cwd: host.cwd, runId };
       const kept = await keepOversized(line, budget, workspace, artifacts, report);
-      const failure: Envelope = { ok: false, error: kept.error, meta: { ...meta, warnings } };
+      const failure: Envelope = {
+        ok: false,
+        error: kept.error,
+        meta: { ...meta, warnings: [...warnings] },
+      };
       writeEnvelope(failure, host);
       return { envelope: failure, artifacts: kept.artifacts };
     }
@@ -318,4 +320,31 @@ export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
       return { envelope, artifacts, thrown: settled.thrown };
     }
   }
+}
+
+async function settle(
+  cli: Cli,
+  host: Host,
+  runId: string,
+  report: (warning: Warning) => void,
+): Promise<{ readonly settled: Settled; readonly abandoned: boolean }> {
+  using cancellation = cancellationSince(performance.now());
+  const settled = await execute(cli, host, runId, cancellation, report);
+  return { settled, abandoned: cancellation.abandoned() };
+}
+
+/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. Ends the process when the framework stopped waiting for something, which would keep it alive. */
+export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
+  const flag = findDiscoveryFlag(host.argv);
+  if (flag !== undefined) return { ...(await discover(flag, cli, host)), artifacts: [] };
+  const startedAt = host.now();
+  const runId = host.runId();
+  const warnings: Warning[] = [];
+  const report = (warning: Warning): void => {
+    warnings.push(warning);
+  };
+  const { settled, abandoned } = await settle(cli, host, runId, report);
+  const answer = await write(settled, { cli, host, runId, startedAt, warnings, report });
+  if (abandoned) await host.end();
+  return answer;
 }

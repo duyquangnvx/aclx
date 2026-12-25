@@ -67,6 +67,7 @@ export function createFakeHost({
     setExitCode: (code) => {
       exitCode = code;
     },
+    end: async () => {},
     runHandler: catchStrayOutput,
     stdoutText: () => Buffer.concat(stdout).toString("utf8"),
     stderrText: () => Buffer.concat(stderr).toString("utf8"),
