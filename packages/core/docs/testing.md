@@ -85,13 +85,14 @@ test("tells the caller to look at the order when the time ran out", async () => 
 });
 
 test("tells the caller to look at the order after Ctrl+C", async () => {
-  let interrupt = (_signal: "SIGINT" | "SIGTERM"): void => {};
+  const { promise: interrupt, resolve: interrupts } =
+    Promise.withResolvers<(signal: "SIGINT" | "SIGTERM") => void>();
   await using shop = testCli(cli, {
     deps: () => ({
       shop: {
         ...shopThatAnswers({ ok: true, value: "refund_1" }),
         refund: async () => {
-          interrupt("SIGINT");
+          (await interrupt)("SIGINT");
           return { ok: false, reason: "no-reply" };
         },
       },
@@ -101,12 +102,7 @@ test("tells the caller to look at the order after Ctrl+C", async () => {
   const result = await shop.run(
     "order refund",
     { id: "order_7", amount: 20 },
-    {
-      flags: { yes: true },
-      interrupts: (send) => {
-        interrupt = send;
-      },
-    },
+    { flags: { yes: true }, interrupts },
   );
 
   assertFail(result, "CANCELLED");
@@ -126,7 +122,7 @@ A Run gets nothing from the real environment: `env` is empty, stdin is empty, th
 
 `timeout` is the exception: it runs on real time. Let a client of your own wait for `signal`, as the third test does, and choose a time long enough to reach it on a slow machine. When the time is up earlier, the `outcome` is `not_started` and your client is never called.
 
-`interrupts` stands in for [Ctrl+C and SIGTERM](runs.md#ctrlc-and-sigterm), and no signal reaches the test process. The framework calls it when the Run starts, with a function that interrupts this one Run. Keep that function and call it with `"SIGINT"` or `"SIGTERM"` at the moment you want to test, such as in a client of your own, as the last test does. It has no effect after the Run.
+`interrupts` stands in for [Ctrl+C and SIGTERM](runs.md#ctrlc-and-sigterm), and no signal reaches the test process. The framework calls it when the Run starts, with a function that interrupts this one Run. Pass the `resolve` of a promise, as the last test does, and the promise gives you that function. Call it with `"SIGINT"` or `"SIGTERM"` at the moment you want to test, such as in a client of your own. It has no effect after the Run.
 
 A handler that never ends does not hang the test once the Run is stopped: the framework stops waiting [500 ms later](runs.md#after-a-run-is-stopped). Where the real CLI then ends the process, the test goes on, and so does whatever the handler left running.
 

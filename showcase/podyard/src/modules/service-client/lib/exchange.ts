@@ -27,7 +27,7 @@ export interface HttpReply {
  * after `not-secure` a repeat fails in the same way.
  */
 export type NoReply =
-  | { readonly kind: "timeout" }
+  | { readonly kind: "timeout" | "stopped" | "not-sent" }
   | {
       readonly kind: "not-connected" | "not-secure" | "connection-lost";
       readonly reason: string;
@@ -90,13 +90,18 @@ async function* chunksOf(body: Blob): AsyncGenerator<Uint8Array> {
 export async function exchange(
   url: URL,
   { method, headers, body }: HttpRequest,
-  timeoutMs: number,
+  { timeoutMs, signal }: { readonly timeoutMs: number; readonly signal: AbortSignal },
 ): Promise<HttpReply | NoReply> {
+  if (signal.aborted) return { kind: "not-sent" };
   const timeout = new AbortController();
   const secure = url.protocol === "https:";
   const { request } = secure ? https : http;
   const length = body instanceof Blob ? { "content-length": String(body.size) } : {};
-  const options = { method, headers: { ...headers, ...length }, signal: timeout.signal };
+  const options = {
+    method,
+    headers: { ...headers, ...length },
+    signal: AbortSignal.any([signal, timeout.signal]),
+  };
   const sent = request(url, options);
   const phase = phaseOf(sent, secure);
   const timer = setTimeout(() => timeout.abort(), timeoutMs);
@@ -113,6 +118,7 @@ export async function exchange(
     return { kind: "reply", status, headers: replied, body: await buffer(response) };
   } catch (error) {
     if (timeout.signal.aborted) return { kind: "timeout" };
+    if (signal.aborted) return { kind: "stopped" };
     if (error instanceof TypeError || error instanceof UnreadableBody) throw error;
     return withoutReply(error, phase());
   } finally {

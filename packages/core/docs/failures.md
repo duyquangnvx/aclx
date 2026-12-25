@@ -115,6 +115,8 @@ The framework replaces the code, its details and the strategy. It keeps the rest
 - **`message`**, after the framework's own sentence. Name what was created, so that the caller can finish the work.
 - **`command`**, the check to run next.
 
+`fail("UNAVAILABLE", ...)` still needs a `cause` here. Any will do, since the framework puts the `details` of the Timeout or the signal in its place.
+
 When your handler throws instead, or has not returned [500 ms later](runs.md#after-a-run-is-stopped), a `write` or `destructive` command reports `unknown` and suggests no command.
 
 ## Recovery
