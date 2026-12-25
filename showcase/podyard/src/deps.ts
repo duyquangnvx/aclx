@@ -26,7 +26,7 @@ const timeoutSchema = z.coerce
   .default(DEFAULT_TIMEOUT_MS);
 
 /** Builds the client of the Podcast service from the environment, without sending anything. */
-export default function createDeps({ env }: HostView) {
+export default function createDeps({ env, signal }: HostView) {
   const url = urlSchema.safeParse(env[URL_VARIABLE]);
   if (!url.success) {
     return fail("USER_ACTION_REQUIRED", {
@@ -49,6 +49,7 @@ export default function createDeps({ env }: HostView) {
     url: url.data,
     token: token.data,
     timeoutMs: timeoutMs.data,
+    signal,
   });
   return { service };
 }

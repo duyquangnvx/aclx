@@ -114,6 +114,7 @@ interface Connection {
   readonly url: string;
   readonly token: string;
   readonly timeoutMs: number;
+  readonly signal: AbortSignal;
 }
 
 const retryAfterSchema = z.string().regex(/^\d+$/u).transform(Number);
@@ -189,7 +190,7 @@ function unreadable<O extends Outcome>(what: string, cause: unknown, ifSent: O):
   return { ok: false, outcome: ifSent, reason: "unreadable", error };
 }
 
-export function createServiceClient({ url, token, timeoutMs }: Connection): ServiceClient {
+export function createServiceClient({ url, token, ...limits }: Connection): ServiceClient {
   const notAnswered = <O extends Outcome>(
     noReply: NoReply,
     request: string,
@@ -198,8 +199,14 @@ export function createServiceClient({ url, token, timeoutMs }: Connection): Serv
     const notApplied = { ok: false, outcome: "not_applied" } as const;
     switch (noReply.kind) {
       case "timeout": {
-        const what = `The Podcast service did not reply within ${timeoutMs} ms`;
+        const what = `The Podcast service did not reply within ${limits.timeoutMs} ms`;
         return lost("timeout", what, ifSent);
+      }
+      case "stopped":
+        return lost("timeout", "podyard stopped waiting for the Podcast service", ifSent);
+      case "not-sent": {
+        const message = "podyard stopped before it sent the request to the Podcast service";
+        return { ...notApplied, reason: "unavailable", cause: "timeout", message };
       }
       case "connection-lost": {
         const what = `The connection to the Podcast service closed before its reply arrived (${noReply.reason})`;
@@ -226,7 +233,7 @@ export function createServiceClient({ url, token, timeoutMs }: Connection): Serv
     const target = new URL(`${url}/${request.path.map(encodeURIComponent).join("/")}`);
     target.search = new URLSearchParams(request.query).toString();
     const headers = { ...init.headers, authorization: `Bearer ${token}` };
-    const answer = await exchange(target, { ...init, headers }, timeoutMs);
+    const answer = await exchange(target, { ...init, headers }, limits);
     const sent = `${init.method} ${target.href}`;
     if (answer.kind !== "reply") return notAnswered(answer, sent, ifSent);
     try {

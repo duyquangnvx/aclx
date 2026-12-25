@@ -6,3 +6,4 @@ The first version.
 
 - Shows: create one, list them, look one up by its ID or title, and send an Announcement to its followers.
 - Episodes: publish a recording and get the command that tells when its audio is ready, import several as Drafts, list, read, change and delete them, download the audio, and read the transcript as text or as subtitles.
+- Limits: `--timeout` and Ctrl+C stop the request a command waits for, and the failure says what may have changed and how to check it.

@@ -11,4 +11,9 @@ The folder in `data.docs` holds `publishing.md`, which explains how an Episode g
 
 - **One recording:** `podyard episode publish` uploads it, sets its cover and adds it to a Show. While the audio is still processing, the result holds `next`, the command that tells you when it is ready.
 - **Several recordings:** `podyard episode import` creates a Draft for each, an Episode that is in no Show yet. `podyard episode update` then adds each to its Show, which publishes it.
+- **A command that must answer in time:** give any command a limit, such as `podyard episode publish ferry.mp3 --title 'The last ferry' --description '' --show <show-id> --timeout 90s`. Choose one that ends before you stop waiting, because a command that is killed says nothing.
+- **A failure with the code `DEADLINE_EXCEEDED`:** that limit ran out. Go by `error.recovery.strategy`:
+  - `retry`: run the command again with a longer `--timeout`.
+  - `retry_same_key`: the same, with the same `--idempotency-key`.
+  - `reconcile`: something may have changed, so look before you repeat it. Run `error.recovery.command` when there is one, and go on as `error.message` says.
 - **An `episode publish` or `episode import` that failed or was cut off:** read `publishing.md` before you run it again. It shows how to find what was created and finish it, and running it again without looking can create the same Episode twice.
