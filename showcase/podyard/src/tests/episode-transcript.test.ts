@@ -5,23 +5,9 @@ import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { z } from "zod";
 
 import { CLOSED } from "./faults.ts";
-import { deleteFerry, FERRY, WITH_FERRY } from "./ferry.ts";
+import { deleteFerry, FERRY, SUBTITLES, TEXT, WITH_FERRY } from "./ferry.ts";
 import { ANA, META, start, TOKEN } from "./start.ts";
 import { startStandIn } from "./stand-in.ts";
-
-const TEXT =
-  "Welcome back. Thank you for listening.\nToday we take our time with one story.\nThat is all for now. Until next time.\n";
-const SUBTITLES = `WEBVTT
-
-00:00:00.000 --> 00:00:04.000
-Welcome back. Thank you for listening.
-
-00:00:04.000 --> 00:00:09.000
-Today we take our time with one story.
-
-00:00:09.000 --> 00:00:13.000
-That is all for now. Until next time.
-`;
 
 const fileSchema = z.object({ data: z.object({ transcript: z.object({ path: z.string() }) }) });
 
@@ -97,7 +83,7 @@ describe("episode transcript", () => {
         error: {
           code: "CONFLICT",
           message:
-            "The audio of the Episode episode_ferry is still being processed, so it has no transcript yet",
+            "The audio of the Episode episode_ferry is still being processed, so it has no transcript yet. Repeat the command with --wait to wait for it, and with --timeout to limit the wait",
           outcome: "not_applied",
           recovery: { strategy: "retry" },
         },

@@ -1,6 +1,6 @@
 ---
 name: podyard
-description: Publish podcast Episodes and manage Shows with the `podyard` CLI. Use when a task names a podcast Show or Episode, such as a recording to publish, a publish that stopped halfway, an Episode to find, change, download or delete, or an Announcement to a Show's followers.
+description: Publish podcast Episodes and manage Shows with the `podyard` CLI. Use when a task names a podcast Show or Episode, such as a recording to publish, a publish that stopped halfway, an Episode to find, change, download or delete, a transcript to read, or an Announcement to a Show's followers.
 ---
 
 # podyard
@@ -11,6 +11,7 @@ The folder in `data.docs` holds `publishing.md`, which explains how an Episode g
 
 - **One recording:** `podyard episode publish` uploads it, sets its cover and adds it to a Show. While the audio is still processing, the result holds `next`, the command that tells you when it is ready.
 - **Several recordings:** `podyard episode import` creates a Draft for each, an Episode that is in no Show yet. `podyard episode update` then adds each to its Show, which publishes it.
+- **The transcript of an Episode:** `podyard episode transcript <episode-id> --wait --timeout 90s` waits until the audio is ready and returns the text. When the limit runs out first, run the same command again to go on waiting. It changes nothing.
 - **A command that must answer in time:** give any command a limit, such as `podyard episode publish ferry.mp3 --title 'The last ferry' --description '' --show <show-id> --timeout 90s`. Choose one that ends before you stop waiting, because a command that is killed says nothing.
 - **A failure with the code `DEADLINE_EXCEEDED`:** that limit ran out. Go by `error.recovery.strategy`:
   - `retry`: run the command again with a longer `--timeout`.
