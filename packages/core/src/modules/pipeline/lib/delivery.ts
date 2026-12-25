@@ -16,6 +16,7 @@ import {
   printed,
   type Running,
   type Settled,
+  stopped,
   strategyOf,
 } from "./settled.ts";
 import { withSpool } from "./spool.ts";
@@ -127,11 +128,13 @@ async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathe
   const { command } = running;
   const walked = await walkPages({
     ...listed,
+    stop: () => stopped(running, { outcome: outcomeOf("run", command.execution) }),
     call: async (pageArgs) =>
       host.runHandler(async () => running.cancellation.wait(() => command.run(pageArgs))),
     keep,
   });
   if (walked.ok) return walked;
+  if (walked.kind === "stopped") return walked;
   if (walked.kind === "failed") {
     return {
       ok: false,

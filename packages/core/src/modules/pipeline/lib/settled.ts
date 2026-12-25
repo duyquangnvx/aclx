@@ -97,10 +97,10 @@ type Known = {
   readonly message?: string | undefined;
 };
 
-type Failed = Extract<Settled, { readonly kind: "failure" }>;
+export type Stopped = Extract<Settled, { readonly kind: "failure" }>;
 
 /** Settles a cancelled Run with what is known about it, or returns null while the Run may go on. */
-export function stopped(started: Started, { outcome, message }: Known): Failed | null {
+export function stopped(started: Started, { outcome, message }: Known): Stopped | null {
   const cause = started.cancellation.cause();
   if (cause === null) return null;
   const { code, details } = cause;
