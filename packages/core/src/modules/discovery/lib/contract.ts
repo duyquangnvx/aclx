@@ -8,7 +8,7 @@ import {
   detailsSchemaOf,
   ERROR_CODES,
   type ErrorCode,
-  exitCodeOf,
+  exitCodesOf,
   type Idempotency,
   ISSUES_SCHEMA,
 } from "../../envelope/catalog.ts";
@@ -60,7 +60,7 @@ type GroupContract = {
 };
 
 type CodeContract = {
-  readonly exitCode: number;
+  readonly exitCodes: readonly number[];
   readonly details: JsonSchema | null;
   readonly issues?: JsonSchema;
 };
@@ -167,7 +167,7 @@ function catalogContract(): RootContract["errors"] {
     ERROR_CODES.map((code) => {
       const details = detailsSchemaOf(code);
       const entry: CodeContract = {
-        exitCode: exitCodeOf(code),
+        exitCodes: exitCodesOf(code),
         details: details === null ? null : outputJsonSchema(details),
         ...(code === "INVALID_INPUT" ? { issues: outputJsonSchema(ISSUES_SCHEMA) } : {}),
       };
@@ -183,7 +183,7 @@ type Root = {
   readonly entries: readonly Entry[];
 };
 
-/** The root's `--schema` data: the index of its commands, the Envelope version and every catalog code's exit code and `details` shape. */
+/** The root's `--schema` data: the index of its commands, the Envelope version and every catalog code's exit codes and `details` shape. */
 export function rootContract(root: Root): RootContract {
   return {
     name: root.name,

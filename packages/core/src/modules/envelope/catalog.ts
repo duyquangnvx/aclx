@@ -212,6 +212,11 @@ export function detailsSchemaOf(code: ErrorCode): z.core.$ZodType | null {
   return CATALOG[code].details;
 }
 
+/** Every exit code a failure with this code can have. */
+export function exitCodesOf(code: ErrorCode): readonly number[] {
+  return [EXIT_CODES[CATALOG[code].class]];
+}
+
 export function exitCodeOf(code: ErrorCode): number {
   return EXIT_CODES[CATALOG[code].class];
 }
