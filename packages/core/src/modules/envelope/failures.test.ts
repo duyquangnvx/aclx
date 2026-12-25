@@ -134,25 +134,28 @@ describe("the outcome a handler reports", () => {
   );
 
   test.each([
-    ["NOT_FOUND", {}, "partial", "none"],
-    ["AMBIGUOUS", { candidates: ["a", "b"] }, "partial", "correct_input"],
-    ["CONFLICT", {}, "applied", "reconcile"],
-    ["CONFLICT", {}, "partial", "reconcile"],
-    ["CONFLICT", {}, "unknown", "reconcile"],
-    ["USER_ACTION_REQUIRED", {}, "partial", "manual"],
-    ["AUTH_REQUIRED", {}, "partial", "manual"],
-    ["PERMISSION_DENIED", {}, "partial", "manual"],
-    ["RATE_LIMITED", { retryAfterMs: 1000 }, "partial", "retry"],
-    ["UNAVAILABLE", { cause: "timeout" }, "unknown", "retry"],
+    { failure: fail("NOT_FOUND", { outcome: "partial" }), strategy: "none" },
+    {
+      failure: fail("AMBIGUOUS", { candidates: ["a", "b"], outcome: "partial" }),
+      strategy: "correct_input",
+    },
+    { failure: fail("CONFLICT", { outcome: "applied" }), strategy: "reconcile" },
+    { failure: fail("CONFLICT", { outcome: "partial" }), strategy: "reconcile" },
+    { failure: fail("CONFLICT", { outcome: "unknown" }), strategy: "reconcile" },
+    { failure: fail("USER_ACTION_REQUIRED", { outcome: "partial" }), strategy: "manual" },
+    { failure: fail("AUTH_REQUIRED", { outcome: "partial" }), strategy: "manual" },
+    { failure: fail("PERMISSION_DENIED", { outcome: "partial" }), strategy: "manual" },
+    {
+      failure: fail("RATE_LIMITED", { retryAfterMs: 1000, outcome: "partial" }),
+      strategy: "retry",
+    },
+    { failure: fail("UNAVAILABLE", { cause: "timeout", outcome: "unknown" }), strategy: "retry" },
   ] as const)(
-    "on a natural write leaves the advice to the code: %s with %o and %s gives %s",
-    async (code, details, outcome, strategy) => {
+    "on a natural write leaves the advice to the code: $failure.code, $failure.outcome gives $strategy",
+    async ({ failure, strategy }) => {
+      const { code, outcome } = failure;
       const result = await runCommand(
-        failing(
-          { effect: "write", idempotency: "natural" },
-          () => fail(code, { ...details, outcome }),
-          [code],
-        ),
+        failing({ effect: "write", idempotency: "natural" }, () => failure, [code]),
       );
 
       expect(result.envelope).toMatchObject({
