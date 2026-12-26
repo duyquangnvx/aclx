@@ -170,3 +170,59 @@ describe("cli.file", () => {
     ).type.toRaiseError("cli.file 'body' names a positional, which has no flag");
   });
 });
+
+describe("cli.secret", () => {
+  const input = {
+    password: z.string(),
+    pin: z.string().nullable().optional(),
+    count: z.number(),
+    codes: z.array(z.string()),
+  };
+
+  test("accepts string fields, which reach the handler as text", () => {
+    defineCommand({
+      ...base,
+      input,
+      cli: { secret: ["password", "pin"] },
+      run: ({ input: { password } }) => {
+        expect(password).type.toBe<string>();
+        return null;
+      },
+    });
+  });
+
+  test("rejects a field that is not a string", () => {
+    expect(defineCommand({ ...base, input, cli: { secret: ["count"] } })).type.toRaiseError(
+      "cli.secret 'count' must name a string field",
+    );
+    expect(defineCommand({ ...base, input, cli: { secret: ["codes"] } })).type.toRaiseError(
+      "cli.secret 'codes' must name a string field",
+    );
+  });
+
+  test("rejects a key that is not in the input", () => {
+    expect(defineCommand).type.not.toBeCallableWith({ ...base, input, cli: { secret: ["nope"] } });
+  });
+
+  test("rejects a positional, whose value is on the command line", () => {
+    expect(
+      defineCommand({ ...base, input, cli: { positional: ["password"], secret: ["password"] } }),
+    ).type.toRaiseError(
+      "cli.secret 'password' names a positional, whose value is on the command line",
+    );
+  });
+
+  test("rejects a field that is also in cli.file", () => {
+    expect(
+      defineCommand({ ...base, input, cli: { file: ["password"], secret: ["password"] } }),
+    ).type.toRaiseError("cli.secret 'password' is also in cli.file; list it only in cli.secret");
+  });
+
+  test("rejects an alias, which would take the value on the command line", () => {
+    expect(defineCommand).type.not.toBeCallableWith({
+      ...base,
+      input,
+      cli: { secret: ["password"], alias: { password: "p" } },
+    });
+  });
+});

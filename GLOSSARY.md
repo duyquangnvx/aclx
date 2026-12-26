@@ -44,6 +44,10 @@ _Avoid_: binary source, blob, output data
 How a caller passes a command's input through the shell (positionals, flags, file flags, an Input document), as opposed to the input schema, which says what the handler receives.
 _Avoid_: argument mapping, CLI options
 
+**Secret field**:
+An input field whose value never stands on the command line, only in a file, on stdin or in the Input document, and which the framework repeats in nothing it writes.
+_Avoid_: password field, sensitive input, masked field
+
 **Input document**:
 A JSON document holding a command's input under the same keys as its input schema, passed through `--input` from a file or stdin.
 _Avoid_: input file, JSON input, payload

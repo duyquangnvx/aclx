@@ -10,6 +10,7 @@ export type BindingOptions = {
   readonly positional?: readonly string[];
   readonly alias?: Readonly<Partial<Record<string, string>>>;
   readonly file?: readonly string[];
+  readonly secret?: readonly string[];
 };
 
 export type Field = {
@@ -18,18 +19,21 @@ export type Field = {
   readonly wire: Wire;
   readonly required: boolean;
   readonly positional: boolean;
+  readonly secret: boolean;
   readonly claimsStdin: boolean;
 };
 
 type FlagTarget =
   | { readonly kind: "value"; readonly field: Field; readonly negated: boolean }
-  | { readonly kind: "file"; readonly field: Field };
+  | { readonly kind: "file"; readonly field: Field }
+  | { readonly kind: "refused"; readonly field: Field };
 
 export type BindingPlan = {
   readonly fields: readonly Field[];
   readonly flags: ReadonlyMap<string, FlagTarget>;
   readonly aliases: ReadonlyMap<string, Field>;
   readonly positionals: readonly Field[];
+  readonly hasSecret: boolean;
 };
 
 const ALIAS = /^[A-Za-z]$/v;
@@ -42,9 +46,15 @@ function flagOf(key: string): string {
   return key.replaceAll(CAPITAL, (capital) => `-${capital.toLowerCase()}`);
 }
 
-export const FILE_SUFFIX = "-file";
+const FILE_SUFFIX = "-file";
 
+export function fileFlagOf(field: Field): string {
+  return `--${field.flag}${FILE_SUFFIX}`;
+}
+
+/** What a message calls a field: the form its value is given in. */
 export function displayName(field: Field): string {
+  if (field.secret) return fileFlagOf(field);
   return field.positional ? `argument <${field.flag}>` : `--${field.flag}`;
 }
 
@@ -66,7 +76,9 @@ export function wireSchemaOf(input: Shape): z.core.JSONSchema.BaseSchema {
   return z.toJSONSchema(z.object(wireShapeOf(input)), { io: "input", unrepresentable: "any" });
 }
 
-function fieldsOf(input: Shape, positional: readonly string[]): Field[] {
+type Listed = { readonly positional: readonly string[]; readonly secret: readonly string[] };
+
+function fieldsOf(input: Shape, { positional, secret }: Listed): Field[] {
   const schema = wireSchemaOf(input);
   const required = new Set(schema.required ?? []);
   return Object.entries(input).map(([key, field]) => ({
@@ -75,6 +87,7 @@ function fieldsOf(input: Shape, positional: readonly string[]): Field[] {
     wire: wireOf(schema.properties?.[key] ?? {}),
     required: required.has(key),
     positional: positional.includes(key),
+    secret: secret.includes(key),
     claimsStdin: claimsStdin(field),
   }));
 }
@@ -101,6 +114,10 @@ function checkPositionals(input: Shape, positional: readonly string[], fields: F
   });
 }
 
+function takesText({ wire }: Field): boolean {
+  return wire.kind === "scalar" && wire.scalar === "string";
+}
+
 function fileFieldsOf(fields: readonly Field[], file: readonly string[]): Field[] {
   return file.map((key, index) => {
     const field = fields.find((each) => each.key === key);
@@ -108,7 +125,28 @@ function fileFieldsOf(fields: readonly Field[], file: readonly string[]): Field[
     if (field === undefined) throw new Error(`${at} is not an input key`);
     if (file.indexOf(key) !== index) throw new Error(`${at} is listed twice`);
     if (field.positional) throw new Error(`${at} names a positional, which has no flag`);
-    if (field.wire.kind !== "scalar" || field.wire.scalar !== "string") {
+    if (!takesText(field)) throw new Error(`${at} must name a string field`);
+    return field;
+  });
+}
+
+function secretFieldsOf(
+  fields: readonly Field[],
+  secret: readonly string[],
+  file: readonly string[],
+): Field[] {
+  return secret.map((key, index) => {
+    const field = fields.find((each) => each.key === key);
+    const at = `defineCommand: cli.secret '${key}'`;
+    if (field === undefined) throw new Error(`${at} is not an input key`);
+    if (secret.indexOf(key) !== index) throw new Error(`${at} is listed twice`);
+    if (field.positional) {
+      throw new Error(`${at} names a positional, whose value is on the command line`);
+    }
+    if (file.includes(key)) {
+      throw new Error(`${at} is also in cli.file; list it only in cli.secret`);
+    }
+    if (!takesText(field) || field.claimsStdin) {
       throw new Error(`${at} must name a string field`);
     }
     return field;
@@ -121,10 +159,11 @@ function checkReserved(fields: readonly Field[], fileFields: readonly Field[]): 
       throw new Error(`defineCommand: input key '${key}' binds to --${flag}, a Reserved name`);
     }
   }
-  for (const { key, flag } of fileFields) {
+  for (const { key, flag, secret } of fileFields) {
     const fileFlag = `${flag}${FILE_SUFFIX}`;
     if (isReservedFlag(fileFlag)) {
-      throw new Error(`defineCommand: cli.file '${key}' binds to --${fileFlag}, a Reserved name`);
+      const list = secret ? "cli.secret" : "cli.file";
+      throw new Error(`defineCommand: ${list} '${key}' binds to --${fileFlag}, a Reserved name`);
     }
   }
 }
@@ -141,6 +180,10 @@ function flagsOf(fields: readonly Field[], fileFields: readonly Field[]): Map<st
     flags.set(flag, target);
   };
   for (const field of fields.filter((each) => !each.positional)) {
+    if (field.secret) {
+      add(field.flag, { kind: "refused", field });
+      continue;
+    }
     add(field.flag, { kind: "value", field, negated: false });
     if (field.wire.kind === "scalar" && field.wire.scalar === "boolean") {
       add(`no-${field.flag}`, { kind: "value", field, negated: true });
@@ -158,6 +201,11 @@ function aliasesOf(fields: readonly Field[], alias: BindingOptions["alias"]): Ma
     const at = `defineCommand: alias '${letter}' of '${key}'`;
     if (field === undefined) throw new Error(`${at} names no input key`);
     if (field.positional) throw new Error(`${at} names a positional, which has no flag`);
+    if (field.secret) {
+      throw new Error(
+        `${at} names a field of cli.secret, which takes no value on the command line`,
+      );
+    }
     if (!ALIAS.test(letter)) throw new Error(`${at} must be one letter`);
     if (letter === RESERVED_ALIAS) throw new Error(`${at} is reserved for -${RESERVED_ALIAS}`);
     const taken = aliases.get(letter);
@@ -170,15 +218,16 @@ function aliasesOf(fields: readonly Field[], alias: BindingOptions["alias"]): Ma
 /** Derives a command's argv surface from its input shape, throwing on any Binding mistake. */
 export function planBinding(input: Shape, options: BindingOptions = {}): BindingPlan {
   for (const key of Object.keys(input)) checkKey(key);
-  const positional = options.positional ?? [];
-  const fields = fieldsOf(input, positional);
+  const { positional = [], file = [], secret = [] } = options;
+  const fields = fieldsOf(input, { positional, secret });
   const positionals = checkPositionals(input, positional, fields);
-  const fileFields = fileFieldsOf(fields, options.file ?? []);
+  const fileFields = [...fileFieldsOf(fields, file), ...secretFieldsOf(fields, secret, file)];
   checkReserved(fields, fileFields);
   return {
     fields,
     positionals,
     flags: flagsOf(fields, fileFields),
     aliases: aliasesOf(fields, options.alias),
+    hasSecret: secret.length > 0,
   };
 }

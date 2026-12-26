@@ -2,11 +2,13 @@ import { z } from "zod";
 
 import {
   bashLine,
+  describeBinding,
   jsonProblem,
   parsesAsInput,
   renderInput,
   type Shape,
 } from "../../binding/binding.ts";
+import type { Secrets } from "../../binding/secrets.ts";
 import { resolveCommand } from "../../command-tree/resolve.ts";
 import { type Cli, type LoadedCommand, loadedCommand } from "../../definition/define.ts";
 import type { SuggestedCommand } from "../../envelope/catalog.ts";
@@ -41,11 +43,33 @@ function schemaProblem(shape: Shape, input: Suggestion["input"]): string | null 
   }
 }
 
+function secretProblem(
+  command: LoadedCommand,
+  input: Suggestion["input"],
+  secrets: Secrets,
+): string | null {
+  const needed = describeBinding(command.input ?? {}, command.cli).find(
+    ({ key, secret, required }) => {
+      const value = input[key];
+      return secret && (value === undefined ? required : value !== null);
+    },
+  );
+  if (needed !== undefined) {
+    return `it needs a value for '${needed.key}', which cli.secret keeps off the command line`;
+  }
+  return secrets.areIn(input) ? "its input holds a secret this Run was given" : null;
+}
+
+type Suggesting = {
+  readonly cli: Cli;
+  readonly cancellation: Cancellation;
+  readonly secrets: Secrets;
+};
+
 /** Loads the one command a handler suggests and renders it for Bash and as argv; any step that fails drops it with a warning that never carries a thrown message. */
 export async function renderSuggestion(
-  cli: Cli,
+  { cli, cancellation, secrets }: Suggesting,
   suggestion: Suggestion,
-  cancellation: Cancellation,
 ): Promise<Suggested> {
   const { path, input } = suggestion;
   const words = path.split(" ");
@@ -64,6 +88,8 @@ export async function renderSuggestion(
   if (module.input !== command.input) {
     return dropped(path, "its module's input export is not the input it passes to defineCommand");
   }
+  const secret = secretProblem(command, input, secrets);
+  if (secret !== null) return dropped(path, secret);
   const shape = command.input ?? {};
   const refused = schemaProblem(shape, input);
   if (refused !== null) return dropped(path, refused);

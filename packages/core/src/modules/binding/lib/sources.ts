@@ -5,7 +5,7 @@ import { z } from "zod";
 
 import type { InputIssue } from "../../envelope/catalog.ts";
 import { INPUT_FLAG } from "./framework.ts";
-import { displayName, FILE_SUFFIX } from "./plan.ts";
+import { type BindingPlan, displayName, type Field, fileFlagOf } from "./plan.ts";
 import { type Read, STDIN, type Tokens } from "./tokenize.ts";
 
 export type InputIo = {
@@ -23,6 +23,8 @@ export type Sourced =
 
 const DocumentSchema = z.record(z.string(), z.unknown());
 
+const LINE_ENDING_AT_THE_END = /\r?\n$/v;
+
 type Text =
   | { readonly ok: true; readonly text: string }
   | { readonly ok: false; readonly issue: InputIssue };
@@ -32,7 +34,7 @@ export function formOf(read: Read): string {
     case "document":
       return INPUT_FLAG;
     case "file":
-      return `--${read.field.flag}${FILE_SUFFIX}`;
+      return fileFlagOf(read.field);
     case "resource":
       return displayName(read.field);
   }
@@ -43,8 +45,10 @@ function pathOf(read: Read): string[] {
 }
 
 async function textOf(read: Read, io: InputIo): Promise<Text> {
-  if (read.from === STDIN)
-    return { ok: true, text: new TextDecoder().decode(await io.stdin.bytes()) };
+  if (read.from === STDIN) {
+    const decoder = new TextDecoder("utf-8", { ignoreBOM: read.kind === "file" });
+    return { ok: true, text: decoder.decode(await io.stdin.bytes()) };
+  }
   const absolute = resolve(io.cwd, read.from);
   try {
     return { ok: true, text: await readFile(absolute, "utf8") };
@@ -78,13 +82,19 @@ function readConflict(reads: readonly Read[]): InputIssue | null {
   };
 }
 
-function parseDocument(text: string): { readonly document: Record<string, unknown> } | InputIssue {
+const DETAIL_LEFT_OUT = "; the parser's own message is left out because it may quote a secret";
+
+function parseDocument(
+  text: string,
+  mayHoldSecret: boolean,
+): { readonly document: Record<string, unknown> } | InputIssue {
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    return { path: [], kind: "invalid", message: `${INPUT_FLAG}: Expected JSON text: ${detail}` };
+    const why = mayHoldSecret ? DETAIL_LEFT_OUT : `: ${detail}`;
+    return { path: [], kind: "invalid", message: `${INPUT_FLAG}: Expected JSON text${why}` };
   }
   const parsed = DocumentSchema.safeParse(value);
   if (parsed.success) return { document: parsed.data };
@@ -124,14 +134,19 @@ function mergeDocument(
   return { merged, issues };
 }
 
+function fieldText(field: Field, text: string): string {
+  return field.secret ? text.replace(LINE_ENDING_AT_THE_END, "") : text;
+}
+
 /** Reads every file and stdin the argv names and merges them with it; nothing is read when two arguments claim one Input document or stdin. */
 export async function readSources(
   tokens: Tokens,
-  keys: ReadonlySet<string>,
+  { fields, hasSecret }: BindingPlan,
   io: InputIo,
 ): Promise<Sourced> {
   const conflict = readConflict(tokens.reads);
   if (conflict !== null) return { complete: false, issues: [conflict] };
+  const keys = new Set(fields.map((field) => field.key));
   const issues: InputIssue[] = [];
   const document: Record<string, unknown> = { ...tokens.document };
   let complete = true;
@@ -142,9 +157,9 @@ export async function readSources(
       issues.push(text.issue);
       if (read.kind === "document") complete = false;
     } else if (read.kind === "file") {
-      document[read.field.key] = text.text;
+      document[read.field.key] = fieldText(read.field, text.text);
     } else {
-      const parsed = parseDocument(text.text);
+      const parsed = parseDocument(text.text, hasSecret);
       if ("document" in parsed) {
         const { merged, issues: mergeIssues } = mergeDocument(parsed.document, keys, tokens.named);
         Object.assign(document, merged);
