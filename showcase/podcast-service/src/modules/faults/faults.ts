@@ -16,31 +16,62 @@ type FaultKind =
 
 const NOT_ANY_FORMAT = Uint8Array.of(0x00, 0xff, 0xfe, 0x00, 0xff);
 
+type SignInFault =
+  | {
+      readonly operation: "answerBrowserSignIn";
+      readonly kind: "deny-sign-in" | "expire-sign-in" | "send-wrong-iss" | "omit-iss";
+    }
+  | {
+      readonly operation: "pollDeviceSignIn";
+      readonly kind: "deny-sign-in" | "expire-sign-in" | "slow-down";
+    }
+  | { readonly operation: "getMetadata"; readonly kind: "send-wrong-issuer" };
+
+/** What only a sign-in can meet, so its operation acts it out itself. */
+export type SignInFaultKind = SignInFault["kind"];
+
 /** What goes wrong with one call of one operation; `call` counts from 1, over all accounts. */
-export type Fault<Name extends string> = FaultKind & {
-  readonly operation: Name;
-  readonly call: number;
+export type Fault<Name extends string> = { readonly call: number } & (
+  | (FaultKind & { readonly operation: Name })
+  | SignInFault
+);
+
+const SIGN_IN_FAULT_KINDS: Readonly<Record<SignInFaultKind, true>> = {
+  "deny-sign-in": true,
+  "expire-sign-in": true,
+  "slow-down": true,
+  "send-wrong-iss": true,
+  "omit-iss": true,
+  "send-wrong-issuer": true,
 };
+
+function isSignInFault(fault: { readonly kind: string }): fault is SignInFault {
+  return Object.hasOwn(SIGN_IN_FAULT_KINDS, fault.kind);
+}
 
 /** Runs a write at the moment the fault allows it, and returns once processing may go on. */
 export type Apply = <T>(write: () => T) => Promise<T>;
 
-type Answer = (apply: Apply) => Promise<Reply>;
+type Answer = (apply: Apply, fault: SignInFaultKind | null) => Promise<Reply>;
 
 const applyNow: Apply = async (write) => write();
 
-/** Answers each call under its fault, if it has one. A null answer closes the connection. */
+/**
+ * `answer` answers each call under its fault, if it has one, and a null answer closes the connection.
+ * `callOf` counts a call that a person makes, and returns its fault.
+ */
 export interface Faults<Name extends string> {
   readonly answer: (operation: Name, answer: Answer) => Promise<Reply | null>;
+  readonly callOf: (operation: "answerBrowserSignIn") => SignInFaultKind | null;
 }
 
 export function createFaults<Name extends string>(
   faults: readonly Fault<Name>[],
   stopped: AbortSignal,
 ): Faults<Name> {
-  const calls = new Map<Name, number>();
+  const calls = new Map<string, number>();
 
-  const nextFault = (operation: Name): Fault<Name> | undefined => {
+  const nextFault = (operation: string): Fault<Name> | undefined => {
     const call = (calls.get(operation) ?? 0) + 1;
     calls.set(operation, call);
     return faults.find((fault) => fault.operation === operation && fault.call === call);
@@ -61,26 +92,30 @@ export function createFaults<Name extends string>(
       await hold;
       return write();
     };
-    const reply = await answer(apply === "before" ? applyBefore : applyAfter);
+    const reply = await answer(apply === "before" ? applyBefore : applyAfter, null);
     await hold;
     return reply;
   };
 
   return {
+    callOf: (operation) => {
+      const fault = nextFault(operation);
+      return fault !== undefined && isSignInFault(fault) ? fault.kind : null;
+    },
     answer: async (operation, answer) => {
       const fault = nextFault(operation);
-      switch (fault?.kind) {
-        case undefined:
-          return answer(applyNow);
+      if (fault === undefined) return answer(applyNow, null);
+      if (isSignInFault(fault)) return answer(applyNow, fault.kind);
+      switch (fault.kind) {
         case "drop-reply":
-          await answer(applyNow);
+          await answer(applyNow, null);
           return null;
         case "drop-request":
           return null;
         case "hold-reply":
           return answerHeld(answer, fault.holdMs, fault.apply);
         case "garble-reply":
-          return { ...(await answer(applyNow)), body: NOT_ANY_FORMAT };
+          return { ...(await answer(applyNow, null)), body: NOT_ANY_FORMAT };
         case "limit-rate":
           return problem(429, "Too many requests. Send this one again after Retry-After.", {
             "retry-after": String(fault.retryAfterSeconds),
