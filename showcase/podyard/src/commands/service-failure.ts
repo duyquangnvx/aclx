@@ -1,10 +1,9 @@
 import { fail, type Suggestion } from "@aclx/core";
 
-import { TOKEN_VARIABLE } from "../environment.ts";
 import type { Failure } from "../modules/service-client/service-client.ts";
 
-/** The Error codes that every command calling the Podcast service declares; the Dependencies factory declares the rest. */
-export const SERVICE_ERRORS = ["UNAVAILABLE", "RATE_LIMITED"] as const;
+/** The Error codes that every command calling the Podcast service declares. */
+export const SERVICE_ERRORS = ["AUTH_REQUIRED", "UNAVAILABLE", "RATE_LIMITED"] as const;
 
 type Outcome = Failure["outcome"];
 
@@ -69,7 +68,7 @@ export function serviceFailure<O extends Outcome, P extends "partial" = never>(
       return fail(
         "AUTH_REQUIRED",
         told(
-          `The Podcast service does not accept the token in ${TOKEN_VARIABLE}. Ask the user for a valid one`,
+          "The Podcast service does not accept the account's token. Ask the user for a valid one",
           failure.outcome,
           options,
         ),

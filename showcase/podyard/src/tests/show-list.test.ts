@@ -125,7 +125,7 @@ describe("show list", () => {
       error: {
         code: "AUTH_REQUIRED",
         message:
-          "The Podcast service does not accept the token in PODYARD_TOKEN. Ask the user for a valid one",
+          "The Podcast service does not accept the account's token. Ask the user for a valid one",
         outcome: "not_applied",
         recovery: { strategy: "manual" },
       },

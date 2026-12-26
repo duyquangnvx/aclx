@@ -1,16 +1,26 @@
 # Podcast service: HTTP
 
-What every operation shares. Each other page in this folder describes the operations of one resource, such as [Shows](shows.md), [Episodes](episodes.md) and [Announcements](announcements.md).
+What every operation shares. Each other page in this folder describes the operations of one resource, such as [Shows](shows.md), [Episodes](episodes.md) and [Announcements](announcements.md). [Status](#status) is the one without a resource.
 
 ## Requests
 
-Send the account's token with every request. Everything a request reads or changes belongs to that account.
+Send the account's token with every request except the one for the [status](#status). Everything a request reads or changes belongs to that account.
 
 ```http
 Authorization: Bearer <token>
 ```
 
 A request body is JSON unless its operation says otherwise. A field or query parameter that an operation does not list is refused with 400.
+
+## Status
+
+`GET /status`
+
+Says that the service answers, and needs no token. Answers 200:
+
+```json
+{ "status": "ok" }
+```
 
 ## Lists
 

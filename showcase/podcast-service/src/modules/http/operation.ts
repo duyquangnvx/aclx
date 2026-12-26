@@ -24,14 +24,27 @@ export interface Call {
 
 export type Handler = (call: Call) => Promise<Reply> | Reply;
 
+/** What answers a request: a handler that needs an account's token, or a reply that anyone gets. */
+export type Matched =
+  | { readonly access: "account"; readonly handle: Handler }
+  | { readonly access: "public"; readonly answer: () => Reply };
+
 export interface Operation {
   readonly method: string;
-  readonly match: (pathname: string) => Handler | null;
+  readonly match: (pathname: string) => Matched | null;
 }
 
 /** An operation on a fixed path, such as `/shows`. */
 export function onPath(method: string, path: string, handle: Handler): Operation {
-  return { method, match: (pathname) => (pathname === path ? handle : null) };
+  return {
+    method,
+    match: (pathname) => (pathname === path ? { access: "account", handle } : null),
+  };
+}
+
+/** An operation on a fixed path that needs no token. */
+export function onPublicPath(method: string, path: string, answer: () => Reply): Operation {
+  return { method, match: (pathname) => (pathname === path ? { access: "public", answer } : null) };
 }
 
 /** An operation on `<collection>/<id><rest>`, such as `/shows/{id}`, whose handler also gets the decoded ID. */
@@ -48,7 +61,7 @@ export function onItem(
       if (!pathname.startsWith(prefix) || !pathname.endsWith(rest)) return null;
       const segment = pathname.slice(prefix.length, pathname.length - rest.length);
       if (segment === "" || segment.includes("/")) return null;
-      return (call) => handle(call, unescape(segment));
+      return { access: "account", handle: (call) => handle(call, unescape(segment)) };
     },
   };
 }

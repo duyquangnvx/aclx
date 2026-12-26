@@ -40,8 +40,12 @@ describe("podyard", () => {
               "How long to wait for a reply, in milliseconds from 1 to 120000; 25000 when unset",
             required: false,
           },
+          PODYARD_TOKEN: {
+            description: "The access token that signs a call in",
+            required: true,
+          },
         },
-        app: { token: "The account's token is read from PODYARD_TOKEN. Required" },
+        app: null,
       },
     });
   });

@@ -13,6 +13,7 @@ The folder in `data.docs` holds `publishing.md`, which explains how an Episode g
 - **Several recordings:** `podyard episode import` creates a Draft for each, an Episode that is in no Show yet. `podyard episode update` then adds each to its Show, which publishes it.
 - **The transcript of an Episode:** `podyard episode transcript <episode-id> --wait --timeout 90s` waits until the audio is ready and returns the text. When the limit runs out first, run the same command again to go on waiting. It changes nothing.
 - **A listener password for a Show:** `podyard show protect <show-id> --password-file <path>` sets it from a file, and with `-` from a pipe. Never type the password into a command: let the user put it in a file, or pipe it from a secret manager. No command shows it again.
+- **A service that may be down:** `podyard service status` says whether the Podcast service answers. It needs no token.
 - **A command that must answer in time:** give any command a limit, such as `podyard episode publish ferry.mp3 --title 'The last ferry' --description '' --show <show-id> --timeout 90s`. Choose one that ends before you stop waiting, because a command that is killed says nothing.
 - **A failure with the code `DEADLINE_EXCEEDED`:** that limit ran out. Go by `error.recovery.strategy`:
   - `retry`: run the command again with a longer `--timeout`.

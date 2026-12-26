@@ -118,7 +118,7 @@ test("a write that the Interrupt comes before is not sent, and is not applied", 
     deps: ({ signal }) => {
       const client = createServiceClient({
         url: service.url,
-        token: TOKEN,
+        token: async () => TOKEN,
         timeoutMs: DEFAULT_TIMEOUT_MS,
         signal,
       });
