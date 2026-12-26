@@ -1,10 +1,10 @@
 # Podcast service: HTTP
 
-What every operation shares. Each other page in this folder describes the operations of one resource, such as [Shows](shows.md), [Episodes](episodes.md) and [Announcements](announcements.md). [Status](#status) is the one without a resource.
+What every operation shares. Each other page in this folder describes the operations of one resource, such as [Shows](shows.md), [Episodes](episodes.md) and [Announcements](announcements.md). [Signing in](signing-in.md) has its own form of requests and errors, and [Status](#status) is the one operation without a resource.
 
 ## Requests
 
-Send the account's token with every request except the one for the [status](#status). Everything a request reads or changes belongs to that account.
+Send a token with every request except the one for the [status](#status): the account's fixed one, or one that a person gave the program by [signing in](signing-in.md). Everything a request reads or changes belongs to that account.
 
 ```http
 Authorization: Bearer <token>
@@ -55,6 +55,6 @@ Any operation can answer:
 | Status | When                                                                                            |
 | ------ | ----------------------------------------------------------------------------------------------- |
 | 400    | The body or a query parameter is not valid; `detail` names it                                   |
-| 401    | The token is missing or unknown                                                                 |
+| 401    | The token is missing or unknown, or it has expired or been revoked                              |
 | 429    | Too many requests; `Retry-After` holds the seconds to wait, and the request was not carried out |
 | 503    | The service cannot answer now, and the request was not carried out                              |
