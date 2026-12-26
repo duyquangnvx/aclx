@@ -57,9 +57,9 @@ type KeyErrors<I extends Shape, P extends readonly unknown[]> = {
   >;
 };
 
-type ScalarWire = string | number | boolean;
+export type ScalarWire = string | number | boolean;
 
-type Wire<I extends Shape, K extends keyof I> = Exclude<z.input<I[K]>, null | undefined>;
+export type Wire<I extends Shape, K extends keyof I> = Exclude<z.input<I[K]>, null | undefined>;
 
 type IsOptional<I extends Shape, K extends keyof I> =
   undefined extends z.input<I[K]> ? true : false;

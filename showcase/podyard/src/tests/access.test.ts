@@ -5,20 +5,30 @@ import { describe, expect, test } from "vitest";
 import { ACCOUNTS, recording } from "./episodes.ts";
 import { META, start, TOKEN } from "./start.ts";
 
-const URL_MESSAGE =
-  "PODYARD_URL does not hold the Podcast service's URL, such as https://podcasts.example.com. Ask the user for it";
+const EXPECTED_URL = "(expected: The Podcast service's URL, such as https://podcasts.example.com)";
+const EXPECTED_TIMEOUT =
+  "(expected: How long to wait for a reply, in milliseconds from 1 to 120000; 25000 when unset)";
+const ASK = "Ask the user to correct the environment";
+const NO_URL = `PODYARD_URL is not set ${EXPECTED_URL}. ${ASK}`;
 const TOKEN_MESSAGE = "PODYARD_TOKEN does not hold an account's token. Ask the user for one";
-const TIMEOUT_MESSAGE =
-  "PODYARD_TIMEOUT_MS is not a whole number of milliseconds from 1 to 120000. Ask the user to correct or unset it";
 
 const CREATE = ["show", "create", "--title", "Night Trains", "--description", "Sleeper cars"];
 
 describe("the environment", () => {
   test.each([
-    { problem: "is missing", url: undefined },
-    { problem: "is empty", url: "" },
-    { problem: "is not an http URL", url: "podcasts.example.com" },
-  ])("a service URL that $problem needs the user to act", async ({ url }) => {
+    { problem: "is missing", url: undefined, message: NO_URL },
+    { problem: "is empty", url: "", message: NO_URL },
+    {
+      problem: "is not a URL",
+      url: "podcasts.example.com",
+      message: `PODYARD_URL is wrong: Expected an http or https URL ${EXPECTED_URL}. ${ASK}`,
+    },
+    {
+      problem: "is not an http URL",
+      url: "ftp://podcasts.example.com",
+      message: `PODYARD_URL is wrong: Expected an http or https URL ${EXPECTED_URL}. ${ASK}`,
+    },
+  ])("a service URL that $problem needs the user to act", async ({ url, message }) => {
     const { podyard } = await start();
 
     const { envelope, exitCode } = await podyard.run(CREATE, {
@@ -29,7 +39,7 @@ describe("the environment", () => {
       ok: false,
       error: {
         code: "USER_ACTION_REQUIRED",
-        message: URL_MESSAGE,
+        message,
         outcome: "not_started",
         recovery: { strategy: "manual" },
       },
@@ -63,27 +73,49 @@ describe("the environment", () => {
     expect(service.writes()).toEqual([]);
   });
 
-  test.each(["soon", "0", "1.5", "120001"])(
-    "a timeout of %j needs the user to act",
-    async (timeout) => {
-      const { service, podyard } = await start({ env: { PODYARD_TIMEOUT_MS: timeout } });
+  test.each([
+    { timeout: "soon", wrong: "Expected a number, got 'soon'" },
+    { timeout: "0", wrong: "Too small: expected number to be >=1" },
+    { timeout: "1.5", wrong: "Invalid input: expected int, received number" },
+    { timeout: "120001", wrong: "Too big: expected number to be <=120000" },
+  ])("a timeout of $timeout needs the user to act", async ({ timeout, wrong }) => {
+    const { service, podyard } = await start({ env: { PODYARD_TIMEOUT_MS: timeout } });
 
-      const { envelope, exitCode } = await podyard.run(CREATE);
+    const { envelope, exitCode } = await podyard.run(CREATE);
 
-      expect(envelope).toEqual({
-        ok: false,
-        error: {
-          code: "USER_ACTION_REQUIRED",
-          message: TIMEOUT_MESSAGE,
-          outcome: "not_started",
-          recovery: { strategy: "manual" },
-        },
-        meta: META,
-      });
-      expect(exitCode).toBe(1);
-      expect(service.writes()).toEqual([]);
-    },
-  );
+    expect(envelope).toEqual({
+      ok: false,
+      error: {
+        code: "USER_ACTION_REQUIRED",
+        message: `PODYARD_TIMEOUT_MS is wrong: ${wrong} ${EXPECTED_TIMEOUT}. ${ASK}`,
+        outcome: "not_started",
+        recovery: { strategy: "manual" },
+      },
+      meta: META,
+    });
+    expect(exitCode).toBe(1);
+    expect(service.writes()).toEqual([]);
+  });
+
+  test("a wrong URL and a wrong timeout are reported together", async () => {
+    const { podyard } = await start();
+
+    const { envelope } = await podyard.run(CREATE, { env: { PODYARD_TIMEOUT_MS: "soon" } });
+
+    expect(envelope).toMatchObject({
+      error: {
+        message: `PODYARD_URL is not set ${EXPECTED_URL}; PODYARD_TIMEOUT_MS is wrong: Expected a number, got 'soon' ${EXPECTED_TIMEOUT}. ${ASK}`,
+      },
+    });
+  });
+
+  test("an empty timeout counts as unset", async () => {
+    const { podyard } = await start({ env: { PODYARD_TIMEOUT_MS: "" } });
+
+    const { exitCode } = await podyard.run(CREATE);
+
+    expect(exitCode).toBe(0);
+  });
 
   test("the service's URL may end in a slash", async () => {
     const { service, podyard } = await start();
@@ -121,7 +153,7 @@ describe.each([
     {
       problem: "no service URL",
       settings: { PODYARD_TOKEN: TOKEN },
-      error: { code: "USER_ACTION_REQUIRED", message: URL_MESSAGE, outcome: "not_started" },
+      error: { code: "USER_ACTION_REQUIRED", message: NO_URL, outcome: "not_started" },
       exit: 1,
     },
     {

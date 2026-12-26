@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { DEFAULT_TIMEOUT_MS } from "../environment.ts";
+import { DEFAULT_TIMEOUT_MS } from "../settings.ts";
 import { createServiceClient } from "../modules/service-client/service-client.ts";
 import { arrival, HOLD_MS, MAYBE, STOPPED } from "./faults.ts";
 import { META, start, TOKEN } from "./start.ts";

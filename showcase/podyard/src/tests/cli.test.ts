@@ -30,14 +30,18 @@ describe("podyard", () => {
       ok: true,
       data: {
         name: "podyard",
-        app: {
-          environment: {
-            PODYARD_URL: "The Podcast service's URL. Required",
-            PODYARD_TOKEN: "The account's token. Required",
-            PODYARD_TIMEOUT_MS:
+        environment: {
+          PODYARD_URL: {
+            description: "The Podcast service's URL, such as https://podcasts.example.com",
+            required: true,
+          },
+          PODYARD_TIMEOUT_MS: {
+            description:
               "How long to wait for a reply, in milliseconds from 1 to 120000; 25000 when unset",
+            required: false,
           },
         },
+        app: { token: "The account's token is read from PODYARD_TOKEN. Required" },
       },
     });
   });

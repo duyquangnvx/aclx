@@ -3,14 +3,16 @@ import { defineCli } from "@aclx/core";
 import { episode } from "./commands/episode/group.ts";
 import { show } from "./commands/show/group.ts";
 import type { AppDeps } from "./deps.ts";
-import { ENVIRONMENT } from "./environment.ts";
+import { TOKEN_VARIABLE } from "./environment.ts";
+import { settings } from "./settings.ts";
 
 export const cli = defineCli({
   name: "podyard",
   commands: { episode, show },
-  context: () => ({ environment: ENVIRONMENT }),
+  settings,
+  context: () => ({ token: `The account's token is read from ${TOKEN_VARIABLE}. Required` }),
   deps: {
-    errors: ["USER_ACTION_REQUIRED", "AUTH_REQUIRED"],
+    errors: ["AUTH_REQUIRED"],
     load: async () => import("./deps.ts"),
   },
 });

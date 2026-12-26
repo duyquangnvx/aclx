@@ -5,16 +5,22 @@ import {
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
 import type { AnyInvalidInput, Failed, ReturnedFailure } from "../envelope/fail.ts";
+import type { Shape } from "../binding/binding.ts";
+import type { SettingsOf } from "../settings/settings.ts";
 import type { Dirs } from "../workspace/dirs.ts";
 
-/** What the Dependencies factory receives: a read-only view of the Host, and the Run's `signal`. */
-export type HostView = {
+type HostFacts = {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
   readonly dirs: Dirs;
   readonly warn: (message: string) => void;
   readonly signal: AbortSignal;
 };
+
+/** What the Dependencies factory receives: a read-only view of the Host, the Run's `signal`, and, as `HostView<typeof settings>`, the Settings the CLI declares. */
+export type HostView<S extends Shape = never> = [S] extends [never]
+  ? HostFacts
+  : HostFacts & { readonly settings: SettingsOf<S> };
 
 type RegisteredDeps = Register extends { readonly deps: infer D } ? D : never;
 
@@ -32,8 +38,8 @@ type FactoryResult<E extends DeclarableCode> =
   Deps | Failed<E, "not_applied", RecoveryStrategy | undefined, undefined>;
 
 /** A Dependencies factory: it builds `Register['deps']`, or returns `fail()` with one of the declared codes `E` and no `command`. */
-export type DepsFactory<E extends DeclarableCode = DeclarableCode> = (
-  view: HostView,
+export type DepsFactory<E extends DeclarableCode = DeclarableCode, S extends Shape = never> = (
+  view: HostView<S>,
 ) => FactoryResult<E> | Promise<FactoryResult<E>>;
 
 type LoadedFactory = { build(view: HostView): unknown }["build"];
@@ -76,24 +82,39 @@ type ValueProblem<E extends DeclarableCode, V> = [Exclude<V, ReturnedFailure>] e
     : NoInput
   : WrongShape;
 
-type FactoryProblem<E extends DeclarableCode, M> = M extends {
-  readonly default: (view: HostView) => infer R;
+type OtherSettings =
+  "The deps factory asks for other Settings than those defineCli({ settings }) declares";
+
+type SettingKeys<V> = V extends { readonly settings: infer T } ? keyof T : never;
+
+type AskedProblem<Asked, Given> = [Exclude<SettingKeys<Asked>, SettingKeys<Given>>] extends [never]
+  ? [Given] extends [Asked]
+    ? never
+    : Asked extends { readonly settings: unknown }
+      ? OtherSettings
+      : WrongShape
+  : OtherSettings;
+
+type FactoryProblem<E extends DeclarableCode, M, V> = M extends {
+  readonly default: (view: infer Asked) => infer R;
 }
-  ? ValueProblem<E, Awaited<R>>
+  ? [AskedProblem<Asked, V>] extends [never]
+    ? ValueProblem<E, Awaited<R>>
+    : AskedProblem<Asked, V>
   : WrongShape;
 
-type DepsProblem<E extends DeclarableCode, M> = [M] extends [never]
+type DepsProblem<E extends DeclarableCode, M, V> = [M] extends [never]
   ? [RegisteredDeps] extends [never]
     ? never
     : MissingFactory
   : [RegisteredDeps] extends [never]
     ? MissingRegistration
-    : FactoryProblem<E, M>;
+    : FactoryProblem<E, M, V>;
 
 /** Names the fix when the factory and `Register['deps']` do not come as a pair, or the factory has the wrong shape. */
-export type DepsChecks<E extends DeclarableCode, M> = [DepsProblem<E, M>] extends [never]
+export type DepsChecks<E extends DeclarableCode, M, V> = [DepsProblem<E, M, V>] extends [never]
   ? unknown
-  : { readonly deps: DepsProblem<E, M> };
+  : { readonly deps: DepsProblem<E, M, V> };
 
 /** Throws when `deps.errors` lists a code a factory may not return. */
 export function checkDeps(deps: { readonly errors?: readonly string[] } | undefined): void {
