@@ -112,16 +112,16 @@ export interface Turn extends Disposable {
 
 /**
  * The Sign-ins of a CLI's Profiles, each in a file of its own beside the Profile's, so that a change of the one never
- * undoes a change of the other. Only `standing` and `access` give a token out, and only for a Run with the server it was kept
- * for, which is the value of the Setting `server` among the `sourced` ones; `profile` is null for a Run without one,
- * and `variable` is where a token comes first from. Its `source` is null when neither the variable nor the Profile
+ * undoes a change of the other. Only `standing` and `access` give a token out, and only for a Run with the server it
+ * was kept for, which is the value of the Setting `server` among the `sourced` ones; `profile` is null for a Run
+ * without one, and `variable` is where a token comes first from. Its `source` is null when neither the variable nor the Profile
  * has one. `account` is null when nobody could tell whose it is. `access` gives the token too, and renews one that has
  * expired or is about to, once for all processes; a failure to do so counts only when the token has expired. `cameFrom`
  * gives the Sign-in that a waiting sign-in led to, its token included, which only `identify` may get. `turn` waits
  * until no other process changes the Sign-in of the Profile, or until the signal is aborted. Whoever has a turn passes
- * it on by disposing it and must not ask for another one before that. A problem with a file names its path. The `grant` of a Sign-in is
- * what a server gave with the token, or null for a token that a person gave: `from` is the id of the waiting sign-in,
- * and `provider` takes the renewal with `refreshToken` and the revocation.
+ * it on by disposing it and must not ask for another one before that. A problem with a file names its path. The `grant`
+ * of a Sign-in is what a server gave with the token, or null for a token that a person gave: `from` is the id of the
+ * waiting sign-in, and `provider` takes the renewal with `refreshToken` and the revocation.
  */
 export interface SignIns {
   readonly variable: string;

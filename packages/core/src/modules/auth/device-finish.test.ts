@@ -396,7 +396,7 @@ describe("signing out", () => {
 
     expect(signedOut.envelope).toMatchObject({ ok: true, data: { removed: true } });
     expect(list.envelope).toMatchObject({ error: { code: "AUTH_REQUIRED" } });
-    expect(provider.received.at(-1)).toEqual(REVOKED);
+    expect(provider.received.filter(({ path }) => path === "/revoke")).toEqual([REVOKED]);
   });
 
   test("ends a sign-in that waits", async () => {
