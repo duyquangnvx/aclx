@@ -22,9 +22,10 @@ afterAll(() => {
   rmSync(built, { recursive: true, force: true });
 });
 
-function started(argv: readonly string[]) {
+function started(argv: readonly string[], env: Readonly<Record<string, string>> = {}) {
   const child = spawn(process.execPath, [fixtureBinIn(built), ...argv], {
     stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, ...env },
     timeout: LONG_AFTER_THE_GRACE_PERIOD_MS,
     killSignal: "SIGKILL",
   });
@@ -42,6 +43,88 @@ function started(argv: readonly string[]) {
   });
   return { child, ended };
 }
+
+describe.concurrent("an Uncaught error stops the Run", ROOM_FOR_A_LOADED_MACHINE, () => {
+  test.each([
+    { how: "pair", when: "a promise rejects while the handler awaits another" },
+    { how: "event", when: "an error event has no listener" },
+    { how: "timer", when: "a timer callback throws" },
+    { how: "chain", when: "what the handler awaits can never settle after it" },
+    { how: "forgotten-write", when: "the handler succeeds after it" },
+    { how: "failed-already", when: "the promise has failed before the handler succeeds" },
+  ])("is INTERNAL when $when", async ({ how }) => {
+    const { ended } = started(["mishandles", how]);
+
+    const { stdout, stderr, exitCode, signal } = await ended;
+
+    expect({ stdout, exitCode, signal }).toEqual({ stdout: "", exitCode: 5, signal: null });
+    expect(stderr).toMatch(ONE_ENVELOPE);
+    expect(JSON.parse(stderr)).toMatchObject({
+      error: {
+        code: "INTERNAL",
+        message: "Unexpected error in mishandles",
+        outcome: "unknown",
+        recovery: { strategy: "reconcile" },
+      },
+    });
+  });
+
+  test("keeps the outcome and the message of a failure the handler still returns", async () => {
+    const { ended } = started(["mishandles", "half-done"]);
+
+    const { stderr, exitCode } = await ended;
+
+    expect(exitCode).toBe(5);
+    expect(JSON.parse(stderr)).toMatchObject({
+      error: {
+        code: "INTERNAL",
+        message: "Unexpected error in mishandles. 2 of 3 orders are saved",
+        outcome: "partial",
+      },
+    });
+  });
+
+  test("is printed by --debug before the Envelope", async () => {
+    const { ended } = started(["mishandles", "pair", "--debug"]);
+
+    const { stderr, exitCode } = await ended;
+
+    const lines = stderr.trimEnd().split("\n");
+    expect(JSON.parse(lines.at(-1) ?? "")).toMatchObject({ error: { code: "INTERNAL" } });
+    expect(lines.filter((line) => line.startsWith("Error: "))).toEqual([
+      "Error: the second request failed",
+    ]);
+    expect(exitCode).toBe(5);
+  });
+});
+
+describe.concurrent(
+  "an Uncaught error after the result is decided",
+  ROOM_FOR_A_LOADED_MACHINE,
+  () => {
+    test("adds a warning while the Dependencies are disposed", async () => {
+      const { ended } = started(["mishandles", "nothing"], { FIXTURE_DISPOSAL: "leaves an error" });
+
+      const { stdout, stderr, exitCode } = await ended;
+
+      expect({ stderr, exitCode }).toEqual({ stderr: "", exitCode: 0 });
+      expect(JSON.parse(stdout)).toMatchObject({
+        ok: true,
+        data: null,
+        meta: { warnings: [{ code: "UNCAUGHT_ERROR" }] },
+      });
+    });
+
+    test("ends the process after the Envelope, without another word or exit code", async () => {
+      const { ended } = started(["mishandles", "later"]);
+
+      const { stdout, stderr, exitCode, signal } = await ended;
+
+      expect({ stderr, exitCode, signal }).toEqual({ stderr: "", exitCode: 0, signal: null });
+      expect(stdout).toMatch(/^\{"ok":true,.*\}\n$/u);
+    });
+  },
+);
 
 describe.concurrent(
   "an error that nobody handles, after the Run was stopped",

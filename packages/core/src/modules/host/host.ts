@@ -13,10 +13,10 @@ interface InputStream {
   bytes(): Promise<Uint8Array>;
 }
 
-/** The errors that reach nobody, such as a rejection nobody awaits, for which Node ends the process. `outlive` keeps the process and its exit code from then on, `outlived` gives the errors raised since, and `restore` leaves them to Node again. */
+/** The Uncaught errors, for which Node ends the process. `listen` calls the listener for each one from then on, and the process goes on. `raised` gives those since then, one whose promise has just rejected included, and `restore` leaves them to Node again. */
 export interface UncaughtErrors {
-  outlive(): void;
-  outlived(): Promise<readonly unknown[]>;
+  listen(listener: (error: unknown) => void): void;
+  raised(): Promise<readonly unknown[]>;
   restore(): void;
 }
 

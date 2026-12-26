@@ -56,13 +56,13 @@ async function outputReadOrTimeUp(): Promise<void> {
 function ignoreLateHandler(): void {}
 
 function uncaughtErrors(): UncaughtErrors {
-  const heard: unknown[] = [];
-  let outliving = false;
+  const raised: unknown[] = [];
+  let listener: ((error: unknown) => void) | undefined;
   const hear = (error: unknown): void => {
-    heard.push(error);
+    raised.push(error);
+    listener?.(error);
   };
   const restore = (): void => {
-    outliving = false;
     process.off("uncaughtException", hear);
     process.off("rejectionHandled", ignoreLateHandler);
   };
@@ -74,17 +74,16 @@ function uncaughtErrors(): UncaughtErrors {
     });
   };
   return {
-    outlive: () => {
-      outliving = true;
+    listen: (heard) => {
+      listener = heard;
       process.on("uncaughtException", hear);
       process.on("rejectionHandled", ignoreLateHandler);
       leaveLostOutputToNode(process.stdout);
       leaveLostOutputToNode(process.stderr);
     },
-    outlived: async () => {
-      if (!outliving) return [];
+    raised: async () => {
       await eventLoopTurn();
-      return [...heard];
+      return [...raised];
     },
     restore,
   };

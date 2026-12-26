@@ -9,6 +9,7 @@ import {
   type Outcome,
   type RecoveryStrategy,
   type SuggestedCommand,
+  unexpectedErrorIn,
 } from "../../envelope/catalog.ts";
 import {
   catalogError,
@@ -18,6 +19,7 @@ import {
   type Warning,
 } from "../../envelope/envelope.ts";
 import type { AnyInvalidInput, JudgedFlag, ReturnedFailure } from "../../envelope/fail.ts";
+import type { Host } from "../../host/host.ts";
 import type { Suggestion } from "../../envelope/suggestion.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
 import type { Budget } from "./budget.ts";
@@ -78,7 +80,7 @@ function internal(started: Started, outcome: Outcome, thrown: unknown): Settled 
   const { path } = started;
   const error = catalogError({
     code: "INTERNAL",
-    message: `Unexpected error in ${path}`,
+    message: unexpectedErrorIn(path),
     outcome,
     strategy: strategyOf(started, "INTERNAL", outcome),
     details: null,
@@ -102,9 +104,10 @@ export function stopped(started: Started, { outcome, message }: Known): Stopped 
   const cause = started.cancellation.cause();
   if (cause === null) return null;
   const { code, details } = cause;
+  const sentence = cause.message(started.path);
   const error = catalogError({
     code,
-    message: message === undefined ? cause.message : `${cause.message}. ${message}`,
+    message: message === undefined ? sentence : `${sentence}. ${message}`,
     outcome,
     strategy: strategyOf(started, code, outcome),
     details,
@@ -112,15 +115,35 @@ export function stopped(started: Started, { outcome, message }: Known): Stopped 
   return { kind: "failure", error };
 }
 
+/** Settles a cancelled Run with the outcome of its stage. After an Uncaught error nothing vouches for what `run` returned, so the outcome stays that of `run`. */
+export function stoppedIn(started: Started, stage: Stage): Stopped | null {
+  const doubtful = stage === "deliver" && started.cancellation.cause()?.code === "INTERNAL";
+  return stopped(started, { outcome: outcomeOf(doubtful ? "run" : stage, started.execution) });
+}
+
+/** Settles a Run whose success does not stand, because of what cancelled it. */
+export function voided(started: Started, stage: Stage): Stopped | null {
+  return started.cancellation.cause()?.voidsSuccess === true ? stoppedIn(started, stage) : null;
+}
+
+/** Like `voided`, for app code that has just returned: a promise it left behind may have failed already. */
+export async function voidedByNow(
+  started: Started,
+  stage: Stage,
+  host: Host,
+): Promise<Stopped | null> {
+  await host.uncaught.raised();
+  return voided(started, stage);
+}
+
 /** Settles a Run whose stage ended without a result: it threw, or the framework stopped waiting for it. */
 export function fault(started: Started, stage: Stage, thrown: unknown): Settled {
-  const outcome = outcomeOf(stage, started.execution);
-  const stop = stopped(started, { outcome });
+  const stop = stoppedIn(started, stage);
   if (stop !== null) {
     if (thrown instanceof Abandoned) return { ...stop, handlerMayStillRun: true };
     return { kind: "fault", error: stop.error, thrown };
   }
-  return internal(started, outcome, thrown);
+  return internal(started, outcomeOf(stage, started.execution), thrown);
 }
 
 function misused(running: Running, stage: FailingStage, misuse: string): Settled {

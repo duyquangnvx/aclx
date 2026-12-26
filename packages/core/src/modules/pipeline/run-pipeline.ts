@@ -45,10 +45,13 @@ import {
   type Started,
   stopped,
   strategyOf,
+  voided,
+  voidedByNow,
   withNext,
 } from "./lib/settled.ts";
 import { callApp } from "./lib/app-code.ts";
 import { type Cancellation, cancellationSince } from "./lib/cancellation.ts";
+import { interruptedBy, UNCAUGHT_ERROR } from "./lib/cause.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
 import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
 
@@ -60,6 +63,11 @@ export type RunReport = {
 
 const DEBUG_FLAG = "--debug";
 const APP_WARNING = "APP_WARNING";
+
+const UNCAUGHT_ERROR_WARNING: Warning = {
+  code: "UNCAUGHT_ERROR",
+  message: "An error that nobody handled occurred after the result was decided",
+};
 
 const NO_PLAN_OUTPUT = "a command with a plan needs planOutput, the schema of its plan";
 
@@ -171,12 +179,12 @@ async function runBound(
     signal,
     ...(listing === undefined ? {} : { fields: listing.fields }),
   };
-  if (cli.deps === undefined || framework) return await callHandlers(handling, base);
+  if (cli.deps === undefined || framework) return await soundResult(handling, base);
   const built = await buildDeps(cli.deps, host, view, cancellation);
   if (built.kind !== "built") return buildFailure(built, running);
   let handlerMayStillRun = false;
   try {
-    const settled = await callHandlers(handling, { ...base, deps: built.deps });
+    const settled = await soundResult(handling, { ...base, deps: built.deps });
     handlerMayStillRun = settled.kind === "failure" && settled.handlerMayStillRun === true;
     return settled;
   } finally {
@@ -219,6 +227,13 @@ type Handling = {
 
 type HandlerArgs = Parameters<LoadedCommand["run"]>[0];
 
+async function soundResult(handling: Handling, base: HandlerArgs): Promise<Settled> {
+  const { running, dryRun } = handling;
+  const settled = await callHandlers(handling, base);
+  const succeeded = settled.kind === "success" || settled.kind === "printed";
+  return (succeeded ? voided(running, dryRun ? "plan" : "deliver") : null) ?? settled;
+}
+
 async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Settled> {
   const { cli, host, runId, running, dryRun, mode, spec, listing } = handling;
   const { command } = running;
@@ -240,6 +255,8 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
       return fault(running, "plan", new TypeError(NO_PLAN_OUTPUT));
     }
     if (isFailed(planned)) return returnedFailure(running, "plan", planned);
+    const unsound = await voidedByNow(running, "plan", host);
+    if (unsound !== null) return unsound;
     if (pendingParts(planned) !== null) {
       return fault(running, "plan", new TypeError(PENDING_PLAN));
     }
@@ -264,6 +281,8 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
     return fault(running, "run", thrown);
   }
   if (isFailed(returned)) return returnedFailure(running, "run", returned);
+  const unsound = await voidedByNow(running, "run", host);
+  if (unsound !== null) return unsound;
   const unfinished = pendingParts(returned);
   const data = unfinished === null ? returned : unfinished.data;
   const parsed = z.safeParse(command.output, data);
@@ -287,7 +306,7 @@ type Answering = {
 };
 
 async function printErrors(settled: Settled, host: Host): Promise<void> {
-  const errors = new Set(await host.uncaught.outlived());
+  const errors = new Set(await host.uncaught.raised());
   if (settled.kind === "fault") errors.add(settled.thrown);
   for (const error of errors) host.stderr.write(`${inspect(error)}\n`);
 }
@@ -340,6 +359,10 @@ async function write(settled: Settled, answering: Answering): Promise<RunReport>
   }
 }
 
+function saysInternal(settled: Settled): boolean {
+  return "error" in settled && settled.error.code === "INTERNAL";
+}
+
 async function settle(
   cli: Cli,
   host: Host,
@@ -349,17 +372,28 @@ async function settle(
 ): Promise<Executed & { readonly abandoned: boolean }> {
   using cancellation = created;
   const executed = await execute(cli, host, runId, cancellation, report);
+  await host.uncaught.raised();
+  if (cancellation.cause()?.code === "INTERNAL" && !saysInternal(executed.settled)) {
+    report(UNCAUGHT_ERROR_WARNING);
+  }
   return { ...executed, abandoned: cancellation.abandoned() };
 }
 
-type Answered = { readonly answer: RunReport; readonly abandoned: boolean };
+type Answered = { readonly answer: RunReport; readonly mustEnd: boolean };
 
 async function answered(cli: Cli, host: Host): Promise<Answered> {
-  const cancellation = cancellationSince(performance.now(), () => {
-    host.uncaught.outlive();
+  const cancellation = cancellationSince(performance.now());
+  let decided: Answered | undefined;
+  host.uncaught.listen(() => {
+    if (decided === undefined) cancellation.cancel(UNCAUGHT_ERROR);
+    else void host.end();
   });
   using untilAnswered = new DisposableStack();
-  untilAnswered.use(host.onInterrupt(cancellation.interrupt));
+  untilAnswered.use(
+    host.onInterrupt((signal) => {
+      cancellation.cancel(interruptedBy(signal));
+    }),
+  );
   const startedAt = host.now();
   const runId = host.runId();
   const warnings: Warning[] = [];
@@ -368,14 +402,16 @@ async function answered(cli: Cli, host: Host): Promise<Answered> {
   };
   const { settled, debug, abandoned } = await settle(cli, host, runId, cancellation, report);
   const answer = await write(settled, { cli, host, runId, startedAt, debug, warnings, report });
-  return { answer, abandoned };
+  const mishandled = (await host.uncaught.raised()).length > 0;
+  decided = { answer, mustEnd: abandoned || mishandled };
+  return decided;
 }
 
-/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. Ends the process when the framework stopped waiting for something, which would keep it alive. */
+/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. Then ends the process when the framework stopped waiting for something, which would keep it alive, and for an Uncaught error, as Node would have. */
 export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
   const flag = findDiscoveryFlag(host.argv);
   if (flag !== undefined) return { ...(await discover(flag, cli, host)), artifacts: [] };
-  const { answer, abandoned } = await answered(cli, host);
-  if (abandoned) await host.end();
+  const { answer, mustEnd } = await answered(cli, host);
+  if (mustEnd) await host.end();
   return answer;
 }

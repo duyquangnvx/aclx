@@ -22,8 +22,10 @@ import {
   printed,
   type Running,
   type Settled,
-  stopped,
+  stoppedIn,
   strategyOf,
+  voided,
+  voidedByNow,
 } from "./settled.ts";
 import { openSpool, type Spool } from "./spool.ts";
 import { outcomeOf, type Stage } from "./stage.ts";
@@ -89,14 +91,13 @@ function payloadOf(data: unknown): Payload {
 
 async function print(run: Delivered, open: () => Payload): Promise<Settled> {
   const { host, running } = run;
-  const outcome = outcomeOf("deliver", running.command.execution);
   const send = async (): Promise<Settled> => {
     const { chunks, heldInFull } = open();
     for await (const chunk of chunks) {
       const bytes = chunkBytes(chunk);
       await host.stdout.drained();
       running.cancellation.over.throwIfAborted();
-      const stop = heldInFull ? null : stopped(running, { outcome });
+      const stop = heldInFull ? voided(running, "deliver") : stoppedIn(running, "deliver");
       if (stop !== null) return stop;
       host.stdout.write(bytes);
     }
@@ -162,11 +163,14 @@ async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathe
   const { command } = running;
   const walked = await walkPages({
     ...listed,
-    stop: () => stopped(running, { outcome: outcomeOf("run", command.execution) }),
+    stop: () => stoppedIn(running, "run"),
     call: async (pageArgs) => callApp(host, running.cancellation, () => command.run(pageArgs)),
     keep,
   });
-  if (walked.ok) return walked;
+  if (walked.ok) {
+    const unsound = await voidedByNow(running, "run", host);
+    return unsound === null ? walked : { ok: false, settled: unsound };
+  }
   if (walked.kind === "stopped") return walked;
   if (walked.kind === "failed") {
     return {

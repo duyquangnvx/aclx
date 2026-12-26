@@ -240,6 +240,11 @@ export function defaultMessageOf(code: ErrorCode): string {
   return CATALOG[code].message;
 }
 
+/** The message of an `INTERNAL` failure, which never carries that of the error itself. */
+export function unexpectedErrorIn(commandPath: string): string {
+  return `Unexpected error in ${commandPath}`;
+}
+
 export function mayHaveApplied(outcome: Outcome): boolean {
   return outcome === "applied" || outcome === "partial" || outcome === "unknown";
 }

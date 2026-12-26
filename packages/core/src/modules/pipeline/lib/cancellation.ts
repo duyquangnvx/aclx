@@ -1,18 +1,9 @@
 import type { Timeout } from "../../binding/binding.ts";
-import type { Details } from "../../envelope/catalog.ts";
-import type { Interrupt } from "../../host/host.ts";
+import { type Cause, deadlinePassed } from "./cause.ts";
 
 const GRACE_PERIOD_MS = 500;
 
 const OVER: unique symbol = Symbol("the Grace period is over");
-
-type CauseWith<C extends "DEADLINE_EXCEEDED" | "CANCELLED"> = {
-  readonly code: C;
-  readonly message: string;
-  readonly details: Details<C>;
-};
-
-type Cause = CauseWith<"DEADLINE_EXCEEDED"> | CauseWith<"CANCELLED">;
 
 /** What `wait` rejects with once the Grace period is over: the framework stopped waiting, and the work may still go on. */
 export class Abandoned extends Error {}
@@ -22,14 +13,14 @@ export interface Cancellation extends Disposable {
   readonly signal: AbortSignal;
   readonly over: AbortSignal;
   replaceTimeout(timeout: Timeout | undefined): void;
-  readonly interrupt: (by: Interrupt) => void;
+  cancel(cause: Cause): void;
   cause(): Cause | null;
   wait<T>(work: () => Promise<T> | T): Promise<T>;
   abandoned(): boolean;
 }
 
-/** The Cancellation of a Run that started at `startedAt` on the monotonic clock of `performance`. `beforeAbort` is called once, right before `signal` is aborted. */
-export function cancellationSince(startedAt: number, beforeAbort: () => void): Cancellation {
+/** The Cancellation of a Run that started at `startedAt` on the monotonic clock of `performance`. */
+export function cancellationSince(startedAt: number): Cancellation {
   const controller = new AbortController();
   const over = new AbortController();
   const gracePeriodEnd = Promise.withResolvers<typeof OVER>();
@@ -39,20 +30,19 @@ export function cancellationSince(startedAt: number, beforeAbort: () => void): C
   let gracePeriodTimer: NodeJS.Timeout | undefined;
   let abandoned = false;
   let disposed = false;
-  const cancel = (by: Cause): void => {
+  const cancelFor = (by: Cause): void => {
     if (cause !== null || disposed) return;
     cause = by;
     gracePeriodTimer = setTimeout(() => {
       gracePeriodEnd.resolve(OVER);
       over.abort();
     }, GRACE_PERIOD_MS);
-    beforeAbort();
     controller.abort();
   };
   const noticeDeadline = (): void => {
     const due = deadline;
     const heldBackByBlockedLoop = due !== undefined && performance.now() >= due.at;
-    if (heldBackByBlockedLoop) cancel(due.passed);
+    if (heldBackByBlockedLoop) cancelFor(due.passed);
   };
   return {
     signal: controller.signal,
@@ -62,24 +52,16 @@ export function cancellationSince(startedAt: number, beforeAbort: () => void): C
       deadline = undefined;
       if (timeout === undefined || cause !== null) return;
       const at = startedAt + timeout.ms;
-      const passed: Cause = {
-        code: "DEADLINE_EXCEEDED",
-        message: `The limit of --timeout ${timeout.text} ran out`,
-        details: { timeoutMs: timeout.ms },
-      };
+      const passed = deadlinePassed(timeout);
       deadline = { at, passed };
       const left = Math.max(0, at - performance.now());
       deadlineTimer = setTimeout(() => {
-        cancel(passed);
+        cancelFor(passed);
       }, left);
     },
-    interrupt: (by) => {
+    cancel: (by) => {
       noticeDeadline();
-      cancel({
-        code: "CANCELLED",
-        message: `${by} interrupted the Run`,
-        details: { signal: by },
-      });
+      cancelFor(by);
     },
     cause: () => {
       noticeDeadline();

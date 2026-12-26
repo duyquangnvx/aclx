@@ -69,7 +69,7 @@ export function createFakeHost({
     },
     stdout: { isTTY: tty, write: (chunk) => void stdout.push(Buffer.from(chunk)), drained },
     stderr: { isTTY: tty, write: (chunk) => void stderr.push(Buffer.from(chunk)) },
-    uncaught: { outlive: () => {}, outlived: async () => [], restore: () => {} },
+    uncaught: { listen: () => {}, raised: async () => [], restore: () => {} },
     now: () => now,
     runId: () => uuidv7At(now, nextSequence()),
     setExitCode: (code) => {
