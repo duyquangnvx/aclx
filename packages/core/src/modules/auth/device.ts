@@ -20,8 +20,18 @@ const GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const DEFAULT_INTERVAL_SECONDS = 5;
 const MS_PER_SECOND = 1000;
 
-/** What the person needs to approve on any device, and the secret code that the CLI polls with. */
-export const deviceSchema = z.strictObject({
+/** What the person needs to approve on any device, and the secret `deviceCode` that the CLI polls with. */
+export type Device = {
+  readonly method: "device";
+  readonly link: string;
+  readonly shortLink: string;
+  readonly code: string;
+  readonly deviceCode: string;
+  readonly expiresAt: number;
+  readonly intervalMs: number;
+};
+
+export const deviceSchema: z.ZodType<Device> = z.strictObject({
   method: z.literal("device"),
   link: addressSchema,
   shortLink: addressSchema,
@@ -30,8 +40,6 @@ export const deviceSchema = z.strictObject({
   expiresAt: z.number(),
   intervalMs: z.number(),
 });
-
-export type Device = z.output<typeof deviceSchema>;
 
 const authorizationSchema = z.object({
   device_code: z.string().min(1),

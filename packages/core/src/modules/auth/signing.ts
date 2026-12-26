@@ -97,13 +97,17 @@ export function failedBy(problem: Problem, outcome: HandlerOutcome = "not_applie
     : fail(problem.code, { message, outcome });
 }
 
-export const signedInSchema = z.object({
+export type SignedIn = {
+  readonly profile: string;
+  readonly server: Written;
+  readonly account: Account | null;
+};
+
+export const signedInSchema: z.ZodType<SignedIn> = z.object({
   profile: z.string(),
   server: writtenSchema,
   account: accountSchema.nullable(),
 });
-
-export type SignedIn = z.output<typeof signedInSchema>;
 
 async function accountOf(
   identify: NonNullable<LoadedAuthOptions["identify"]>,

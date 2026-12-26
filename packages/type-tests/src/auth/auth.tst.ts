@@ -1,4 +1,5 @@
 import {
+  type AuthEndpoints,
   type AuthOptions,
   defineCli,
   defineCommand,
@@ -33,10 +34,25 @@ const plain = { load: async () => ({ default: (): AppDeps => createdDeps() }) };
 const signedIn = { name: "x", settings, commands, deps: plain } as const;
 
 const other = async () => ({
-  default: (_settings: { readonly region: string }): AuthOptions => ({}),
+  default: (_settings: { readonly region: string }): AuthOptions<"token"> => ({}),
 });
 
 const nameless = async () => ({ default: () => ({ identify: async () => ({ id: "1" }) }) });
+
+const client = { clientId: "x", scopes: [] } as const;
+
+const withIssuer = async () => ({
+  default: ({ url }: { readonly url: string }): AuthOptions<"device"> => ({
+    ...client,
+    issuer: url,
+  }),
+});
+
+const withoutServer = async () => ({ default: () => client });
+
+const withoutDeviceEndpoint = async () => ({
+  default: () => ({ ...client, endpoints: { token: "https://shop.example.com/token" } }),
+});
 
 const withoutToken = {
   load: async () => ({ default: (_view: HostView<typeof settings>): AppDeps => createdDeps() }),
@@ -107,6 +123,37 @@ describe("defineCli", () => {
       ...signedIn,
       auth: { ...auth, load: nameless },
     });
+  });
+});
+
+describe("the auth module", () => {
+  test("gives the server and the client for a method that asks a server", () => {
+    const device = { ...auth, methods: ["device", "token"] } as const;
+    expect(defineCli).type.toBeCallableWith({ ...signedIn, auth: { ...device, load: withIssuer } });
+    expect(defineCli({ ...signedIn, auth: device })).type.toRaiseError(
+      "The auth module does not return what auth.methods need",
+    );
+    expect(defineCli({ ...signedIn, auth: { ...device, load: withoutServer } })).type.toRaiseError(
+      "The auth module does not return what auth.methods need",
+    );
+    expect(
+      defineCli({ ...signedIn, auth: { ...device, load: withoutDeviceEndpoint } }),
+    ).type.toRaiseError("The auth module does not return what auth.methods need");
+  });
+
+  test("needs neither for a token", () => {
+    expect<AuthOptions<"token">>().type.toBeAssignableFrom({});
+    expect<AuthOptions<"device">>().type.not.toBeAssignableFrom({});
+  });
+
+  test("names either an issuer or the endpoints that its methods need", () => {
+    const issuer = "https://shop.example.com";
+    const token = `${issuer}/token`;
+    const endpoints = { token, deviceAuthorization: `${issuer}/device` };
+    expect<AuthOptions<"device">>().type.toBeAssignableFrom({ ...client, issuer });
+    expect<AuthOptions<"device">>().type.toBeAssignableFrom({ ...client, endpoints });
+    expect<AuthOptions<"device">>().type.not.toBeAssignableFrom({ ...client, issuer, endpoints });
+    expect<AuthEndpoints<"device">>().type.not.toBeAssignableFrom({ token });
   });
 });
 

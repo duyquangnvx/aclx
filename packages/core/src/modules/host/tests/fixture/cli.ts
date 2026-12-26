@@ -2,7 +2,7 @@ import process from "node:process";
 
 import { z } from "zod";
 
-import { type Cli, defineCli } from "../../../../index.ts";
+import { type AuthOptions, type Cli, defineCli, type SettingsOf } from "../../../../index.ts";
 
 const commands = defineCli({
   name: "fixture",
@@ -27,9 +27,19 @@ const commands = defineCli({
   },
 });
 
+const settings = { url: z.url().default("https://pods.example") };
+
+function optionsOf({ url }: SettingsOf<typeof settings>): AuthOptions<"device" | "token"> {
+  return { issuer: url, clientId: "fixture", scopes: [] };
+}
+
 const signingIn: Pick<Cli, "settings" | "auth"> = {
-  settings: { url: z.url().default("https://pods.example") },
-  auth: { server: "url", methods: ["token"], load: async () => ({ default: () => ({}) }) },
+  settings,
+  auth: {
+    server: "url",
+    methods: ["device", "token"],
+    load: async () => ({ default: optionsOf }),
+  },
 };
 
 export const cli: Cli = {

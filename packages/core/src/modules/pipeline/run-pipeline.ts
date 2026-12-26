@@ -390,6 +390,7 @@ async function written(cli: Cli, host: Host, cancellation: Cancellation): Promis
     secrets,
   };
   const answer = await writeAnswer(settled, answering);
+  await cancellation.outlasted();
   return { answer, settled, answering, mustEnd: abandoned };
 }
 
@@ -398,17 +399,16 @@ async function answered(cli: Cli, host: Host): Promise<Answered> {
   let decided: Answered | undefined;
   host.uncaught.listen(() => {
     if (decided === undefined) cancellation.cancel(UNCAUGHT_ERROR);
-    else void cancellation.outlasted().then(async () => host.end());
+    else void host.end();
   });
   const { answer, settled, answering, mustEnd } = await written(cli, host, cancellation);
   const confirmed = await confirmAnswer(answer, settled, answering);
   const mishandled = (await host.uncaught.raised()).length > 0;
   decided = { answer: confirmed, mustEnd: mustEnd || mishandled };
-  await cancellation.outlasted();
   return decided;
 }
 
-/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. Then ends the process when the framework stopped waiting for something, which would keep it alive, and for an Uncaught error, as Node would have. Work that has to outlast the Run is over before that. */
+/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. Then ends the process when the framework stopped waiting for something, which would keep it alive, and for an Uncaught error, as Node would have. Work that has to outlast the Run is over before that, and no Interrupt cuts it off. */
 export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
   const flag = findDiscoveryFlag(host.argv);
   if (flag !== undefined) return { ...(await discover(flag, cli, host)), artifacts: [] };

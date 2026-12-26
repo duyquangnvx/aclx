@@ -18,7 +18,7 @@ import { type SourcedSetting, type Written, writtenSchema } from "../settings/se
 import { type Attempt, needsPerson, openStore } from "../settings/store.ts";
 import { appDirs } from "../workspace/dirs.ts";
 import { variableIn } from "../workspace/variable.ts";
-import { providerSchema, revoke } from "./provider.ts";
+import { type Provider, providerSchema, revoke } from "./provider.ts";
 import { accessTokenSchema, TOKEN_CHARACTERS, unencrypted } from "./tokens.ts";
 import { openWaiting } from "./waiting.ts";
 
@@ -26,24 +26,28 @@ export const accountSchema: z.ZodType<Account> = z.object({ id: z.string(), name
 
 type SignInFacts = { readonly server: Written; readonly account: Account | null };
 
-const grantSchema = z.strictObject({
-  from: z.string(),
-  refreshToken: accessTokenSchema.nullable(),
-  expiresAt: z.number().nullable(),
-  provider: providerSchema,
-});
+type Grant = {
+  readonly from: string;
+  readonly refreshToken: string | null;
+  readonly expiresAt: number | null;
+  readonly provider: Provider;
+};
 
-/** What a Sign-in that a server gave holds beside its token: the id of the waiting sign-in it came `from`, what renews it, when the token expires in milliseconds since the epoch, and the server that takes both requests. */
-export type Grant = z.output<typeof grantSchema>;
+type SignIn = SignInFacts & { readonly token: string; readonly grant: Grant | null };
 
-const fileSchema = z.strictObject({
+const fileSchema: z.ZodType<SignIn> = z.strictObject({
   server: writtenSchema,
   token: accessTokenSchema,
   account: accountSchema.nullable(),
-  grant: grantSchema.nullable(),
+  grant: z
+    .strictObject({
+      from: z.string(),
+      refreshToken: accessTokenSchema.nullable(),
+      expiresAt: z.number().nullable(),
+      provider: providerSchema,
+    })
+    .nullable(),
 });
-
-type SignIn = z.output<typeof fileSchema>;
 
 type Standing = {
   readonly source: (typeof SIGN_IN_SOURCES)[number] | null;
@@ -63,7 +67,9 @@ type Standing = {
  * a waiting sign-in led to, its token included, which only `identify` may get. `name` adds the account while the token
  * is still the same. `forget` takes away the Sign-in, a file that cannot be read and a sign-in that waits. It asks the
  * server to end the tokens before that, and gives a warning when the server did not. A problem with a file names its
- * path.
+ * path. The `grant` of a Sign-in is what a server gave with the token, or null for a token that a person gave: `from`
+ * is the id of the waiting sign-in, `refreshToken` renews the token, which expires at `expiresAt` in milliseconds
+ * since the epoch, and `provider` takes the renewal and the revocation.
  */
 export interface SignIns {
   readonly variable: string;

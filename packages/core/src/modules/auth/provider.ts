@@ -21,14 +21,19 @@ const SERVER_ERRORS = 500;
 const METADATA_PATH = "/.well-known/oauth-authorization-server";
 
 /** What a later request about a sign-in needs beside the token or the code, so that it depends on no code of the app and on no metadata: who the CLI is to the authorization server, and where the server takes the request. `revocation` is null for a server that ends no tokens. */
-export const providerSchema = z.strictObject({
+export type Provider = {
+  readonly clientId: string;
+  readonly clientSecret: string | null;
+  readonly token: string;
+  readonly revocation: string | null;
+};
+
+export const providerSchema: z.ZodType<Provider> = z.strictObject({
   clientId: z.string(),
   clientSecret: z.string().nullable(),
   token: addressSchema,
   revocation: addressSchema.nullable(),
 });
-
-export type Provider = z.output<typeof providerSchema>;
 
 export type ProviderProblem = Extract<
   Refusal,

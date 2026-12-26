@@ -4,27 +4,32 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import type { Host } from "../host/host.ts";
-import { writtenSchema } from "../settings/settings.ts";
+import { type Written, writtenSchema } from "../settings/settings.ts";
 import { type Attempt, openStore } from "../settings/store.ts";
 import { appDirs } from "../workspace/dirs.ts";
 import { type Clock, clockOf, pause } from "./clock.ts";
-import { deviceSchema } from "./device.ts";
-import { ANSWER_TIMEOUT_MS, providerSchema } from "./provider.ts";
+import { type Device, deviceSchema } from "./device.ts";
+import { ANSWER_TIMEOUT_MS, type Provider, providerSchema } from "./provider.ts";
 
 const ENDS = ["denied", "expired", "unknown"] as const;
 
 /** How a sign-in stopped waiting without tokens: the person denied it, its time is over, or the server does not know it any more. */
 export type End = (typeof ENDS)[number];
 
-const waitingSchema = z.strictObject({
+/** A sign-in that waits for a person. `id` is its own, and the Sign-in that comes from it keeps it. `approval` holds what its method needs, secrets included. */
+export type Waiting = {
+  readonly id: string;
+  readonly server: Written;
+  readonly provider: Provider;
+  readonly approval: Device;
+};
+
+const waitingSchema: z.ZodType<Waiting> = z.strictObject({
   id: z.string(),
   server: writtenSchema,
   provider: providerSchema,
   approval: deviceSchema,
 });
-
-/** A sign-in that waits for a person. `id` is its own, and the Sign-in that comes from it keeps it. `approval` holds what its method needs, secrets included. */
-export type Waiting = z.output<typeof waitingSchema>;
 
 const turnsSchema = z.strictObject({
   intervalMs: z.number(),
