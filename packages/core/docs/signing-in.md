@@ -18,7 +18,7 @@ const accountSchema = z.object({ id: z.string(), name: z.string() });
 
 export default function createAuth({
   url,
-}: SettingsOf<typeof settings>): AuthOptions<"device" | "token"> {
+}: SettingsOf<typeof settings>): AuthOptions<"browser" | "device" | "token"> {
   return {
     issuer: new URL(url).origin,
     clientId: "shop-cli",
@@ -33,15 +33,27 @@ export default function createAuth({
 }
 ```
 
-The declaration is `auth: { server: "url", methods: ["device", "token"], load: async () => import("./auth.js") }`, as in [the CLI of these examples](dependencies.md).
+The declaration is `auth: { server: "url", methods: ["browser", "device", "token"], load: async () => import("./auth.js") }`, as in [the CLI of these examples](dependencies.md).
 
 - **`server`** is the key of the [Setting](settings.md) with the address of the service. A token goes only to [the server it was stored for](#the-token-goes-to-one-server). A key that is no Setting is a type error, and so is `auth` without `settings`.
-- **`methods`** lists how a person can sign in. With `device` they open a link on any device and compare a code, so it also works when the CLI runs on a machine without a browser. With `token` they give the CLI an access token that they already have.
+- **`methods`** lists how a person can sign in, the preferred one first. [Choose the methods](#choose-the-methods) says which ones to offer.
 - **`load`** imports the module above only when somebody signs in. Its default export gets the Settings. Give `AuthOptions` the same methods as the declaration, and the types ask for what those need. With `token` alone everything in it is optional.
-- **`issuer`** is the address of the authorization server, and `device` needs it. The framework reads the endpoints from the server's metadata ([RFC 8414](https://www.rfc-editor.org/rfc/rfc8414.html)), which has to name exactly this `issuer`. A slash at the end counts. For a server without metadata, give [`endpoints`](#a-server-without-metadata) instead.
+- **`issuer`** is the address of the authorization server, and `browser` and `device` need it. The framework reads the endpoints from the server's metadata ([RFC 8414](https://www.rfc-editor.org/rfc/rfc8414.html)), which has to name exactly this `issuer`. A slash at the end counts. For a server without metadata, give [`endpoints`](#a-server-without-metadata) instead.
 - **`clientId`** is the name under which the server knows your CLI, and **`scopes`** is what it asks for.
 - **`clientSecret`** is only for a server that insists on one. It ships with your CLI, so anyone can read it: it is not confidential, and the server must not trust it.
 - **`identify`** is optional. It asks the service whose token it is and returns `{ id, name }`, which the commands below show. When it throws or returns something else, the sign-in is stored all the same, without an account and with the warning `IDENTIFY_FAILED`. The warning does not repeat what it threw.
+
+### Choose the methods
+
+| Method    | What the user does                                                     | Offer it                                                         |
+| --------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `browser` | Opens a link on the machine that runs the CLI, and approves            | First, when your server [accepts the redirect](#in-the-browser)  |
+| `device`  | Opens a link on any device, compares a code, and approves              | Also, for a CLI that runs on a remote machine or in a container  |
+| `token`   | Puts an access token that they already have in a file or behind a pipe | When your service gives its users tokens, or has no OAuth server |
+
+- **`browser` is the safer one on the same machine.** The approval comes back to the machine that asked for it, so nobody can trick the user into approving a sign-in of their own. With `device` only the comparison of the code prevents that, which is why a flow for two devices [should not be used on one](https://www.rfc-editor.org/rfc/rfc10027.html#section-5).
+- **Offer both where your server has both.** `browser` needs a browser on the machine that runs the CLI. `device` covers [only a few scopes at Google](https://developers.google.com/identity/protocols/oauth2/limited-input-device#allowedscopes), and an organisation can [block it at Microsoft](https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-authentication-flows).
+- **`login` uses the first of `methods` that is not `token`**, and `--method` chooses another. A CLI with only one of `browser` and `device` has no `--method`.
 
 ### A server without metadata
 
@@ -51,9 +63,10 @@ Give the addresses yourself, in place of `issuer`:
 // src/auth-endpoints.ts
 import type { AuthOptions } from "@aclx/core";
 
-export default function createAuth(): AuthOptions<"device"> {
+export default function createAuth(): AuthOptions<"browser" | "device"> {
   return {
     endpoints: {
+      authorization: "https://login.example.com/authorize",
       deviceAuthorization: "https://login.example.com/device/code",
       token: "https://login.example.com/token",
       revocation: "https://login.example.com/revoke",
@@ -64,7 +77,9 @@ export default function createAuth(): AuthOptions<"device"> {
 }
 ```
 
-`revocation` is optional. Without it, signing out only removes the sign-in from the user's machine.
+`authorization` is for `browser`, and `deviceAuthorization` for `device`. `revocation` is optional. Without it, signing out only removes the sign-in from the user's machine.
+
+Prefer `issuer` when you can: with it the framework also checks that the answer in the browser comes from your server and no other ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207.html)).
 
 ## Sign in and out
 
@@ -72,23 +87,41 @@ Every CLI with `auth` has these commands, and you write nothing for them:
 
 | Command                                    | What it does                                                                        |
 | ------------------------------------------ | ----------------------------------------------------------------------------------- |
-| `shop self auth login`                     | Starts a sign-in with `device`, and returns the link and the code for the user      |
+| `shop self auth login`                     | Starts a sign-in with the first method, and returns the link for the user           |
+| `shop self auth login --method device`     | The same with another method                                                        |
 | `shop self auth finish`                    | Waits until the user has approved it, and stores the sign-in with the Profile       |
 | `shop self auth login --token-file <path>` | Stores the token in the file with the Profile; `-` reads it from a pipe             |
 | `shop self auth logout`                    | Ends the sign-in at the server and removes it, but keeps the Profile; needs `--yes` |
 
-The first two exist only with `device`, and the third only with `token`.
+A command exists only with a method that needs it: `finish` with `browser` or `device`, and `--token-file` with `token`.
 
-### With a device code
+With `browser` and `device`, signing in takes two calls, because an agent often sees the output of a command only when it has ended. `login` returns the link at once, and the command under `next` waits for the approval.
 
-Signing in takes two calls, because an agent often sees the output of a command only when it has ended. The first returns at once:
+### In the browser
 
 ```text
 $ shop self auth login --profile live
+{"ok":true,"data":{"profile":"live","server":"https://shop.example.com","link":"https://shop.example.com/authorize?response_type=code&...","instructions":"Open the link in a browser on the machine that runs shop. If the browser shows an error after the approval, reload that page while 'shop self auth finish' waits","expiresAt":"2026-01-01T00:15:00.000Z"},"next":{"command":"shop self auth finish --profile live","argv":[...]},"meta":{...,"profile":"live"}}
+```
+
+Show the user `link` and `instructions`, then run the command under `next` at once.
+
+- **The link works only on the machine that runs the CLI**, because the server sends the browser back to `127.0.0.1`. When the CLI runs in a container, on a remote machine or in a sandbox with a network of its own, use `--method device`.
+- **`finish` is what the browser goes back to.** When the user approves while it does not run, the browser shows an error such as "refused to connect". The approval is not lost: the user reloads that page while `finish` waits. Chrome does it alone after some time, Firefox and Safari do not.
+- **The page in the browser** then says that the CLI has the approval. Whether the sign-in worked is what `finish` answers.
+- **Your server has to accept the redirect address** `http://127.0.0.1:<port>/callback/<id>`, with any port, as [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3) demands, and with any `<id>`, which is new for each sign-in. A server that compares the whole path with a registered one shows the user an error of its own, and `finish` waits until the time is over. [Microsoft Entra](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url#localhost-exceptions) does so. Leave `browser` out for such a server.
+- **PKCE and `state`** protect the sign-in, and you configure nothing for them.
+
+### With a device code
+
+```text
+$ shop self auth login --profile live --method device
 {"ok":true,"data":{"profile":"live","server":"https://shop.example.com","link":"https://shop.example.com/device?user_code=WDJB-MJHT","shortLink":"https://shop.example.com/device","code":"WDJB-MJHT","expiresAt":"2026-01-01T00:10:00.000Z"},"next":{"command":"shop self auth finish --profile live","argv":[...]},"meta":{...,"profile":"live"}}
 ```
 
-Show the user `link` and `code`, also when the link contains the code: they compare it with the one on the page. `shortLink` is for typing on another device, and is the same as `link` when the server has only one. Then run the command under `next`. It waits:
+Show the user `link` and `code`, also when the link contains the code: they compare it with the one on the page. `shortLink` is for typing on another device, and is the same as `link` when the server has only one. Then run the command under `next`.
+
+### Wait for the approval
 
 ```text
 $ shop self auth finish --profile live
@@ -101,12 +134,14 @@ $ shop self auth finish --profile live
 | `--timeout` ran out                                       | `DEADLINE_EXCEEDED` with `retry`: the sign-in still waits, so run the same command |
 | The server cannot be reached                              | `UNAVAILABLE` with `retry`: the same                                               |
 | The user denied, the time is over, or nothing was started | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command`            |
+| With `browser`: another program has the port of the link  | The same                                                                           |
+| With `browser`: the answer came from another server       | The same, and nothing was sent to any server                                       |
 
 - **Give `finish` a `--timeout`** when whatever runs it stops commands after a while. A `finish` that was cut off is repeated without a new approval.
-- **`login` again returns the same link** while the user can still approve it, and a new one afterwards. A Profile has at most one sign-in that waits, and a change of its server ends it.
-- **How often `finish` asks** is what the server says, over all calls: every 5 seconds without an `interval`, and less often after a `slow_down` or a request that timed out.
-- **No output holds the secret device code**, with `--debug` neither.
-- **`finish` that is stopped while the server sends the tokens** answers at once, but its process ends only when they are stored, after 10 seconds at most. A process that is killed in that moment loses them, and the user has to approve again.
+- **`login` again returns the same link** while the user can still approve it, and a new one afterwards. A Profile has at most one sign-in that waits. Another method or a change of its server ends it.
+- **How often `finish` asks** with `device` is what the server says, over all calls: every 5 seconds without an `interval`, and less often after a `slow_down` or a request that timed out.
+- **No output holds the secrets of the sign-in**, the device code, the PKCE verifier and the code from the browser, with `--debug` neither. The link is for the user alone.
+- **`finish` that is stopped while the server sends the tokens** answers at once, but its process ends only when they are stored, after 10 seconds at most. A process that is killed in that moment loses them, and the user has to approve again. An approval that came through the browser is stored first, so the next `finish` uses it when the server could not be reached.
 
 ### With a token
 
@@ -117,7 +152,7 @@ $ shop self auth login --profile live --token-file token.txt
 
 It checks only the form of the token. Whether it works shows in `account`, or in the next command. Tell users to pass a path, or a pipe from a secret manager. An agent that writes the token into a command or a heredoc has it in its transcript.
 
-### What holds for both
+### What holds for every method
 
 The commands act on [the Profile a command would use](settings.md#choose-the-profile), and never on a guess when there are several.
 

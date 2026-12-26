@@ -8,12 +8,13 @@ import { type Written, writtenSchema } from "../settings/settings.ts";
 import { type Attempt, openStore } from "../settings/store.ts";
 import { appDirs } from "../workspace/dirs.ts";
 import { type Clock, clockOf, pause } from "./clock.ts";
+import { type Browser, browserSchema } from "./browser.ts";
 import { type Device, deviceSchema } from "./device.ts";
 import { ANSWER_TIMEOUT_MS, type Provider, providerSchema } from "./provider.ts";
 
-const ENDS = ["denied", "expired", "unknown"] as const;
+const ENDS = ["denied", "expired", "unknown", "failed", "otherServer", "portTaken"] as const;
 
-/** How a sign-in stopped waiting without tokens: the person denied it, its time is over, or the server does not know it any more. */
+/** How a sign-in stopped waiting without tokens: the person denied it, its time is over, the server does not know it any more or had a problem, an answer came from another server, or another program has the port for the answer. */
 export type End = (typeof ENDS)[number];
 
 /** A sign-in that waits for a person. `id` is its own, and the Sign-in that comes from it keeps it. `approval` holds what its method needs, secrets included. */
@@ -21,20 +22,28 @@ export type Waiting = {
   readonly id: string;
   readonly server: Written;
   readonly provider: Provider;
-  readonly approval: Device;
+  readonly approval: Browser | Device;
 };
+
+/** What of an approval no output may hold, except the link where the server's page needs it. */
+export function secretsOf(approval: Waiting["approval"]): readonly string[] {
+  return approval.method === "browser"
+    ? [approval.verifier, approval.state]
+    : [approval.deviceCode];
+}
 
 const waitingSchema: z.ZodType<Waiting> = z.strictObject({
   id: z.string(),
   server: writtenSchema,
   provider: providerSchema,
-  approval: deviceSchema,
+  approval: z.union([browserSchema, deviceSchema]),
 });
 
 const turnsSchema = z.strictObject({
   intervalMs: z.number(),
   askAt: z.number(),
   taker: z.string().nullable(),
+  code: z.string().nullable(),
   end: z.enum(ENDS).nullable(),
 });
 
@@ -52,23 +61,27 @@ const NEXT_INTERVAL: Readonly<Record<Pace, (intervalMs: number) => number>> = {
   backOff: (intervalMs) => Math.max(intervalMs, LEAST_BACK_OFF_MS) * 2,
 };
 
+const UNASKED = { taker: null, code: null, end: null };
+
 const LONGEST_PAUSE_MS = 1000;
 const TIME_FOR_RIVALS_MS = 100;
+
+type Found = { readonly waiting: Waiting; readonly code: string | null; readonly end: End | null };
 
 /**
  * The sign-ins that wait, at most one for each Profile, in files that only the user can read. A problem with a file is
  * an `Attempt` that failed and names its path. `find` says how a sign-in ended, or null while it may still be approved;
- * it does not know whether one was approved. `start` replaces the one that waited. `inTurn` keeps to the interval of
+ * `code` is what the browser brought when the person approved, and null until then and for a device code, where only the
+ * server knows. A sign-in with a code does not expire here. `approve` keeps the first code. `start` replaces the one that waited. `inTurn` keeps to the interval of
  * the server over all processes that ask about one sign-in: it calls `ask` when the next request is due and no other
  * process sends it, and otherwise only waits for a moment and gives null, so that the caller can look at the files
  * again. It does not start `ask` once the signal is aborted, but waits for one that has started. A process that is
  * killed while it asks holds the others up for no longer than a request may take.
  */
 export interface WaitingSignIns {
-  find(
-    profile: string,
-  ): Promise<Attempt<{ readonly waiting: Waiting; readonly end: End | null } | null>>;
+  find(profile: string): Promise<Attempt<Found | null>>;
   start(profile: string, waiting: Omit<Waiting, "id">): Promise<Attempt<null>>;
+  approve(waiting: Waiting, code: string): Promise<Attempt<null>>;
   end(waiting: Waiting, how: End): Promise<Attempt<null>>;
   forget(profile: string): Promise<Attempt<null>>;
   inTurn<T>(
@@ -76,6 +89,10 @@ export interface WaitingSignIns {
     signal: AbortSignal,
     ask: () => Promise<{ readonly pace: Pace; readonly answer: T }>,
   ): Promise<Attempt<T | null>>;
+}
+
+function intervalOf({ approval }: Pick<Waiting, "approval">): number {
+  return approval.method === "device" ? approval.intervalMs : 0;
 }
 
 type Surroundings = Pick<Host, "env" | "cwd" | "home" | "platform" | "now">;
@@ -93,10 +110,11 @@ export function openWaiting(
 
   let seen = { askAt: Number.NaN, due: 0 };
 
-  const turnsOf = async ({ id, approval: { intervalMs } }: Waiting): Promise<Attempt<Turns>> => {
-    const kept = await turns.read(id);
+  const turnsOf = async (waiting: Waiting): Promise<Attempt<Turns>> => {
+    const kept = await turns.read(waiting.id);
     if (!kept.ok) return kept;
-    return { ok: true, value: kept.value ?? { intervalMs, askAt: 0, taker: null, end: null } };
+    const intervalMs = intervalOf(waiting);
+    return { ok: true, value: kept.value ?? { ...UNASKED, intervalMs, askAt: 0 } };
   };
 
   const untilDue = ({ askAt, intervalMs, taker }: Turns): number => {
@@ -134,17 +152,24 @@ export function openWaiting(
       if (waiting === null) return { ok: true, value: null };
       const held = await turnsOf(waiting);
       if (!held.ok) return held;
-      const late = clock() >= waiting.approval.expiresAt;
-      return { ok: true, value: { waiting, end: held.value.end ?? (late ? "expired" : null) } };
+      const { code, end } = held.value;
+      const late = code === null && clock() >= waiting.approval.expiresAt;
+      return { ok: true, value: { waiting, code, end: end ?? (late ? "expired" : null) } };
     },
     start: async (profile, signIn) => {
       const id = randomUUID();
-      const { intervalMs } = signIn.approval;
+      const intervalMs = intervalOf(signIn);
       const askAt = clock() + intervalMs;
       const forgotten = await forget(profile);
       if (!forgotten.ok) return forgotten;
-      const written = await turns.write(id, { intervalMs, askAt, taker: null, end: null });
+      const written = await turns.write(id, { ...UNASKED, intervalMs, askAt });
       return written.ok ? files.write(profile, { id, ...signIn }) : written;
+    },
+    approve: async (waiting, code) => {
+      const held = await turnsOf(waiting);
+      if (!held.ok) return held;
+      if (held.value.code !== null) return { ok: true, value: null };
+      return turns.write(waiting.id, { ...held.value, code });
     },
     end: async (waiting, how) => {
       const held = await turnsOf(waiting);
@@ -170,7 +195,12 @@ export function openWaiting(
       const { pace, answer } = await ask();
       const intervalMs = NEXT_INTERVAL[pace](held.value.intervalMs);
       const askAt = clock() + intervalMs;
-      const passedOn = await turns.write(waiting.id, { intervalMs, askAt, taker: null, end: null });
+      const passedOn = await turns.write(waiting.id, {
+        ...held.value,
+        intervalMs,
+        askAt,
+        taker: null,
+      });
       return passedOn.ok ? { ok: true, value: answer } : passedOn;
     },
   };

@@ -11,7 +11,7 @@ import { runBinary } from "./binary.ts";
 import { TIDE_TABLES } from "./episodes.ts";
 import { ANA, META, PACKAGE_ROOT, start, TOKEN } from "./start.ts";
 
-const LOGIN = ["self", "auth", "login"];
+const LOGIN = ["self", "auth", "login", "--method", "device"];
 const FINISH = ["self", "auth", "finish"];
 const LIST = ["show", "list"];
 

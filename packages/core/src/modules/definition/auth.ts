@@ -2,9 +2,9 @@ import type { Shape } from "../binding/binding.ts";
 import type { SettingsOf } from "../settings/settings.ts";
 import { cliVariable, variableIn } from "../workspace/variable.ts";
 
-const SIGN_IN_METHODS = ["device", "token"] as const;
+const SIGN_IN_METHODS = ["browser", "device", "token"] as const;
 
-/** A way to sign in: with `device`, a person opens a link on any device and compares a code, and with `token` they give the CLI an access token that they already have. */
+/** A way to sign in: with `browser`, a person opens a link on the machine that runs the CLI, with `device`, they open one on any device and compare a code, and with `token` they give the CLI an access token that they already have. */
 export type SignInMethod = (typeof SIGN_IN_METHODS)[number];
 
 /** Where the token of a Run comes from: the variable `<BIN>_TOKEN`, or the Sign-in that its Profile holds. */
@@ -25,7 +25,8 @@ type Needs<M extends SignInMethod, One extends SignInMethod, T> = [Extract<M, On
 export type AuthEndpoints<M extends SignInMethod> = {
   readonly token: string;
   readonly revocation?: string;
-} & Needs<M, "device", { readonly deviceAuthorization: string }>;
+} & Needs<M, "browser", { readonly authorization: string }> &
+  Needs<M, "device", { readonly deviceAuthorization: string }>;
 
 type Server<M extends SignInMethod> =
   | { readonly issuer: string; readonly endpoints?: never }
@@ -48,6 +49,7 @@ export type LoadedAuthOptions = Identify &
     readonly endpoints?: {
       readonly token: string;
       readonly revocation?: string;
+      readonly authorization?: string;
       readonly deviceAuthorization?: string;
     };
   };
@@ -129,9 +131,15 @@ export function checkAuth({ settings, auth }: Declared): void {
   }
 }
 
-/** Whether one of the methods waits for a person, so that signing in takes two calls: `self auth login` and `self auth finish`. */
+/** A method that waits for a person, so that signing in takes two calls: `self auth login` and `self auth finish`. */
+export type WaitingMethod = Exclude<SignInMethod, "token">;
+
+export function waitingMethods(methods: AuthDeclaration["methods"]): readonly WaitingMethod[] {
+  return methods.filter((method) => method !== "token");
+}
+
 export function waitsForPerson(methods: AuthDeclaration["methods"]): boolean {
-  return methods.some((method) => method !== "token");
+  return waitingMethods(methods).length > 0;
 }
 
 /** The variable that signs one Run in. */
