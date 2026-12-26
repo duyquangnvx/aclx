@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import type { Cli } from "../../index.ts";
 import type { LoadedCommand } from "../definition/define.ts";
+import { answered, started } from "./tests/browser.ts";
 import { tempDir } from "./tests/files.ts";
 import {
   ACCESS_TOKEN,
@@ -66,6 +67,18 @@ describe("a Run whose access token cannot last", () => {
     expect(first.envelope).toMatchObject({ ok: true, data: { status: 200 } });
     expect(second.envelope).toMatchObject({ ok: true });
     expect(sentTo(provider)).toEqual([SECOND_TOKEN, SECOND_TOKEN]);
+    expect(provider.renewals()).toBe(1);
+  });
+
+  test("renews one that came through the browser on the same machine", async () => {
+    const begun = await started();
+    const { provider, client, link } = begun;
+    await answered(begun, provider.allow(link));
+
+    const { envelope } = await client.run(["list"], EXPIRED);
+
+    expect(envelope).toMatchObject({ ok: true });
+    expect(sentTo(provider)).toEqual([SECOND_TOKEN]);
     expect(provider.renewals()).toBe(1);
   });
 

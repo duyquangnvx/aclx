@@ -12,13 +12,27 @@ podyard self profile set live --url https://podcasts.example.com
 podyard self auth login --profile live
 ```
 
-The result holds a `link` and a `code`. Open the link on any device, check that the page shows the same code, and approve. Then run the command under `next`, or run it at once, since it waits for the approval:
+The result holds a `link`. Open it in a browser on the machine that runs `podyard`, and approve. Run the command under `next` right after `login`, since it waits for the approval:
 
 ```sh
 podyard self auth finish --profile live --timeout 90s
 ```
 
-If you are an agent, show the user the link and the code before you run `finish`. The user sees nothing of what a command returns until you say it. When `finish` ends with `DEADLINE_EXCEEDED` or `UNAVAILABLE`, run the same command again: the link stays good until `expiresAt`. When it ends with `AUTH_REQUIRED`, the user denied it or the time is over, so ask before you start again with `login`.
+If the browser shows an error after the approval, such as "refused to connect", `finish` was not running yet. Reload that page while it runs. The approval is not lost.
+
+If you are an agent, show the user the `link` and the `instructions` before you run `finish`. The user sees nothing of what a command returns until you say it. When `finish` ends with `DEADLINE_EXCEEDED` or `UNAVAILABLE`, run the same command again: the link stays good until `expiresAt`. When it ends with `AUTH_REQUIRED`, the user denied it or the time is over, so ask before you start again with `login`.
+
+### From another device
+
+When `podyard` runs on a machine whose browser you cannot use, such as over SSH or in a container, sign in with a code instead:
+
+```sh
+podyard self auth login --profile live --method device
+```
+
+The result holds a `link` and a `code`. Open the link on any device, check that the page shows the same code, and approve. `finish` is the same. If you are an agent, show the user the code too.
+
+### Whose account it is
 
 `finish` names the account. When `account` is `null` and there is a warning, you are signed in but the service did not say to which account, so check it with `podyard show list`.
 
@@ -52,6 +66,7 @@ PODYARD_URL=https://podcasts.example.com PODYARD_TOKEN="$TOKEN" podyard show lis
 ## When it fails
 
 - **`AUTH_REQUIRED` with the outcome `not_started`:** nobody is signed in, or the Profile's address was changed after the sign-in. `error.recovery.command` is the `login` to run.
+- **`AUTH_REQUIRED` from `finish`:** the message says why this sign-in is over: denied, too late, another program took the port that the browser goes back to, or the answer came from another service. Run `login` again. If it is the last one twice, do not go on, and report it to whoever runs the service.
 - **`AUTH_REQUIRED` with another outcome:** the service does not accept the token any more. Run `login` again. The old sign-in stays until then.
 - **`USER_ACTION_REQUIRED`:** the message names what is in the way.
   - `PODYARD_URL` names another service than the one the Profile is signed in to. The token is not sent there. Unset the variable, or make a Profile for that service.

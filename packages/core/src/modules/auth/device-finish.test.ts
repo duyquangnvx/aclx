@@ -145,7 +145,7 @@ describe("self auth finish", () => {
     }
   });
 
-  test("finds the Sign-in that another call stores while the server no longer knows the code", async () => {
+  test("waits for the tokens that another call is getting, and does not send the code again", async () => {
     const provider = await startProvider({
       token: (poll) => (poll === 1 ? granted({}, 700) : oauthError("invalid_grant")),
     });
@@ -158,7 +158,7 @@ describe("self auth finish", () => {
 
     expect(second.envelope).toMatchObject({ ok: true, data: { account: ANA } });
     expect((await first).envelope).toMatchObject({ ok: true });
-    expect(provider.polls()).toBe(2);
+    expect(provider.polls()).toBe(1);
   });
 });
 

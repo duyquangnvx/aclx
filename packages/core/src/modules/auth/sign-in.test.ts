@@ -430,12 +430,13 @@ test.each([
   },
   {
     wrong: { methods: [] },
-    message: "defineCli() expected auth.methods to list at least one of device, token, got []",
+    message:
+      "defineCli() expected auth.methods to list at least one of browser, device, token, got []",
   },
   {
     wrong: { methods: ["token", "sms"] },
     message:
-      "defineCli() expected auth.methods to list at least one of device, token, got [token, sms]",
+      "defineCli() expected auth.methods to list at least one of browser, device, token, got [token, sms]",
   },
 ])("defineCli refuses the auth of a caller without types: $message", ({ wrong, message }) => {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- What only a caller without the types can declare.

@@ -3,8 +3,10 @@ import type { LoadedCommand, Outlast } from "../definition/define.ts";
 import { fail, type Failed } from "../envelope/fail.ts";
 import { suggestion } from "../envelope/suggestion.ts";
 import type { Attempt } from "../settings/store.ts";
-import { clockOf, pause } from "./clock.ts";
+import { type Browser, redeemCode } from "./browser.ts";
+import { clockOf } from "./clock.ts";
 import { pollDevice } from "./device.ts";
+import { hearAnswer } from "./listener.ts";
 import {
   type OAuthError,
   type ProviderProblem,
@@ -24,32 +26,38 @@ import {
   targetOf,
   variableWins,
 } from "./signing.ts";
-import { type End, openWaiting, type Pace, type Waiting } from "./waiting.ts";
+import { type End, openWaiting, type Pace, secretsOf, type Waiting } from "./waiting.ts";
 
 const LOGIN = "self auth login";
 
 const asItIs: Outlast = async (work) => work();
 
-const TIME_TO_SAVE_MS = 2000;
-const LOOK_AGAIN_MS = 100;
-
 const ENDED: Readonly<Record<End, string>> = {
   denied: "The user denied the sign-in",
   expired: "The time to approve the sign-in is over",
   unknown: "The server does not know the sign-in any more",
+  failed: "The server could not complete the sign-in",
+  otherServer:
+    "The answer to the sign-in came from another server than the one that was asked, so nothing was sent to either",
+  portTaken: "Another program has taken the port where the answer of the browser would arrive",
 };
 
 type Told = { readonly pace: Pace; readonly answer: End | "waits" | "approved" | ProviderProblem };
 
-const TOLD_BY_ERROR: Readonly<Partial<Record<OAuthError, Told>>> = {
-  authorization_pending: { pace: "same", answer: "waits" },
-  slow_down: { pace: "slower", answer: "waits" },
-  access_denied: { pace: "same", answer: "denied" },
-  expired_token: { pace: "same", answer: "expired" },
-  invalid_grant: { pace: "same", answer: "unknown" },
+type ToldBy = Readonly<Partial<Record<OAuthError, Told>>>;
+
+const TOLD_BY_ERROR: Readonly<Record<Waiting["approval"]["method"], ToldBy>> = {
+  browser: { invalid_grant: { pace: "same", answer: "unknown" } },
+  device: {
+    authorization_pending: { pace: "same", answer: "waits" },
+    slow_down: { pace: "slower", answer: "waits" },
+    access_denied: { pace: "same", answer: "denied" },
+    expired_token: { pace: "same", answer: "expired" },
+    invalid_grant: { pace: "same", answer: "unknown" },
+  },
 };
 
-function told(answer: TokenAnswer, { provider }: Waiting): Told {
+function told(answer: TokenAnswer, { provider, approval }: Waiting): Told {
   switch (answer.kind) {
     case "granted":
       return { pace: "same", answer: "approved" };
@@ -58,7 +66,8 @@ function told(answer: TokenAnswer, { provider }: Waiting): Told {
       return { pace, answer: unavailable(provider.token, answer.cause) };
     }
     case "refused": {
-      const known = answer.error === null ? undefined : TOLD_BY_ERROR[answer.error];
+      const known =
+        answer.error === null ? undefined : TOLD_BY_ERROR[approval.method][answer.error];
       return known ?? { pace: "same", answer: rejected(provider.token, answer) };
     }
   }
@@ -82,24 +91,61 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
   const waitingSignIns = openWaiting(cli.name, host, clock);
   const refusal = variableWins(scope);
 
+  const mayStillCome = async (profile: string, { id }: Waiting): Promise<boolean> => {
+    const found = await waitingSignIns.find(profile);
+    if (!found.ok || found.value === null) return false;
+    const { waiting, code, end } = found.value;
+    return waiting.id === id && code === null && end === null;
+  };
+
+  const canKeep = async (
+    profile: string,
+    signal: AbortSignal,
+  ): Promise<Attempt<null, TurnProblem>> => {
+    const taken = await signIns.turn(profile, signal);
+    if (!taken.ok) return taken;
+    using turn = taken.value;
+    return await turn.canKeep();
+  };
+
+  const hear = async (
+    profile: string,
+    waiting: Waiting,
+    approval: Browser,
+    signal: AbortSignal,
+  ): Promise<Attempt<null, ProviderProblem>> => {
+    const writable = await canKeep(profile, signal);
+    if (!writable.ok) return writable;
+    return hearAnswer(approval, {
+      cliName: cli.name,
+      signal,
+      goesOn: async () => mayStillCome(profile, waiting),
+      keep: async (answer) =>
+        typeof answer === "object"
+          ? waitingSignIns.approve(waiting, answer.code)
+          : waitingSignIns.end(waiting, answer),
+    });
+  };
+
   const askAndKeep = async (
     profile: string,
     waiting: Waiting,
+    ask: () => Promise<TokenAnswer>,
     secrets: Secrets | undefined,
     signal: AbortSignal,
   ): Promise<{ readonly pace: Pace; readonly answer: Attempt<Told["answer"], TurnProblem> }> => {
-    const { id: from, provider, server, approval } = waiting;
-    secrets?.note(approval.deviceCode);
+    const { id: from, provider, server } = waiting;
     const taken = await signIns.turn(profile, signal);
     if (!taken.ok) return { pace: "same", answer: taken };
     using turn = taken.value;
     const writable = await turn.canKeep();
     if (!writable.ok) return { pace: "same", answer: writable };
     const now = await waitingSignIns.find(profile);
-    if (now.ok && now.value?.waiting.id !== from) {
+    const stored = await signIns.cameFrom(profile, from);
+    if ((now.ok && now.value?.waiting.id !== from) || (stored.ok && stored.value !== null)) {
       return { pace: "same", answer: { ok: true, value: "waits" } };
     }
-    const given = await pollDevice(provider, approval, clock);
+    const given = await ask();
     const { pace, answer } = told(given, waiting);
     if (given.kind !== "granted") return { pace, answer: { ok: true, value: answer } };
     const { access: token, refresh: refreshToken, lifetime } = given.tokens;
@@ -108,20 +154,6 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
     const grant = { from, refreshToken, lifetime, provider };
     const kept = await turn.keep({ server, token, account: null, grant });
     return { pace, answer: kept.ok ? { ok: true, value: answer } : kept };
-  };
-
-  const anotherSaves = async (
-    profile: string,
-    { id }: Waiting,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const until = clock() + TIME_TO_SAVE_MS;
-    while (clock() < until && !signal.aborted) {
-      const stored = await signIns.cameFrom(profile, id);
-      if (stored.ok && stored.value !== null) return true;
-      await pause(LOOK_AGAIN_MS, signal);
-    }
-    return signal.aborted;
   };
 
   return {
@@ -146,7 +178,9 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
         if (found.value === null) {
           return signInAgain(`No sign-in was started for the Profile '${profile}'`);
         }
-        const { waiting, end } = found.value;
+        const { waiting, code, end } = found.value;
+        const { provider, approval } = waiting;
+        for (const secret of [...secretsOf(approval), code]) secrets?.note(secret);
         if (waiting.server !== server) {
           const problem = `The sign-in was started for ${String(waiting.server)}, and the Profile '${profile}' is for ${String(server)} since then`;
           return signInAgain(problem);
@@ -161,9 +195,20 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
         if (end !== null) return signInAgain(ENDED[end]);
         if (signal.aborted) return stillWaits();
 
+        let ask: () => Promise<TokenAnswer>;
+        if (approval.method === "device") {
+          ask = async () => pollDevice(provider, approval, clock);
+        } else if (code === null) {
+          const heard = await outlast(async () => hear(profile, waiting, approval, signal));
+          if (!heard.ok) return failedBy(heard.problem);
+          continue;
+        } else {
+          ask = async () => redeemCode(provider, approval, code, clock);
+        }
+
         const asked = await outlast(async () =>
           waitingSignIns.inTurn(waiting, signal, async () =>
-            askAndKeep(profile, waiting, secrets, signal),
+            askAndKeep(profile, waiting, ask, secrets, signal),
           ),
         );
         if (!asked.ok) return failedBy(asked.problem);
@@ -172,7 +217,6 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
         const { value } = asked.value;
         if (typeof value === "object") return failedBy(value);
         if (value === "waits" || value === "approved") continue;
-        if (value === "unknown" && (await anotherSaves(profile, waiting, signal))) continue;
         const ended = await waitingSignIns.end(waiting, value);
         if (!ended.ok) return failedBy(ended.problem);
       }
