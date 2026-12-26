@@ -14,10 +14,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, browser: firefox, how: plain, provider: https }
-          - { os: windows-latest, browser: firefox, how: driven, provider: https }
-          - { os: windows-latest, browser: firefox, how: plain, provider: https }
-          - { os: ubuntu-latest, browser: chrome, how: plain, provider: https }
+          - { os: macos-26-intel, browser: safari, how: driven, provider: https }
+          - { os: macos-26-intel, browser: safari, how: plain, provider: https }
+          - { os: macos-15-intel, browser: safari, how: driven, provider: http }
+          - { os: macos-15, browser: safari, how: driven, provider: https }
+          - { os: macos-26, browser: safari, how: plain, provider: https }
+          - { os: macos-26-intel, browser: firefox, how: driven, provider: https }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults:
