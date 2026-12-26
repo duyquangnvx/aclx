@@ -2,6 +2,7 @@ import type { z } from "zod";
 
 import type { Shape } from "../../binding/binding.ts";
 import type { Commands } from "../../command-tree/tree.ts";
+import type { WaitingMethod } from "../../definition/auth.ts";
 import type { Cli, LoadedCommand } from "../../definition/define.ts";
 import type { Deps, DepsFactory, ViewOf } from "../../definition/deps.ts";
 import type { ModuleAt, RegisteredCli, RegisteredPath } from "../../definition/register.ts";
@@ -51,7 +52,15 @@ type ConfigurationCode = "USER_ACTION_REQUIRED" | "AMBIGUOUS" | "NOT_FOUND";
 
 type CheckedCode = [CliSettings] extends [never] ? RunCode : RunCode | ConfigurationCode;
 
-type FrameworkCode = [CliAuth] extends [never] ? CheckedCode : CheckedCode | "AUTH_REQUIRED";
+type WaitsForPerson = CliAuth extends { readonly methods: readonly (infer M)[] }
+  ? Extract<M, WaitingMethod>
+  : never;
+
+type SignInCode = [WaitsForPerson] extends [never]
+  ? "AUTH_REQUIRED"
+  : "AUTH_REQUIRED" | "UNAVAILABLE";
+
+type FrameworkCode = [CliAuth] extends [never] ? CheckedCode : CheckedCode | SignInCode;
 
 /** A factory `testCli` builds the Dependencies with instead of the CLI's own; any factory while no `Register['deps']` exists. */
 export type ReplacementFactory = [Deps] extends [never]

@@ -23,10 +23,14 @@ function createdDeps(): AppDeps {
   return { api: { close: async () => true } };
 }
 
+function tokenOnly({ url }: { readonly url: string }): AuthOptions<"token"> {
+  return { identify: async (token) => ({ id: url, name: token }) };
+}
+
 const auth = {
   server: "url",
   methods: ["token"],
-  load: async () => import("./app/auth.ts"),
+  load: async () => ({ default: tokenOnly }),
 } as const;
 
 const plain = { load: async () => ({ default: (): AppDeps => createdDeps() }) };
@@ -225,6 +229,13 @@ describe("a CLI with auth", () => {
   test("may fail any typed run with AUTH_REQUIRED, one with auth: false too", async () => {
     const { envelope } = await testCli(cli).run("status");
     if (!envelope.ok && envelope.error.code === "AUTH_REQUIRED") {
+      expect(envelope.error.message).type.toBe<string>();
+    }
+  });
+
+  test("may fail any typed run with UNAVAILABLE, since a method that waits gives tokens to renew", async () => {
+    const { envelope } = await testCli(cli).run("status");
+    if (!envelope.ok && envelope.error.code === "UNAVAILABLE") {
       expect(envelope.error.message).type.toBe<string>();
     }
   });

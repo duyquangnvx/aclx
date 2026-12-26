@@ -138,6 +138,8 @@ export async function startProvider(script: Script = {}): Promise<Provider> {
     const { device: scripted = {} } = script;
     if (isAnswer(scripted)) return scripted;
     started += 1;
+    approved &&= !spent;
+    spent = false;
     const code = started === 1 ? USER_CODE : `${USER_CODE}-${started}`;
     const body = {
       device_code: DEVICE_CODE,

@@ -371,6 +371,8 @@ export function openSignIns(
     if (answer.error === "invalid_grant") {
       const { access: now } = await standing(profile, run.sourced, run.server);
       if (now.kind !== "due" || now.signIn.grant.refreshToken !== refreshToken) return now;
+      const led = await waiting.find(profile);
+      if (led.ok && led.value?.waiting.id === signIn.grant.from) await waiting.forget(profile);
       await files.remove(profile);
       return refusedBy(profile, provider, answer);
     }

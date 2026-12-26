@@ -14,13 +14,16 @@ import {
   ACCESS_TOKEN,
   type Answer,
   deviceCli,
+  FINISH,
   granted,
+  LOGIN,
   oauthError,
   recorded,
   secretsIn,
   sentTo,
   signedInClient,
   startProvider,
+  USER_CODE,
 } from "./tests/provider.ts";
 import { ANA, clientSchema, list } from "./tests/service.ts";
 
@@ -212,7 +215,9 @@ describe("a renewal that fails", () => {
     const rejected = await client.run(["list"], EXPIRED);
     const next = await client.run(["list"], EXPIRED);
     const listed = await client.run(["self", "profile", "list"]);
+    const anew = await client.run(LOGIN);
 
+    expect(anew.envelope).toMatchObject({ data: { code: `${USER_CODE}-2` } });
     expect(rejected.envelope).toMatchObject({
       error: {
         code: "AUTH_REQUIRED",
@@ -225,6 +230,19 @@ describe("a renewal that fails", () => {
     expect(listed.envelope).toMatchObject({ data: [{ profile: "live", signIn: null }] });
     expect(provider.renewals()).toBe(1);
     expect(sentTo(provider)).toEqual([]);
+  });
+
+  test("leaves a new sign-in that already waits when the server rejects the refresh token", async () => {
+    const provider = await startProvider({ renewal: () => oauthError("invalid_grant") });
+    const client = await signedInClient(provider);
+    await client.run(LOGIN, EXPIRED);
+
+    const rejected = await client.run(["list"], EXPIRED);
+    provider.approve();
+    const finished = await client.run(FINISH, EXPIRED);
+
+    expect(rejected.envelope).toMatchObject({ error: { code: "AUTH_REQUIRED" } });
+    expect(finished.envelope).toMatchObject({ ok: true, data: { account: ANA } });
   });
 
   test("uses the newer tokens that another process has saved when the server rejects the older", async () => {
