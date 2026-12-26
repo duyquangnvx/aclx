@@ -39,6 +39,34 @@ describe("an access token from a sign-in", () => {
     expect([first, second, third].map((tokens) => tokens.expires_in)).toEqual([1, 60, 60]);
   });
 
+  test("reaches the same Shows and Episodes as the account's fixed token", async () => {
+    const createdAt = "2026-03-01T08:00:00.000Z";
+    const show = { id: "show_tide", title: "Tide", description: "", followerCount: 1, createdAt };
+    const episode = {
+      id: "episode_ferry",
+      title: "Ferry",
+      description: "",
+      showId: show.id,
+      hasCover: false,
+      audio: Uint8Array.of(1),
+      audioStatus: "ready" as const,
+      createdAt,
+    };
+    const service = await start({
+      accounts: [{ token: ANA, senderEmailVerified: true, shows: [show], episodes: [episode] }],
+    });
+    const { access_token: token } = await signIn(service);
+
+    for (const [path, id] of [
+      ["/shows", show.id],
+      ["/episodes", episode.id],
+    ] as const) {
+      const signedIn: unknown = await (await get(service, path, token)).json();
+      expect(signedIn).toMatchObject({ items: [{ id }] });
+      expect(signedIn).toEqual(await (await get(service, path, ANA)).json());
+    }
+  });
+
   test("reaches only the account that approved", async () => {
     const service = await start();
     await createShow(service, undefined, BEN);

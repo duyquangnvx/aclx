@@ -94,6 +94,7 @@ function withBinding(command: LoadedCommand, schema: JsonSchema): JsonSchema {
         ...(field.flag === null ? {} : { [vendor("flag")]: field.flag }),
         ...(field.positional === null ? {} : { [vendor("positional")]: field.positional }),
         ...(field.alias === null ? {} : { [vendor("alias")]: field.alias }),
+        ...(field.secret ? { writeOnly: true } : {}),
         ...(field.fileFlag === null ? {} : { [vendor("file-flag")]: field.fileFlag }),
       };
       return [field.key, { ...(typeof property === "object" ? property : {}), ...annotations }];

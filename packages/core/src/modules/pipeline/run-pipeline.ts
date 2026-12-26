@@ -10,6 +10,7 @@ import {
   timeoutIn,
 } from "../binding/binding.ts";
 import { beforeEndOfFlags } from "../binding/reserved.ts";
+import { createSecrets, type Secrets } from "../binding/secrets.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import { SELF, selfCommands } from "../command-tree/self.ts";
 import { type Cli, type LoadedCommand, loadedCommand } from "../definition/define.ts";
@@ -57,14 +58,19 @@ const NO_PLAN_OUTPUT = "a command with a plan needs planOutput, the schema of it
 
 const PENDING_PLAN = "pending() is a result of run: a plan starts no work";
 
+type RunState = {
+  readonly cancellation: Cancellation;
+  readonly report: (warning: Warning) => void;
+  readonly secrets: Secrets;
+};
+
 type Executed = { readonly settled: Settled; readonly debug: boolean };
 
 async function execute(
   cli: Cli,
   host: Host,
   runId: string,
-  cancellation: Cancellation,
-  report: (warning: Warning) => void,
+  { cancellation, report, secrets }: RunState,
 ): Promise<Executed> {
   const framework = host.argv[0] === SELF;
   const commands = framework ? selfCommands(cli, host) : cli.commands;
@@ -100,7 +106,7 @@ async function execute(
     });
     ({ debug } = read.framework);
     cancellation.replaceTimeout(read.framework.timeout);
-    bound = await cancellation.wait(async () => bindInput(read, host));
+    bound = await cancellation.wait(async () => bindInput(read, host, secrets));
   } catch (thrown) {
     return { settled: fault(started, "prepare", thrown), debug };
   }
@@ -112,6 +118,7 @@ async function execute(
   const running: Running = {
     cli,
     report,
+    secrets,
     path,
     command,
     execution: command.execution,
@@ -285,10 +292,10 @@ async function settle(
   host: Host,
   runId: string,
   created: Cancellation,
-  report: (warning: Warning) => void,
+  { report, secrets }: Omit<RunState, "cancellation">,
 ): Promise<Executed & { readonly abandoned: boolean }> {
   using cancellation = created;
-  const executed = await execute(cli, host, runId, cancellation, report);
+  const executed = await execute(cli, host, runId, { cancellation, report, secrets });
   await host.uncaught.raised();
   const { settled } = executed;
   const decidedBy = "cause" in settled ? settled.cause : undefined;
@@ -318,8 +325,12 @@ async function written(cli: Cli, host: Host, cancellation: Cancellation): Promis
   const report = (warning: Warning): void => {
     warnings.push(warning);
   };
-  const { settled, debug, abandoned } = await settle(cli, host, runId, cancellation, report);
-  const answering: Answering = { cli, host, runId, startedAt, debug, warnings, report };
+  const secrets = createSecrets();
+  const { settled, debug, abandoned } = await settle(cli, host, runId, cancellation, {
+    report,
+    secrets,
+  });
+  const answering: Answering = { cli, host, runId, startedAt, debug, warnings, report, secrets };
   const answer = await writeAnswer(settled, answering);
   return { answer, settled, answering, mustEnd: abandoned };
 }

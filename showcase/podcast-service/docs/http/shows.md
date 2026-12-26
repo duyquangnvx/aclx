@@ -35,3 +35,15 @@ Answers 200 with a page of the account's Shows. `title` keeps the Shows with exa
 `GET /shows/{id}`
 
 Answers 200 with the Show, 403 when it belongs to another account, or 404 when no Show has the ID.
+
+## Set the listener password
+
+`PUT /shows/{id}/listener-password`
+
+```json
+{ "password": "high water at noon" }
+```
+
+From then on a listener has to give this password. It is text of at least 8 characters and replaces an earlier one.
+
+Answers 200 with the Show, 403 when it belongs to another account, or 404 when no Show has the ID. No operation ever returns the password. Sending the same request again changes nothing more.

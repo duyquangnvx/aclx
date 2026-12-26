@@ -158,7 +158,7 @@ describe("the packed CLI in an empty project", () => {
       meta: { warnings: [] },
     });
     expect(exitCode).toBe(0);
-    expect(await readdir(join(installed, "docs"))).toEqual(["publishing.md"]);
+    expect(await readdir(join(installed, "docs"))).toEqual(["protecting.md", "publishing.md"]);
   });
 
   test("installs its skill for every harness, with the line that shows the context", async () => {

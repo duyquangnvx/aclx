@@ -15,14 +15,12 @@ const requestSchema = z.object({
   code_challenge_method: z.literal("S256"),
 });
 
-/** The request for a code that a sign-in link holds in its query. A null issuer leaves `iss` out of the answer. */
-export interface CodeRequest {
+interface CodeRequest {
   readonly query: URLSearchParams;
   readonly issuer: string | null;
 }
 
-/** What a link leads to: a question to the person, an address the browser goes on to, or neither. */
-export type Opened =
+type Opened =
   | { readonly kind: "asks"; readonly clientId: string }
   | { readonly kind: "goes-back"; readonly address: string }
   | { readonly kind: "refused"; readonly reason: string };
@@ -35,7 +33,11 @@ export const codeSchema = z.object({
   code_verifier: z.string(),
 });
 
-/** `decide` returns the address the browser goes on to. Decide only what `open` asks about. */
+/**
+ * `open` says what a link leads to: a question to the person, an address the browser goes on to, or
+ * neither. `decide` answers the question and returns the address the browser goes on to; use it only
+ * when `open` asks. A null issuer leaves `iss` out of the answer.
+ */
 export interface BrowserSignIns {
   readonly open: (request: CodeRequest) => Opened;
   readonly decide: (
