@@ -7,12 +7,13 @@ description: Publish podcast Episodes and manage Shows with the `podyard` CLI. U
 
 {{context}}
 
-The folder in `data.docs` holds `publishing.md`, which explains how an Episode gets from a recording into a Show, `protecting.md`, which explains how a Show gets a listener password, and `profiles.md`, which explains how to work with several Podcast services.
+The folder in `data.docs` holds `publishing.md`, which explains how an Episode gets from a recording into a Show, `protecting.md`, which explains how a Show gets a listener password, `profiles.md`, which explains how to work with several Podcast services, and `signing-in.md`, which explains how to store an account's token.
 
 - **One recording:** `podyard episode publish` uploads it, sets its cover and adds it to a Show. While the audio is still processing, the result holds `next`, the command that tells you when it is ready.
 - **Several recordings:** `podyard episode import` creates a Draft for each, an Episode that is in no Show yet. `podyard episode update` then adds each to its Show, which publishes it.
 - **The transcript of an Episode:** `podyard episode transcript <episode-id> --wait --timeout 90s` waits until the audio is ready and returns the text. When the limit runs out first, run the same command again to go on waiting. It changes nothing.
 - **A listener password for a Show:** `podyard show protect <show-id> --password-file <path>` sets it from a file, and with `-` from a pipe. Never type the password into a command: let the user put it in a file, or pipe it from a secret manager. No command shows it again.
+- **A failure with the code `AUTH_REQUIRED`:** the account's token is missing or no longer accepted. Ask the user for a file that holds it, never for the token itself, and run `podyard self auth login --token-file <path>` with the `--profile` that `error.recovery.command` names. Later commands stay signed in.
 - **More than one Podcast service:** each has a Profile, and `--profile <name>` on any command chooses it, such as `podyard show list --profile staging`. `podyard self profile list` shows the names. A command fails with `AMBIGUOUS` when it could mean several, so ask the user which one, and check `meta.profile` in the result.
 - **A service that may be down:** `podyard service status` says whether the Podcast service answers. It needs no token.
 - **A command that must answer in time:** give any command a limit, such as `podyard episode publish ferry.mp3 --title 'The last ferry' --description '' --show <show-id> --timeout 90s`. Choose one that ends before you stop waiting, because a command that is killed says nothing.

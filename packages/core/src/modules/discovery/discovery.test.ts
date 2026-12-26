@@ -10,6 +10,12 @@ import { broken, cli, declared, disabled, loaded } from "./tests/cli.ts";
 const PACKAGES = join(import.meta.dirname, "tests", "packages");
 const FULL = join(PACKAGES, "full");
 
+const auth: NonNullable<Cli["auth"]> = {
+  server: "url",
+  methods: ["token"],
+  load: async () => ({ default: () => ({}) }),
+};
+
 beforeEach(() => {
   loaded.length = 0;
 });
@@ -139,13 +145,13 @@ describe("--context and the environment", () => {
 
   test("lists the variable of the token when the CLI declares auth, and not its value", async () => {
     const env = { FIXTURE_TOKEN: "token-ana" };
-    const client = testCli({ ...configured, auth: {} }, { packageRoot: FULL, env });
+    const client = testCli({ ...configured, auth }, { packageRoot: FULL, env });
 
     const result = await client.run(["--context"]);
 
     expect(result.envelope).toHaveProperty("data.environment.FIXTURE_TOKEN", {
-      description: "The access token that signs a call in",
-      required: true,
+      description: "An access token that signs one call in, without a Profile",
+      required: false,
     });
     expect(result.envelope).toHaveProperty("data.environment.FIXTURE_URL");
     expect(result.stdout).not.toContain("token-ana");

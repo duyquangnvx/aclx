@@ -1,4 +1,5 @@
-import type { Cli } from "../../definition/define.ts";
+import { tokenInUse } from "../../definition/auth.ts";
+import type { Cli, LoadedCommand } from "../../definition/define.ts";
 import type { CatalogError } from "../../envelope/catalog.ts";
 import type { Refusal } from "../../envelope/refusal.ts";
 import type { Host } from "../../host/host.ts";
@@ -14,12 +15,15 @@ export type Configured =
 
 /** Decides the Profile of a Run whose `--profile` is `named`; a CLI without Settings has none. */
 export async function chooseProfile(
-  { name, settings }: Cli,
+  cli: Cli,
   host: Host,
+  command: LoadedCommand,
   named: string | undefined,
 ): Promise<Choice> {
+  const { name, settings } = cli;
   if (settings === undefined) return { kind: "none" };
-  return openProfiles({ name, settings }, host).choose(named);
+  const token = command.profile === "stored" ? null : tokenInUse(cli, host.env);
+  return openProfiles({ name, settings }, host).choose(named, token);
 }
 
 /** What the CLI's declaration adds to the Dependencies factory's view of the Host, or why this Run cannot have it. */
@@ -34,14 +38,17 @@ export async function configure(running: Running, host: Host, choice: Choice): P
   const profiles = openProfiles({ name, settings: shape }, host);
   const resolved = await cancellation.wait(async () => profiles.settingsWith(choice));
   if (!resolved.ok) return without(resolved.problem);
-  const { read } = resolved.value;
+  const { sourced, read } = resolved.value;
   if (!read.ok) {
     return without({ code: "USER_ACTION_REQUIRED", message: read.message, details: null });
   }
   const { settings } = read;
   if (auth === undefined) return { ok: true, given: { settings } };
   const { signIn } = await import("../../auth/sign-in.ts");
-  const { refusal, token } = signIn(name, host.env, secrets);
+  const profile = choice.kind === "chosen" ? choice.name : null;
+  const { refusal, token } = await cancellation.wait(async () =>
+    signIn({ cliName: name, host, profile, sourced, serverKey: auth.server, secrets }),
+  );
   if (refusal !== null && command.auth !== false) return without(refusal);
   return { ok: true, given: { settings, token } };
 }

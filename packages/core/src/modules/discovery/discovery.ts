@@ -198,7 +198,10 @@ function appContext(extension: Cli["context"]): AppContext {
   return takesReservedKey(app) ? noAppContext(RESERVED_KEY) : { app };
 }
 
-const TOKEN: Variable = { description: "The access token that signs a call in", required: true };
+const TOKEN: Variable = {
+  description: "An access token that signs one call in, without a Profile",
+  required: false,
+};
 
 function environmentOf({ name, settings, auth }: Cli): CliContext["environment"] {
   return {

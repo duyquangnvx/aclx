@@ -125,7 +125,7 @@ A value an app declares that says where and how its CLI works, such as a service
 _Avoid_: option, preference, config value
 
 **Profile**:
-One name on a person's machine for a set of Setting values. A Run uses at most one, which its caller can name.
+One name on a person's machine for a set of Setting values and at most one Sign-in. A Run uses at most one Profile, which its caller can name.
 _Avoid_: account, context, environment
 
 **Project Profile**:
@@ -133,8 +133,8 @@ The Profile a person chose for one project, kept in their own configuration and 
 _Avoid_: binding (reserved for how input passes the shell), project config
 
 **Sign-in**:
-What lets a Run act for one account of the app's service: an access token that a person gave the CLI.
-_Avoid_: session, login
+What a Profile holds after a person gave the CLI an access token: the token, the server it is for and the account. A token in the environment takes its place for one Run.
+_Avoid_: session, login (the command)
 
 **Stray output**:
 Anything a command writes to the process's standard output other than through the framework, such as a `console.log` in a handler or in a library it calls; it breaks the promise that standard output carries only the Envelope.

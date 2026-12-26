@@ -1,5 +1,7 @@
 import process from "node:process";
 
+import { z } from "zod";
+
 import { type Cli, defineCli } from "../../../../index.ts";
 
 const commands = defineCli({
@@ -25,10 +27,13 @@ const commands = defineCli({
   },
 });
 
-const signingIn = process.env["FIXTURE_AUTH"] === "is declared" ? { settings: {}, auth: {} } : {};
+const signingIn: Pick<Cli, "settings" | "auth"> = {
+  settings: { url: z.url().default("https://pods.example") },
+  auth: { server: "url", methods: ["token"], load: async () => ({ default: () => ({}) }) },
+};
 
 export const cli: Cli = {
   ...commands,
-  ...signingIn,
+  ...(process.env["FIXTURE_AUTH"] === "is declared" ? signingIn : {}),
   deps: { load: async () => import("./deps.ts") },
 };

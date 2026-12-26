@@ -7,7 +7,8 @@ export interface Register {}
 export type { IdempotencyKey } from "./modules/binding/binding.ts";
 export type { Commands, Group } from "./modules/command-tree/tree.ts";
 export { defineCli, defineCommand, defineGroup } from "./modules/definition/define.ts";
-export type { AuthDeclaration } from "./modules/definition/auth.ts";
+export type { SettingsOf } from "./modules/settings/settings.ts";
+export type { AuthDeclaration, AuthOptions, SignInMethod } from "./modules/definition/auth.ts";
 export { next } from "./modules/definition/next.ts";
 export type {
   Artifacts,

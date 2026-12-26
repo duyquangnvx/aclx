@@ -16,7 +16,7 @@ import {
   type Written,
   writtenSchema,
 } from "./settings.ts";
-import { type Attempt, failed, openStore, type Unusable } from "./store.ts";
+import { type Attempt, failed, needsPerson, openStore, type Unusable } from "./store.ts";
 
 type Missing = Extract<Refusal, { readonly code: "NOT_FOUND" }>;
 
@@ -27,9 +27,15 @@ export const CHOSEN_BY = ["flag", "variable", "project", "only"] as const;
 
 type ChosenBy = (typeof CHOSEN_BY)[number];
 
-/** The Profile of a Run, that there is none, or why nothing decides it. */
+/** The Profile of a Run, that there is none, one that was named although a token in the environment signs the Run in, or why nothing decides it. */
 export type Choice =
   | { readonly kind: "chosen"; readonly name: string; readonly by: ChosenBy }
+  | {
+      readonly kind: "barred";
+      readonly name: string;
+      readonly by: ChosenBy;
+      readonly problem: Unusable;
+    }
   | { readonly kind: "none" }
   | { readonly kind: "undecided"; readonly problem: ProfileProblem };
 
@@ -38,20 +44,24 @@ type Profile = { readonly name: string; readonly settings: StoredSettings };
 /**
  * A CLI's Profiles, kept in its configuration directory. A problem with a file is an `Attempt` that failed and names
  * the path. `choose` decides the Profile of a Run whose `--profile` is `named`, by the names alone, so it can choose
- * one whose file is broken; `settingsWith` gives the Settings such a Run gets. `all` is sorted by name. `change`
+ * one whose file is broken. `token` names the variable whose token signs the Run in; such a Run uses no Profile.
+ * `settingsWith` gives the Settings that a Run with this choice gets. `all` is sorted by name. `change`
  * creates the Profile or changes the values given, where null removes one, and never replaces a file it cannot read.
- * `remove` takes such a file away too, after every Project Profile that names the Profile, and gives the number of
- * those. `bind` and `unbind` set and remove the Project Profile of the project that the working directory is in.
+ * `remove` takes such a file away too, after every Project Profile that names the Profile and after `signOut`, and
+ * gives the number of those Project Profiles. `bind` and `unbind` set and remove the Project Profile of the project that the working directory is in.
  */
 export interface Profiles {
-  choose(named: string | undefined): Promise<Choice>;
+  choose(named: string | undefined, token: string | null): Promise<Choice>;
   settingsWith(choice: Choice): Promise<Attempt<Resolved, Missing | Unusable>>;
   all(): Promise<Attempt<readonly Profile[]>>;
   change(
     name: string,
     values: Readonly<Record<string, Written | null>>,
   ): Promise<Attempt<{ readonly profile: Profile; readonly created: boolean }>>;
-  remove(name: string): Promise<Attempt<{ readonly released: number }, Missing | Unusable>>;
+  remove(
+    name: string,
+    signOut: () => Promise<Attempt<unknown>>,
+  ): Promise<Attempt<{ readonly released: number }, Missing | Unusable>>;
   bind(name: string): Promise<Attempt<ProjectProfile, Missing | Unusable>>;
   unbind(): Promise<Attempt<Unbound>>;
 }
@@ -73,6 +83,12 @@ const fileSchema = z.strictObject({
 });
 
 type NamedBy = { readonly name: string; readonly by: ChosenBy; readonly wording: string };
+
+function tokenAndProfile(token: string, { name, wording }: NamedBy): Unusable {
+  return needsPerson(
+    `${token} is set beside the Profile '${name}'${wording}, and a call signs in with only one of them. Ask the user to unset ${token} to use the Profile, or name no Profile to use the token`,
+  );
+}
 
 /** Opens the Profiles of a CLI without touching the disk. */
 export function openProfiles(cli: Declared, host: Surroundings): Profiles {
@@ -112,17 +128,16 @@ export function openProfiles(cli: Declared, host: Surroundings): Profiles {
     return { ok: true, value: { name, settings: file.value.settings } };
   };
 
-  const named = async (flag: string | undefined): Promise<Attempt<NamedBy | null>> => {
-    if (flag !== undefined) {
-      const value: NamedBy = { name: flag, by: "flag", wording: ", which --profile names" };
-      return { ok: true, value };
-    }
+  const namedInCall = (flag: string | undefined): NamedBy | null => {
+    if (flag !== undefined) return { name: flag, by: "flag", wording: ", which --profile names" };
     const variable = profileVariable(cliName);
-    const inVariable = variableIn(env, variable);
-    if (inVariable !== undefined) {
-      const wording = `, which ${variable} names`;
-      return { ok: true, value: { name: inVariable, by: "variable", wording } };
-    }
+    const name = variableIn(env, variable);
+    return name === undefined
+      ? null
+      : { name, by: "variable", wording: `, which ${variable} names` };
+  };
+
+  const namedByProject = async (): Promise<Attempt<NamedBy | null>> => {
     const bound = await projects.current();
     if (!bound.ok) return bound;
     if (bound.value === null) return { ok: true, value: null };
@@ -132,15 +147,21 @@ export function openProfiles(cli: Declared, host: Surroundings): Profiles {
   };
 
   return {
-    choose: async (flag) => {
+    choose: async (flag, token) => {
+      const inCall = namedInCall(flag);
+      if (inCall === null && token !== null) return { kind: "none" };
       const existing = await names();
       if (!existing.ok) return { kind: "undecided", problem: existing.problem };
-      const given = await named(flag);
+      const given =
+        inCall === null ? await namedByProject() : ({ ok: true, value: inCall } as const);
       if (!given.ok) return { kind: "undecided", problem: given.problem };
       if (given.value !== null) {
         const { name, by, wording } = given.value;
-        if (existing.value.includes(name)) return { kind: "chosen", name, by };
-        return { kind: "undecided", problem: await notFound(name, wording) };
+        if (!existing.value.includes(name)) {
+          return { kind: "undecided", problem: await notFound(name, wording) };
+        }
+        if (token === null) return { kind: "chosen", name, by };
+        return { kind: "barred", name, by, problem: tokenAndProfile(token, given.value) };
       }
       const [only, ...others] = existing.value;
       if (only === undefined) return { kind: "none" };
@@ -150,7 +171,7 @@ export function openProfiles(cli: Declared, host: Surroundings): Profiles {
       return { kind: "undecided", problem: { code: "AMBIGUOUS", message, details } };
     },
     settingsWith: async (choice) => {
-      const profile = choice.kind === "chosen" ? await read(choice.name) : null;
+      const profile = "name" in choice ? await read(choice.name) : null;
       if (profile?.ok === false) return profile;
       const sources = { cliName, env, profile: profile === null ? null : profile.value };
       return { ok: true, value: resolveSettings(cli.settings, sources) };
@@ -181,11 +202,13 @@ export function openProfiles(cli: Declared, host: Surroundings): Profiles {
       const written = await files.write(name, { settings });
       return written.ok ? { ok: true, value: { profile, created: !before.ok } } : written;
     },
-    remove: async (name) => {
+    remove: async (name, signOut) => {
       const problem = await missing(name);
       if (problem !== null) return failed(problem);
       const released = await projects.release(name);
       if (!released.ok) return released;
+      const signedOut = await signOut();
+      if (!signedOut.ok) return signedOut;
       const removed = await files.remove(name);
       return removed.ok ? { ok: true, value: { released: released.value } } : removed;
     },

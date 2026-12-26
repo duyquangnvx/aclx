@@ -9,7 +9,9 @@ import {
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
 import type { Failed, HandlerOutcome, InvalidInput, JudgedFlag } from "../envelope/fail.ts";
+import type { Warning } from "../envelope/envelope.ts";
 import type { Pending } from "../envelope/pending.ts";
+import type { Refusal } from "../envelope/refusal.ts";
 import {
   type Collection,
   type CollectionArgs,
@@ -246,13 +248,16 @@ type LoadedArgs = FrameworkArgs & {
   readonly fields?: readonly string[];
   readonly paging?: { readonly limit: number; readonly cursor: string | undefined };
   readonly profile?: Choice;
+  readonly report?: (warning: Warning) => void;
 };
 
 /**
  * Any command as the pipeline loads it, whatever its input, output, Execution, errors and plan. Its `confirm`,
  * `plan` and `run` are method types, whose parameters TypeScript compares bivariantly, so every command fits.
- * Only a command under `self` has `profile`, when it takes the name of a Profile as its argument, and gets the
- * Profile of the Run as an argument of its handler.
+ * Only a command under `self` has `profile` and `refusal`, and gets the Profile of the Run and a way to report a warning
+ * of the framework as arguments of its handler. `profile` is `argument` when the command takes the name of a Profile as
+ * its argument, and `stored` when it acts on what the Profile of the Run stores: it then fails when nothing decides that
+ * Profile, and a token in the environment does not matter. `refusal` ends the Run before the input is read.
  */
 export type LoadedCommand = {
   readonly description: string;
@@ -264,7 +269,8 @@ export type LoadedCommand = {
   readonly cli?: BindingOptions;
   readonly examples?: readonly Example[];
   readonly planOutput?: z.core.$ZodType;
-  readonly profile?: "argument";
+  readonly profile?: "argument" | "stored";
+  readonly refusal?: Refusal;
   plan?(args: LoadedArgs): unknown;
   run(args: LoadedArgs): unknown;
 };

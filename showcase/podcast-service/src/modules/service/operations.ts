@@ -1,4 +1,5 @@
 import type { StartingAccount } from "../accounts/accounts.ts";
+import { accountOperations } from "../accounts/operations.ts";
 import { announcementOperations } from "../announcements/operations.ts";
 import { episodeOperations } from "../episodes/operations.ts";
 import { createEpisodeStore } from "../episodes/store.ts";
@@ -12,6 +13,7 @@ export function createOperations(accounts: readonly StartingAccount[], processin
   const episodes = createEpisodeStore(accounts, processingMs);
   return {
     getStatus: onPublicPath("GET", "/status", () => json(200, { status: "ok" })),
+    ...accountOperations(accounts),
     ...announcementOperations(accounts, shows),
     ...showOperations(shows),
     ...episodeOperations(episodes, shows),

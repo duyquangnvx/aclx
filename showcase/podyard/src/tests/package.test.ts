@@ -151,7 +151,7 @@ describe("the packed CLI in an empty project", () => {
           PODYARD_URL: { required: true },
           PODYARD_TIMEOUT_MS: { required: false },
           PODYARD_PROFILE: { required: false },
-          PODYARD_TOKEN: { required: true },
+          PODYARD_TOKEN: { required: false },
         },
       },
       meta: { warnings: [] },
@@ -161,6 +161,7 @@ describe("the packed CLI in an empty project", () => {
       "profiles.md",
       "protecting.md",
       "publishing.md",
+      "signing-in.md",
     ]);
   });
 

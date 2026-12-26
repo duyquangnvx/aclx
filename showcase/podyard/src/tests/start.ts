@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { testCli, type TestClient } from "@aclx/core/testing";
+import { type RunResult, testCli, type TestClient } from "@aclx/core/testing";
 import {
   type PodcastService,
   type PodcastServiceOptions,
@@ -51,4 +51,16 @@ export async function start({ env = {}, ...options }: Setup = {}): Promise<{
   });
   onTestFinished(() => podyard[Symbol.asyncDispose]());
   return { service, podyard };
+}
+
+/** Stores a token with a Profile, without the variables that `podyard` has from `start`. */
+export async function signIn(
+  podyard: TestClient,
+  profile: string,
+  token = TOKEN,
+): Promise<RunResult> {
+  return podyard.run(["self", "auth", "login", "--token-file", "-", "--profile", profile], {
+    stdin: token,
+    env: {},
+  });
 }

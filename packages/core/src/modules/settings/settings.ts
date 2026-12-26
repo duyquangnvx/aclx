@@ -156,12 +156,14 @@ type SettingSource = (typeof SETTING_SOURCES)[number];
 
 const MISSING = "Required, but nothing gives it a value";
 
-type SourcedSetting = {
+type Sourced = { readonly value: Written | null; readonly source: SettingSource | null };
+
+/** One Setting as a Run gets it: the value as it is written at its source, null for both when nothing gives one, and what is wrong with it. `withoutVariable` is what it would be if no variable gave it. */
+export type SourcedSetting = Sourced & {
   readonly key: string;
   readonly variable: string;
-  readonly value: Written | null;
-  readonly source: SettingSource | null;
   readonly problem: string | null;
+  readonly withoutVariable: Sourced;
 };
 
 type Read =
@@ -177,31 +179,30 @@ export type SettingSources = {
   readonly profile: { readonly name: string; readonly settings: StoredSettings } | null;
 };
 
-type Found = {
+type Found = Sourced & {
   readonly setting: Setting;
   readonly variable: string;
-  readonly value: Written | null;
-  readonly source: SettingSource | null;
   readonly misread: string | null;
+  readonly withoutVariable: Sourced;
 };
+
+function findWithoutVariable(setting: Setting, profile: SettingSources["profile"]): Sourced {
+  const stored = new Map(Object.entries(profile?.settings ?? {})).get(setting.key);
+  if (stored !== undefined) return { value: stored, source: "profile" };
+  const { default: value } = setting;
+  return value === undefined ? { value: null, source: null } : { value, source: "default" };
+}
 
 function find(setting: Setting, { cliName, env, profile }: SettingSources): Found {
   const variable = variableOf(cliName, setting);
+  const withoutVariable = findWithoutVariable(setting, profile);
+  const found = { setting, variable, withoutVariable };
   const text = variableIn(env, variable);
-  if (text !== undefined) {
-    const converted = convert(text, setting.scalar);
-    return converted.ok
-      ? { setting, variable, value: converted.value, source: "variable", misread: null }
-      : { setting, variable, value: text, source: "variable", misread: converted.message };
-  }
-  const stored = new Map(Object.entries(profile?.settings ?? {})).get(setting.key);
-  if (stored !== undefined) {
-    return { setting, variable, value: stored, source: "profile", misread: null };
-  }
-  const { default: value } = setting;
-  return value === undefined
-    ? { setting, variable, value: null, source: null, misread: null }
-    : { setting, variable, value, source: "default", misread: null };
+  if (text === undefined) return { ...found, ...withoutVariable, misread: null };
+  const converted = convert(text, setting.scalar);
+  return converted.ok
+    ? { ...found, value: converted.value, source: "variable", misread: null }
+    : { ...found, value: text, source: "variable", misread: converted.message };
 }
 
 function isGiven({ source }: { readonly source: SettingSource | null }): boolean {
@@ -248,11 +249,9 @@ export function resolveSettings(shape: Shape, sources: SettingSources): Resolved
     found,
     problem: problemWith(found, parsed.error?.issues ?? []),
   }));
-  const sourced = decided.map(({ found: { setting, variable, value, source }, problem }) => ({
+  const sourced = decided.map(({ found: { setting, misread: _misread, ...found }, problem }) => ({
+    ...found,
     key: setting.key,
-    variable,
-    value,
-    source,
     problem,
   }));
   const wrong = decided.flatMap(({ found, problem }) =>

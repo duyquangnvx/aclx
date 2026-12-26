@@ -1,31 +1,102 @@
 ---
 title: Sign in to a service
-description: Require a sign-in for the CLI's commands, get the access token in the Dependencies factory, exempt a command, and test with a token.
+description: Require a sign-in for the CLI's commands, let a person store an access token with a Profile, get the token in the Dependencies factory, exempt a command, and test all of it.
 ---
 
 # Sign in to a service
 
-Declare `auth: {}` in `defineCli` when your commands act on somebody's account. The framework then makes sure that a command has an access token before it calls any code of your app, and gives the token to [the Dependencies factory](dependencies.md).
+Declare `auth` in `defineCli` when your commands act on somebody's account. The framework then stores the access token that a person gives the CLI, makes sure that a command has one before it calls any code of your app, and gives it to [the Dependencies factory](dependencies.md).
 
-`auth` needs [`settings`](settings.md), since a sign-in is for the service they name. Without them it is a type error, and `defineCli` throws. [The CLI of these examples](dependencies.md) declares both.
+```ts
+// src/auth.ts
+import type { AuthOptions, SettingsOf } from "@aclx/core";
+import { z } from "zod";
 
-## The variable with the token
+import type { settings } from "./settings.js";
 
-The access token comes from the environment variable `<NAME>_TOKEN`, which is `SHOP_TOKEN` for the CLI `shop`. You declare no name for it. It signs in the one call that it is set for, and the framework never stores it.
+const accountSchema = z.object({ id: z.string(), name: z.string() });
 
-Without a token every command fails, with `--dry-run` too:
+export default function createAuth({ url }: SettingsOf<typeof settings>): AuthOptions {
+  return {
+    identify: async (token, signal) => {
+      const headers = { authorization: `Bearer ${token}` };
+      const response = await fetch(new URL("/account", url), { headers, signal });
+      if (!response.ok) throw new Error(`The shop answered ${response.status}`);
+      return accountSchema.parse(await response.json());
+    },
+  };
+}
+```
+
+The declaration is `auth: { server: "url", methods: ["token"], load: async () => import("./auth.js") }`, as in [the CLI of these examples](dependencies.md).
+
+- **`server`** is the key of the [Setting](settings.md) with the address of the service. A token goes only to [the server it was stored for](#the-token-goes-to-one-server). A key that is no Setting is a type error, and so is `auth` without `settings`.
+- **`methods`** lists how a person can sign in. `token` is the only one: the person gives the CLI an access token that they already have.
+- **`load`** imports the module above only when somebody signs in. Its default export gets the Settings.
+- **`identify`** is optional. It asks the service whose token it is and returns `{ id, name }`, which the commands below show. When it throws or returns something else, the sign-in is stored all the same, without an account and with the warning `IDENTIFY_FAILED`. The warning does not repeat what it threw.
+
+## Sign in and out
+
+Every CLI with `auth` has these commands, and you write nothing for them:
+
+| Command                                    | What it does                                                            |
+| ------------------------------------------ | ----------------------------------------------------------------------- |
+| `shop self auth login --token-file <path>` | Stores the token in the file with the Profile; `-` reads it from a pipe |
+| `shop self auth logout`                    | Removes the sign-in and keeps the Profile; needs `--yes`                |
 
 ```text
-$ shop order get order_7
-{"ok":false,"error":{"code":"AUTH_REQUIRED","message":"This command needs a sign-in, and SHOP_TOKEN is not set. Ask the user to set it to an access token","outcome":"not_started","recovery":{"strategy":"manual"}},"meta":{...}}
+$ shop self auth login --profile live --token-file token.txt
+{"ok":true,"data":{"profile":"live","server":"https://shop.example.com","account":{"id":"account_1","name":"Ana"}},"meta":{...,"profile":"live"}}
+```
+
+Both act on [the Profile a command would use](settings.md#choose-the-profile), and never on a guess when there are several.
+
+- **Without any Profile**, `login` creates `default` and stores the server in it, which `SHOP_URL` has to name then. A Profile that has no server of its own gets it too. Other Settings that come from variables are not stored.
+- **Signing in again** replaces the token, also with one of another account. The result names the new account.
+- **`login` checks only the form of the token.** Whether it works shows in `account`, or in the next command.
+- **`self profile list`** shows the server and the account of each Profile, and [`self profile show`](settings.md#see-where-a-value-comes-from) what would sign a command in. No command prints a token.
+- **`self profile delete`** removes the sign-in with the Profile.
+
+The token is kept in the folder `sign-ins` in the CLI's configuration folder, in a file that only the user can read (mode 0600, in a folder with 0700). Windows has no such modes: there the rights of the user's profile folder protect it. Every program that the user runs can read the file. When it holds something else, commands fail with `USER_ACTION_REQUIRED` and its path, and only `logout` and `self profile delete` take it away.
+
+Tell users to pass a path, or a pipe from a secret manager. An agent that writes the token into a command or a heredoc has it in its transcript.
+
+## Without a sign-in
+
+Every command then fails, with `--dry-run` too:
+
+```text
+$ shop order get order_7 --profile live
+{"ok":false,"error":{"code":"AUTH_REQUIRED","message":"A sign-in is needed, and the Profile 'live' has none. Ask the user to put an access token in a file and give its path to 'shop self auth login --profile live --token-file <path>'","outcome":"not_started","recovery":{"strategy":"manual","command":"shop self auth login --profile live","argv":["shop","self","auth","login","--profile","live"]}},"meta":{...,"profile":"live"}}
 ```
 
 - **When:** after the input, `--yes` and the Settings, just before the factory. So wrong input is reported first, and nothing has started when the sign-in is missing.
-- **An empty variable counts as unset.** One that holds a line break, or another character outside printable ASCII, fails in the same way, and the message says so.
 - **The framework does not ask the service** whether the token is still good. When the service refuses it, [your handler says so](#when-the-service-refuses-the-token).
 - `--help`, `--schema`, `--context`, `--version` and the commands under `self` need no sign-in.
 
-You do not declare the code: `--schema` lists `AUTH_REQUIRED` for every command. `shop --context` lists `SHOP_TOKEN` beside [the variables of the Settings](settings.md#how-agents-learn-the-variables).
+You do not declare the code: `--schema` lists `AUTH_REQUIRED` for every command.
+
+## The token goes to one server
+
+A sign-in is for the server that the Profile named when the person signed in. When a command has another one, it fails before your code is called, so nothing is sent:
+
+- **A variable such as `SHOP_URL` names another server:** `USER_ACTION_REQUIRED`, and the message names the variable. `login` fails in the same way when the variable and the Profile disagree. Use a Profile for each server.
+- **The value in the Profile was changed:** `AUTH_REQUIRED`, so the person signs in to the new one.
+
+The two are compared as they were written, before any `.transform()`. So `https://shop.example.com` and `https://shop.example.com/` count as different.
+
+No token goes to an `http:` address either, except on the same machine (`localhost`, `127.0.0.1` or `[::1]`). That is `USER_ACTION_REQUIRED` too, in `login` and in every command. The framework can tell only when the Setting holds a whole URL.
+
+## A token for one call
+
+The variable `<NAME>_TOKEN`, which is `SHOP_TOKEN` for the CLI `shop`, signs in the one call that it is set for, as CI needs it. The framework never stores it. Everywhere else a stored sign-in is better, since variables end up in logs and in every child process.
+
+- **A command with it uses no Profile**, not the one of the project and not the only one there is. Its Settings come from variables and defaults, and `meta.profile` is `null`.
+- **With a Profile that `--profile` or `SHOP_PROFILE` names as well**, the command fails with `USER_ACTION_REQUIRED`, and the message names both.
+- **`login` fails with `USER_ACTION_REQUIRED`** while it is set, before it reads the file, because no command would use what it stores. `logout` and `self profile` work on what is stored, and `self profile show` says that the variable is in use.
+- **An empty variable counts as unset.** One that holds a line break, or another character outside printable ASCII, is `AUTH_REQUIRED`, and the message says why.
+
+`shop --context` lists it beside [the variables of the Settings](settings.md#how-agents-learn-the-variables).
 
 ## Use the token
 
@@ -67,7 +138,7 @@ When your code catches the error and returns a `fail()` of its own, that counts.
 
 ## When the service refuses the token
 
-A token may have expired or been revoked. Return `fail("AUTH_REQUIRED", { message })` when the service answers with 401, and list the code in the command's `errors`. `--schema` lists it either way, but the type of `fail()` follows what the command declares.
+A token may have expired or been revoked. The framework keeps a stored one, since the refusal may have another reason, and a new `login` replaces it. Return `fail("AUTH_REQUIRED", { message })` when the service answers with 401, and list the code in the command's `errors`. `--schema` lists it either way, but the type of `fail()` follows what the command declares.
 
 ## Test with a token
 
@@ -92,4 +163,4 @@ test("asks for a sign-in before it calls the shop", async () => {
 });
 ```
 
-The tests in [testing.md](testing.md) run with `SHOP_TOKEN`. To test what your client sends, leave `deps` out and let `SHOP_URL` name a server that the test starts.
+The tests in [testing.md](testing.md) run with `SHOP_TOKEN`. To test with a stored token, let a Run of the client sign in first, with `--token-file -` and the token as [`stdin`](testing.md), and without `SHOP_TOKEN` in `env`: the Runs of one client share what they store. To test what your client sends, leave `deps` out and let `SHOP_URL` name a server that the test starts.

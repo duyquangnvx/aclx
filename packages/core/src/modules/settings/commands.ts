@@ -1,16 +1,28 @@
 import { z } from "zod";
 
+import type { SignIns } from "../auth/sign-ins.ts";
 import type { Shape } from "../binding/binding.ts";
+import { SIGN_IN_SOURCES } from "../definition/auth.ts";
 import { defineCommand, type LoadedCommand } from "../definition/define.ts";
 import { fail, type Failed } from "../envelope/fail.ts";
 import { collection, page } from "../schema/collection.ts";
 import { CHOSEN_BY, type Choice, profileNameSchema, type Profiles } from "./profiles.ts";
-import { SETTING_SOURCES, type Written, writtenSchema, writtenShape } from "./settings.ts";
+import {
+  SETTING_SOURCES,
+  type SourcedSetting,
+  type Written,
+  writtenSchema,
+  writtenShape,
+} from "./settings.ts";
 
 export type ProfileCommandName = "set" | "list" | "show" | "bind" | "unbind" | "delete";
 
-/** What the `self profile` commands act on: the Settings a CLI declares, and its Profiles. */
-export type ProfileScope = { readonly settings: Shape; readonly profiles: Profiles };
+/** What the `self profile` commands act on: the Settings a CLI declares, its Profiles, and for a CLI with `auth` their Sign-ins and the key of the Setting that names the server. */
+export type ProfileScope = {
+  readonly settings: Shape;
+  readonly profiles: Profiles;
+  readonly auth: { readonly signIns: SignIns; readonly server: string } | null;
+};
 
 const storedSettings = z.record(z.string(), writtenSchema);
 const changes: z.ZodType<Readonly<Record<string, Written | null>>> = z.record(
@@ -44,26 +56,58 @@ function setCommand({ settings, profiles }: ProfileScope): LoadedCommand {
   };
 }
 
-const Row = z.object({ profile: z.string(), settings: storedSettings });
+const accountSchema = z.object({ id: z.string(), name: z.string() });
 
-function listCommand({ profiles }: ProfileScope): LoadedCommand {
+const storedSignIn = z.object({ server: writtenSchema, account: accountSchema.nullable() });
+
+const listed = z.object({
+  profile: z.string(),
+  settings: storedSettings,
+  signIn: storedSignIn.nullable().optional(),
+});
+
+type Listed = z.output<typeof listed>;
+
+function listCommand({ profiles, auth }: ProfileScope): LoadedCommand {
   return defineCommand({
-    description: "List the Profiles and the values they hold",
-    output: collection(Row),
+    description:
+      auth === null
+        ? "List the Profiles and the values they hold"
+        : "List the Profiles, the values they hold and whose account each is signed in to",
+    output: collection(auth === null ? listed.omit({ signIn: true }) : listed),
     execution: { effect: "read" },
     errors: ["USER_ACTION_REQUIRED"],
     run: async () => {
       const all = await profiles.all();
       if (!all.ok) return fail(all.problem.code, { message: all.problem.message });
-      return page(all.value.map(({ name, settings }) => ({ profile: name, settings })));
+      const rows: Listed[] = [];
+      for (const { name, settings } of all.value) {
+        const facts = auth === null ? null : await auth.signIns.facts(name);
+        if (facts?.ok === false) {
+          return fail(facts.problem.code, { message: facts.problem.message });
+        }
+        const row = { profile: name, settings };
+        rows.push(facts === null ? row : { ...row, signIn: facts.value });
+      }
+      return page(rows);
     },
   });
 }
 
+const PROBLEM_CODES = ["AMBIGUOUS", "NOT_FOUND", "USER_ACTION_REQUIRED"] as const;
+
+const shownSignIn = z.object({
+  source: z.enum(SIGN_IN_SOURCES).nullable(),
+  variable: z.string(),
+  server: writtenSchema.nullable(),
+  account: accountSchema.nullable(),
+  problem: z.string().nullable(),
+});
+
 const shown = z.object({
   profile: z.string().nullable(),
   chosenBy: z.enum(CHOSEN_BY).nullable(),
-  problem: z.object({ code: z.enum(["AMBIGUOUS", "NOT_FOUND"]), message: z.string() }).nullable(),
+  problem: z.object({ code: z.enum(PROBLEM_CODES), message: z.string() }).nullable(),
   settings: z.record(
     z.string(),
     z.object({
@@ -73,6 +117,7 @@ const shown = z.object({
       problem: z.string().nullable(),
     }),
   ),
+  signIn: shownSignIn.nullable().optional(),
 });
 
 const NO_PROFILE: Choice = { kind: "none" };
@@ -80,15 +125,32 @@ const NO_PROFILE: Choice = { kind: "none" };
 type Shown = z.output<typeof shown>;
 
 function problemOf(choice: Choice): Shown["problem"] {
-  if (choice.kind !== "undecided") return null;
+  if (!("problem" in choice)) return null;
   const { code, message } = choice.problem;
-  return code === "USER_ACTION_REQUIRED" ? null : { code, message };
+  return { code, message };
 }
 
-function showCommand({ profiles }: ProfileScope): LoadedCommand {
+async function signInOf(
+  { signIns, server }: NonNullable<ProfileScope["auth"]>,
+  choice: Choice,
+  sourced: readonly SourcedSetting[],
+): Promise<Shown["signIn"]> {
+  if (choice.kind === "undecided") return null;
+  const name = "name" in choice ? choice.name : null;
+  const { source, facts, access } = await signIns.standing(name, sourced, server);
+  return {
+    source,
+    variable: signIns.variable,
+    server: facts?.server ?? null,
+    account: facts?.account ?? null,
+    problem: access.ok ? null : access.refusal.message,
+  };
+}
+
+function showCommand({ profiles, auth }: ProfileScope): LoadedCommand {
   return {
     description: "Show the Profile a command would use and why, and where each value comes from",
-    output: shown,
+    output: auth === null ? shown.omit({ signIn: true }) : shown,
     execution: { effect: "read" },
     errors: ["NOT_FOUND", "USER_ACTION_REQUIRED"],
     run: async ({ profile: choice = NO_PROFILE }): Promise<Shown | Failed> => {
@@ -99,8 +161,8 @@ function showCommand({ profiles }: ProfileScope): LoadedCommand {
       if (!resolved.ok) return fail(resolved.problem.code, { message: resolved.problem.message });
       const { sourced } = resolved.value;
       return {
-        profile: choice.kind === "chosen" ? choice.name : null,
-        chosenBy: choice.kind === "chosen" ? choice.by : null,
+        profile: "name" in choice ? choice.name : null,
+        chosenBy: "name" in choice ? choice.by : null,
         problem: problemOf(choice),
         settings: Object.fromEntries(
           sourced.map(({ key, value, source, variable, problem }) => [
@@ -108,6 +170,7 @@ function showCommand({ profiles }: ProfileScope): LoadedCommand {
             { value, source, variable, problem },
           ]),
         ),
+        ...(auth === null ? {} : { signIn: await signInOf(auth, choice, sourced) }),
       };
     },
   };
@@ -146,17 +209,23 @@ function unbindCommand({ profiles }: ProfileScope): LoadedCommand {
   });
 }
 
-function deleteCommand({ profiles }: ProfileScope): LoadedCommand {
+function deleteCommand({ profiles, auth }: ProfileScope): LoadedCommand {
   return {
     ...defineCommand({
-      description: "Remove a Profile, the values it holds, and its use by every project",
+      description:
+        auth === null
+          ? "Remove a Profile, the values it holds, and its use by every project"
+          : "Remove a Profile, the values and the sign-in it holds, and its use by every project",
       input: { profile: profileArgument },
       output: z.object({ profile: z.string(), projectProfilesRemoved: z.number() }),
       execution: { effect: "destructive", idempotency: "natural" },
       cli: { positional: ["profile"] },
       errors: ["NOT_FOUND", "USER_ACTION_REQUIRED"],
       run: async ({ input: { profile } }) => {
-        const removed = await profiles.remove(profile);
+        const removed = await profiles.remove(
+          profile,
+          async () => auth?.signIns.forget(profile) ?? { ok: true, value: false },
+        );
         if (!removed.ok) return fail(removed.problem.code, { message: removed.problem.message });
         return { profile, projectProfilesRemoved: removed.value.released };
       },
