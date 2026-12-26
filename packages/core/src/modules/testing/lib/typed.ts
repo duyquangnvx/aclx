@@ -47,7 +47,9 @@ type CliView = ViewOf<CliSettings, CliAuth>;
 
 type RunCode = Exclude<UndeclarableCode, "UNKNOWN_COMMAND">;
 
-type CheckedCode = [CliSettings] extends [never] ? RunCode : RunCode | "USER_ACTION_REQUIRED";
+type ConfigurationCode = "USER_ACTION_REQUIRED" | "AMBIGUOUS" | "NOT_FOUND";
+
+type CheckedCode = [CliSettings] extends [never] ? RunCode : RunCode | ConfigurationCode;
 
 type FrameworkCode = [CliAuth] extends [never] ? CheckedCode : CheckedCode | "AUTH_REQUIRED";
 
@@ -95,8 +97,13 @@ type CollectionFlag<D> = D extends {
   ? { readonly fields?: readonly (keyof I["shape"] & string)[] } & PagingFlags<P>
   : { readonly fields?: never } & PagingFlags<false>;
 
+type ProfileFlag = [CliSettings] extends [never]
+  ? { readonly profile?: never }
+  : { readonly profile?: string };
+
 type FlagsOf<D> = Simplify<
-  { readonly yes?: boolean; readonly timeout?: string } & DryRunFlag<D> &
+  { readonly yes?: boolean; readonly timeout?: string } & ProfileFlag &
+    DryRunFlag<D> &
     KeyFlag<D> &
     OutputFlag<D> &
     CollectionFlag<D>

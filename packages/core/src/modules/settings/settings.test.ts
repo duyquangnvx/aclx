@@ -79,6 +79,7 @@ const RUN_META = {
   runId: "019b76da-a800-7000-8000-000000000000",
   durationMs: 0,
   warnings: [],
+  profile: null,
 };
 
 describe("a Setting that a Run cannot use", () => {
@@ -149,7 +150,7 @@ describe("a Setting that a Run cannot use", () => {
       ok: false,
       error: {
         code: "USER_ACTION_REQUIRED",
-        message: `${message}. Ask the user to correct the environment`,
+        message: `${message}. Ask the user to correct the environment, or to give the value to 'pod-yard self profile set <profile>' instead`,
         outcome: "not_started",
         recovery: { strategy: "manual" },
       },

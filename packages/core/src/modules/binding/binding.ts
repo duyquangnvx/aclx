@@ -31,7 +31,7 @@ export type { Listing } from "./lib/listing.ts";
 export type { BindingOptions, Shape } from "./lib/plan.ts";
 export type { InputIo } from "./lib/sources.ts";
 export type { RenderedCall } from "./lib/render.ts";
-export type { IdempotencyKey, Offers } from "./lib/framework.ts";
+export type { IdempotencyKey, Offers, ProfileOffer } from "./lib/framework.ts";
 export type { Timeout } from "./lib/timeout.ts";
 export { timeoutIn } from "./lib/timeout-in-argv.ts";
 

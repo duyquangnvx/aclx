@@ -117,6 +117,7 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
       idempotencyKey: undefined,
       all: false,
       timeout: undefined,
+      profile: undefined,
     },
     delivery: { value: undefined, output: undefined },
     listing: { fields: undefined, limit: undefined, cursor: undefined },
@@ -248,6 +249,11 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
         } else if (once()) {
           state.framework.timeout = timeout;
         }
+        return;
+      }
+      case "profile": {
+        const text = valueOf(inline, shown, []);
+        if (text !== null && once()) state.framework.profile = text;
         return;
       }
       case "never": {

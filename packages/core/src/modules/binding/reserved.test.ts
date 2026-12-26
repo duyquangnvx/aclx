@@ -37,6 +37,7 @@ describe("an input key that binds to a Reserved name", () => {
     ["dryRun", "--dry-run"],
     ["output", "--output"],
     ["timeout", "--timeout"],
+    ["profile", "--profile"],
   ])("'%s' is rejected at defineCommand, naming %s", (key, flag) => {
     expect(() => echoCommand({ [key]: z.string() })).toThrow(
       `defineCommand: input key '${key}' binds to ${flag}, a Reserved name`,
@@ -60,8 +61,8 @@ describe("an input key that binds to a Reserved name", () => {
   });
 
   test("leaves the name of a feature the framework does not have", async () => {
-    expect(await run({ profile: z.string() }, ["--profile", "work"])).toEqual({
-      input: { profile: "work" },
+    expect(await run({ quiet: z.string() }, ["--quiet", "work"])).toEqual({
+      input: { quiet: "work" },
     });
   });
 

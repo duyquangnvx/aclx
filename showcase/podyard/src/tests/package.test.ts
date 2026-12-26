@@ -150,13 +150,18 @@ describe("the packed CLI in an empty project", () => {
         environment: {
           PODYARD_URL: { required: true },
           PODYARD_TIMEOUT_MS: { required: false },
+          PODYARD_PROFILE: { required: false },
           PODYARD_TOKEN: { required: true },
         },
       },
       meta: { warnings: [] },
     });
     expect(exitCode).toBe(0);
-    expect(await readdir(join(installed, "docs"))).toEqual(["protecting.md", "publishing.md"]);
+    expect(await readdir(join(installed, "docs"))).toEqual([
+      "profiles.md",
+      "protecting.md",
+      "publishing.md",
+    ]);
   });
 
   test("installs its skill for every harness, with the line that shows the context", async () => {

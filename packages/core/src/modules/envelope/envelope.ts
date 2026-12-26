@@ -16,7 +16,11 @@ export type Warning = { readonly code: string; readonly message: string };
 
 type DiscoveryMeta = { readonly durationMs: number; readonly warnings: readonly Warning[] };
 
-export type RunMeta = DiscoveryMeta & { readonly runId: string };
+/** `profile` is the Profile the Run used, or null for none; only a CLI with Settings has it. */
+export type RunMeta = DiscoveryMeta & {
+  readonly runId: string;
+  readonly profile?: string | null;
+};
 
 /** What a Collection's Envelope tells about the rest of the list: the items here, the next page, the total and the fields kept. */
 export type CollectionMeta = {

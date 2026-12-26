@@ -25,6 +25,12 @@ describe("an input key that binds to a Reserved name", () => {
     );
   });
 
+  test("covers --profile, also on a CLI without Settings", () => {
+    expect(defineCommand({ ...base, input: { profile: z.string() } })).type.toRaiseError(
+      "Input key 'profile' binds to --profile, a Reserved name",
+    );
+  });
+
   test("covers the 'no-' prefix", () => {
     expect(defineCommand({ ...base, input: { noCache: z.boolean() } })).type.toRaiseError(
       "Input key 'noCache' binds to --no-cache, a Reserved name",
@@ -51,7 +57,7 @@ describe("an input key that binds to a Reserved name", () => {
   });
 
   test("leaves the name of a feature the framework does not have", () => {
-    expect(defineCommand).type.toBeCallableWith({ ...base, input: { profile: z.string() } });
+    expect(defineCommand).type.toBeCallableWith({ ...base, input: { quiet: z.string() } });
   });
 
   test("leaves names that only contain a Reserved name", () => {

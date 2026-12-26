@@ -8,7 +8,8 @@ import { META, start, TOKEN } from "./start.ts";
 const EXPECTED_URL = "(expected: The Podcast service's URL, such as https://podcasts.example.com)";
 const EXPECTED_TIMEOUT =
   "(expected: How long to wait for a reply, in milliseconds from 1 to 120000; 25000 when unset)";
-const ASK = "Ask the user to correct the environment";
+const ASK =
+  "Ask the user to correct the environment, or to give the value to 'podyard self profile set <profile>' instead";
 const NO_URL = `PODYARD_URL is not set ${EXPECTED_URL}. ${ASK}`;
 const NO_TOKEN =
   "This command needs a sign-in, and PODYARD_TOKEN is not set. Ask the user to set it to an access token";

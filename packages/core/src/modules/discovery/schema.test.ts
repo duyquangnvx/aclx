@@ -164,7 +164,7 @@ describe("leaf --schema", () => {
     expect(loaded).toEqual(["close"]);
   });
 
-  test("lists USER_ACTION_REQUIRED for every command of a CLI with Settings, but not for the framework's own", async () => {
+  test("lists the codes of its Settings and Profiles for every command of a CLI with Settings, but not for the framework's own", async () => {
     const configured = { ...withDeps, settings: { url: z.string() } };
     const client = testCli(configured, { packageRoot: FULL });
 
@@ -174,6 +174,8 @@ describe("leaf --schema", () => {
     expect(read.envelope).toHaveProperty("data.errors", [
       "AUTH_REQUIRED",
       "USER_ACTION_REQUIRED",
+      "AMBIGUOUS",
+      "NOT_FOUND",
       "INVALID_INPUT",
       "OUTPUT_LIMIT_EXCEEDED",
       "DEADLINE_EXCEEDED",
@@ -200,6 +202,8 @@ describe("leaf --schema", () => {
 
     expect(read.envelope).toHaveProperty("data.errors", [
       "USER_ACTION_REQUIRED",
+      "AMBIGUOUS",
+      "NOT_FOUND",
       "AUTH_REQUIRED",
       "INVALID_INPUT",
       "OUTPUT_LIMIT_EXCEEDED",

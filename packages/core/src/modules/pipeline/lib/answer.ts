@@ -27,6 +27,7 @@ export type Answering = {
   readonly runId: string;
   readonly startedAt: number;
   readonly debug: boolean;
+  readonly profile: string | null;
   readonly warnings: readonly Warning[];
   readonly secrets: Secrets;
   readonly report: (warning: Warning) => void;
@@ -38,8 +39,9 @@ async function printErrors(settled: Settled, { host, secrets }: Answering): Prom
   for (const error of errors) host.stderr.write(`${secrets.inspect(error)}\n`);
 }
 
-function metaOf({ host, runId, startedAt, warnings }: Answering): RunMeta {
-  return { runId, durationMs: host.now() - startedAt, warnings: [...warnings] };
+function metaOf({ cli, host, runId, startedAt, warnings, profile }: Answering): RunMeta {
+  const meta = { runId, durationMs: host.now() - startedAt, warnings: [...warnings] };
+  return cli.settings === undefined ? meta : { ...meta, profile };
 }
 
 function writeFailure(error: CatalogError, answering: Answering): Envelope {

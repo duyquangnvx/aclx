@@ -21,6 +21,7 @@ const RUN_META = {
   runId: "019b76da-a800-7000-8000-000000000000",
   durationMs: 0,
   warnings: [],
+  profile: null,
 };
 
 const viewSchema = z.object({
@@ -163,6 +164,27 @@ describe("the check of the sign-in", () => {
     expect(unconfirmed.envelope).toMatchObject({ error: { code: "CONFIRMATION_REQUIRED" } });
     expect(unset.envelope).toMatchObject({ error: { code: "USER_ACTION_REQUIRED" } });
     expect(signedOut.envelope).toMatchObject({ error: { code: "AUTH_REQUIRED" } });
+  });
+
+  test("comes after the choice of the Profile, and takes the Settings of the one that was named", async () => {
+    const command = commandOf(() => ({ done: true }));
+    const client = testCli(cliOf(command, { settings: { url: z.url() } }));
+    for (const name of ["live", "staging"]) {
+      await client.run(["self", "profile", "set", name, "--url", "https://pods.example"]);
+    }
+
+    const undecided = await client.run(["cmd"]);
+    const signedOut = await client.run(["cmd", "--profile", "live"]);
+    const signedIn = await client.run(["cmd", "--profile", "live"], {
+      env: { POD_YARD_TOKEN: "t0ken" },
+    });
+
+    expect(undecided.envelope).toMatchObject({ error: { code: "AMBIGUOUS" } });
+    expect(signedOut.envelope).toMatchObject({
+      error: { code: "AUTH_REQUIRED" },
+      meta: { profile: "live" },
+    });
+    expect(signedIn.envelope).toMatchObject({ ok: true, meta: { profile: "live" } });
   });
 
   test.each([

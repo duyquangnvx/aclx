@@ -187,10 +187,23 @@ describe("a CLI with Settings", () => {
     });
   });
 
-  test("may fail any typed run with USER_ACTION_REQUIRED", async () => {
+  test("may fail any typed run with the codes of its Settings and Profiles", async () => {
     const { envelope } = await testCli(cli).run("close", { id: "1" });
     if (!envelope.ok && envelope.error.code === "USER_ACTION_REQUIRED") {
       expect(envelope.error.message).type.toBe<string>();
     }
+    if (!envelope.ok && envelope.error.code === "AMBIGUOUS") {
+      expect(envelope.error.details.candidates).type.toBe<readonly string[]>();
+    }
+    if (!envelope.ok && envelope.error.code === "NOT_FOUND") {
+      expect(envelope.error.message).type.toBe<string>();
+    }
+    expect(envelope.meta.profile).type.toBe<string | null | undefined>();
+  });
+
+  test("takes profile in the flags of a typed run", () => {
+    const { run } = testCli(cli);
+    expect(run).type.toBeCallableWith("close", { id: "1" }, { flags: { profile: "live" } });
+    expect(run).type.not.toBeCallableWith("close", { id: "1" }, { flags: { profile: 1 } });
   });
 });

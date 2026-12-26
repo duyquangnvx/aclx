@@ -121,8 +121,12 @@ The app's own objects a handler works through, such as an API client or a databa
 _Avoid_: context (reserved for the CLI context), ctx, services, container
 
 **Setting**:
-A value an app declares that says where and how its CLI works, such as a service's URL; it comes from an environment variable or its default, and never fills an input field.
+A value an app declares that says where and how its CLI works, such as a service's URL; it comes from an environment variable, a Profile or its default, and never fills an input field.
 _Avoid_: option, preference, config value
+
+**Profile**:
+One name on a person's machine for a set of Setting values. A Run uses at most one, which its caller can name.
+_Avoid_: account, context, environment
 
 **Sign-in**:
 What lets a Run act for one account of the app's service: an access token that a person gave the CLI.

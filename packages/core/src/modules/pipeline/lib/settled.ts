@@ -79,6 +79,7 @@ export type Running = Started & {
   readonly command: LoadedCommand;
   readonly idempotencyKey: IdempotencyKey | undefined;
   readonly verbose: boolean;
+  readonly profile: string | null;
 };
 
 export function standingIn(running: Running, stage: Stage): Standing {

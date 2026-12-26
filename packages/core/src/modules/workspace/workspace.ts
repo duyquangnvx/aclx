@@ -15,6 +15,8 @@ import {
 import { mediaTypeOf } from "./media-types.ts";
 import { cliVariable, variableIn } from "./variable.ts";
 
+const DIRECTORY_MODE = 0o700;
+
 declare const absolutePathBrand: unique symbol;
 
 export type AbsolutePath = string & { readonly [absolutePathBrand]: true };
@@ -26,7 +28,7 @@ export type FileRef = {
   readonly size: number;
 };
 
-export { couldNotWrite, errorCode, removed, renameWithRetry };
+export { couldNotWrite, DIRECTORY_MODE, errorCode, removed, renameWithRetry, writeAtomically };
 export type { WritableContent };
 
 type WriteResult =
@@ -56,7 +58,6 @@ export type WorkspaceOptions = {
   readonly runId: string;
 };
 
-const DIRECTORY_MODE = 0o700;
 const GITIGNORE = "*\n";
 
 export function isAbsolutePath(path: string): path is AbsolutePath {

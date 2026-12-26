@@ -15,7 +15,12 @@ export const PACKAGE_ROOT = join(import.meta.dirname, "..", "..");
 
 export const TOKEN = "token-ana";
 
-export const META = { runId: expect.any(String) as unknown, durationMs: 0, warnings: [] };
+export const META = {
+  runId: expect.any(String) as unknown,
+  durationMs: 0,
+  warnings: [],
+  profile: null,
+};
 
 export const ANA: StartingAccount = {
   token: TOKEN,
