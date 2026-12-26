@@ -28,7 +28,7 @@ import { openWaiting, type Waiting } from "./waiting.ts";
 
 const FIRST_PROFILE = "default";
 
-export const FINISH = "self auth finish";
+const FINISH = "self auth finish";
 
 const tokenField = accessTokenSchema.describe("The access token");
 

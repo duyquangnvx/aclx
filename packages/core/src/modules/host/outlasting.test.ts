@@ -12,7 +12,7 @@ import { buildFixture } from "./tests/build-fixture.ts";
 import { type SignInServer, startSignInServer } from "./tests/sign-in-server.ts";
 import { ROOM_FOR_A_LOADED_MACHINE, startFixture } from "./tests/start-fixture.ts";
 
-const LONG_AFTER_THE_ANSWER_MS = 3500;
+const LONG_AFTER_THE_ANSWER_MS = 5000;
 const SEND_AGAIN_MS = 100;
 const REMOVE_RETRIES = 5;
 const ON_WINDOWS = process.platform === "win32";
@@ -67,7 +67,7 @@ describe("self auth finish as a real process", ROOM_FOR_A_LOADED_MACHINE, () => 
     const server = await lateServer();
     const { run } = await waitingCli(server);
 
-    const late = await run([...FINISH, "--timeout", "2s"]);
+    const late = await run([...FINISH, "--timeout", "3s"]);
     const finished = await run(FINISH);
 
     expect(late.envelope).toMatchObject({

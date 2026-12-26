@@ -9,9 +9,9 @@ import type { AuthOptions, Cli, SettingsOf } from "../../../index.ts";
 import type { RunOptions, RunResult, TestClient, TestOptions } from "../../../testing.ts";
 import { ANA, clientOf, cliWith, setProfile } from "./service.ts";
 
-export const ACCESS_TOKEN = "access-Zq1s";
-export const REFRESH_TOKEN = "refresh-W8ub";
-export const DEVICE_CODE = "device-Jx0c";
+const ACCESS_TOKEN = "access-Zq1s";
+const REFRESH_TOKEN = "refresh-W8ub";
+const DEVICE_CODE = "device-Jx0c";
 export const USER_CODE = "WDJB-MJHT";
 export const CLIENT_SECRET = "client-S3cr:et/7";
 
@@ -55,7 +55,7 @@ export function oauthError(error: string, status = 400): Answer {
   return { status, body: { error, error_description: `No, not for ${DEVICE_CODE}` } };
 }
 
-export const TOKENS: Json = {
+const TOKENS: Json = {
   access_token: ACCESS_TOKEN,
   token_type: "bearer",
   expires_in: 3600,

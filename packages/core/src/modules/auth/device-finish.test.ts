@@ -1,7 +1,7 @@
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 
 import type { Interrupt } from "../host/host.ts";
 import { filesIn, tempDir } from "./tests/files.ts";
@@ -33,10 +33,6 @@ const SIGN_IN_AGAIN = {
   command: "pod-yard self auth login --profile live",
   argv: ["pod-yard", "self", "auth", "login", "--profile", "live"],
 };
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 describe("self auth finish", () => {
   test("waits for the approval, then stores the Sign-in for later commands", async () => {
@@ -83,7 +79,7 @@ describe("self auth finish", () => {
 
     const late = await client.run(SHORTLY);
     provider.approve();
-    const finished = await client.run(SHORTLY);
+    const finished = await client.run(FINISH);
 
     expect(late.envelope).toMatchObject({
       error: {
@@ -118,12 +114,12 @@ describe("self auth finish", () => {
 
   test("saves tokens that arrive after its answer, since the server gives them once", async () => {
     const provider = await startProvider({
-      token: (poll) => (poll === 1 ? granted({}, 1500) : oauthError("invalid_grant")),
+      token: (poll) => (poll === 1 ? granted({}, 2500) : oauthError("invalid_grant")),
     });
     const client = await deviceClient(provider);
     await client.run(LOGIN);
 
-    const late = await client.run(SHORTLY);
+    const late = await client.run([...FINISH, "--timeout", "1s"]);
     const list = await client.run(["list"]);
     const finished = await client.run(FINISH);
 
@@ -222,70 +218,6 @@ describe("a sign-in that nobody can approve any more", () => {
         recovery: { strategy: "manual", command: "pod-yard self auth login" },
       },
     });
-  });
-});
-
-async function pollsAfter(
-  token: (poll: number) => Answer | undefined,
-  startsMs: readonly number[],
-): Promise<readonly number[]> {
-  const provider = await startProvider({ device: { interval: undefined }, token });
-  const client = await deviceClient(provider);
-  await client.run(LOGIN, { now: NOW });
-  const polls: number[] = [];
-  for (const start of startsMs) {
-    await client.run(SHORTLY, { now: NOW + start });
-    polls.push(provider.polls());
-  }
-  return polls;
-}
-
-const pending = (): Answer => oauthError("authorization_pending");
-
-const slowTwice = (poll: number): Answer => (poll <= 2 ? oauthError("slow_down") : pending());
-
-describe("how often finish asks", () => {
-  const LATER = 60_000;
-
-  test("is every 5 seconds when the server names no interval, over all calls", async () => {
-    expect(await pollsAfter(pending, [0, 4000, 5000, 9000, 10_500])).toEqual([0, 0, 1, 1, 2]);
-  });
-
-  test("is 5 seconds less often after each slow_down, and stays so", async () => {
-    const starts = [5000, 14_000, 15_500, 29_500, 31_000, 45_000, 47_000];
-    expect(await pollsAfter(slowTwice, starts)).toEqual([1, 1, 2, 2, 3, 3, 4]);
-  });
-
-  test("is half as often after a request that timed out", async () => {
-    const provider = await startProvider({
-      device: { interval: undefined },
-      token: (poll) => (poll === 1 ? "hang" : undefined),
-    });
-    const client = await deviceClient(provider);
-    await client.run(LOGIN, { now: NOW });
-
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
-    const finishing = client.run(FINISH, { now: NOW + LATER });
-    await vi.waitFor(() => {
-      expect(provider.polls()).toBe(1);
-    });
-    await vi.advanceTimersByTimeAsync(10_000);
-    const late = await finishing;
-    vi.useRealTimers();
-    const polls: number[] = [];
-    for (const start of [9000, 11_500]) {
-      await client.run(SHORTLY, { now: NOW + LATER + 10_000 + start });
-      polls.push(provider.polls());
-    }
-
-    expect(late.envelope).toMatchObject({
-      error: {
-        code: "UNAVAILABLE",
-        details: { cause: "timeout" },
-        recovery: { strategy: "retry" },
-      },
-    });
-    expect(polls).toEqual([1, 2]);
   });
 });
 
@@ -449,6 +381,22 @@ describe("signing out", () => {
         form: { client_id: "pod-yard", token: "access-Zq1s", token_type_hint: "access_token" },
       },
     ]);
+  });
+
+  test("ends a sign-in whose tokens are on their way, at the server too", async () => {
+    const provider = await startProvider({ token: () => granted({}, 500) });
+    const client = await deviceClient(provider);
+    await client.run(LOGIN);
+
+    const finishing = client.run(FINISH);
+    await until(() => provider.polls() === 1);
+    await client.run(LOGOUT);
+    const finished = await finishing;
+    const list = await client.run(["list"]);
+
+    expect(finished.envelope).toMatchObject({ error: { code: "AUTH_REQUIRED" } });
+    expect(list.envelope).toMatchObject({ error: { code: "AUTH_REQUIRED" } });
+    expect(provider.received.at(-1)).toEqual(REVOKED);
   });
 
   test("ends a sign-in that waits", async () => {

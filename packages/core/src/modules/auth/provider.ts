@@ -308,7 +308,7 @@ export async function askForTokens(
 export async function revoke(
   provider: Provider,
   { access, refresh }: Pick<Tokens, "access" | "refresh">,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   if (provider.revocation === null) return true;
   const hint = refresh === null ? "access_token" : "refresh_token";

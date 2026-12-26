@@ -9,6 +9,7 @@ import {
   type OAuthError,
   type ProviderProblem,
   rejected,
+  revoke,
   type TokenAnswer,
   unavailable,
 } from "./provider.ts";
@@ -97,6 +98,11 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
     const { access: token, refresh: refreshToken, expiresAt } = given.tokens;
     secrets?.note(token);
     if (refreshToken !== null) secrets?.note(refreshToken);
+    const now = await waitingSignIns.find(profile);
+    if (now.ok && now.value?.waiting.id !== from) {
+      await revoke(provider, given.tokens);
+      return { pace, answer: { ok: true, value: "waits" } };
+    }
     const grant = { from, refreshToken, expiresAt, provider };
     const kept = await signIns.keep(profile, { server, token, account: null, grant });
     return { pace, answer: kept.ok ? { ok: true, value: answer } : kept };
