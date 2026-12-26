@@ -49,6 +49,12 @@ pass show podcasts/token | podyard self auth login --profile live --token-file -
 
 The token comes from a file or a pipe, because whatever is typed into a command can be seen by other processes and stays in the shell's history. If you are an agent, do not write the token yourself, in a heredoc either: it would stay in your transcript. Ask the user for a file that holds it, or for the command that prints it.
 
+## How long it lasts
+
+`podyard` renews the sign-in by itself, and several commands at once share one renewal. A token that you gave it lasts as long as the service lets it.
+
+A command that is stopped with `--timeout` or Ctrl+C can take up to 10 seconds to end after it has answered, because it stores the renewed sign-in first. Do not kill it in that time, or you may have to sign in again. Sign in on each machine on its own: a copy of the configuration folder stops working once one of the two has renewed.
+
 ## Change or remove it
 
 - **Another account:** run `login` again, and `finish`. The new sign-in replaces the earlier one.
@@ -65,7 +71,8 @@ PODYARD_URL=https://podcasts.example.com PODYARD_TOKEN="$TOKEN" podyard show lis
 
 ## When it fails
 
-- **`AUTH_REQUIRED` with the outcome `not_started`:** nobody is signed in, or the Profile's address was changed after the sign-in. `error.recovery.command` is the `login` to run.
+- **`AUTH_REQUIRED` with the outcome `not_started`:** nobody is signed in, the service has ended the sign-in, or the Profile's address was changed after it. `error.recovery.command` is the `login` to run.
+- **`UNAVAILABLE` with the outcome `not_started`:** the service could not renew the sign-in now. Run the same command again.
 - **`AUTH_REQUIRED` from `finish`:** the message says why this sign-in is over: denied, too late, another program took the port that the browser goes back to, or the answer came from another service. Run `login` again. If it is the last one twice, do not go on, and report it to whoever runs the service.
 - **`AUTH_REQUIRED` with another outcome:** the service does not accept the token any more. Run `login` again. The old sign-in stays until then.
 - **`USER_ACTION_REQUIRED`:** the message names what is in the way.

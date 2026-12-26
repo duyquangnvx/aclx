@@ -157,12 +157,39 @@ It checks only the form of the token. Whether it works shows in `account`, or in
 The commands act on [the Profile a command would use](settings.md#choose-the-profile), and never on a guess when there are several.
 
 - **Without any Profile**, `login` creates `default` and stores the server in it, which `SHOP_URL` has to name then. A Profile that has no server of its own gets it too. Other Settings that come from variables are not stored.
-- **Signing in again** replaces the sign-in, also with one of another account. The result names the new account.
+- **Signing in again** replaces the sign-in, also with one of another account. The result names the new account. The old one is not ended at the server, because [the server may end the new one with it](https://www.rfc-editor.org/rfc/rfc7009.html#section-2.1). To be sure that nothing of it stays valid, run `logout` before `login`.
 - **`logout`** asks the server to end the sign-in, when it has an address for that, and always removes it here. When the server did not confirm it, the result has the warning `REVOKE_FAILED`. A token that a person gave the CLI is only removed.
 - **`self profile list`** shows the server and the account of each Profile, and [`self profile show`](settings.md#see-where-a-value-comes-from) what would sign a command in. No command prints a token.
 - **`self profile delete`** ends and removes the sign-in in the same way, with the Profile.
 
-The sign-in is kept in the folder `sign-ins` in the CLI's configuration folder, in a file that only the user can read (mode 0600, in a folder with 0700). Windows has no such modes: there the rights of the user's profile folder protect it. Every program that the user runs can read the file. When it holds something else, commands fail with `USER_ACTION_REQUIRED` and its path, and only `logout` and `self profile delete` take it away.
+The sign-in is kept in the folder `sign-ins` in the CLI's configuration folder, in a file that only the user can read (mode 0600, in a folder with 0700). Windows has no such modes: there the rights of the user's profile folder protect it. Every program that the user runs can read the file. When it holds something else, commands fail with `USER_ACTION_REQUIRED` and its path, and only `logout` and `self profile delete` take it away. The empty files in `sign-in-turns` beside it are locks, which let one command at a time change a sign-in. They stay, and nobody should delete them. The configuration folder has to be on a file system whose locks work, which some network shares are not.
+
+## How long a sign-in lasts
+
+An access token lives for minutes or hours, and a sign-in lives longer when the server gives a refresh token with it. The framework then renews the access token when it has expired or is about to, before it calls the factory, and again inside `token()` when a Run lasts longer than the token. You write nothing for it. A token that a person gave is never renewed, and neither is one from `SHOP_TOKEN`, or one for which the server named no lifetime.
+
+One command at a time changes the sign-in of a Profile. Several that start with an expired token cause one renewal, and all of them use the result. `login`, `logout`, `finish` and `self profile delete` wait for a renewal under way too.
+
+| Why there is no new token                                                     | The command answers                                                     | The sign-in                  |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------- |
+| The server cannot be reached, or its answer was lost                          | `UNAVAILABLE` with `retry`                                              | Stays                        |
+| Another command has not finished its change within 30 seconds                 | `UNAVAILABLE` with `retry`                                              | Stays                        |
+| The sign-in cannot be written, as in a sandbox                                | `USER_ACTION_REQUIRED` with the path. The server was not asked          | Stays                        |
+| The server has ended the sign-in                                              | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command` | Its tokens are removed       |
+| The server does not take the `clientId` any more that was used for signing in | The same                                                                | Stays until the next `login` |
+| The server gave no refresh token                                              | The same                                                                | Stays until the next `login` |
+
+- **A token that is still live is used** in all of these cases but the one where the server has ended the sign-in.
+- **The `outcome`** is `not_started` before the factory. When `token()` fails later and your code lets the error through, it is that of [the step the Run was in](#a-command-that-needs-no-account).
+- **A renewal that was sent is finished.** A command that is stopped meanwhile, by `--timeout`, Ctrl+C or SIGTERM, answers as fast as always, but its process ends only when the new token is stored, after 10 seconds at most. Ctrl+C has no effect until then.
+
+### When a process is killed
+
+A server that renews a token usually makes the old refresh token worthless at that moment. A process that is killed outright between the answer of the server and the storing of it, with SIGKILL or `taskkill /F`, or because your code calls `process.exit()`, therefore loses the sign-in. So does an answer that is lost on its way. The next command is `AUTH_REQUIRED`, and the user has to approve again.
+
+Whatever runs the CLI should therefore pass `--timeout`, or send SIGTERM and wait 10 seconds for the process to end before it kills it. On Windows [only `--timeout` helps](runs.md#ctrlc-and-sigterm). A process that was killed never blocks the next one.
+
+The same happens to a copy of the configuration folder: the first of the two that renews ends the other. Sign in on each machine, and in each container, on its own.
 
 ## Without a sign-in
 
@@ -176,10 +203,10 @@ $ shop order get order_7 --profile live
 With `token` alone, the message asks for a file with the token instead.
 
 - **When:** after the input, `--yes` and the Settings, just before the factory. So wrong input is reported first, and nothing has started when the sign-in is missing.
-- **The framework does not ask the service** whether the token is still good. When the service refuses it, [your handler says so](#when-the-service-refuses-the-token).
+- **The framework does not ask the service** whether the token is still good. It knows only when the token expires. When the service refuses it, [your handler says so](#when-the-service-refuses-the-token).
 - `--help`, `--schema`, `--context`, `--version` and the commands under `self` need no sign-in.
 
-You do not declare the code: `--schema` lists `AUTH_REQUIRED` for every command.
+You do not declare the codes: `--schema` lists `AUTH_REQUIRED` for every command, and `UNAVAILABLE` too with `browser` or `device`.
 
 ## The token goes to one server
 
@@ -234,7 +261,7 @@ export default defineCommand({
 
 The framework does not check the sign-in for it. The Settings are checked all the same, and the factory still gets `token()`, which gives the token when there is one. Without one it rejects, so let the client send this request without asking for it.
 
-When `token()` rejects and your code lets the error through, the Run ends with `AUTH_REQUIRED`, and with the `outcome` of [the step it was in](runs.md#what-happens-in-a-run): `not_started` in the factory, `not_applied` in a `plan` or on a `read` command, and `unknown` in the `run` of a `write`. To keep it that way:
+When `token()` rejects and your code lets the error through, the Run ends with `AUTH_REQUIRED`, or with the code of [a renewal that failed](#how-long-a-sign-in-lasts), and with the `outcome` of [the step it was in](runs.md#what-happens-in-a-run): `not_started` in the factory, `not_applied` in a `plan` or on a `read` command, and `unknown` in the `run` of a `write`. To keep it that way:
 
 - **Call `token()` before the `try`** that turns a failed request into a lost reply, as [`post`](dependencies.md#stop-requests-with-signal) does. Otherwise your client reports a network failure.
 - **Keep the error as the `cause`** when you wrap it: `throw new Error("...", { cause: error })`. The framework finds it there, however deep, and in the `errors` of an `AggregateError`. An error that hides it is `INTERNAL`.
@@ -243,7 +270,7 @@ When your code catches the error and returns a `fail()` of its own, that counts.
 
 ## When the service refuses the token
 
-A token may have expired or been revoked. The framework keeps a stored one, since the refusal may have another reason, and a new `login` replaces it. Return `fail("AUTH_REQUIRED", { message })` when the service answers with 401, and list the code in the command's `errors`. `--schema` lists it either way, but the type of `fail()` follows what the command declares.
+A token may have been revoked, or one that cannot be [renewed](#how-long-a-sign-in-lasts) may have expired. The framework keeps a stored one, since the refusal may have another reason, and a new `login` replaces it. Return `fail("AUTH_REQUIRED", { message })` when the service answers with 401, and list the code in the command's `errors`. `--schema` lists it either way, but the type of `fail()` follows what the command declares.
 
 ## Test with a token
 
