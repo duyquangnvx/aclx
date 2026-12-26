@@ -14,12 +14,13 @@ A **Run** is one invocation of a command. The framework goes through these steps
 | 3. Choose the [Profile](settings.md#choose-the-profile), when the CLI has Settings | `AMBIGUOUS`, `NOT_FOUND`, or `USER_ACTION_REQUIRED` when the Profiles cannot be read | `not_started`                                |
 | 4. Check for `--yes`; skipped with `--dry-run`                                     | `CONFIRMATION_REQUIRED`                                                              | `not_started`                                |
 | 5. Read the [Settings](settings.md)                                                | `USER_ACTION_REQUIRED` with every problem found                                      | `not_started`                                |
-| 6. Build the [Dependencies](dependencies.md)                                       | The code its factory returns, or `INTERNAL` when it throws                           | `not_started`                                |
-| 7. Call `plan`, when the command has one                                           | The code it returns, or `INTERNAL` when it throws                                    | `not_applied`                                |
-| 8. Call `run`; skipped with `--dry-run`                                            | The code it returns, or `INTERNAL` when it throws                                    | As returned; after a throw, see below        |
-| 9. Check the result against `output`                                               | `INTERNAL`                                                                           | `applied`; `not_applied` on a `read` command |
-| 10. Write the [files](files.md) the result holds                                   | `ARTIFACT_WRITE_FAILED`                                                              | `applied`; `not_applied` on a `read` command |
-| 11. Dispose the Dependencies, write the Envelope                                   | `OUTPUT_LIMIT_EXCEEDED` when it is [too large](collections.md#the-size-limit)        | `applied`; `not_applied` on a `read` command |
+| 6. Check [the sign-in](signing-in.md)                                              | `AUTH_REQUIRED`                                                                      | `not_started`                                |
+| 7. Build the [Dependencies](dependencies.md)                                       | The code its factory returns, or `INTERNAL` when it throws                           | `not_started`                                |
+| 8. Call `plan`, when the command has one                                           | The code it returns, or `INTERNAL` when it throws                                    | `not_applied`                                |
+| 9. Call `run`; skipped with `--dry-run`                                            | The code it returns, or `INTERNAL` when it throws                                    | As returned; after a throw, see below        |
+| 10. Check the result against `output`                                              | `INTERNAL`                                                                           | `applied`; `not_applied` on a `read` command |
+| 11. Write the [files](files.md) the result holds                                   | `ARTIFACT_WRITE_FAILED`                                                              | `applied`; `not_applied` on a `read` command |
+| 12. Dispose the Dependencies, write the Envelope                                   | `OUTPUT_LIMIT_EXCEEDED` when it is [too large](collections.md#the-size-limit)        | `applied`; `not_applied` on a `read` command |
 
 `--help`, `--schema`, `--context` and `--version` are answered before step 1 and call none of your handlers. At any step a Run can also be stopped: by its [`--timeout`](#limit-a-run-with---timeout) with `DEADLINE_EXCEEDED`, by [Ctrl+C or SIGTERM](#ctrlc-and-sigterm) with `CANCELLED`, or by [an error that nobody handles](#an-error-that-nobody-handles) with `INTERNAL`.
 
@@ -108,7 +109,7 @@ export default defineCommand({
 
 ## When your code throws
 
-Return a failure you expect with [`fail()`](failures.md), and throw for the rest. The framework catches whatever `plan`, `run` or the factory throws and reports `INTERNAL` with exit code 5, or the code of what stopped the Run when it [was stopped](#after-a-run-is-stopped) before. The Envelope says only `Unexpected error in <command>`. `--debug` prints the error and its stack on stderr, before the Envelope.
+Return a failure you expect with [`fail()`](failures.md), and throw for the rest. The framework catches whatever `plan`, `run` or the factory throws and reports `INTERNAL` with exit code 5, or the code of what stopped the Run when it [was stopped](#after-a-run-is-stopped) before. The Envelope says only `Unexpected error in <command>`. `--debug` prints the error and its stack on stderr, before the Envelope. An error of `token()` that your code lets through keeps [its own code](signing-in.md#a-command-that-needs-no-account).
 
 What a throw from `run` says about the change depends on the command:
 
@@ -206,7 +207,7 @@ The same happens after the time is up, after Ctrl+C or SIGTERM, after [an error 
 - **A file is being written:** it may be finished in that time, and the Run is then a success. If it is not, [no file appears](files.md#when-a-run-is-stopped).
 - **Bytes, a file on disk or a complete list go to stdout, with `--output -`:** they may be sent in that time, and the Run is then a success. If stdout is read too slowly, the Run fails, and stdout holds only a part.
 - **A stream you returned is being sent to stdout, with `--output -`:** nothing more is sent. If something was left, the Run fails, and stdout holds only the part before that.
-- **Your code does not finish:** the framework reports the code of the cause without waiting any longer. The `outcome` is that of the step the Run was in, as in [the table](#what-happens-in-a-run): `not_started` up to the factory, `not_applied` in `plan`, in `run` as [after a throw](#when-your-code-throws), and after `run` as in steps 8 and 9. It does not dispose the Dependencies, since your handler or a stream it returned may still use them.
+- **Your code does not finish:** the framework reports the code of the cause without waiting any longer. The `outcome` is that of the step the Run was in, as in [the table](#what-happens-in-a-run): `not_started` up to the factory, `not_applied` in `plan`, in `run` as [after a throw](#when-your-code-throws), and after `run` as in steps 9 and 10. It does not dispose the Dependencies, since your handler or a stream it returned may still use them.
 - **Only the disposal does not finish:** the result stands, with a `DISPOSE_FAILED` warning.
 
 When the framework stopped waiting for something, or an error reached nobody, it ends the process as soon as the Envelope is written out, so whatever your code was still doing stops there. In every other Run the process ends by itself, once nothing keeps it alive.

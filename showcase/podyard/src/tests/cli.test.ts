@@ -45,8 +45,12 @@ describe("podyard", () => {
             description: "The Profile to use when --profile names none",
             required: false,
           },
+          PODYARD_TOKEN: {
+            description: "The access token that signs a call in",
+            required: true,
+          },
         },
-        app: { token: "The account's token is read from PODYARD_TOKEN. Required" },
+        app: null,
       },
     });
   });

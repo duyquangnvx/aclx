@@ -117,7 +117,7 @@ Everything a Run reads from or writes to outside the CLI's own code: its argumen
 _Avoid_: harness (reserved for the agent harness that runs the CLI), environment, runtime
 
 **Dependencies**:
-The app's own objects a handler works through, such as an API client or a database, built from its Settings for each Run that reaches its handler and replaced by a test with its own.
+The app's own objects a handler works through, such as an API client or a database, built from its Settings and Sign-in for each Run that reaches its handler and replaced by a test with its own.
 _Avoid_: context (reserved for the CLI context), ctx, services, container
 
 **Setting**:
@@ -127,6 +127,10 @@ _Avoid_: option, preference, config value
 **Profile**:
 One name on a person's machine for a set of Setting values. A Run uses at most one, which its caller can name.
 _Avoid_: account, context, environment
+
+**Sign-in**:
+What lets a Run act for one account of the app's service: an access token that a person gave the CLI.
+_Avoid_: session, login
 
 **Stray output**:
 Anything a command writes to the process's standard output other than through the framework, such as a `console.log` in a handler or in a library it calls; it breaks the promise that standard output carries only the Envelope.

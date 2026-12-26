@@ -2,6 +2,7 @@ import { beforeEndOfFlags } from "../binding/reserved.ts";
 import { locateCommand } from "../command-tree/resolve.ts";
 import { selfCommands } from "../command-tree/self.ts";
 import type { Commands } from "../command-tree/tree.ts";
+import { tokenVariable } from "../definition/auth.ts";
 import { type Cli, loadedCommand } from "../definition/define.ts";
 import {
   type CatalogError,
@@ -197,6 +198,15 @@ function appContext(extension: Cli["context"]): AppContext {
   return takesReservedKey(app) ? noAppContext(RESERVED_KEY) : { app };
 }
 
+const TOKEN: Variable = { description: "The access token that signs a call in", required: true };
+
+function environmentOf({ name, settings, auth }: Cli): CliContext["environment"] {
+  return {
+    ...(settings === undefined ? {} : variablesOf(settings, name)),
+    ...(auth === undefined ? {} : { [tokenVariable(name)]: TOKEN }),
+  };
+}
+
 function reportContext(cli: Cli, host: Host, startedAt: number): DiscoveryReport {
   const packageRoot = host.packageRoot();
   const version = readPackageVersion(packageRoot);
@@ -212,7 +222,7 @@ function reportContext(cli: Cli, host: Host, startedAt: number): DiscoveryReport
     version: version.ok ? version.version : null,
     docs: resources.docs,
     changelog: resources.changelog,
-    environment: cli.settings === undefined ? {} : variablesOf(cli.settings, cli.name),
+    environment: environmentOf(cli),
     app: app.app,
   };
   const envelope: DiscoveryEnvelope = {

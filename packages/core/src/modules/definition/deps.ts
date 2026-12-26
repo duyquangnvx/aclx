@@ -6,6 +6,7 @@ import {
 } from "../envelope/catalog.ts";
 import type { AnyInvalidInput, Failed, ReturnedFailure } from "../envelope/fail.ts";
 import type { Shape } from "../binding/binding.ts";
+import type { AuthDeclaration } from "./auth.ts";
 import type { SettingsOf } from "../settings/settings.ts";
 import type { Dirs } from "../workspace/dirs.ts";
 
@@ -22,6 +23,16 @@ export type HostView<S extends Shape = never> = [S] extends [never]
   ? HostFacts
   : HostFacts & { readonly settings: SettingsOf<S> };
 
+/** What the factory of a CLI with `auth` receives, as `SignedInView<typeof settings>`: `token()` gives the access token of the sign-in. A command with `auth: false` may run without one, and `token()` then rejects. */
+export type SignedInView<S extends Shape> = HostView<S> & {
+  readonly token: () => Promise<string>;
+};
+
+/** What the factory of a CLI with these declarations receives. */
+export type ViewOf<S extends Shape, A extends AuthDeclaration> = [A] extends [never]
+  ? HostView<S>
+  : SignedInView<S>;
+
 type RegisteredDeps = Register extends { readonly deps: infer D } ? D : never;
 
 /** The app's Dependencies as handlers receive them: `Register['deps']` without the factory's `fail()` results. */
@@ -37,10 +48,11 @@ type FactoryResult<E extends DeclarableCode> =
   // oxlint-disable-next-line typescript/no-redundant-type-constituents -- Deps is never until the app registers Register['deps'].
   Deps | Failed<E, "not_applied", RecoveryStrategy | undefined, undefined>;
 
-/** A Dependencies factory: it builds `Register['deps']`, or returns `fail()` with one of the declared codes `E` and no `command`. */
-export type DepsFactory<E extends DeclarableCode = DeclarableCode, S extends Shape = never> = (
-  view: HostView<S>,
-) => FactoryResult<E> | Promise<FactoryResult<E>>;
+/** A Dependencies factory: it builds `Register['deps']` from the view `V`, or returns `fail()` with one of the declared codes `E` and no `command`. */
+export type DepsFactory<
+  E extends DeclarableCode = DeclarableCode,
+  V extends HostView = HostView,
+> = (view: V) => FactoryResult<E> | Promise<FactoryResult<E>>;
 
 type LoadedFactory = { build(view: HostView): unknown }["build"];
 
@@ -85,14 +97,24 @@ type ValueProblem<E extends DeclarableCode, V> = [Exclude<V, ReturnedFailure>] e
 type OtherSettings =
   "The deps factory asks for other Settings than those defineCli({ settings }) declares";
 
+type NoAuth = "The deps factory asks for token(), which needs defineCli({ auth: {} })";
+
+type AsksForToken<Asked, Given> = Asked extends { readonly token: unknown }
+  ? Given extends { readonly token: unknown }
+    ? false
+    : true
+  : false;
+
 type SettingKeys<V> = V extends { readonly settings: infer T } ? keyof T : never;
 
 type AskedProblem<Asked, Given> = [Exclude<SettingKeys<Asked>, SettingKeys<Given>>] extends [never]
   ? [Given] extends [Asked]
     ? never
-    : Asked extends { readonly settings: unknown }
-      ? OtherSettings
-      : WrongShape
+    : AsksForToken<Asked, Given> extends true
+      ? NoAuth
+      : Asked extends { readonly settings: unknown }
+        ? OtherSettings
+        : WrongShape
   : OtherSettings;
 
 type FactoryProblem<E extends DeclarableCode, M, V> = M extends {

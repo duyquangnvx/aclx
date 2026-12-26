@@ -193,6 +193,31 @@ describe("leaf --schema", () => {
     ]);
   });
 
+  test("lists AUTH_REQUIRED for every command of a CLI with auth, but not for the framework's own", async () => {
+    const { deps: _deps, ...bare } = withDeps;
+    const client = testCli({ ...bare, settings: {}, auth: {} }, { packageRoot: FULL });
+
+    const read = await client.run(["status", "--schema"]);
+    const own = await client.run(["self", "skills", "status", "--schema"]);
+
+    expect(read.envelope).toHaveProperty("data.errors", [
+      "USER_ACTION_REQUIRED",
+      "AMBIGUOUS",
+      "NOT_FOUND",
+      "AUTH_REQUIRED",
+      "INVALID_INPUT",
+      "OUTPUT_LIMIT_EXCEEDED",
+      "DEADLINE_EXCEEDED",
+      "CANCELLED",
+      "INTERNAL",
+      "ARTIFACT_WRITE_FAILED",
+    ]);
+    expect(own.envelope).not.toHaveProperty(
+      "data.errors",
+      expect.arrayContaining(["AUTH_REQUIRED"]),
+    );
+  });
+
   test("publishes a Collection's fields and paging", async () => {
     expect(await schema(["issue", "list", "--schema"])).toMatchObject({
       output: {

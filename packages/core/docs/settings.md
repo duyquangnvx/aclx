@@ -22,7 +22,7 @@ export const settings = {
 };
 ```
 
-Pass it to `defineCli({ settings })`, as [the CLI of these examples](dependencies.md) does. Its factory takes a `HostView<typeof settings>`, whose `settings` is `{ url: string; timeoutMs: number }`.
+Pass it to `defineCli({ settings })`, as [the CLI of these examples](dependencies.md) does. Its factory takes a `HostView<typeof settings>`, or a [`SignedInView<typeof settings>`](signing-in.md#use-the-token) when the CLI declares `auth`. In both, `settings` is `{ url: string; timeoutMs: number }`.
 
 ## The variable of a Setting
 
@@ -34,7 +34,7 @@ The name of the CLI and the key make the name of the variable: `timeoutMs` of th
 
 A Setting has no flag and never fills an input field. When one call has to use another value, declare an input field for it. A handler does not get the Settings either: let the factory build what handlers need from them.
 
-Keep secrets out of the Settings, since the framework shows their values and writes them to a file as they are. The factory reads a key or a token from `env`.
+Keep secrets out of the Settings, since the framework shows their values and writes them to a file as they are. The access token of an account is a [sign-in](signing-in.md). The factory reads any other secret from `env`.
 
 ## Keep values in a Profile
 
@@ -95,7 +95,7 @@ $ SHOP_TIMEOUT_MS=5000 shop self profile show --profile staging
 
 ## When a Setting is missing or wrong
 
-The framework checks the Settings after the input and `--yes`, just before it builds the Dependencies. A command then fails with `USER_ACTION_REQUIRED` and the `outcome` `not_started`. The message names every Setting that is missing or wrong, and the variable or the Profile that a wrong value came from:
+The framework checks the Settings after the input and `--yes`, before [the sign-in](signing-in.md) and the Dependencies. A command then fails with `USER_ACTION_REQUIRED` and the `outcome` `not_started`. The message names every Setting that is missing or wrong, and the variable or the Profile that a wrong value came from:
 
 ```text
 $ SHOP_TIMEOUT_MS=soon shop order get order_7
@@ -110,8 +110,8 @@ The code is the same when the file of a Profile cannot be read or holds somethin
 
 ## How agents learn the variables
 
-`shop --context` lists each variable under `data.environment`, without its value. `required` says that the Setting has no default; a Profile can give the value too:
+`shop --context` lists each variable under `data.environment`, without its value, and that of [the token](signing-in.md) with them. `required` says that the Setting has no default; a Profile can give the value too:
 
 ```text
-"environment":{"SHOP_URL":{"description":"The address of the shop, such as https://shop.example.com","required":true},"SHOP_TIMEOUT_MS":{"description":"How long to wait for a reply, in milliseconds","required":false},"SHOP_PROFILE":{"description":"The Profile to use when --profile names none","required":false}}
+"environment":{"SHOP_URL":{"description":"The address of the shop, such as https://shop.example.com","required":true},"SHOP_TIMEOUT_MS":{"description":"How long to wait for a reply, in milliseconds","required":false},"SHOP_PROFILE":{"description":"The Profile to use when --profile names none","required":false},"SHOP_TOKEN":{"description":"The access token that signs a call in","required":true}}
 ```

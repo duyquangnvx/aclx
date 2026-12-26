@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import type { Shape } from "../binding/binding.ts";
+import type { Refusal } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
 import { appDirs } from "../workspace/dirs.ts";
 import { variableIn } from "../workspace/variable.ts";
@@ -23,18 +24,12 @@ import {
   writtenSchema,
 } from "./settings.ts";
 
-type Several = {
-  readonly code: "AMBIGUOUS";
-  readonly message: string;
-  readonly candidates: readonly string[];
-};
+type Missing = Extract<Refusal, { readonly code: "NOT_FOUND" }>;
 
-type Missing = { readonly code: "NOT_FOUND"; readonly message: string };
-
-type Unusable = { readonly code: "USER_ACTION_REQUIRED"; readonly message: string };
+type Unusable = Extract<Refusal, { readonly code: "USER_ACTION_REQUIRED" }>;
 
 /** Why a Profile cannot be used, read or changed. */
-export type ProfileProblem = Several | Missing | Unusable;
+export type ProfileProblem = Extract<Refusal, { readonly code: "AMBIGUOUS" }> | Missing | Unusable;
 
 type Failed<P> = { readonly ok: false; readonly problem: P };
 
@@ -95,7 +90,7 @@ function failed<P extends ProfileProblem>(problem: P): Failed<P> {
 }
 
 function needsPerson(message: string): Unusable {
-  return { code: "USER_ACTION_REQUIRED", message };
+  return { code: "USER_ACTION_REQUIRED", message, details: null };
 }
 
 function unreadable(path: string, cause: unknown): Unusable {
@@ -147,7 +142,8 @@ export function openProfiles(cli: Declared, host: Surroundings): Profiles {
       existing.value.length === 0
         ? `There are none yet; '${cliName} self profile set <profile>' creates one`
         : `There are: ${existing.value.join(", ")}`;
-    return { code: "NOT_FOUND", message: `No Profile is called '${name}'${namedBy}. ${others}` };
+    const message = `No Profile is called '${name}'${namedBy}. ${others}`;
+    return { code: "NOT_FOUND", message, details: null };
   };
 
   const read = async (name: string): Promise<Attempt<Profile, Missing | Unusable>> => {
@@ -199,8 +195,8 @@ export function openProfiles(cli: Declared, host: Surroundings): Profiles {
       if (only === undefined) return { kind: "none" };
       if (others.length === 0) return { kind: "chosen", name: only, by: "only" };
       const message = `More than one Profile exists: ${existing.value.join(", ")}. Name one with --profile`;
-      const problem = { code: "AMBIGUOUS", message, candidates: existing.value } as const;
-      return { kind: "undecided", problem };
+      const details = { candidates: existing.value };
+      return { kind: "undecided", problem: { code: "AMBIGUOUS", message, details } };
     },
     settingsWith: async (choice) => {
       const profile = choice.kind === "chosen" ? await read(choice.name) : null;

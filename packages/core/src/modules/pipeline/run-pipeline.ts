@@ -33,6 +33,7 @@ import { deliver, type Delivered, list, outputBudgetOf } from "./lib/delivery.ts
 import {
   returnedFailure,
   fault,
+  refused,
   type Running,
   type Settled,
   standingIn,
@@ -45,7 +46,7 @@ import {
 import { callApp } from "./lib/app-code.ts";
 import { type Cancellation, cancellationSince } from "./lib/cancellation.ts";
 import { interruptedBy, UNCAUGHT_ERROR } from "./lib/cause.ts";
-import { chooseProfile, type Configured, configure, notConfigured } from "./lib/configuration.ts";
+import { chooseProfile, type Configured, configure } from "./lib/configuration.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
 import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
 
@@ -170,7 +171,7 @@ async function runBound(
   const stop = stopped(running, { outcome: "not_started" });
   if (stop !== null) return stop;
   if (choice.kind === "undecided" && !framework) {
-    return { kind: "failure", error: notConfigured(choice.problem) };
+    return { kind: "failure", error: refused(running, "prepare", choice.problem) };
   }
   if (!dryRun) {
     let needed: boolean;
@@ -200,7 +201,7 @@ async function runBound(
   if (framework) return await soundResult(handling, { ...base, profile: choice });
   let configured: Configured;
   try {
-    configured = await cancellation.wait(async () => configure(cli, host, choice));
+    configured = await configure(running, host, choice);
   } catch (thrown) {
     return fault(running, "prepare", thrown);
   }

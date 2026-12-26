@@ -122,7 +122,11 @@ const CONFIGURATION_CODES = ["USER_ACTION_REQUIRED", "AMBIGUOUS", "NOT_FOUND"] a
 
 function preparationCodes(cli: Cli, path: string): readonly ErrorCode[] {
   if (path.split(" ", 1)[0] === SELF) return [];
-  return [...(cli.deps?.errors ?? []), ...(cli.settings === undefined ? [] : CONFIGURATION_CODES)];
+  return [
+    ...(cli.deps?.errors ?? []),
+    ...(cli.settings === undefined ? [] : CONFIGURATION_CODES),
+    ...(cli.auth === undefined ? [] : ["AUTH_REQUIRED" as const]),
+  ];
 }
 
 function executionOf(command: LoadedCommand): ExecutionContract {
