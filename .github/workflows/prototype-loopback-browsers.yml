@@ -1,0 +1,83 @@
+name: prototype loopback browsers
+
+on:
+  push:
+    branches: [prototype/loopback-browsers]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prototype-loopback-browsers
+  cancel-in-progress: true
+
+jobs:
+  try:
+    name: ${{ matrix.browser }} ${{ matrix.how }} ${{ matrix.provider }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, browser: safari, how: driven, provider: http }
+          - { os: macos-latest, browser: safari, how: driven, provider: https }
+          - { os: macos-latest, browser: safari, how: plain, provider: https }
+          - { os: macos-latest, browser: firefox, how: driven, provider: https }
+          - { os: macos-latest, browser: firefox, how: plain, provider: https }
+          - { os: ubuntu-latest, browser: firefox, how: driven, provider: http }
+          - { os: ubuntu-latest, browser: firefox, how: driven, provider: https }
+          - { os: ubuntu-latest, browser: firefox, how: plain, provider: https }
+          - { os: windows-latest, browser: firefox, how: driven, provider: https }
+          - { os: windows-latest, browser: firefox, how: plain, provider: https }
+          - { os: ubuntu-latest, browser: chrome, how: driven, provider: https }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+        working-directory: prototypes/loopback-browsers
+    env:
+      TLS_KEY: tls/provider.key
+      TLS_CERT: tls/provider.pem
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.16.0
+          package-manager-cache: false
+      - run: bash make-certificate.sh tls
+      - name: Prepare macOS
+        if: runner.os == 'macOS'
+        run: |
+          sw_vers
+          sudo security authorizationdb write com.apple.trust-settings.admin allow || true
+          sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain tls/ca.pem
+          sudo safaridriver --enable
+          echo "BROWSER_VERSION=${{ matrix.browser }} $(defaults read "/Applications/${{ matrix.browser == 'safari' && 'Safari' || 'Firefox' }}.app/Contents/Info" CFBundleShortVersionString), macOS $(sw_vers -productVersion)" >> "$GITHUB_ENV"
+      - name: Prepare Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq xvfb xdotool imagemagick
+          sudo mkdir -p /etc/firefox/policies
+          printf '{"policies":{"Certificates":{"Install":["%s"]}}}' "$PWD/tls/ca.pem" | sudo tee /etc/firefox/policies/policies.json
+          echo "BROWSER_VERSION=$(firefox --version), $(lsb_release -ds)" >> "$GITHUB_ENV"
+      - name: Prepare Windows
+        if: runner.os == 'Windows'
+        run: |
+          MSYS2_ARG_CONV_EXCL='*' certutil -addstore Root tls\\ca.pem
+          echo "BROWSER_VERSION=$('/c/Program Files/Mozilla Firefox/firefox.exe' --version | cat), Windows Server" >> "$GITHUB_ENV"
+      - name: Try (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x900x24" node proto.mjs ${{ matrix.browser }} ${{ matrix.how }} ${{ matrix.provider }} out
+      - name: Try
+        if: runner.os != 'Linux'
+        run: node proto.mjs ${{ matrix.browser }} ${{ matrix.how }} ${{ matrix.provider }} out
+      - if: always()
+        run: cat out/*.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.browser }}-${{ matrix.how }}-${{ matrix.provider }}-${{ matrix.os }}
+          path: prototypes/loopback-browsers/out
+          retention-days: 90
