@@ -20,13 +20,12 @@ import { type Attempt, failed, openStore, type Unusable } from "./store.ts";
 
 type Missing = Extract<Refusal, { readonly code: "NOT_FOUND" }>;
 
-/** Why a Profile cannot be used, read or changed. */
-export type ProfileProblem = Extract<Refusal, { readonly code: "AMBIGUOUS" }> | Missing | Unusable;
+type ProfileProblem = Extract<Refusal, { readonly code: "AMBIGUOUS" }> | Missing | Unusable;
 
 /** What decided the Profile of a Run: `--profile`, the variable `<BIN>_PROFILE`, the Project Profile, or that there is no other. */
 export const CHOSEN_BY = ["flag", "variable", "project", "only"] as const;
 
-export type ChosenBy = (typeof CHOSEN_BY)[number];
+type ChosenBy = (typeof CHOSEN_BY)[number];
 
 /** The Profile of a Run, that there is none, or why nothing decides it. */
 export type Choice =
@@ -34,7 +33,7 @@ export type Choice =
   | { readonly kind: "none" }
   | { readonly kind: "undecided"; readonly problem: ProfileProblem };
 
-export type Profile = { readonly name: string; readonly settings: StoredSettings };
+type Profile = { readonly name: string; readonly settings: StoredSettings };
 
 /**
  * A CLI's Profiles, kept in its configuration directory. A problem with a file is an `Attempt` that failed and names

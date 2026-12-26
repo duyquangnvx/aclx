@@ -156,8 +156,7 @@ type SettingSource = (typeof SETTING_SOURCES)[number];
 
 const MISSING = "Required, but nothing gives it a value";
 
-/** One Setting as a Run gets it: the value as it is written at its source, null for both when nothing gives one, and what is wrong with it. */
-export type SourcedSetting = {
+type SourcedSetting = {
   readonly key: string;
   readonly variable: string;
   readonly value: Written | null;
@@ -165,7 +164,7 @@ export type SourcedSetting = {
   readonly problem: string | null;
 };
 
-export type Read =
+type Read =
   | { readonly ok: true; readonly settings: SettingValues }
   | { readonly ok: false; readonly message: string };
 
