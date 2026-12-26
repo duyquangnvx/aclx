@@ -62,7 +62,7 @@ function parseJson(text: string): Converted {
   }
 }
 
-/** Converts one argv string to the wire value Zod then parses. */
+/** Converts text from outside, such as the value of a flag or a variable, to the wire value Zod then parses. */
 export function convert(text: string, wire: Scalar | "json"): Converted {
   switch (wire) {
     case "string":

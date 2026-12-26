@@ -1,6 +1,6 @@
 import type { BindingPlan, Field } from "./plan.ts";
 import { type FlagForm, INPUT_FLAG, RENDERED_FLAGS } from "./framework.ts";
-import type { Scalar } from "./wire.ts";
+import type { Scalar } from "../../schema/wire.ts";
 import { END_OF_FLAGS } from "../reserved.ts";
 
 export type RenderedCall = {
