@@ -53,7 +53,7 @@ The lists give the starting data oldest first by `createdAt`, whatever order it 
 
 New audio is `processing` for `processingMs` from when its upload is applied. An Episode in the starting data is ready at once when its `audioStatus` is `ready`; when it is `processing`, its `processingMs` begins when the service starts.
 
-An applied write names its `operation`, the account's `token`, the `id` it created or changed, and the `content` it was asked to set. Audio and covers appear there as SHA-256 digests, and a delete has empty content. A repeated update is applied, and so listed, again. A refused request is not listed, such as deleting an Episode that is already deleted.
+An applied write names its `operation`, the account's `token`, the `id` it created or changed, and the `content` it was asked to set. Audio and covers appear there as SHA-256 digests, a listener password as it was given, and a delete has empty content. A repeated update is applied, and so listed, again. A refused request is not listed, such as deleting an Episode that is already deleted.
 
 A **duplicate** is an applied creation with the same content as an earlier applied creation of the same kind in the same account. The starting data is not a write, so creating a Show that repeats one from it is not a duplicate. Two uploads have the same content when the title, the description and the audio bytes are all the same. An update or a delete is never a duplicate. Neither is a repeated Announcement that its Idempotency key answered, since it applied nothing.
 

@@ -6,12 +6,17 @@ import { pageOf, pageParameters } from "../http/page.ts";
 import { json } from "../http/reply.ts";
 import type { ShowStore } from "./store.ts";
 
+const SHORTEST_LISTENER_PASSWORD = 8;
+
 const newShowSchema = z.strictObject({ title: z.string().min(1), description: z.string() });
+const listenerPasswordSchema = z.strictObject({
+  password: z.string().min(SHORTEST_LISTENER_PASSWORD),
+});
 const listSchema = z.strictObject({ title: z.string().optional(), ...pageParameters });
 
 export function showOperations(
   shows: ShowStore,
-): Record<"createShow" | "listShows" | "getShow", Operation> {
+): Record<"createShow" | "listShows" | "getShow" | "setListenerPassword", Operation> {
   return {
     createShow: onPath("POST", "/shows", async ({ token, body, create }) => {
       const input = readJson(newShowSchema, body);
@@ -34,5 +39,19 @@ export function showOperations(
       const show = shows.find(token, id);
       return show.ok ? json(200, show.value) : show.reply;
     }),
+    setListenerPassword: onItem(
+      "PUT",
+      "/shows",
+      "/listener-password",
+      async ({ token, body, change }, id) => {
+        const input = readJson(listenerPasswordSchema, body);
+        if (!input.ok) return input.reply;
+        const { password } = input.value;
+        const show = await change(id, { password }, () =>
+          shows.setListenerPassword(token, id, password),
+        );
+        return show.ok ? json(200, show.value) : show.reply;
+      },
+    ),
   };
 }

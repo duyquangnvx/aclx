@@ -1,5 +1,6 @@
 import type { Cli, LoadedCommand } from "../../definition/define.ts";
 import { type IdempotencyKey, judgedIssues } from "../../binding/binding.ts";
+import type { Secrets } from "../../binding/secrets.ts";
 import {
   type CatalogError,
   type DeclaredEffect,
@@ -73,6 +74,7 @@ export type Started = {
 export type Running = Started & {
   readonly cli: Cli;
   readonly report: (warning: Warning) => void;
+  readonly secrets: Secrets;
   readonly command: LoadedCommand;
   readonly idempotencyKey: IdempotencyKey | undefined;
   readonly verbose: boolean;
@@ -152,7 +154,7 @@ function inputRefused(
   failed: AnyInvalidInput,
   flags: readonly JudgedFlag[],
 ): Settled {
-  const judged = judgedIssues(running.command, failed.issues, flags);
+  const judged = judgedIssues(running.command, failed.issues, flags, running.secrets);
   if (judged.ok) {
     const message = judged.issues.map((issue) => issue.message).join("; ");
     return (
@@ -170,7 +172,7 @@ async function rendered(
   running: Running,
   suggestion: Suggestion,
 ): Promise<SuggestedCommand | undefined> {
-  const suggested = await renderSuggestion(running.cli, suggestion, running.cancellation);
+  const suggested = await renderSuggestion(running, suggestion);
   if (suggested.ok) return suggested.command;
   running.report(suggested.warning);
   return undefined;

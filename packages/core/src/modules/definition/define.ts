@@ -210,14 +210,18 @@ type CommandDefinition<
   PO extends z.core.$ZodType,
   P extends readonly string[],
   F extends readonly string[],
+  S extends readonly string[],
   Hint,
 > = Omit<Command<I, O, X, E, PO>, "errors" | "cli" | "examples" | "planOutput" | "plan" | "run"> & {
   readonly errors?: readonly E[];
   readonly examples?: readonly ExampleOf<NoInfer<I>>[];
   readonly cli?: {
     readonly positional?: P;
-    readonly alias?: { readonly [K in Exclude<keyof I & string, P[number]>]?: AliasLetter };
+    readonly alias?: {
+      readonly [K in Exclude<keyof I & string, P[number] | S[number]>]?: AliasLetter;
+    };
     readonly file?: F;
+    readonly secret?: S;
   };
   readonly planOutput?: PO;
   readonly plan?: (
@@ -310,11 +314,12 @@ export function defineCommand<
   const I extends Shape = Record<never, never>,
   const P extends readonly (keyof I & string)[] = [],
   const F extends readonly (keyof I & string)[] = [],
+  const S extends readonly (keyof I & string)[] = [],
   PO extends z.core.$ZodType = never,
   Hint extends LiteralHint = never,
 >(
-  definition: CommandDefinition<I, O, X, E, PO, P, F, Hint> &
-    BindingChecks<I, P, F> &
+  definition: CommandDefinition<I, O, X, E, PO, P, F, S, Hint> &
+    BindingChecks<I, P, F, S> &
     DirectionChecks<I, O> &
     CollectionChecks<O, X>,
 ): Command<I, O, X, E, NoInfer<PO>> {

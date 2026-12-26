@@ -95,6 +95,25 @@ type FileProblem<
     : never
   : never;
 
+type SecretProblem<
+  I extends Shape,
+  S extends readonly unknown[],
+  P extends readonly unknown[],
+  F extends readonly unknown[],
+> = S[number] extends infer K
+  ? K extends keyof I & string
+    ? string extends K
+      ? never
+      : K extends P[number]
+        ? `cli.secret '${K}' names a positional, whose value is on the command line`
+        : K extends F[number]
+          ? `cli.secret '${K}' is also in cli.file; list it only in cli.secret`
+          : [Wire<I, K>] extends [string]
+            ? never
+            : `cli.secret '${K}' must name a string field`
+    : never
+  : never;
+
 type BindingError<Problem extends string> = { readonly "Binding error": Problem };
 
 /** Rejects the Binding mistakes that are cheap to type with a message on the offending property. */
@@ -102,6 +121,7 @@ export type BindingChecks<
   I extends Shape,
   P extends readonly unknown[],
   F extends readonly unknown[],
+  S extends readonly unknown[],
 > = {
   readonly input?: KeyErrors<I, P>;
   readonly cli?: {
@@ -111,5 +131,8 @@ export type BindingChecks<
     readonly file?: [FileProblem<I, F, P>] extends [never]
       ? unknown
       : BindingError<FileProblem<I, F, P>>;
+    readonly secret?: [SecretProblem<I, S, P, F>] extends [never]
+      ? unknown
+      : BindingError<SecretProblem<I, S, P, F>>;
   };
 };

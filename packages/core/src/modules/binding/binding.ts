@@ -10,7 +10,7 @@ import {
   type BindingPlan,
   displayName,
   type Field,
-  FILE_SUFFIX,
+  fileFlagOf,
   planBinding,
   type Shape,
   wireSchemaOf,
@@ -24,6 +24,7 @@ import type { FrameworkFlags, Offers } from "./lib/framework.ts";
 import { formOf, type InputIo, readSources } from "./lib/sources.ts";
 import { type Read, STDIN, tokenize, type Tokens } from "./lib/tokenize.ts";
 import type { Wire } from "./lib/wire.ts";
+import { createSecrets, type Secrets } from "./secrets.ts";
 
 export type { DeliveryMode } from "./lib/delivery.ts";
 export type { Listing } from "./lib/listing.ts";
@@ -67,8 +68,17 @@ function invalidField(path: Path, message: string, fields: readonly Field[]): In
   return { path, kind: "invalid", message: `${topName(path, fields)}: ${message}` };
 }
 
-function parseIssues(error: z.ZodError, document: unknown, fields: readonly Field[]): InputIssue[] {
+function parseIssues(
+  error: z.ZodError,
+  document: unknown,
+  fields: readonly Field[],
+  secrets: Secrets,
+): InputIssue[] {
   return error.issues.map((issue) => {
+    const secret = fields.find((field) => field.secret && field.key === issue.path[0]);
+    if (secret !== undefined && valueAt(document, [secret.key]) !== undefined) {
+      return invalidField([secret.key], secrets.hide(issue.message), fields);
+    }
     const path = issue.path.map((key) => (typeof key === "symbol" ? String(key) : key));
     const name = topName(path, fields);
     if (valueAt(document, issue.path) === undefined) {
@@ -91,12 +101,14 @@ export function judgedIssues(
   command: Bindable,
   found: readonly HandlerIssue[],
   flags: readonly JudgedFlag[],
+  secrets: Secrets,
 ): Judged {
   const input = command.input ?? {};
   const { fields } = planBinding(input, command.cli);
   const schema = wireSchemaOf(input);
   const issues: InputIssue[] = [];
-  for (const { path, flag, message } of found) {
+  for (const { path, flag, message: given } of found) {
+    const message = secrets.hide(given);
     if (path === undefined) {
       if (!flags.includes(flag)) return { ok: false, misplaced: `flag '${flag}'` };
       issues.push({ path: [], kind: "invalid", message: `--${flag}: ${message}` });
@@ -193,11 +205,11 @@ type Parsed =
     }
   | { readonly ok: false; readonly issues: readonly InputIssue[] };
 
-async function parseInput(read: ReadArgv, io: InputIo): Promise<Parsed> {
+async function parseInput(read: ReadArgv, io: InputIo, secrets: Secrets): Promise<Parsed> {
   const { command, plan, tokens, framework } = read;
   const input = command.input ?? {};
   const stdin = once(async () => io.stdin.bytes());
-  const sourced = await readSources(tokens, new Set(Object.keys(input)), {
+  const sourced = await readSources(tokens, plan, {
     cwd: io.cwd,
     stdin: { bytes: stdin },
   });
@@ -214,11 +226,14 @@ async function parseInput(read: ReadArgv, io: InputIo): Promise<Parsed> {
   ];
   if (!sourced.complete) return { ok: false, issues };
   const { document } = sourced;
+  const secretKeys = plan.fields.filter((field) => field.secret).map((field) => field.key);
+  for (const key of secretKeys) secrets.note(document[key]);
   const parsed = parseWire(input, document);
+  if (parsed.success) for (const key of secretKeys) secrets.note(parsed.data[key]);
   const failedKeys = new Set(issues.map((issue) => issue.path[0]));
   const all = [
     ...issues,
-    ...(parsed.success ? [] : parseIssues(parsed.error, document, plan.fields)).filter(
+    ...(parsed.success ? [] : parseIssues(parsed.error, document, plan.fields, secrets)).filter(
       (issue) => !failedKeys.has(issue.path[0]),
     ),
   ];
@@ -236,9 +251,9 @@ async function parseInput(read: ReadArgv, io: InputIo): Promise<Parsed> {
   };
 }
 
-/** Binds an argv, the files and stdin it names, to the command's input shape, parses the result and resolves its Resource types, collecting every problem; also checks the delivery flags against its output. */
-export async function bindInput(read: ReadArgv, io: InputIo): Promise<Bound> {
-  const bound = await parseInput(read, io);
+/** Binds an argv, the files and stdin it names, to the command's input shape, parses the result and resolves its Resource types, collecting every problem; also checks the delivery flags against its output. Notes the value of each Secret field in `secrets` before any code of the app sees it. */
+export async function bindInput(read: ReadArgv, io: InputIo, secrets: Secrets): Promise<Bound> {
+  const bound = await parseInput(read, io, secrets);
   if (!bound.ok) return bound;
   const { mode, listing, stdin } = bound;
   const resolved = await resolveInput(bound.parsed, { cwd: io.cwd, stdin });
@@ -255,7 +270,7 @@ export async function bindInput(read: ReadArgv, io: InputIo): Promise<Bound> {
 
 /** Binds argv like `bindInput` but stops after the wire parse and the stdin claim check, so each Resource field holds its unresolved wire value, equal to what the same parse gives for the Input document directly. */
 export async function bindUnresolved(read: ReadArgv, io: InputIo): Promise<Bound> {
-  const bound = await parseInput(read, io);
+  const bound = await parseInput(read, io, createSecrets());
   if (!bound.ok) return bound;
   const { mode, listing } = bound;
   return { ok: true, input: bound.parsed, mode, listing };
@@ -272,7 +287,24 @@ export function renderInput(
   return renderCall(planBinding(input, options), words, document, flags);
 }
 
-/** How one input field binds to argv: its flag (null for a positional), its place among the positionals, alias and file flag, all with their dashes. */
+/** Renders an Example as `renderInput` does, for a reader: a Secret field's value is replaced by its file form with a made-up path. */
+export function renderExample(
+  input: Shape,
+  options: BindingOptions | undefined,
+  words: readonly string[],
+  document: Readonly<Record<string, unknown>>,
+): RenderedCall {
+  const plan = planBinding(input, options);
+  const inFiles = plan.fields.filter(
+    ({ key, secret }) => secret && typeof document[key] === "string",
+  );
+  const keys = new Set(inFiles.map((field) => field.key));
+  const rest = Object.fromEntries(Object.entries(document).filter(([key]) => !keys.has(key)));
+  const files = inFiles.flatMap((field) => [fileFlagOf(field), `${field.flag}.txt`]);
+  return renderCall(plan, [...words, ...files], rest);
+}
+
+/** How one input field binds to argv: its flag (null for a positional and for a Secret field), its place among the positionals, alias and file flag, all with their dashes. */
 export type FieldBinding = {
   readonly key: string;
   readonly flag: string | null;
@@ -281,6 +313,7 @@ export type FieldBinding = {
   readonly fileFlag: string | null;
   readonly wire: Wire;
   readonly required: boolean;
+  readonly secret: boolean;
 };
 
 /** The argv form of every field of an input shape, in declaration order. */
@@ -300,12 +333,13 @@ export function describeBinding(
     const alias = aliases.get(field);
     return {
       key: field.key,
-      flag: field.positional ? null : `--${field.flag}`,
+      flag: field.positional || field.secret ? null : `--${field.flag}`,
       positional: index === -1 ? null : index,
       alias: alias === undefined ? null : `-${alias}`,
-      fileFlag: fileFields.has(field) ? `--${field.flag}${FILE_SUFFIX}` : null,
+      fileFlag: fileFields.has(field) ? fileFlagOf(field) : null,
       wire: field.wire,
       required: field.required,
+      secret: field.secret,
     };
   });
 }
