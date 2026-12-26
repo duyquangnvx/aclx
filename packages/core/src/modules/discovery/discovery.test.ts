@@ -1,7 +1,9 @@
 import { join } from "node:path";
 
 import { beforeEach, describe, expect, test } from "vitest";
+import { z } from "zod";
 
+import { type Cli, defineCli, type Json } from "../../index.ts";
 import { testCli } from "../../testing.ts";
 import { broken, cli, declared, disabled, loaded } from "./tests/cli.ts";
 
@@ -80,6 +82,7 @@ describe("--context", () => {
         version: "1.2.3",
         docs: join(FULL, "docs"),
         changelog: join(FULL, "CHANGELOG.md"),
+        environment: {},
         app: null,
       },
       meta: { durationMs: 0, warnings: [] },
@@ -90,6 +93,62 @@ describe("--context", () => {
       stdout: `${JSON.stringify(envelope)}\n`,
       stderr: "",
       envelope,
+    });
+  });
+});
+
+describe("--context and the environment", () => {
+  const configured = defineCli({
+    name: "fixture",
+    commands: cli.commands,
+    settings: {
+      url: z.url().describe("The service's URL"),
+      timeoutMs: z.number().default(25_000).describe("How long to wait, in milliseconds"),
+      team: z.string().optional(),
+    },
+  });
+
+  const extension: Json = { environment: {}, region: "eu" };
+  const claiming: Cli = { ...configured, context: () => extension };
+
+  test("lists the variable of each Setting and reads no value", async () => {
+    const env = { FIXTURE_URL: "https://pods.example", FIXTURE_TIMEOUT_MS: "soon" };
+
+    const result = await testCli(configured, { packageRoot: FULL, env }).run(["--context"]);
+
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      meta: { warnings: [] },
+      data: {
+        environment: {
+          FIXTURE_URL: { description: "The service's URL", required: true },
+          FIXTURE_TIMEOUT_MS: {
+            description: "How long to wait, in milliseconds",
+            required: false,
+          },
+          FIXTURE_TEAM: { description: null, required: false },
+        },
+      },
+    });
+    expect(result.stdout).not.toContain("pods.example");
+  });
+
+  test("keeps 'environment' from the extension, with a warning", async () => {
+    const result = await testCli(claiming, { packageRoot: FULL }).run(["--context"]);
+
+    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      data: { app: null, environment: { FIXTURE_URL: { required: true } } },
+      meta: {
+        warnings: [
+          {
+            code: "CONTEXT_FAILED",
+            message:
+              "The context extension returned 'environment', a key the framework keeps for the variables of the CLI",
+          },
+        ],
+      },
     });
   });
 });
@@ -115,6 +174,7 @@ describe("--context resources and extension", () => {
         version: "1.2.3",
         docs: join(FULL, "docs"),
         changelog: null,
+        environment: {},
         app: { region: "eu", flags: [1, true, null] },
       },
       meta: {

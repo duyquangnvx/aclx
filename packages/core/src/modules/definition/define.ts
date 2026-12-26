@@ -25,6 +25,7 @@ import {
   type DepsDeclaration,
   type DepsModule,
   type FactoryCode,
+  type HostView,
   type WithDeps,
 } from "./deps.ts";
 import type { FileRef } from "../workspace/workspace.ts";
@@ -41,6 +42,8 @@ import {
   type GroupNameChecks,
 } from "../command-tree/names.ts";
 import { type Commands, GROUP, type Group } from "../command-tree/tree.ts";
+import type { SettingsChecks } from "../settings/checks.ts";
+import { checkSettings } from "../settings/settings.ts";
 import type { InputExportChecks } from "./input-export.ts";
 
 /** The most a command may do to business state, whatever its input; `confirm` defaults to true for `destructive`, false for `write`. */
@@ -287,18 +290,28 @@ function isLoadedCommand(value: unknown): value is LoadedCommand {
 /** A path relative to the package root, or `false` to turn the Shipped resource off. */
 export type ShippedPath = `./${string}` | false;
 
+type ReservedContextKey = {
+  readonly environment?: "aclx: 'environment' is a key of the CLI context that the framework fills in; use another key";
+};
+
+type AppContext =
+  | Exclude<Json, { readonly [key: string]: Json }>
+  | ({ readonly [key: string]: Json } & ReservedContextKey);
+
 export interface Cli<
   N extends string = string,
   C extends Commands = Commands,
   E extends DeclarableCode = DeclarableCode,
+  S extends Shape = Shape,
 > {
   readonly name: N;
+  readonly settings?: S;
   readonly commands: C;
   readonly deps?: DepsDeclaration<E>;
   readonly docs?: ShippedPath;
   readonly changelog?: ShippedPath;
   readonly skills?: ShippedPath;
-  readonly context?: () => Json;
+  readonly context?: () => AppContext;
   readonly outputBudget?: number;
 }
 
@@ -350,20 +363,24 @@ export function defineGroup<const C extends Commands>(
   return { [GROUP]: true, description: definition.description, commands: definition.commands };
 }
 
-/** Declares a CLI: its commands and groups, and the Dependencies its handlers receive (`docs/dependencies.md` of this package). */
+/** Declares a CLI: its commands and groups, its Settings (`docs/settings.md` of this package) and the Dependencies its handlers receive (`docs/dependencies.md`). */
 export function defineCli<
   const N extends string,
   const C extends Commands,
   const E extends DeclarableCode = never,
   M extends DepsModule = never,
+  const S extends Shape = never,
 >(
-  definition: Omit<Cli<N, C, E>, "deps"> & {
+  definition: Omit<Cli<N, C, E>, "deps" | "settings"> & {
+    readonly settings?: S;
     readonly deps?: DepsDeclaration<E, M>;
   } & CommandNameChecks<C> &
     InputExportChecks<C> &
-    DepsChecks<E, M>,
-): Cli<N, C, E> {
+    SettingsChecks<S> &
+    DepsChecks<E, M, HostView<S>>,
+): Cli<N, C, E, S> {
   checkCommandNames(definition.commands, "defineCli");
+  if (definition.settings !== undefined) checkSettings(definition.settings);
   checkDeps(definition.deps);
   const { outputBudget } = definition;
   if (outputBudget !== undefined && !(Number.isSafeInteger(outputBudget) && outputBudget > 0)) {

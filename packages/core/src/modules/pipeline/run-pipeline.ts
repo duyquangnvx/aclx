@@ -43,6 +43,7 @@ import {
 import { callApp } from "./lib/app-code.ts";
 import { type Cancellation, cancellationSince } from "./lib/cancellation.ts";
 import { interruptedBy, UNCAUGHT_ERROR } from "./lib/cause.ts";
+import { type Configured, configure } from "./lib/configuration.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
 import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
 
@@ -161,7 +162,6 @@ async function runBound(
   const { env, cwd, home, platform } = host;
   const { signal } = cancellation;
   const dirs = appDirs({ cliName: cli.name, env, cwd, home, platform });
-  const view: HostView = { env, cwd, dirs, warn, signal };
   const base = {
     input,
     artifacts: { ref: async (file: string) => refFile(file, host.cwd) },
@@ -170,7 +170,16 @@ async function runBound(
     signal,
     ...(listing === undefined ? {} : { fields: listing.fields }),
   };
-  if (cli.deps === undefined || framework) return await soundResult(handling, base);
+  if (framework) return await soundResult(handling, base);
+  let configured: Configured;
+  try {
+    configured = configure(cli, env);
+  } catch (thrown) {
+    return fault(running, "prepare", thrown);
+  }
+  if (!configured.ok) return { kind: "failure", error: configured.error };
+  if (cli.deps === undefined) return await soundResult(handling, base);
+  const view: HostView = { env, cwd, dirs, warn, signal, ...configured.given };
   const built = await buildDeps(cli.deps, host, view, cancellation);
   if (built.kind !== "built") return buildFailure(built, running);
   let handlerMayStillRun = false;

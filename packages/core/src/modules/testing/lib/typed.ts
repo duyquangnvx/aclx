@@ -5,7 +5,7 @@ import type { Commands } from "../../command-tree/tree.ts";
 import type { Cli, LoadedCommand } from "../../definition/define.ts";
 import type { Deps, DepsFactory, HostView } from "../../definition/deps.ts";
 import type { ModuleAt, RegisteredCli, RegisteredPath } from "../../definition/register.ts";
-import type { ErrorCode, UndeclarableCode } from "../../envelope/catalog.ts";
+import type { DeclarableCode, ErrorCode, UndeclarableCode } from "../../envelope/catalog.ts";
 import type {
   CollectionMeta,
   DryRunEnvelope,
@@ -38,16 +38,24 @@ export type InputArgs<P, O> = [CommandAt<P>] extends [never]
 
 type DepsCode = RegisteredCli extends Cli<string, Commands, infer E> ? E : never;
 
+type CliSettings = RegisteredCli extends Cli<string, Commands, DeclarableCode, infer S> ? S : never;
+
+type RunCode = Exclude<UndeclarableCode, "UNKNOWN_COMMAND">;
+
+type FrameworkCode = [CliSettings] extends [never] ? RunCode : RunCode | "USER_ACTION_REQUIRED";
+
 /** A factory `testCli` builds the Dependencies with instead of the CLI's own; any factory while no `Register['deps']` exists. */
 export type ReplacementFactory = [Deps] extends [never]
-  ? (view: HostView) => unknown
-  : DepsFactory<DepsCode>;
+  ? // oxlint-disable-next-line typescript/no-unnecessary-type-arguments -- CliSettings is never until the app registers a CLI with settings.
+    (view: HostView<CliSettings>) => unknown
+  : // oxlint-disable-next-line typescript/no-unnecessary-type-arguments -- CliSettings is never until the app registers a CLI with settings.
+    DepsFactory<DepsCode, CliSettings>;
 
 type ReachableCode<D> =
   | (D extends { readonly errors: readonly (infer E extends ErrorCode)[] } ? E : never)
   // oxlint-disable-next-line typescript/no-redundant-type-constituents -- DepsCode is never for a CLI without a deps factory.
   | DepsCode
-  | Exclude<UndeclarableCode, "UNKNOWN_COMMAND">;
+  | FrameworkCode;
 
 type DataOf<D> = D extends { readonly output: infer O } ? Delivered<O> : never;
 

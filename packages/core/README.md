@@ -84,7 +84,8 @@ These pages are in the package, in `node_modules/@aclx/core/docs/`. They say wha
 | [runs.md](docs/runs.md)                 | See what runs when and where output goes; add `plan`, `confirm`, a key or `pending`; obey `--timeout` and Ctrl+C |
 | [failures.md](docs/failures.md)         | Report a failure with `fail()`: which Error code, which `outcome`, which next command                            |
 | [collections.md](docs/collections.md)   | Return a list, page by page, and know how `--all` and the size limit work                                        |
-| [dependencies.md](docs/dependencies.md) | Give handlers an API client or configuration from the environment                                                |
+| [settings.md](docs/settings.md)         | Read values such as a service's address from environment variables, checked and typed                            |
+| [dependencies.md](docs/dependencies.md) | Give handlers an API client or a database                                                                        |
 | [files.md](docs/files.md)               | Take a file or an image as input, or return one                                                                  |
 | [testing.md](docs/testing.md)           | Test commands in process with `testCli`, and check the whole CLI with `checkCli`                                 |
 | [publishing.md](docs/publishing.md)     | Publish the CLI with a binary, and with docs, a changelog and skills that agents can find                        |
