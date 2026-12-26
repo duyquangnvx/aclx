@@ -128,6 +128,10 @@ _Avoid_: option, preference, config value
 One name on a person's machine for a set of Setting values. A Run uses at most one, which its caller can name.
 _Avoid_: account, context, environment
 
+**Project Profile**:
+The Profile a person chose for one project, kept in their own configuration and never in the project.
+_Avoid_: binding (reserved for how input passes the shell), project config
+
 **Sign-in**:
 What lets a Run act for one account of the app's service: an access token that a person gave the CLI.
 _Avoid_: session, login

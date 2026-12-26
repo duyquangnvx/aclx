@@ -278,7 +278,7 @@ describe("self profile delete", () => {
 });
 
 describe("--profile", () => {
-  test.each([["set"], ["delete"]])("is refused by self profile %s", async (name) => {
+  test.each([["set"], ["bind"], ["delete"]])("is refused by self profile %s", async (name) => {
     const client = await clientWith({ live: ["--url", LIVE] });
 
     const result = await client.run(["self", "profile", name, "live", "--profile=live", "--yes"]);

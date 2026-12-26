@@ -7,7 +7,7 @@ import { collection, page } from "../schema/collection.ts";
 import { CHOSEN_BY, type Choice, profileNameSchema, type Profiles } from "./profiles.ts";
 import { SETTING_SOURCES, type Written, writtenSchema, writtenShape } from "./settings.ts";
 
-export type ProfileCommandName = "set" | "list" | "show" | "delete";
+export type ProfileCommandName = "set" | "list" | "show" | "bind" | "unbind" | "delete";
 
 /** What the `self profile` commands act on: the Settings a CLI declares, and its Profiles. */
 export type ProfileScope = { readonly settings: Shape; readonly profiles: Profiles };
@@ -113,19 +113,52 @@ function showCommand({ profiles }: ProfileScope): LoadedCommand {
   };
 }
 
+function bindCommand({ profiles }: ProfileScope): LoadedCommand {
+  return {
+    ...defineCommand({
+      description: "Use a Profile for every command in this project that names none",
+      input: { profile: profileArgument },
+      output: z.object({ profile: z.string(), project: z.string() }),
+      execution: { effect: "write", idempotency: "natural" },
+      cli: { positional: ["profile"] },
+      errors: ["NOT_FOUND", "USER_ACTION_REQUIRED"],
+      run: async ({ input: { profile } }) => {
+        const bound = await profiles.bind(profile);
+        if (!bound.ok) return fail(bound.problem.code, { message: bound.problem.message });
+        return { profile, project: bound.value.root };
+      },
+    }),
+    profile: "argument",
+  };
+}
+
+function unbindCommand({ profiles }: ProfileScope): LoadedCommand {
+  return defineCommand({
+    description: "Remove what 'bind' set for this project",
+    output: z.object({ project: z.string(), removed: z.boolean() }),
+    execution: { effect: "write", idempotency: "natural" },
+    errors: ["USER_ACTION_REQUIRED"],
+    run: async () => {
+      const unbound = await profiles.unbind();
+      if (!unbound.ok) return fail(unbound.problem.code, { message: unbound.problem.message });
+      return { project: unbound.value.root, removed: unbound.value.removed };
+    },
+  });
+}
+
 function deleteCommand({ profiles }: ProfileScope): LoadedCommand {
   return {
     ...defineCommand({
-      description: "Remove a Profile and the values it holds",
+      description: "Remove a Profile, the values it holds, and its use by every project",
       input: { profile: profileArgument },
-      output: z.object({ profile: z.string() }),
+      output: z.object({ profile: z.string(), projectProfilesRemoved: z.number() }),
       execution: { effect: "destructive", idempotency: "natural" },
       cli: { positional: ["profile"] },
       errors: ["NOT_FOUND", "USER_ACTION_REQUIRED"],
       run: async ({ input: { profile } }) => {
         const removed = await profiles.remove(profile);
         if (!removed.ok) return fail(removed.problem.code, { message: removed.problem.message });
-        return { profile };
+        return { profile, projectProfilesRemoved: removed.value.released };
       },
     }),
     profile: "argument",
@@ -141,6 +174,10 @@ export function profileCommand(name: ProfileCommandName, scope: ProfileScope): L
       return listCommand(scope);
     case "show":
       return showCommand(scope);
+    case "bind":
+      return bindCommand(scope);
+    case "unbind":
+      return unbindCommand(scope);
     case "delete":
       return deleteCommand(scope);
   }

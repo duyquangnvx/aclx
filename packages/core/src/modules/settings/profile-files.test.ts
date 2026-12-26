@@ -106,6 +106,38 @@ describe("the files of the Profiles", () => {
     }
   });
 
+  test("need a person when that of the project is spoiled, until unbind takes it away", async () => {
+    const config = await tempDir();
+    const cwd = await tempDir();
+    const at = { cwd, env: { POD_YARD_CONFIG_DIR: config } };
+    const client = testCli(cliWith({ cmd: show }));
+    await client.run(["self", "profile", "set", "live", "--url", LIVE], at);
+    const [profile = ""] = await filesIn(config);
+    await client.run(["self", "profile", "bind", "live"], at);
+    const [path = ""] = (await filesIn(config)).filter((file) => file !== profile);
+    await writeFile(path, "{");
+    const refused = {
+      error: {
+        code: "USER_ACTION_REQUIRED",
+        message: `${path} does not hold a Project Profile. Ask the user to correct or remove it`,
+      },
+    };
+
+    const run = await client.run(["cmd"], at);
+    const named = await client.run(["cmd", "--profile", "live"], at);
+    const bound = await client.run(["self", "profile", "bind", "live"], at);
+    const deleted = await client.run(["self", "profile", "delete", "live", "--yes"], at);
+    const unbound = await client.run(["self", "profile", "unbind"], at);
+    const after = await client.run(["cmd"], at);
+
+    expect(run.envelope).toMatchObject(refused);
+    expect(named.envelope).toMatchObject({ ok: true });
+    expect(bound.envelope).toMatchObject(refused);
+    expect(deleted.envelope).toMatchObject(refused);
+    expect(unbound.envelope).toMatchObject({ ok: true, data: { removed: true } });
+    expect(after.envelope).toMatchObject({ ok: true, data: { url: LIVE } });
+  });
+
   test.skipIf(platform() === "win32")("have mode 0600 in a directory with mode 0700", async () => {
     const config = join(await tempDir(), "config");
     const env = { POD_YARD_CONFIG_DIR: config };
@@ -113,9 +145,10 @@ describe("the files of the Profiles", () => {
 
     await client.run(["self", "profile", "set", "live", "--url", LIVE], { env });
     await client.run(["self", "profile", "set", "live", "--url", STAGING], { env });
+    await client.run(["self", "profile", "bind", "live"], { env });
     const files = await filesIn(config);
 
-    expect(files).toHaveLength(1);
+    expect(files).toHaveLength(2);
     for (const file of files) {
       expect(await modeOf(file)).toBe("600");
       expect(await modeOf(dirname(file))).toBe("700");

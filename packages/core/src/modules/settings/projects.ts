@@ -1,0 +1,100 @@
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+
+import { z } from "zod";
+
+import type { Host } from "../host/host.ts";
+import { appDirs } from "../workspace/dirs.ts";
+import { projectRoot } from "../workspace/workspace.ts";
+import { type Attempt, because, failed, needsPerson, openStore } from "./store.ts";
+
+/** The root of a project and the name of the Profile a person chose for it. */
+export type ProjectProfile = { readonly root: string; readonly profile: string };
+
+/** The project that the working directory is in, and whether it had a Project Profile until now. */
+export type Unbound = { readonly root: string; readonly removed: boolean };
+
+/**
+ * The Project Profiles of a CLI, kept in its configuration directory. Whether a Profile exists is the caller's to
+ * check. `current`, `bind` and `unbind` are about the project that the working directory is in. `bind` never replaces
+ * a file it cannot read, and `unbind` takes such a file away too. `release` removes each one that names the Profile and
+ * gives their number; it removes none when it cannot read them all.
+ */
+export interface Projects {
+  current(): Promise<Attempt<ProjectProfile | null>>;
+  bind(profile: string): Promise<Attempt<ProjectProfile>>;
+  unbind(): Promise<Attempt<Unbound>>;
+  release(profile: string): Promise<Attempt<number>>;
+}
+
+type Surroundings = Pick<Host, "env" | "cwd" | "home" | "platform">;
+
+const DIRECTORY = "projects";
+
+const fileSchema = z.strictObject({ root: z.string(), profile: z.string() });
+
+function nameOf(root: string): string {
+  return createHash("sha256").update(root).digest("hex");
+}
+
+/** Opens the Project Profiles of a CLI without touching the disk. */
+export function openProjects(
+  cliName: string,
+  { env, cwd, home, platform }: Surroundings,
+): Projects {
+  const directory = join(appDirs({ cliName, env, cwd, home, platform }).config, DIRECTORY);
+  const files = openStore(directory, "a Project Profile", fileSchema);
+
+  const findRoot = async (): Promise<Attempt<string>> => {
+    try {
+      return { ok: true, value: await projectRoot({ cliName, env, cwd }) };
+    } catch (cause) {
+      const message = `Could not find the project of ${cwd} ${because(cause)}. Name a Profile with --profile, or ask the user to make the directory readable`;
+      return failed(needsPerson(message));
+    }
+  };
+
+  return {
+    current: async () => {
+      const stored = await files.names();
+      if (!stored.ok) return stored;
+      if (stored.value.length === 0) return { ok: true, value: null };
+      const root = await findRoot();
+      return root.ok ? files.read(nameOf(root.value)) : root;
+    },
+    bind: async (profile) => {
+      const root = await findRoot();
+      if (!root.ok) return root;
+      const name = nameOf(root.value);
+      const before = await files.read(name);
+      if (!before.ok) return before;
+      const bound = { root: root.value, profile };
+      const written = await files.write(name, bound);
+      return written.ok ? { ok: true, value: bound } : written;
+    },
+    unbind: async () => {
+      const root = await findRoot();
+      if (!root.ok) return root;
+      const removed = await files.remove(nameOf(root.value));
+      if (!removed.ok) return removed;
+      return { ok: true, value: { root: root.value, removed: removed.value } };
+    },
+    release: async (profile) => {
+      const names = await files.names();
+      if (!names.ok) return names;
+      const naming: string[] = [];
+      for (const name of names.value) {
+        const file = await files.read(name);
+        if (!file.ok) return file;
+        if (file.value?.profile === profile) naming.push(name);
+      }
+      let count = 0;
+      for (const name of naming) {
+        const removed = await files.remove(name);
+        if (!removed.ok) return removed;
+        if (removed.value) count += 1;
+      }
+      return { ok: true, value: count };
+    },
+  };
+}

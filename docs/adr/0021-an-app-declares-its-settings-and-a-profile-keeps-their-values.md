@@ -16,15 +16,26 @@ A person who uses two servers keeps the values for each in a Profile. A caller n
 ## Profiles
 
 - **There is no machine-wide current Profile.** _aclx choice_, against `gh auth switch` and `kubectl config use-context`. Several agents and terminals share one machine, and a switch in one changes what the others act on. A maintainer of `gh` describes how [parallel terminals and scripts interfere through it](https://github.com/cli/cli/issues/15245), and at balena a tool fell back to a current context that [pointed at production](https://status.balena.io/incidents/7r5xll41mrdq). The cost is a flag on each call, or a variable for each session.
-- **The Profile of a Run is the one that `--profile` names, else `<BIN>_PROFILE`, else the only one there is.** The order of flag and variable is _guidance_ ([clig.dev](https://clig.dev/#configuration)); taking the only one is an _aclx choice_, since it leaves nothing to guess. Several without a choice are `AMBIGUOUS` with the names as candidates. A name that does not exist is `NOT_FOUND`, and the message says whether the flag or the variable gave it.
+- **The Profile of a Run is the one that `--profile` names, else `<BIN>_PROFILE`, else the Project Profile, else the only one there is.** The order of flag and variable is _guidance_ ([clig.dev](https://clig.dev/#configuration)); taking the only one is an _aclx choice_, since it leaves nothing to guess. Several without a choice are `AMBIGUOUS` with the names as candidates. A name that does not exist is `NOT_FOUND`, and the message says where the name came from.
 - **A variable wins over the value in the Profile.** _Guidance_: clig.dev puts the environment above the user's configuration.
 - **One name stands for the server and all that goes with it.** _Common pattern, contested_: `aws` and `databricks` do this, while `kubectl`, `docker` and `gh` keep server and account on separate axes. With one name, a server and an account that do not belong together cannot be combined.
 - **`meta.profile` names the Profile in every Envelope of a CLI with Settings**, and is `null` when none was used or the Run failed before one was chosen. `CONFIRMATION_REQUIRED` names it in its message too. _aclx choice_. The known weakness: on a write that needs no Confirmation the caller sees it only afterwards.
-- **Only `self profile set` creates a Profile**, so a mistyped name never starts a new one. `set` and `delete` name theirs as an argument and refuse `--profile`. _aclx choice_.
+- **Only `self profile set` creates a Profile**, so a mistyped name never starts a new one. `set`, `bind` and `delete` name theirs as an argument and refuse `--profile`. _aclx choice_.
 - **`self profile show` reports what the code for a Run decides**, the Profile and the source of each value. _aclx choice_: a display built apart from it goes wrong, as in [aws-cli#9856](https://github.com/aws/aws-cli/issues/9856). When no Profile can be chosen it says so and does not fail, because it is the command to find out why.
 - **A name has only lower-case letters, digits and `-`.** _aclx choice_: it is a file name, where two names that differ in case could be one file, and it needs no quotes in a shell.
 - **Each Profile is one file, `profiles/<name>.json` in the configuration directory.** _aclx choice_: a broken file stops only the Runs that need it, and a change to one Profile cannot lose a change to another. It is written beside its place and renamed over it, so a reader never finds half of it. The directory is the one of the XDG Base Directory Specification, with the mode 0700 that it asks for, and a file has 0600.
 - **A file that cannot be read or does not fit its schema is `USER_ACTION_REQUIRED` with its path**, and `set` does not replace it. _aclx choice_: it may be the only copy of what the person wrote. `delete` does take it away, which is what its caller asked for.
+
+## Project Profiles
+
+A person ties a project to a Profile with `self profile bind`, and an agent that works there needs no `--profile`.
+
+- **No configuration file in a project is ever read**, neither for a Setting nor for a Profile. _aclx choice_, against [clig.dev](https://clig.dev/#configuration), which has a project level. A repository is written by others, and one that names the server receives the person's token, as in [CVE-2026-21852](https://www.cve.org/CVERecord?id=CVE-2026-21852) and [CVE-2026-50017](https://www.cve.org/CVERecord?id=CVE-2026-50017). Asking for trust first helps nobody when no person is there.
+- **The choice is kept in the person's configuration directory, under the path of the project's root**, and holds only the name of a Profile. _Common pattern_: [`wrangler`](https://developers.cloudflare.com/workers/wrangler/profiles/) keeps the profile of a directory on the user's side too. The cost: a project that moves, or a new worktree, needs `bind` again.
+- **The root is found by the rule for the Workspace** ([ADR 0003](0003-one-project-workspace-owned-by-core.md)), `<BIN>_WORKSPACE` included, from the real path of the working directory. _aclx choice_: Windows writes one directory in several cases, with short names and through junctions, and a project that is missed because of that would silently act on another Profile. The Workspace itself keeps the path as the caller wrote it. The two differ only where a junction leads into a project.
+- **Each project is one file in `projects/`, named by a hash of its root.** _aclx choice_, for the reasons a Profile is a file of its own. A path does not fit into a file name.
+- **`self profile delete` removes every Project Profile that names the Profile, before the Profile itself.** _aclx choice_: a delete that failed halfway can be repeated, and a new Profile of the same name does not inherit projects.
+- **A file that cannot be read stops the Runs of its project, and every `delete`.** _aclx choice_: a Run that skipped it could act on the only Profile instead, and a `delete` could not say that it removed them all. `--profile` and the variable go past it, and `unbind` takes it away.
 
 ## Considered Options
 
@@ -34,6 +45,7 @@ A person who uses two servers keeps the values for each in a Profile. A caller n
 - Checking only the Settings the factory reads, through lazy getters: a failure would come up inside the handler, after something may have changed, and never name two problems together.
 - One file for all Profiles: a single place to look at, but one mistake in it stops every Run, and two processes that change different Profiles overwrite each other.
 - A default Profile that a command sets: fewer flags, but it is the current Profile under another name.
+- A file in the project that names only the Profile: it could not name a server, but it could still move an agent from the staging account to the live one, and the names of Profiles are each person's own.
 - Choosing the Profile after the Confirmation: `CONFIRMATION_REQUIRED` could then not name it.
 - One message for each Setting, written by the app: the schema's `.describe()` already says what the value is, and serves `--context` too.
 - Running a test's replacement factory without the Settings: a test would need no variables, but the replacement has the type of the real factory, which promises them.
@@ -42,6 +54,7 @@ A person who uses two servers keeps the values for each in a Profile. A caller n
 
 - `defineCli` refuses, in the types and at runtime, the keys `token`, `profile`, `workspace`, `configDir` and `cacheDir`, whose variables the framework owns, every key whose flag is a Reserved name ([ADR 0007](0007-framework-flags-share-the-namespace-through-a-closed-reserved-list.md)), a key that ADR 0006 refuses as input, and a schema that takes no single text, number or boolean.
 - The factory's parameter is `HostView<typeof settings>` ([ADR 0019](0019-dependencies-come-from-one-factory-typed-by-their-own-register-key.md)). `Cli` has the shape as a type parameter, so `testCli` accepts the real factory in place of itself.
+- Without any Project Profile a Run does not look for its project, so a file system that cannot resolve a path stops nobody who does not use them.
 - The Profile is chosen after Binding and before the Confirmation, by the names alone. So `AMBIGUOUS` comes before `CONFIRMATION_REQUIRED`, and an `INVALID_INPUT` has `meta.profile: null`.
 - The Settings are checked after the Confirmation, with `--dry-run` too, and also when the CLI has no factory or a test replaces it. A Discovery flag never reads them. A command under `self` does not fail for the choice of the Profile or for a Setting.
 - `--schema` lists `USER_ACTION_REQUIRED`, `AMBIGUOUS` and `NOT_FOUND` for every command of an app with Settings, and `--context` lists the variables, `<BIN>_PROFILE` among them, under `environment` ([ADR 0004](0004-discovery-runs-before-the-app-and-context-never-fails.md)).
