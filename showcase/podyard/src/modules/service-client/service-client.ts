@@ -83,6 +83,7 @@ type PathSegment =
   | "transcript"
   | "listener-password"
   | "status"
+  | "account"
   | ResourceId;
 
 interface ReadRequest<T, R extends Refusal> {

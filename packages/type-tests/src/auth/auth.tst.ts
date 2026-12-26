@@ -1,4 +1,5 @@
 import {
+  type AuthOptions,
   defineCli,
   defineCommand,
   type DepsFactory,
@@ -21,6 +22,22 @@ function createdDeps(): AppDeps {
   return { api: { close: async () => true } };
 }
 
+const auth = {
+  server: "url",
+  methods: ["token"],
+  load: async () => import("./app/auth.ts"),
+} as const;
+
+const plain = { load: async () => ({ default: (): AppDeps => createdDeps() }) };
+
+const signedIn = { name: "x", settings, commands, deps: plain } as const;
+
+const other = async () => ({
+  default: (_settings: { readonly region: string }): AuthOptions => ({}),
+});
+
+const nameless = async () => ({ default: () => ({ identify: async () => ({ id: "1" }) }) });
+
 const withoutToken = {
   load: async () => ({ default: (_view: HostView<typeof settings>): AppDeps => createdDeps() }),
 };
@@ -42,7 +59,7 @@ describe("the factory's view", () => {
     expect(defineCli).type.toBeCallableWith({
       name: "x",
       settings,
-      auth: {},
+      auth,
       commands,
       deps: withoutToken,
     });
@@ -52,18 +69,44 @@ describe("the factory's view", () => {
 describe("defineCli", () => {
   test("refuses a factory that asks for token() without auth", () => {
     expect(defineCli({ name: "x", settings, commands, deps })).type.toRaiseError(
-      "The deps factory asks for token(), which needs defineCli({ auth: {} })",
+      "The deps factory asks for token(), which needs defineCli({ auth })",
     );
   });
 
-  test("refuses auth without settings, or with an option it does not have", () => {
-    const plain = { load: async () => ({ default: (): AppDeps => createdDeps() }) };
-    expect(defineCli({ name: "x", auth: {}, commands, deps: plain })).type.toRaiseError(
+  test("refuses auth without settings", () => {
+    expect(defineCli({ name: "x", auth, commands, deps: plain })).type.toRaiseError(
       "defineCli() expected settings beside auth: a sign-in is for the service that the Settings name",
     );
-    expect(
-      defineCli({ name: "x", settings, auth: { issuer: "x" }, commands, deps: plain }),
-    ).type.toRaiseError();
+  });
+
+  test("refuses a server that is no Setting", () => {
+    expect(defineCli({ ...signedIn, auth: { ...auth, server: "issuer" } })).type.toRaiseError(
+      "auth.server 'issuer' is not a Setting of this CLI",
+    );
+  });
+
+  test("refuses methods that are missing, empty or unknown", () => {
+    const { server, load } = auth;
+    expect(defineCli).type.toBeCallableWith({ ...signedIn, auth });
+    expect(defineCli).type.not.toBeCallableWith({ ...signedIn, auth: { server, load } });
+    expect(defineCli).type.not.toBeCallableWith({
+      ...signedIn,
+      auth: { server, load, methods: [] },
+    });
+    expect(defineCli).type.not.toBeCallableWith({
+      ...signedIn,
+      auth: { server, load, methods: ["sms"] },
+    });
+  });
+
+  test("refuses a module that asks for other Settings, or gives something else", () => {
+    expect(defineCli({ ...signedIn, auth: { ...auth, load: other } })).type.toRaiseError(
+      "The auth module asks for other Settings than those defineCli({ settings }) declares",
+    );
+    expect(defineCli).type.not.toBeCallableWith({
+      ...signedIn,
+      auth: { ...auth, load: nameless },
+    });
   });
 });
 

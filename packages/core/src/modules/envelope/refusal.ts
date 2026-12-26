@@ -1,11 +1,12 @@
-import type { DeclarableCode, Details } from "./catalog.ts";
+import type { DeclarableCode, Details, SuggestedCommand } from "./catalog.ts";
 
-/** Why the framework cannot give a Run what it needs, as an Error code; the `outcome` depends on when the Run ends. */
+/** Why the framework cannot give a Run what it needs, as an Error code; the `outcome` depends on when the Run ends. `command` is what a person has to run, and is left out where a person is not the next step. */
 export type Refusal = {
   readonly [C in DeclarableCode]: {
     readonly code: C;
     readonly message: string;
     readonly details: Details<C>;
+    readonly command?: SuggestedCommand;
   };
 }[DeclarableCode];
 

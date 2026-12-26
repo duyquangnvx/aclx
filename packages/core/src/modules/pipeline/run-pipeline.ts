@@ -117,10 +117,15 @@ async function execute(
     });
     ({ debug } = read.framework);
     cancellation.replaceTimeout(read.framework.timeout);
+    const { refusal } = command;
+    if (framework && refusal !== undefined) {
+      const error = refused(started, "prepare", refusal);
+      return { settled: { kind: "failure", error }, debug, profile: null };
+    }
     bound = await cancellation.wait(async () => bindInput(read, host, secrets));
     if (bound.ok && offer === "taken") {
       const { profile } = read.framework;
-      choice = await cancellation.wait(async () => chooseProfile(cli, host, profile));
+      choice = await cancellation.wait(async () => chooseProfile(cli, host, command, profile));
     }
   } catch (thrown) {
     return { settled: fault(started, "prepare", thrown), debug, profile: null };
@@ -170,7 +175,7 @@ async function runBound(
   const { path, command, cancellation, report } = running;
   const stop = stopped(running, { outcome: "not_started" });
   if (stop !== null) return stop;
-  if (choice.kind === "undecided" && !framework) {
+  if ("problem" in choice && (!framework || command.profile === "stored")) {
     return { kind: "failure", error: refused(running, "prepare", choice.problem) };
   }
   if (!dryRun) {
@@ -198,7 +203,7 @@ async function runBound(
     signal,
     ...(listing === undefined ? {} : { fields: listing.fields }),
   };
-  if (framework) return await soundResult(handling, { ...base, profile: choice });
+  if (framework) return await soundResult(handling, { ...base, profile: choice, report });
   let configured: Configured;
   try {
     configured = await configure(running, host, choice);

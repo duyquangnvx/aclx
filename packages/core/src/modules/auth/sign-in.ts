@@ -1,15 +1,22 @@
 import type { Secrets } from "../binding/secrets.ts";
-import { tokenVariable } from "../definition/auth.ts";
 import { type Refusal, Refused } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
-import { variableIn } from "../workspace/variable.ts";
-
-const ACCESS_TOKEN = /^[\u0020-\u007e]+$/v;
+import type { SourcedSetting } from "../settings/settings.ts";
+import { openSignIns } from "./sign-ins.ts";
 
 /** The sign-in of one Run: `refusal` says why there is none, and `token`, for the app, then rejects with it. */
-export type SignIn = {
+export type RunSignIn = {
   readonly refusal: Refusal | null;
   readonly token: () => Promise<string>;
+};
+
+export type SigningIn = {
+  readonly cliName: string;
+  readonly host: Host;
+  readonly profile: string | null;
+  readonly sourced: readonly SourcedSetting[];
+  readonly serverKey: string;
+  readonly secrets: Secrets;
 };
 
 function mayGoUnused<T>(ask: () => Promise<T>): () => Promise<T> {
@@ -20,25 +27,21 @@ function mayGoUnused<T>(ask: () => Promise<T>): () => Promise<T> {
   };
 }
 
-function refused(variable: string, problem: string): SignIn {
-  const message = `This command needs a sign-in, and ${variable} ${problem}. Ask the user to set it to an access token`;
-  const refusal: Refusal = { code: "AUTH_REQUIRED", message, details: null };
+/** Signs a Run in with the token in the CLI's variable or else with the Sign-in of its Profile; the framework then writes that token nowhere. */
+export async function signIn(run: SigningIn): Promise<RunSignIn> {
+  const { cliName, host, profile, sourced, serverKey, secrets } = run;
+  const signIns = openSignIns(cliName, host);
+  secrets.note(host.env[signIns.variable]);
+  const { access } = await signIns.standing(profile, sourced, serverKey);
+  if (access.ok) {
+    secrets.note(access.token);
+    return { refusal: null, token: async () => access.token };
+  }
+  const { refusal } = access;
   return {
     refusal,
     token: mayGoUnused(async () => {
       throw new Refused(refusal);
     }),
   };
-}
-
-/** Signs a Run in with the token in the CLI's variable, whose value the framework then writes nowhere. */
-export function signIn(cliName: string, env: Host["env"], secrets: Secrets): SignIn {
-  const variable = tokenVariable(cliName);
-  const token = variableIn(env, variable);
-  if (token === undefined) return refused(variable, "is not set");
-  secrets.note(token);
-  if (!ACCESS_TOKEN.test(token)) {
-    return refused(variable, "holds a character that no access token has, such as a line break");
-  }
-  return { refusal: null, token: async () => token };
 }

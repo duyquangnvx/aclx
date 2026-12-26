@@ -8,14 +8,23 @@ import { z } from "zod";
 import { type Cli, collection, defineCli, fail, page, t } from "../../index.ts";
 import { testCli } from "../../testing.ts";
 import type { LoadedCommand } from "../definition/define.ts";
+import { authWith } from "./tests/service.ts";
 
 type Factory = NonNullable<NonNullable<Parameters<typeof testCli>[1]>["deps"]>;
 
 const TOKEN = "eyJhbGciOi.pod-yard_7";
 const SIGNED_IN = { env: { POD_YARD_TOKEN: TOKEN } };
 
-const NOT_SET =
-  "This command needs a sign-in, and POD_YARD_TOKEN is not set. Ask the user to set it to an access token";
+const NO_SIGN_IN =
+  "A sign-in is needed, and there is none. Ask the user to put an access token in a file and give its path to 'pod-yard self auth login --token-file <path>', or to set POD_YARD_TOKEN for one call";
+
+const LOGIN = {
+  command: "pod-yard self auth login",
+  argv: ["pod-yard", "self", "auth", "login"],
+};
+
+const NOT_A_TOKEN =
+  "A sign-in is needed, and POD_YARD_TOKEN holds a character that no access token has, such as a line break. Ask the user to set it to an access token";
 
 const RUN_META = {
   runId: "019b76da-a800-7000-8000-000000000000",
@@ -68,8 +77,8 @@ const inError = async (token: Promise<string>): Promise<never> => {
 function cliOf(command: LoadedCommand, rest: Partial<Cli> = {}): Cli {
   return {
     name: "pod-yard",
-    settings: {},
-    auth: {},
+    settings: { url: z.url().default("https://pods.example") },
+    auth: authWith({}),
     commands: { cmd: async () => ({ input: command.input, default: command }) },
     deps: { load: async () => ({ default: passView }) },
     ...rest,
@@ -84,15 +93,20 @@ const dryRunnable = {
 
 describe("a Run without a sign-in", () => {
   test.each([
-    { state: "is not set", env: {}, message: NOT_SET },
-    { state: "is empty", env: { POD_YARD_TOKEN: "" }, message: NOT_SET },
+    { state: "is not set", env: {}, message: NO_SIGN_IN, command: LOGIN },
+    {
+      state: "is empty",
+      env: { POD_YARD_TOKEN: "" },
+      message: NO_SIGN_IN,
+      command: LOGIN,
+    },
     {
       state: "holds what no token can",
       env: { POD_YARD_TOKEN: "ana\nben" },
-      message:
-        "This command needs a sign-in, and POD_YARD_TOKEN holds a character that no access token has, such as a line break. Ask the user to set it to an access token",
+      message: NOT_A_TOKEN,
+      command: {},
     },
-  ])("fails before the factory when the variable $state", async ({ env, message }) => {
+  ])("fails before the factory when the variable $state", async ({ env, message, command }) => {
     let built = false;
     const deps = (): object => {
       built = true;
@@ -109,7 +123,7 @@ describe("a Run without a sign-in", () => {
         code: "AUTH_REQUIRED",
         message,
         outcome: "not_started",
-        recovery: { strategy: "manual" },
+        recovery: { strategy: "manual", ...command },
       },
       meta: RUN_META,
     });
@@ -166,7 +180,7 @@ describe("the check of the sign-in", () => {
     expect(signedOut.envelope).toMatchObject({ error: { code: "AUTH_REQUIRED" } });
   });
 
-  test("comes after the choice of the Profile, and takes the Settings of the one that was named", async () => {
+  test("comes after the choice of the Profile", async () => {
     const command = commandOf(() => ({ done: true }));
     const client = testCli(cliOf(command, { settings: { url: z.url() } }));
     for (const name of ["live", "staging"]) {
@@ -175,16 +189,12 @@ describe("the check of the sign-in", () => {
 
     const undecided = await client.run(["cmd"]);
     const signedOut = await client.run(["cmd", "--profile", "live"]);
-    const signedIn = await client.run(["cmd", "--profile", "live"], {
-      env: { POD_YARD_TOKEN: "t0ken" },
-    });
 
     expect(undecided.envelope).toMatchObject({ error: { code: "AMBIGUOUS" } });
     expect(signedOut.envelope).toMatchObject({
       error: { code: "AUTH_REQUIRED" },
       meta: { profile: "live" },
     });
-    expect(signedIn.envelope).toMatchObject({ ok: true, meta: { profile: "live" } });
   });
 
   test.each([
@@ -254,18 +264,18 @@ describe("a command with auth: false", () => {
       rest: { execution: WRITE },
       cli: {},
       outcome: "unknown",
-      strategy: "reconcile",
+      recovery: { strategy: "reconcile" },
     },
   ])(
     "ends in AUTH_REQUIRED when $stage calls token() without a sign-in",
-    async ({ rest, cli, outcome, strategy = "manual" }) => {
+    async ({ rest, cli, outcome, recovery = { strategy: "manual", ...LOGIN } }) => {
       const result = await testCli(cliOf(commandOf(callsToken, { auth: false, ...rest }), cli)).run(
         ["cmd"],
       );
 
       expect(result.envelope).toEqual({
         ok: false,
-        error: { code: "AUTH_REQUIRED", message: NOT_SET, outcome, recovery: { strategy } },
+        error: { code: "AUTH_REQUIRED", message: NO_SIGN_IN, outcome, recovery },
         meta: RUN_META,
       });
       expect(result.exitCode).toBe(3);
@@ -302,7 +312,7 @@ describe("a command with auth: false", () => {
 
     for (const { envelope } of [page1, kept, printed]) {
       expect(envelope).toMatchObject({
-        error: { code: "AUTH_REQUIRED", outcome: "not_applied", message: NOT_SET },
+        error: { code: "AUTH_REQUIRED", outcome: "not_applied", message: NO_SIGN_IN },
       });
     }
   });
@@ -327,7 +337,7 @@ describe("a command with auth: false", () => {
     const result = await testCli(cliOf(command)).run(["cmd"]);
 
     expect(result.envelope).toMatchObject({
-      error: { code: "AUTH_REQUIRED", outcome: "not_applied", message: NOT_SET },
+      error: { code: "AUTH_REQUIRED", outcome: "not_applied", message: NO_SIGN_IN },
     });
     expect(result.thrown).toBeInstanceOf(Error);
   });
@@ -403,12 +413,34 @@ describe("the token", () => {
 
 test("defineCli refuses auth without settings", () => {
   const forgotten: Pick<Cli, "settings"> = {};
-  const declared = { name: "x", commands: {}, auth: {} };
+  const declared = { name: "x", commands: {}, auth: authWith({}) } as const;
 
   expect(() => defineCli({ ...declared, ...forgotten })).toThrow(
     new TypeError(
       "defineCli() expected settings beside auth: a sign-in is for the service that the Settings name",
     ),
   );
-  expect(() => defineCli({ ...declared, settings: {} })).not.toThrow();
+  expect(() => defineCli({ ...declared, settings: { url: z.url() } })).not.toThrow();
+});
+
+test.each([
+  {
+    wrong: { server: "team" },
+    message: "defineCli() auth.server 'team' is not a Setting of this CLI",
+  },
+  {
+    wrong: { methods: [] },
+    message: "defineCli() expected auth.methods to list at least one of token, got []",
+  },
+  {
+    wrong: { methods: ["token", "sms"] },
+    message: "defineCli() expected auth.methods to list at least one of token, got [token, sms]",
+  },
+])("defineCli refuses the auth of a caller without types: $message", ({ wrong, message }) => {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- What only a caller without the types can declare.
+  const auth = { ...authWith({}), ...wrong } as ReturnType<typeof authWith>;
+
+  expect(() => defineCli({ name: "x", commands: {}, settings: { url: z.url() }, auth })).toThrow(
+    new TypeError(message),
+  );
 });

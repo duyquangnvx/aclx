@@ -3,11 +3,18 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, test } from "vitest";
 import { z } from "zod";
 
+import type { Cli } from "../../index.ts";
 import { testCli } from "../../testing.ts";
 import { broken, cli, loaded, withDeps } from "./tests/help/cli.ts";
 
 const FULL = join(import.meta.dirname, "tests", "packages", "full");
 const DRAFT = "https://json-schema.org/draft/2020-12/schema";
+
+const auth: NonNullable<Cli["auth"]> = {
+  server: "url",
+  methods: ["token"],
+  load: async () => ({ default: () => ({}) }),
+};
 
 beforeEach(() => {
   loaded.length = 0;
@@ -195,7 +202,7 @@ describe("leaf --schema", () => {
 
   test("lists AUTH_REQUIRED for every command of a CLI with auth, but not for the framework's own", async () => {
     const { deps: _deps, ...bare } = withDeps;
-    const client = testCli({ ...bare, settings: {}, auth: {} }, { packageRoot: FULL });
+    const client = testCli({ ...bare, settings: { url: z.url() }, auth }, { packageRoot: FULL });
 
     const read = await client.run(["status", "--schema"]);
     const own = await client.run(["self", "skills", "status", "--schema"]);

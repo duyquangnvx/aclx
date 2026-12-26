@@ -1,11 +1,19 @@
 import type { Cli } from "../definition/define.ts";
 import type { Host } from "../host/host.ts";
+import type { ProfileScope } from "../settings/commands.ts";
 import { type Commands, GROUP } from "./tree.ts";
 
 const PROFILE_COMMANDS = ["set", "list", "show", "bind", "unbind", "delete"] as const;
+const AUTH_COMMANDS = ["login", "logout"] as const;
 const SKILL_COMMANDS = ["install", "status", "uninstall"] as const;
 
 export const SELF = "self";
+
+async function authOf(cli: Cli, host: Host): Promise<ProfileScope["auth"]> {
+  if (cli.auth === undefined) return null;
+  const { openSignIns } = await import("../auth/sign-ins.ts");
+  return { signIns: openSignIns(cli.name, host), server: cli.auth.server };
+}
 
 function profileGroup(cli: Cli, host: Host): Commands {
   const { settings } = cli;
@@ -17,7 +25,8 @@ function profileGroup(cli: Cli, host: Host): Commands {
         const { profileCommand } = await import("../settings/commands.ts");
         const { openProfiles } = await import("../settings/profiles.ts");
         const profiles = openProfiles({ name: cli.name, settings }, host);
-        const command = profileCommand(name, { settings, profiles });
+        const auth = await authOf(cli, host);
+        const command = profileCommand(name, { settings, profiles, auth });
         return { input: command.input, default: command };
       },
     ]),
@@ -26,7 +35,24 @@ function profileGroup(cli: Cli, host: Host): Commands {
   return { profile: { [GROUP]: true, description, commands } };
 }
 
-/** The framework's own `self` group, as a root command tree: `profile` only for a CLI with Settings. Each command loads its Module only when it runs. */
+function authGroup(cli: Cli, host: Host): Commands {
+  const { name: cliName, settings, auth } = cli;
+  if (settings === undefined || auth === undefined) return {};
+  const commands = Object.fromEntries(
+    AUTH_COMMANDS.map((name) => [
+      name,
+      async () => {
+        const { authCommand } = await import("../auth/commands.ts");
+        const command = authCommand(name, { cli: { name: cliName, settings, auth }, host });
+        return { input: command.input, default: command };
+      },
+    ]),
+  );
+  const description = "Sign in to the service, and out again";
+  return { auth: { [GROUP]: true, description, commands } };
+}
+
+/** The framework's own `self` group, as a root command tree: `profile` only for a CLI with Settings, `auth` only for one that declares it. Each command loads its Module only when it runs. */
 export function selfCommands(cli: Cli, host: Host): Commands {
   const skills = Object.fromEntries(
     SKILL_COMMANDS.map((name) => [
@@ -43,6 +69,7 @@ export function selfCommands(cli: Cli, host: Host): Commands {
       [GROUP]: true,
       description: "The framework's own commands",
       commands: {
+        ...authGroup(cli, host),
         ...profileGroup(cli, host),
         skills: {
           [GROUP]: true,

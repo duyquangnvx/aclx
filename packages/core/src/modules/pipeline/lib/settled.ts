@@ -107,7 +107,9 @@ export function strategyOf(started: Started, code: ErrorCode, outcome: Outcome):
 export function refused(started: Started, stage: Stage, refusal: Refusal): CatalogError {
   const outcome = outcomeOf(stage, started.execution);
   const strategy = strategyOf(started, refusal.code, outcome);
-  return catalogError({ ...refusal, outcome, strategy });
+  const { command, ...parts } = refusal;
+  const error = catalogError({ ...parts, outcome, strategy });
+  return command === undefined || strategy !== "manual" ? error : suggesting(error, command);
 }
 
 type Known = {

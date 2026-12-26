@@ -12,9 +12,15 @@ const ASK =
   "Ask the user to correct the environment, or to give the value to 'podyard self profile set <profile>' instead";
 const NO_URL = `PODYARD_URL is not set ${EXPECTED_URL}. ${ASK}`;
 const NO_TOKEN =
-  "This command needs a sign-in, and PODYARD_TOKEN is not set. Ask the user to set it to an access token";
+  "A sign-in is needed, and there is none. Ask the user to put an access token in a file and give its path to 'podyard self auth login --token-file <path>', or to set PODYARD_TOKEN for one call";
 const BAD_TOKEN =
-  "This command needs a sign-in, and PODYARD_TOKEN holds a character that no access token has, such as a line break. Ask the user to set it to an access token";
+  "A sign-in is needed, and PODYARD_TOKEN holds a character that no access token has, such as a line break. Ask the user to set it to an access token";
+
+const LOGIN = {
+  strategy: "manual",
+  command: "podyard self auth login",
+  argv: ["podyard", "self", "auth", "login"],
+};
 
 const CREATE = ["show", "create", "--title", "Night Trains", "--description", "Sleeper cars"];
 
@@ -53,10 +59,16 @@ describe("the environment", () => {
   });
 
   test.each([
-    { problem: "is missing", token: undefined, message: NO_TOKEN },
-    { problem: "is empty", token: "", message: NO_TOKEN },
-    { problem: "cannot be sent in a header", token: "token\nana", message: BAD_TOKEN },
-  ])("a token that $problem needs a sign-in, and nothing is sent", async ({ token, message }) => {
+    { problem: "is missing", token: undefined, message: NO_TOKEN, recovery: LOGIN },
+    { problem: "is empty", token: "", message: NO_TOKEN, recovery: LOGIN },
+    {
+      problem: "cannot be sent in a header",
+      token: "token\nana",
+      message: BAD_TOKEN,
+      recovery: { strategy: "manual" },
+    },
+  ])("a token that $problem needs a sign-in, and nothing is sent", async (row) => {
+    const { token, message, recovery } = row;
     const { service, podyard } = await start();
 
     const { envelope, exitCode } = await podyard.run(CREATE, {
@@ -69,7 +81,7 @@ describe("the environment", () => {
         code: "AUTH_REQUIRED",
         message,
         outcome: "not_started",
-        recovery: { strategy: "manual" },
+        recovery,
       },
       meta: META,
     });
@@ -157,13 +169,23 @@ describe.each([
     {
       problem: "no service URL",
       settings: { PODYARD_TOKEN: TOKEN },
-      error: { code: "USER_ACTION_REQUIRED", message: NO_URL, outcome: "not_started" },
+      error: {
+        code: "USER_ACTION_REQUIRED",
+        message: NO_URL,
+        outcome: "not_started",
+        recovery: { strategy: "manual" },
+      },
       exit: 1,
     },
     {
       problem: "no token",
       settings: { PODYARD_URL: "http://127.0.0.1:1" },
-      error: { code: "AUTH_REQUIRED", message: NO_TOKEN, outcome: "not_started" },
+      error: {
+        code: "AUTH_REQUIRED",
+        message: NO_TOKEN,
+        outcome: "not_started",
+        recovery: LOGIN,
+      },
       exit: 3,
     },
   ])("fails before it sends anything with $problem", async ({ settings, error, exit }) => {
@@ -175,11 +197,7 @@ describe.each([
       env: settings,
     });
 
-    expect(envelope).toEqual({
-      ok: false,
-      error: { ...error, recovery: { strategy: "manual" } },
-      meta: META,
-    });
+    expect(envelope).toEqual({ ok: false, error, meta: META });
     expect(exitCode).toBe(exit);
   });
 

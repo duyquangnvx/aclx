@@ -1,6 +1,6 @@
 ---
 title: Use several Podcast services
-description: Keep the address of each Podcast service in a Profile, name one with --profile, and see which one a command used.
+description: Keep the address and the sign-in of each Podcast service in a Profile, name one with --profile, and see which one a command used.
 ---
 
 # Use several Podcast services
@@ -14,7 +14,7 @@ podyard self profile set staging --url https://staging.podcasts.example.com --ti
 
 Run `set` again to change a value. The values you do not give stay as they are. `podyard self profile list` shows every Profile, and `podyard self profile delete staging --yes` removes one.
 
-A Profile does not hold the account's token, which still comes from `PODYARD_TOKEN`.
+A Profile also holds the sign-in to its service, which `podyard self auth login --profile staging` stores. [Sign in](signing-in.md) explains it. A command with `PODYARD_TOKEN` uses no Profile.
 
 ## Choose one
 
@@ -52,4 +52,4 @@ It sends nothing. Without `--profile` it shows which Profile a command would use
 
 - **`AMBIGUOUS`:** several Profiles exist and none was named. Repeat the command with `--profile`.
 - **`NOT_FOUND`, with a message about a Profile:** no Profile has that name. The message says where the name came from, and which ones exist. Only `podyard self profile set` creates one.
-- **`USER_ACTION_REQUIRED`:** an address or a time limit is missing or wrong, or the file of a Profile cannot be read. The message names the variable, the Profile or the file. Ask the user.
+- **`USER_ACTION_REQUIRED`:** an address or a time limit is missing or wrong, a variable [stands in the way of the sign-in](signing-in.md#when-it-fails), or the file of a Profile cannot be read. The message names the variable, the Profile or the file. Ask the user.

@@ -46,8 +46,8 @@ describe("podyard", () => {
             required: false,
           },
           PODYARD_TOKEN: {
-            description: "The access token that signs a call in",
-            required: true,
+            description: "An access token that signs one call in, without a Profile",
+            required: false,
           },
         },
         app: null,

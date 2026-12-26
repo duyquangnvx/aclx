@@ -97,7 +97,7 @@ type ValueProblem<E extends DeclarableCode, V> = [Exclude<V, ReturnedFailure>] e
 type OtherSettings =
   "The deps factory asks for other Settings than those defineCli({ settings }) declares";
 
-type NoAuth = "The deps factory asks for token(), which needs defineCli({ auth: {} })";
+type NoAuth = "The deps factory asks for token(), which needs defineCli({ auth })";
 
 type AsksForToken<Asked, Given> = Asked extends { readonly token: unknown }
   ? Given extends { readonly token: unknown }

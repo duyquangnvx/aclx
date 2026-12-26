@@ -38,16 +38,16 @@ Keep secrets out of the Settings, since the framework shows their values and wri
 
 ## Keep values in a Profile
 
-A **Profile** holds values for the Settings under one name on the user's machine. A user of two servers has a Profile for each. Every CLI with Settings has these commands, and you write nothing for them:
+A **Profile** holds values for the Settings, and [the sign-in](signing-in.md#sign-in-and-out) to the service, under one name on the user's machine. A user of two servers has a Profile for each. Every CLI with Settings has these commands, and you write nothing for them:
 
 | Command                              | What it does                                                                                    |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------- |
 | `shop self profile set <profile>`    | Creates the Profile, or changes the values given. It has a flag for each Setting                |
-| `shop self profile list`             | Lists the Profiles with their values                                                            |
+| `shop self profile list`             | Lists the Profiles with their values, and the account each is signed in to                      |
 | `shop self profile show`             | Shows [the Profile a command would use](#see-where-a-value-comes-from), and each value's source |
 | `shop self profile bind <profile>`   | Uses the Profile for [every command in this project](#choose-the-profile-of-a-project)          |
 | `shop self profile unbind`           | Removes what `bind` set for this project                                                        |
-| `shop self profile delete <profile>` | Removes the Profile, and the choice of it in every project; needs `--yes`                       |
+| `shop self profile delete <profile>` | Removes the Profile, its sign-in and the choice of it in every project; needs `--yes`           |
 
 ```text
 $ shop self profile set live --url https://shop.example.com
@@ -68,7 +68,9 @@ A command uses the first of these:
 3. [The Profile of the project](#choose-the-profile-of-a-project) that the working directory is in.
 4. The only Profile there is.
 
-Without any Profile the values come from variables and defaults. With several and no choice, the command fails with `AMBIGUOUS` and changes nothing. A name that does not exist is `NOT_FOUND`, and the message says where the name came from. Only `set` creates a Profile, so a mistyped name never does:
+A command that [a token in the environment](signing-in.md#a-token-for-one-call) signs in uses none of them.
+
+Without any Profile the values come from variables and defaults. With several and no choice, the command fails with `AMBIGUOUS` and changes nothing. A name that does not exist is `NOT_FOUND`, and the message says where the name came from. Only `set` creates a Profile, and [`self auth login`](signing-in.md#sign-in-and-out) when there is none at all, so a mistyped name never does:
 
 ```text
 $ shop order list
@@ -107,10 +109,10 @@ A variable wins over the value in the Profile, and the Profile over the default.
 
 ```text
 $ SHOP_TIMEOUT_MS=5000 shop self profile show --profile staging
-{"ok":true,"data":{"profile":"staging","chosenBy":"flag","problem":null,"settings":{"url":{"value":"https://staging.shop.example.com","source":"profile","variable":"SHOP_URL","problem":null},"timeoutMs":{"value":5000,"source":"variable","variable":"SHOP_TIMEOUT_MS","problem":null}}},"meta":{...,"profile":"staging"}}
+{"ok":true,"data":{"profile":"staging","chosenBy":"flag","problem":null,"settings":{"url":{"value":"https://staging.shop.example.com","source":"profile","variable":"SHOP_URL","problem":null},"timeoutMs":{"value":5000,"source":"variable","variable":"SHOP_TIMEOUT_MS","problem":null}},"signIn":{"source":"profile","variable":"SHOP_TOKEN","server":"https://staging.shop.example.com","account":{"id":"account_1","name":"Ana"},"problem":null}},"meta":{...,"profile":"staging"}}
 ```
 
-`chosenBy` is `flag`, `variable`, `project` or `only`. When no Profile can be chosen, or a value is missing or wrong, `show` still answers and says so under `problem`.
+`chosenBy` is `flag`, `variable`, `project` or `only`. `signIn` is there when the CLI declares `auth`: its `source` is `profile`, `variable` for the token in `SHOP_TOKEN`, or `null`, and its `problem` says why a command would not be signed in. It is `null` as a whole while no Profile can be chosen. When no Profile can be chosen, or a value is missing or wrong, `show` still answers and says so under `problem`.
 
 ## When a Setting is missing or wrong
 
@@ -132,5 +134,5 @@ The code is the same when the file of a Profile cannot be read or holds somethin
 `shop --context` lists each variable under `data.environment`, without its value, and that of [the token](signing-in.md) with them. `required` says that the Setting has no default; a Profile can give the value too:
 
 ```text
-"environment":{"SHOP_URL":{"description":"The address of the shop, such as https://shop.example.com","required":true},"SHOP_TIMEOUT_MS":{"description":"How long to wait for a reply, in milliseconds","required":false},"SHOP_PROFILE":{"description":"The Profile to use when --profile names none","required":false},"SHOP_TOKEN":{"description":"The access token that signs a call in","required":true}}
+"environment":{"SHOP_URL":{"description":"The address of the shop, such as https://shop.example.com","required":true},"SHOP_TIMEOUT_MS":{"description":"How long to wait for a reply, in milliseconds","required":false},"SHOP_PROFILE":{"description":"The Profile to use when --profile names none","required":false},"SHOP_TOKEN":{"description":"An access token that signs one call in, without a Profile","required":false}}
 ```
