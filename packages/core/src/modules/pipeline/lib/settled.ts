@@ -8,7 +8,9 @@ import {
   type ErrorCode,
   type Outcome,
   type RecoveryStrategy,
+  type Standing,
   type SuggestedCommand,
+  unexpectedErrorIn,
 } from "../../envelope/catalog.ts";
 import {
   catalogError,
@@ -20,12 +22,13 @@ import {
 import type { AnyInvalidInput, JudgedFlag, ReturnedFailure } from "../../envelope/fail.ts";
 import type { Suggestion } from "../../envelope/suggestion.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
-import type { Budget } from "./budget.ts";
 import { Abandoned, type Cancellation } from "./cancellation.ts";
+import type { Cause } from "./cause.ts";
 import { type FailingStage, misuseOf } from "./misuse.ts";
 import { outcomeOf, type Stage } from "./stage.ts";
 import { renderSuggestion } from "./suggest.ts";
 
+/** What a Run comes to. A success carries its `standing` for the failure that takes its place when it exceeds `limit`, the Output budget, or stdout does not take it; a failure names the `cause` of the Cancellation when that decided it. */
 export type Settled =
   | {
       readonly kind: "success";
@@ -34,22 +37,27 @@ export type Settled =
         | { readonly plan: unknown };
       readonly meta?: CollectionMeta;
       readonly artifacts: readonly FileRef[];
-      readonly budget: Budget | null;
+      readonly standing: Standing;
+      readonly limit: number | null;
     }
   | {
       readonly kind: "printed";
+      readonly text: string | null;
+      readonly standing: Standing;
       readonly artifacts: readonly FileRef[];
       readonly verbose: boolean;
     }
   | {
       readonly kind: "failure";
       readonly error: CatalogError;
+      readonly cause?: Cause;
       readonly artifacts?: readonly FileRef[];
       readonly handlerMayStillRun?: true;
     }
   | {
       readonly kind: "fault";
       readonly error: CatalogError;
+      readonly cause?: Cause;
       readonly thrown: unknown;
       readonly artifacts?: readonly FileRef[];
     };
@@ -70,15 +78,16 @@ export type Running = Started & {
   readonly verbose: boolean;
 };
 
-export function printed(running: Running, artifacts: readonly FileRef[]): Settled {
-  return { kind: "printed", artifacts, verbose: running.verbose };
+export function standingIn(running: Running, stage: Stage): Standing {
+  const { execution, keyGiven } = running;
+  return { outcome: outcomeOf(stage, execution), execution, keyGiven };
 }
 
 function internal(started: Started, outcome: Outcome, thrown: unknown): Settled {
   const { path } = started;
   const error = catalogError({
     code: "INTERNAL",
-    message: `Unexpected error in ${path}`,
+    message: unexpectedErrorIn(path),
     outcome,
     strategy: strategyOf(started, "INTERNAL", outcome),
     details: null,
@@ -95,32 +104,42 @@ type Known = {
   readonly message?: string | undefined;
 };
 
-export type Stopped = Extract<Settled, { readonly kind: "failure" }>;
+export type Stopped = Extract<Settled, { readonly kind: "failure" }> & { readonly cause: Cause };
 
 /** Settles a cancelled Run with what is known about it, or returns null while the Run may go on. */
 export function stopped(started: Started, { outcome, message }: Known): Stopped | null {
   const cause = started.cancellation.cause();
   if (cause === null) return null;
   const { code, details } = cause;
+  const sentence = cause.message(started.path);
   const error = catalogError({
     code,
-    message: message === undefined ? cause.message : `${cause.message}. ${message}`,
+    message: message === undefined ? sentence : `${sentence}. ${message}`,
     outcome,
     strategy: strategyOf(started, code, outcome),
     details,
   });
-  return { kind: "failure", error };
+  return { kind: "failure", error, cause };
+}
+
+/** Settles a cancelled Run with the outcome of its stage. After an Uncaught error nothing vouches for what `run` returned, so the outcome stays that of `run`. */
+export function stoppedIn(started: Started, stage: Stage): Stopped | null {
+  const doubtful = stage === "deliver" && started.cancellation.cause()?.code === "INTERNAL";
+  return stopped(started, { outcome: outcomeOf(doubtful ? "run" : stage, started.execution) });
+}
+
+export function voided(started: Started, stage: Stage): Stopped | null {
+  return started.cancellation.cause()?.voidsSuccess === true ? stoppedIn(started, stage) : null;
 }
 
 /** Settles a Run whose stage ended without a result: it threw, or the framework stopped waiting for it. */
 export function fault(started: Started, stage: Stage, thrown: unknown): Settled {
-  const outcome = outcomeOf(stage, started.execution);
-  const stop = stopped(started, { outcome });
+  const stop = stoppedIn(started, stage);
   if (stop !== null) {
     if (thrown instanceof Abandoned) return { ...stop, handlerMayStillRun: true };
-    return { kind: "fault", error: stop.error, thrown };
+    return { kind: "fault", error: stop.error, cause: stop.cause, thrown };
   }
-  return internal(started, outcome, thrown);
+  return internal(started, outcomeOf(stage, started.execution), thrown);
 }
 
 function misused(running: Running, stage: FailingStage, misuse: string): Settled {

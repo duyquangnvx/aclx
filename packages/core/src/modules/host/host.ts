@@ -3,9 +3,16 @@ interface OutputStream {
   write(chunk: string | Uint8Array): void;
 }
 
-/** A stream that takes every `write` and queues what its reader has not read yet. `drained` resolves once it can take more without a longer queue, and after the timers that are due had their turn. */
+/** Why a stream did not take what was written to it: its reader is gone, or the write failed for another reason, such as a full disk. */
+export type OutputFailure =
+  | { readonly kind: "closed" }
+  | { readonly kind: "failed"; readonly cause: unknown };
+
+/** A stream that takes every `write` and queues what its reader has not read yet; `drained` resolves once it can take more without a longer queue, or never will, and after the timers that are due had their turn. `written` resolves once nothing is queued, with the first failure if there was one; `failed` resolves at that failure, and never without one. */
 export interface PayloadStream extends OutputStream {
   drained(): Promise<void>;
+  written(): Promise<OutputFailure | null>;
+  readonly failed: Promise<OutputFailure>;
 }
 
 interface InputStream {
@@ -13,10 +20,10 @@ interface InputStream {
   bytes(): Promise<Uint8Array>;
 }
 
-/** The errors that reach nobody, such as a rejection nobody awaits, for which Node ends the process. `outlive` keeps the process and its exit code from then on, `outlived` gives the errors raised since, and `restore` leaves them to Node again. */
+/** The Uncaught errors, for which Node ends the process: `listen` calls the listener for each one from then on instead, until `restore`. `raised` gives those since then, one whose promise has just rejected included. */
 export interface UncaughtErrors {
-  outlive(): void;
-  outlived(): Promise<readonly unknown[]>;
+  listen(listener: (error: unknown) => void): void;
+  raised(): Promise<readonly unknown[]>;
   restore(): void;
 }
 

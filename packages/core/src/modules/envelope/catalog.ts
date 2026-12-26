@@ -53,6 +53,7 @@ type DetailsByCode = {
   readonly UNAVAILABLE: { readonly cause: "timeout" | "network" | "upstream" };
   readonly DEADLINE_EXCEEDED: { readonly timeoutMs: number };
   readonly CANCELLED: { readonly signal: Interrupt };
+  readonly STDOUT_CLOSED: null;
   readonly INTERNAL: null;
   readonly ARTIFACT_WRITE_FAILED: null;
 };
@@ -68,6 +69,7 @@ export type UndeclarableCode =
   | "OUTPUT_LIMIT_EXCEEDED"
   | "DEADLINE_EXCEEDED"
   | "CANCELLED"
+  | "STDOUT_CLOSED"
   | "INTERNAL"
   | "ARTIFACT_WRITE_FAILED";
 
@@ -106,7 +108,7 @@ export type CatalogError = {
       : { readonly details: DetailsByCode[C] });
 }[ErrorCode];
 
-type FailureClass = "business" | "usage" | "auth" | "transient" | "cli";
+type FailureClass = "business" | "usage" | "auth" | "transient" | "cli" | "unread";
 
 type ClassOf<C extends ErrorCode> = C extends "CANCELLED" ? "interrupt" : FailureClass;
 
@@ -178,6 +180,11 @@ const CATALOG: {
     message: "The Run was interrupted",
     details: z.object({ signal: z.enum(INTERRUPTS) }),
   },
+  STDOUT_CLOSED: {
+    class: "unread",
+    message: "stdout was closed before the whole result was written",
+    details: null,
+  },
   INTERNAL: { class: "cli", message: "Unexpected error", details: null },
   ARTIFACT_WRITE_FAILED: {
     class: "cli",
@@ -192,6 +199,7 @@ const EXIT_CODES: Readonly<Record<FailureClass, number>> = {
   auth: 3,
   transient: 4,
   cli: 5,
+  unread: 141,
 };
 
 const INTERRUPT_EXIT_CODES: Readonly<Record<Interrupt, number>> = { SIGINT: 130, SIGTERM: 143 };
@@ -203,6 +211,7 @@ const UNDECLARABLE_CODES: ReadonlySet<string> = new Set<UndeclarableCode>([
   "OUTPUT_LIMIT_EXCEEDED",
   "DEADLINE_EXCEEDED",
   "CANCELLED",
+  "STDOUT_CLOSED",
   "INTERNAL",
   "ARTIFACT_WRITE_FAILED",
 ]);
@@ -240,11 +249,23 @@ export function defaultMessageOf(code: ErrorCode): string {
   return CATALOG[code].message;
 }
 
+/** The message of an `INTERNAL` failure, which never carries that of the error itself. */
+export function unexpectedErrorIn(commandPath: string): string {
+  return `Unexpected error in ${commandPath}`;
+}
+
 export function mayHaveApplied(outcome: Outcome): boolean {
   return outcome === "applied" || outcome === "partial" || outcome === "unknown";
 }
 
 export type DeclaredEffect = { readonly effect: Effect; readonly idempotency?: Idempotency };
+
+/** What a failure says about the change a command made, and what decides whether a repeat is safe. A command that is not loaded has no declared effect. */
+export type Standing = {
+  readonly outcome: Outcome;
+  readonly execution: DeclaredEffect | undefined;
+  readonly keyGiven: boolean;
+};
 
 function codeRule(code: ErrorCode, outcome: Outcome): RecoveryStrategy | null {
   if (code === "OUTPUT_LIMIT_EXCEEDED") return mayHaveApplied(outcome) ? "none" : "correct_input";
@@ -259,6 +280,7 @@ function adviceOfCode(code: ErrorCode): RecoveryStrategy {
     case "usage":
       return "correct_input";
     case "transient":
+    case "unread":
       return "retry";
     case "auth":
       return "manual";

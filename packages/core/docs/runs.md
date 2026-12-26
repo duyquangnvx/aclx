@@ -19,15 +19,28 @@ A **Run** is one invocation of a command. The framework goes through these steps
 | 8. Write the [files](files.md) the result holds | `ARTIFACT_WRITE_FAILED`                                                       | `applied`; `not_applied` on a `read` command |
 | 9. Dispose the Dependencies, write the Envelope | `OUTPUT_LIMIT_EXCEEDED` when it is [too large](collections.md#the-size-limit) | `applied`; `not_applied` on a `read` command |
 
-`--help`, `--schema`, `--context` and `--version` are answered before step 1 and call none of your handlers. At any step a Run can also be stopped: by its [`--timeout`](#limit-a-run-with---timeout) with `DEADLINE_EXCEEDED`, or by [Ctrl+C or SIGTERM](#ctrlc-and-sigterm) with `CANCELLED`.
+`--help`, `--schema`, `--context` and `--version` are answered before step 1 and call none of your handlers. At any step a Run can also be stopped: by its [`--timeout`](#limit-a-run-with---timeout) with `DEADLINE_EXCEEDED`, by [Ctrl+C or SIGTERM](#ctrlc-and-sigterm) with `CANCELLED`, or by [an error that nobody handles](#an-error-that-nobody-handles) with `INTERNAL`.
 
 ## Where the output goes
 
 - **Success:** one JSON line on stdout, exit code 0, nothing on stderr. The result is under `data`, or under `plan` with `--dry-run`. A result whose [work goes on](#when-the-work-goes-on-after-the-run) has `next` too.
 - **Failure:** one JSON line on stderr, a [non-zero exit code](failures.md#error-codes), nothing on stdout. This holds for a failed `--dry-run` too. With `--output -` a stream that fails, or a Run that is [stopped](#after-a-run-is-stopped), can leave a part of the file or list on stdout, so the caller has to look at the exit code.
+- **Nobody reads stdout any more:** exit code 141, see [below](#when-stdout-cannot-be-written).
 - **`--value <path>` and `--output -`:** the bare value or the file on stdout, with no Envelope.
 
 Your code writes to neither stream. To tell the caller something beside the result, call `warn(message)`, an argument of `plan`, `run` and the Dependencies factory. It adds to `meta.warnings` in the Envelope, of a failure too.
+
+### When stdout cannot be written
+
+In `shop order list --all --output - | head -5`, `head` leaves before the list ends. In `shop order create ... | jq .data.id` on a machine without `jq`, nobody ever reads. You declare nothing for this:
+
+- **The exit code is 141**, as a shell reports it for any program that loses its reader. `--help` and the other flags that describe the CLI do the same.
+- **stderr stays empty when nothing changed:** on a `read` command and with `--dry-run`.
+- **On another command the failure `STDOUT_CLOSED` is on stderr**, with `outcome: "applied"`. It keeps the caller from creating the order a second time. Without it, only the missing `jq` would show.
+- **A stream that is being sent is stopped**, [as after Ctrl+C](#after-a-run-is-stopped): `signal` is aborted, and nothing more is sent. The framework notices a lost reader only when it writes, so a stream that yields nothing goes on.
+- **Any other problem with stdout**, such as a full disk behind `--output - > orders.jsonl`, is `ARTIFACT_WRITE_FAILED` on stderr, as with `--output <path>`.
+
+When stderr is the stream that cannot be written, the exit code stays that of the answer.
 
 ## When the work goes on after the Run
 
@@ -93,7 +106,7 @@ export default defineCommand({
 
 ## When your code throws
 
-Return a failure you expect with [`fail()`](failures.md), and throw for the rest. The framework catches whatever `plan`, `run` or the factory throws and reports `INTERNAL` with exit code 5, or `DEADLINE_EXCEEDED` or `CANCELLED` when the Run [was stopped](#after-a-run-is-stopped). The Envelope says only `Unexpected error in <command>`. `--debug` prints the error and its stack on stderr, before the Envelope.
+Return a failure you expect with [`fail()`](failures.md), and throw for the rest. The framework catches whatever `plan`, `run` or the factory throws and reports `INTERNAL` with exit code 5, or the code of what stopped the Run when it [was stopped](#after-a-run-is-stopped) before. The Envelope says only `Unexpected error in <command>`. `--debug` prints the error and its stack on stderr, before the Envelope.
 
 What a throw from `run` says about the change depends on the command:
 
@@ -103,6 +116,17 @@ What a throw from `run` says about the change depends on the command:
 | `write` or `destructive` | `unknown`               | It may have changed something: [check first](failures.md#recovery), or repeat with the same Idempotency key when one was given |
 
 So a throw is right when a write was sent and its reply makes no sense. When you know that nothing changed, or that only part of it did, return `fail()` with that `outcome`.
+
+### An error that nobody handles
+
+Some errors never reach the framework through your handler: a promise that rejects while nothing awaits it, an `error` event without a listener, a throw in a timer callback. With two requests under way, `await stock; await price` is enough: `price` can fail while only `stock` is awaited. Node would end the process for such an error. The framework treats it as a throw:
+
+- It [stops the Run](#after-a-run-is-stopped) and reports `INTERNAL`, with the `outcome` of a throw. `--debug` prints the error.
+- **A success your handler returns after that is `INTERNAL` too**, since what failed may be a write you forgot to await. That includes a promise that had failed by the time you return. A `fail()` keeps its `outcome`, its message and its suggested command.
+- **While the Dependencies are disposed**, the result stands, a failure included, with an `UNCAUGHT_ERROR` warning.
+- **After the Envelope is written**, the error ends the process and changes neither the Envelope nor the exit code. The caller does not learn of it, so wait for everything you start before you return.
+
+Await such promises together, with `await Promise.all([stock, price])`. A [test](testing.md) fails on an error that nobody handles.
 
 ## Limit a Run with `--timeout`
 
@@ -170,11 +194,11 @@ $ shop order export-wait export_3
 
 ## After a Run is stopped
 
-The same happens after the time is up and after Ctrl+C or SIGTERM. Below, the **code of the cause** is `DEADLINE_EXCEEDED` or `CANCELLED`.
+The same happens after the time is up, after Ctrl+C or SIGTERM, after [an error that nobody handles](#an-error-that-nobody-handles), and when [stdout can no longer be written](#when-stdout-cannot-be-written) while a file or list is sent to it. Below, the **code of the cause** is `DEADLINE_EXCEEDED`, `CANCELLED` or `INTERNAL`, or for stdout `STDOUT_CLOSED` or `ARTIFACT_WRITE_FAILED`.
 
 - **Your code has 500 ms to finish**, the disposal of the [Dependencies](dependencies.md) included. This is the **Grace period**.
 - **Your code fails in that time:** the framework reports the code of the cause, whatever you returned or threw. You never have to find out why a request was aborted.
-- **Your code succeeds in that time:** the caller gets the result, with exit code 0.
+- **Your code succeeds in that time:** the caller gets the result, with exit code 0. Only an error that nobody handles or a lost stdout makes it a failure.
 - **`plan` returns:** `run` is not called. A `--dry-run` still returns the plan.
 - **A page of `--all` arrives:** `run` is not called for a further page, and the Run fails. When it was the last page, the caller gets the whole list.
 - **A file is being written:** it may be finished in that time, and the Run is then a success. If it is not, [no file appears](files.md#when-a-run-is-stopped).
@@ -183,9 +207,9 @@ The same happens after the time is up and after Ctrl+C or SIGTERM. Below, the **
 - **Your code does not finish:** the framework reports the code of the cause without waiting any longer. The `outcome` is that of the step the Run was in, as in [the table](#what-happens-in-a-run): `not_started` up to the factory, `not_applied` in `plan`, in `run` as [after a throw](#when-your-code-throws), and after `run` as in steps 7 and 8. It does not dispose the Dependencies, since your handler or a stream it returned may still use them.
 - **Only the disposal does not finish:** the result stands, with a `DISPOSE_FAILED` warning.
 
-When the framework stopped waiting for something, it ends the process as soon as the Envelope is written out, so whatever your code was still doing stops there. In every other Run the process ends by itself, once nothing keeps it alive.
+When the framework stopped waiting for something, or an error reached nobody, it ends the process as soon as the Envelope is written out, so whatever your code was still doing stops there. In every other Run the process ends by itself, once nothing keeps it alive.
 
-An error that reaches nobody does not end a stopped Run. When `signal` is aborted in `await a; await b`, both promises can fail while only `a` is awaited, and Node would end the process because of `b`. From that moment on, such an error costs neither the Envelope nor the exit code. `--debug` prints it if it comes before the Envelope. In a Run that nothing stopped, it ends the process, as in any Node program.
+The first cause counts. When `signal` is aborted in `await a; await b`, both promises can fail while only `a` is awaited. That error reaches nobody either, but the Run is already stopped, so it changes neither the code nor a success. `--debug` prints it if it comes before the Envelope.
 
 A handler that blocks the event loop, with a long computation or a synchronous call such as `execFileSync`, delays all of this. The end of the time, Ctrl+C and SIGTERM are noticed only when the handler gives the event loop back. A handler that never does gets no Envelope, and Ctrl+C does not end it. Move such work to a child process or a worker, and wait for that with `signal`.
 

@@ -22,6 +22,8 @@ function uuidv7At(time: number, sequence: number): string {
 
 async function drained(): Promise<void> {}
 
+const NEVER_FAILS = new Promise<never>(() => {});
+
 /** Called when the Run starts to listen for Interrupts, with the function that sends it one. */
 export type Interrupts = (send: (signal: Interrupt) => void) => void;
 
@@ -67,9 +69,15 @@ export function createFakeHost({
       isTTY: tty,
       bytes: async () => (typeof stdin === "string" ? new TextEncoder().encode(stdin) : stdin),
     },
-    stdout: { isTTY: tty, write: (chunk) => void stdout.push(Buffer.from(chunk)), drained },
+    stdout: {
+      isTTY: tty,
+      write: (chunk) => void stdout.push(Buffer.from(chunk)),
+      drained,
+      written: async () => null,
+      failed: NEVER_FAILS,
+    },
     stderr: { isTTY: tty, write: (chunk) => void stderr.push(Buffer.from(chunk)) },
-    uncaught: { outlive: () => {}, outlived: async () => [], restore: () => {} },
+    uncaught: { listen: () => {}, raised: async () => [], restore: () => {} },
     now: () => now,
     runId: () => uuidv7At(now, nextSequence()),
     setExitCode: (code) => {

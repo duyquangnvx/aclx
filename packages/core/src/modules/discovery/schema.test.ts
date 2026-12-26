@@ -102,6 +102,7 @@ describe("leaf --schema", () => {
         "OUTPUT_LIMIT_EXCEEDED",
         "DEADLINE_EXCEEDED",
         "CANCELLED",
+        "STDOUT_CLOSED",
         "INTERNAL",
         "ARTIFACT_WRITE_FAILED",
       ],
@@ -153,6 +154,7 @@ describe("leaf --schema", () => {
           "OUTPUT_LIMIT_EXCEEDED",
           "DEADLINE_EXCEEDED",
           "CANCELLED",
+          "STDOUT_CLOSED",
           "INTERNAL",
           "ARTIFACT_WRITE_FAILED",
         ],
@@ -358,6 +360,7 @@ describe("group and root --schema", () => {
           additionalProperties: false,
         },
       },
+      STDOUT_CLOSED: { exitCodes: [141], details: null },
       INTERNAL: { exitCodes: [5], details: null },
       ARTIFACT_WRITE_FAILED: { exitCodes: [5], details: null },
     });

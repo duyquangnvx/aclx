@@ -1,16 +1,11 @@
 import { Buffer } from "node:buffer";
 import { basename } from "node:path";
 
-import {
-  type CatalogError,
-  type DeclaredEffect,
-  deriveStrategy,
-  type Outcome,
-} from "../../envelope/catalog.ts";
+import { type CatalogError, deriveStrategy, type Standing } from "../../envelope/catalog.ts";
 import { catalogError, type Warning } from "../../envelope/envelope.ts";
 import { fileIdentity } from "../../workspace/file-identity.ts";
 import {
-  errorCode,
+  couldNotWrite,
   type FileRef,
   openWorkspace,
   type WorkspaceOptions,
@@ -19,12 +14,7 @@ import { cleanUp } from "./destination.ts";
 
 export const DEFAULT_OUTPUT_BUDGET: number = 16 * 1024;
 
-export type Budget = {
-  readonly limit: number;
-  readonly outcome: Outcome;
-  readonly execution: DeclaredEffect;
-  readonly keyGiven: boolean;
-};
+type Budget = Standing & { readonly limit: number };
 
 type Kept = { readonly error: CatalogError; readonly artifacts: readonly FileRef[] };
 
@@ -60,10 +50,9 @@ export async function keepOversized(
   await cleanUp(destination, report);
   const { execution, keyGiven, limit, outcome } = budget;
   if (!written.ok) {
-    const code = errorCode(written.cause);
     const error = catalogError({
       code: "ARTIFACT_WRITE_FAILED",
-      message: `Could not write the Artifact '${name}'${code === undefined ? "" : ` (${code})`}`,
+      message: couldNotWrite(`the Artifact '${name}'`, written.cause),
       outcome,
       strategy: deriveStrategy("ARTIFACT_WRITE_FAILED", outcome, execution, keyGiven),
       details: null,

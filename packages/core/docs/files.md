@@ -66,6 +66,8 @@ A file can still be on its way when [`--timeout`](runs.md#limit-a-run-with---tim
 
 A file that is complete within 500 ms after that makes the Run a success. On a `write` or `destructive` command the failure has `outcome: "applied"`, because `run` had already returned. A `CLEANUP_FAILED` warning says that temporary files may be left.
 
+When the reader of `--output -` leaves before the end, as in `... --output - | head`, the stream is stopped too, [with exit code 141](runs.md#when-stdout-cannot-be-written).
+
 Make a stream you return follow `signal`, and make it **fail** when `signal` is aborted. A stream that just ends looks complete, and the caller gets a cut-off file as a success. The body of a `fetch` that was given `signal` fails by itself, and Node's [`addAbortSignal(signal, stream)`](https://nodejs.org/api/stream.html#streamaddabortsignalsignal-stream) does it for any other stream.
 
 ## Take a file

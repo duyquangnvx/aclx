@@ -163,7 +163,7 @@ export declare function createShop(url: string, key: string, signal: AbortSignal
 
 ## Stop requests with `signal`
 
-`signal` is aborted when the caller's [`--timeout`](runs.md#limit-a-run-with---timeout) runs out, and on [Ctrl+C or SIGTERM](runs.md#ctrlc-and-sigterm). The factory gets the same one as `plan` and `run`, so give it to the client once and no handler has to pass it on. The client passes it to each request, beside a limit of its own:
+`signal` is aborted when the caller's [`--timeout`](runs.md#limit-a-run-with---timeout) runs out, on [Ctrl+C or SIGTERM](runs.md#ctrlc-and-sigterm), and whenever else [the Run is stopped](runs.md#after-a-run-is-stopped). The factory gets the same one as `plan` and `run`, so give it to the client once and no handler has to pass it on. The client passes it to each request, beside a limit of its own:
 
 ```ts
 // src/exchange.ts

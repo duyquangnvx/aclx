@@ -77,7 +77,7 @@ These are the codes your code can return. Some take details, which `fail()` requ
 | `RATE_LIMITED`         | The service asks to wait                                                         | 4         | `retry`                 |
 | `UNAVAILABLE`          | A service timed out, could not be reached or is down                             | 4         | `retry`                 |
 
-The framework alone reports the others: `UNKNOWN_COMMAND`, `CONFIRMATION_REQUIRED` and `OUTPUT_LIMIT_EXCEEDED` (exit code 2), `DEADLINE_EXCEEDED` (exit code 4), `CANCELLED` (exit code 130 after Ctrl+C, 143 after SIGTERM), `INTERNAL` and `ARTIFACT_WRITE_FAILED` (exit code 5). There is no `fail("INTERNAL")`: [throw](runs.md#when-your-code-throws) instead. `--schema` without a command lists every code with its `details` and its `exitCodes`.
+The framework alone reports the others: `UNKNOWN_COMMAND`, `CONFIRMATION_REQUIRED` and `OUTPUT_LIMIT_EXCEEDED` (exit code 2), `DEADLINE_EXCEEDED` (exit code 4), `CANCELLED` (exit code 130 after Ctrl+C, 143 after SIGTERM), `STDOUT_CLOSED` ([exit code 141](runs.md#when-stdout-cannot-be-written)), `INTERNAL` and `ARTIFACT_WRITE_FAILED` (exit code 5). There is no `fail("INTERNAL")`: [throw](runs.md#when-your-code-throws) instead. `--schema` without a command lists every code with its `details` and its `exitCodes`.
 
 `UNAVAILABLE` with the cause `timeout` and `DEADLINE_EXCEEDED` are about different limits. Return the first when the service did not answer within the limit of your client. The framework reports the second when the caller's [`--timeout`](runs.md#limit-a-run-with---timeout) ran out.
 
@@ -131,7 +131,7 @@ The framework derives `recovery.strategy`, its advice to the caller:
 | `unknown`, `partial` or `applied` | `keyed` without a key     | `reconcile`                                                                         |
 | `unknown`, `partial` or `applied` | `none`                    | `reconcile`                                                                         |
 
-For `DEADLINE_EXCEEDED` the code's own strategy is `retry`: repeat the call, with a longer `--timeout` if it needs one. For `CANCELLED` it is `none`: someone stopped the Run on purpose.
+For `DEADLINE_EXCEEDED` the code's own strategy is `retry`: repeat the call, with a longer `--timeout` if it needs one. For `STDOUT_CLOSED` it is `retry` too: repeat the call, with a reader that stays. For `CANCELLED` it is `none`: someone stopped the Run on purpose.
 
 - `reconcile` means: look at the current state before you do anything else.
 - `manual` means: a person has to act.

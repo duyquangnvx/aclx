@@ -96,8 +96,12 @@ _Avoid_: expiry
 A SIGINT or SIGTERM that whoever runs the CLI sends to its process.
 _Avoid_: kill, signal (the `AbortSignal` a handler gets)
 
+**Uncaught error**:
+An error in the app's code that reaches nobody, such as a promise that rejects while nothing awaits it, an `error` event without a listener, or a throw in a timer callback.
+_Avoid_: unhandled rejection (only one kind), crash
+
 **Cancellation**:
-The request that a Run stop, made by its Deadline or by an Interrupt; work may go on after it.
+The request that a Run stop, made by its Deadline, by an Interrupt, by an Uncaught error, or because its output can no longer be written; work may go on after it.
 _Avoid_: abort, termination
 
 **Grace period**:

@@ -24,6 +24,11 @@ export function errorCode(error: unknown): string | undefined {
   return typeof error.code === "string" ? error.code : undefined;
 }
 
+export function couldNotWrite(target: string, cause: unknown): string {
+  const code = errorCode(cause);
+  return `Could not write ${target}${code === undefined ? "" : ` (${code})`}`;
+}
+
 async function* guarded(source: Readable): AsyncGenerator {
   try {
     yield* source;

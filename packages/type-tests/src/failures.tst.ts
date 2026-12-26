@@ -36,6 +36,7 @@ describe("fail", () => {
     expect(fail).type.not.toBeCallableWith("ARTIFACT_WRITE_FAILED");
     expect(fail).type.not.toBeCallableWith("DEADLINE_EXCEEDED", { timeoutMs: 1 });
     expect(fail).type.not.toBeCallableWith("CANCELLED", { signal: "SIGINT" });
+    expect(fail).type.not.toBeCallableWith("STDOUT_CLOSED");
     expect(fail).type.not.toBeCallableWith("NOPE");
   });
 
@@ -80,6 +81,7 @@ describe("a handler's returned failure", () => {
     expect(defineCommand).type.not.toBeCallableWith(declaring("INTERNAL"));
     expect(defineCommand).type.not.toBeCallableWith(declaring("DEADLINE_EXCEEDED"));
     expect(defineCommand).type.not.toBeCallableWith(declaring("CANCELLED"));
+    expect(defineCommand).type.not.toBeCallableWith(declaring("STDOUT_CLOSED"));
     expect(defineCommand).type.not.toBeCallableWith(declaring("ARTIFACT_WRITE_FAILED"));
     expect(defineCommand).type.toBeCallableWith(declaring("NOT_FOUND"));
   });

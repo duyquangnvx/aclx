@@ -1,5 +1,3 @@
-import { inspect } from "node:util";
-
 import { z } from "zod";
 
 import {
@@ -18,48 +16,42 @@ import { type Cli, type LoadedCommand, loadedCommand } from "../definition/defin
 import type { HostView } from "../definition/deps.ts";
 import { discover, findDiscoveryFlag } from "../discovery/discovery.ts";
 import { defaultMessageOf, deriveStrategy } from "../envelope/catalog.ts";
-import {
-  catalogError,
-  type DiscoveryEnvelope,
-  type Envelope,
-  invalidInput,
-  SUCCESS_EXIT_CODE,
-  type Warning,
-  writeEnvelope,
-} from "../envelope/envelope.ts";
+import { catalogError, invalidInput, type Warning } from "../envelope/envelope.ts";
 import { isFailed } from "../envelope/fail.ts";
 import { pendingParts } from "../envelope/pending.ts";
 import type { Host } from "../host/host.ts";
 import { droppedSuggestion } from "./lib/suggest.ts";
 import { type CollectionSpec, collectionOf } from "../schema/collection.ts";
 import { resourceTypeOf } from "../schema/resource.ts";
-import { type FileRef, refFile } from "../workspace/workspace.ts";
+import { refFile } from "../workspace/workspace.ts";
 import { appDirs } from "../workspace/dirs.ts";
-import { keepOversized, sizeOf } from "./lib/budget.ts";
-import { budgetOf, deliver, type Delivered, list } from "./lib/delivery.ts";
+import { type Answering, confirmAnswer, type RunReport, writeAnswer } from "./lib/answer.ts";
+import { deliver, type Delivered, list, outputBudgetOf } from "./lib/delivery.ts";
 import {
   returnedFailure,
   fault,
   type Running,
   type Settled,
+  standingIn,
   type Started,
   stopped,
   strategyOf,
+  voided,
   withNext,
 } from "./lib/settled.ts";
 import { callApp } from "./lib/app-code.ts";
 import { type Cancellation, cancellationSince } from "./lib/cancellation.ts";
+import { interruptedBy, UNCAUGHT_ERROR } from "./lib/cause.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
 import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
 
-export type RunReport = {
-  readonly envelope: Envelope | DiscoveryEnvelope | null;
-  readonly artifacts: readonly FileRef[];
-  readonly thrown?: unknown;
-};
-
 const DEBUG_FLAG = "--debug";
 const APP_WARNING = "APP_WARNING";
+
+const UNCAUGHT_ERROR_WARNING: Warning = {
+  code: "UNCAUGHT_ERROR",
+  message: "An error that nobody handled occurred and did not change the result",
+};
 
 const NO_PLAN_OUTPUT = "a command with a plan needs planOutput, the schema of its plan";
 
@@ -171,12 +163,12 @@ async function runBound(
     signal,
     ...(listing === undefined ? {} : { fields: listing.fields }),
   };
-  if (cli.deps === undefined || framework) return await callHandlers(handling, base);
+  if (cli.deps === undefined || framework) return await soundResult(handling, base);
   const built = await buildDeps(cli.deps, host, view, cancellation);
   if (built.kind !== "built") return buildFailure(built, running);
   let handlerMayStillRun = false;
   try {
-    const settled = await callHandlers(handling, { ...base, deps: built.deps });
+    const settled = await soundResult(handling, { ...base, deps: built.deps });
     handlerMayStillRun = settled.kind === "failure" && settled.handlerMayStillRun === true;
     return settled;
   } finally {
@@ -219,6 +211,13 @@ type Handling = {
 
 type HandlerArgs = Parameters<LoadedCommand["run"]>[0];
 
+async function soundResult(handling: Handling, base: HandlerArgs): Promise<Settled> {
+  const { running, dryRun } = handling;
+  const settled = await callHandlers(handling, base);
+  const succeeded = settled.kind === "success" || settled.kind === "printed";
+  return (succeeded ? voided(running, dryRun ? "plan" : "deliver") : null) ?? settled;
+}
+
 async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Settled> {
   const { cli, host, runId, running, dryRun, mode, spec, listing } = handling;
   const { command } = running;
@@ -240,14 +239,17 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
       return fault(running, "plan", new TypeError(NO_PLAN_OUTPUT));
     }
     if (isFailed(planned)) return returnedFailure(running, "plan", planned);
+    const unsound = voided(running, "plan");
+    if (unsound !== null) return unsound;
     if (pendingParts(planned) !== null) {
       return fault(running, "plan", new TypeError(PENDING_PLAN));
     }
     const plan = z.safeParse(command.planOutput, planned);
     if (!plan.success) return fault(running, "plan", plan.error);
     if (dryRun) {
-      const budget = budgetOf(cli, running, "plan");
-      return { kind: "success", result: { plan: plan.data }, artifacts: [], budget };
+      const standing = standingIn(running, "plan");
+      const limit = outputBudgetOf(cli);
+      return { kind: "success", result: { plan: plan.data }, artifacts: [], standing, limit };
     }
     const late = stopped(running, { outcome: "not_applied" });
     if (late !== null) return late;
@@ -264,6 +266,8 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
     return fault(running, "run", thrown);
   }
   if (isFailed(returned)) return returnedFailure(running, "run", returned);
+  const unsound = voided(running, "run");
+  if (unsound !== null) return unsound;
   const unfinished = pendingParts(returned);
   const data = unfinished === null ? returned : unfinished.data;
   const parsed = z.safeParse(command.output, data);
@@ -276,70 +280,6 @@ function debugWithoutBinding(argv: readonly string[]): boolean {
   return beforeEndOfFlags(argv).includes(DEBUG_FLAG);
 }
 
-type Answering = {
-  readonly cli: Cli;
-  readonly host: Host;
-  readonly runId: string;
-  readonly startedAt: number;
-  readonly debug: boolean;
-  readonly warnings: readonly Warning[];
-  readonly report: (warning: Warning) => void;
-};
-
-async function printErrors(settled: Settled, host: Host): Promise<void> {
-  const errors = new Set(await host.uncaught.outlived());
-  if (settled.kind === "fault") errors.add(settled.thrown);
-  for (const error of errors) host.stderr.write(`${inspect(error)}\n`);
-}
-
-async function write(settled: Settled, answering: Answering): Promise<RunReport> {
-  const { cli, host, runId, startedAt, debug, warnings, report } = answering;
-  if (debug) await printErrors(settled, host);
-  const meta = { runId, durationMs: host.now() - startedAt, warnings: [...warnings] };
-  const artifacts = settled.artifacts ?? [];
-  switch (settled.kind) {
-    case "printed": {
-      if (settled.verbose) {
-        for (const warning of warnings) host.stderr.write(`${JSON.stringify({ warning })}\n`);
-      }
-      host.setExitCode(SUCCESS_EXIT_CODE);
-      return { envelope: null, artifacts };
-    }
-    case "success": {
-      const envelope: Envelope = {
-        ok: true,
-        ...settled.result,
-        meta: { ...meta, ...settled.meta },
-      };
-      const line = `${JSON.stringify(envelope)}\n`;
-      const { budget } = settled;
-      if (budget === null || sizeOf(line) <= budget.limit) {
-        writeEnvelope(envelope, host);
-        return { envelope, artifacts };
-      }
-      const workspace = { cliName: cli.name, env: host.env, cwd: host.cwd, runId };
-      const kept = await keepOversized(line, budget, workspace, artifacts, report);
-      const failure: Envelope = {
-        ok: false,
-        error: kept.error,
-        meta: { ...meta, warnings: [...warnings] },
-      };
-      writeEnvelope(failure, host);
-      return { envelope: failure, artifacts: kept.artifacts };
-    }
-    case "failure": {
-      const envelope: Envelope = { ok: false, error: settled.error, meta };
-      writeEnvelope(envelope, host);
-      return { envelope, artifacts };
-    }
-    case "fault": {
-      const envelope: Envelope = { ok: false, error: settled.error, meta };
-      writeEnvelope(envelope, host);
-      return { envelope, artifacts, thrown: settled.thrown };
-    }
-  }
-}
-
 async function settle(
   cli: Cli,
   host: Host,
@@ -349,17 +289,29 @@ async function settle(
 ): Promise<Executed & { readonly abandoned: boolean }> {
   using cancellation = created;
   const executed = await execute(cli, host, runId, cancellation, report);
+  await host.uncaught.raised();
+  const { settled } = executed;
+  const decidedBy = "cause" in settled ? settled.cause : undefined;
+  if (cancellation.cause() === UNCAUGHT_ERROR && decidedBy !== UNCAUGHT_ERROR) {
+    report(UNCAUGHT_ERROR_WARNING);
+  }
   return { ...executed, abandoned: cancellation.abandoned() };
 }
 
-type Answered = { readonly answer: RunReport; readonly abandoned: boolean };
+type Answered = { readonly answer: RunReport; readonly mustEnd: boolean };
 
-async function answered(cli: Cli, host: Host): Promise<Answered> {
-  const cancellation = cancellationSince(performance.now(), () => {
-    host.uncaught.outlive();
-  });
-  using untilAnswered = new DisposableStack();
-  untilAnswered.use(host.onInterrupt(cancellation.interrupt));
+type Written = Answered & {
+  readonly settled: Settled;
+  readonly answering: Answering;
+};
+
+async function written(cli: Cli, host: Host, cancellation: Cancellation): Promise<Written> {
+  using untilWritten = new DisposableStack();
+  untilWritten.use(
+    host.onInterrupt((signal) => {
+      cancellation.cancel(interruptedBy(signal));
+    }),
+  );
   const startedAt = host.now();
   const runId = host.runId();
   const warnings: Warning[] = [];
@@ -367,15 +319,30 @@ async function answered(cli: Cli, host: Host): Promise<Answered> {
     warnings.push(warning);
   };
   const { settled, debug, abandoned } = await settle(cli, host, runId, cancellation, report);
-  const answer = await write(settled, { cli, host, runId, startedAt, debug, warnings, report });
-  return { answer, abandoned };
+  const answering: Answering = { cli, host, runId, startedAt, debug, warnings, report };
+  const answer = await writeAnswer(settled, answering);
+  return { answer, settled, answering, mustEnd: abandoned };
 }
 
-/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. Ends the process when the framework stopped waiting for something, which would keep it alive. */
+async function answered(cli: Cli, host: Host): Promise<Answered> {
+  const cancellation = cancellationSince(performance.now());
+  let decided: Answered | undefined;
+  host.uncaught.listen(() => {
+    if (decided === undefined) cancellation.cancel(UNCAUGHT_ERROR);
+    else void host.end();
+  });
+  const { answer, settled, answering, mustEnd } = await written(cli, host, cancellation);
+  const confirmed = await confirmAnswer(answer, settled, answering);
+  const mishandled = (await host.uncaught.raised()).length > 0;
+  decided = { answer: confirmed, mustEnd: mustEnd || mishandled };
+  return decided;
+}
+
+/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. Then ends the process when the framework stopped waiting for something, which would keep it alive, and for an Uncaught error, as Node would have. */
 export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
   const flag = findDiscoveryFlag(host.argv);
   if (flag !== undefined) return { ...(await discover(flag, cli, host)), artifacts: [] };
-  const { answer, abandoned } = await answered(cli, host);
-  if (abandoned) await host.end();
+  const { answer, mustEnd } = await answered(cli, host);
+  if (mustEnd) await host.end();
   return answer;
 }

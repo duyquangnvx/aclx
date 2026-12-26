@@ -6,6 +6,7 @@ import {
   exitCodeOf,
   deriveStrategy,
   type InputIssue,
+  mayHaveApplied,
   type Outcome,
   type RecoveryStrategy,
   type SuggestedCommand,
@@ -100,6 +101,11 @@ export function invalidInput(
   };
 }
 
+function saidByTheExitCode({ code, outcome }: CatalogError): boolean {
+  return code === "STDOUT_CLOSED" && !mayHaveApplied(outcome);
+}
+
+/** Writes an Envelope to its stream and sets the exit code. A closed stdout that cost the caller nothing but the answer is left to the exit code alone. */
 export function writeEnvelope(envelope: Envelope | DiscoveryEnvelope, host: Host): void {
   const line = `${JSON.stringify(envelope)}\n`;
   if (envelope.ok) {
@@ -107,6 +113,6 @@ export function writeEnvelope(envelope: Envelope | DiscoveryEnvelope, host: Host
     host.setExitCode(SUCCESS_EXIT_CODE);
     return;
   }
-  host.stderr.write(line);
+  if (!saidByTheExitCode(envelope.error)) host.stderr.write(line);
   host.setExitCode(exitCodeOf(envelope.error));
 }
