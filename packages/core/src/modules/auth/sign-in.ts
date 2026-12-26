@@ -1,4 +1,5 @@
 import type { Secrets } from "../binding/secrets.ts";
+import type { AuthDeclaration } from "../definition/auth.ts";
 import { type Refusal, Refused } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
 import type { SourcedSetting } from "../settings/settings.ts";
@@ -11,11 +12,10 @@ export type RunSignIn = {
 };
 
 export type SigningIn = {
-  readonly cliName: string;
+  readonly cli: { readonly name: string; readonly auth: AuthDeclaration };
   readonly host: Host;
   readonly profile: string | null;
   readonly sourced: readonly SourcedSetting[];
-  readonly serverKey: string;
   readonly secrets: Secrets;
 };
 
@@ -29,10 +29,10 @@ function mayGoUnused<T>(ask: () => Promise<T>): () => Promise<T> {
 
 /** Signs a Run in with the token in the CLI's variable or else with the Sign-in of its Profile; the framework then writes that token nowhere. */
 export async function signIn(run: SigningIn): Promise<RunSignIn> {
-  const { cliName, host, profile, sourced, serverKey, secrets } = run;
-  const signIns = openSignIns(cliName, host);
+  const { cli, host, profile, sourced, secrets } = run;
+  const signIns = openSignIns(cli, host);
   secrets.note(host.env[signIns.variable]);
-  const { access } = await signIns.standing(profile, sourced, serverKey);
+  const { access } = await signIns.standing(profile, sourced, cli.auth.server);
   if (access.ok) {
     secrets.note(access.token);
     return { refusal: null, token: async () => access.token };

@@ -8,6 +8,7 @@ import {
   isDeclarableCode,
   type RecoveryStrategy,
 } from "../envelope/catalog.ts";
+import type { Secrets } from "../binding/secrets.ts";
 import type { Failed, HandlerOutcome, InvalidInput, JudgedFlag } from "../envelope/fail.ts";
 import type { Warning } from "../envelope/envelope.ts";
 import type { Pending } from "../envelope/pending.ts";
@@ -240,6 +241,9 @@ type CommandDefinition<
   ): HandlerReturn<I, O, X, E, Hint>;
 } & PlanPairing<X, PO>;
 
+/** Keeps the process alive until the work is over, also when the Run is stopped meanwhile. */
+export type Outlast = <T>(work: Promise<T>) => Promise<T>;
+
 type LoadedArgs = FrameworkArgs & {
   readonly input: Readonly<Record<string, unknown>>;
   readonly deps?: unknown;
@@ -249,13 +253,15 @@ type LoadedArgs = FrameworkArgs & {
   readonly paging?: { readonly limit: number; readonly cursor: string | undefined };
   readonly profile?: Choice;
   readonly report?: (warning: Warning) => void;
+  readonly secrets?: Secrets;
+  readonly outlast?: Outlast;
 };
 
 /**
  * Any command as the pipeline loads it, whatever its input, output, Execution, errors and plan. Its `confirm`,
  * `plan` and `run` are method types, whose parameters TypeScript compares bivariantly, so every command fits.
- * Only a command under `self` has `profile` and `refusal`, and gets the Profile of the Run and a way to report a warning
- * of the framework as arguments of its handler. `profile` is `argument` when the command takes the name of a Profile as
+ * Only a command under `self` has `profile` and `refusal`, and gets the Profile of the Run, a way to report a warning
+ * of the framework, the Secrets of the Run and `outlast` as arguments of its handler. `profile` is `argument` when the command takes the name of a Profile as
  * its argument, and `stored` when it acts on what the Profile of the Run stores: it then fails when nothing decides that
  * Profile, and a token in the environment does not matter. `refusal` ends the Run before the input is read.
  */

@@ -138,6 +138,7 @@ async function execute(
   const profile = choice.kind === "chosen" ? choice.name : null;
   const running: Running = {
     cli,
+    commands,
     report,
     secrets,
     path,
@@ -203,7 +204,12 @@ async function runBound(
     signal,
     ...(listing === undefined ? {} : { fields: listing.fields }),
   };
-  if (framework) return await soundResult(handling, { ...base, profile: choice, report });
+  if (framework) {
+    const { secrets } = running;
+    const { outlast } = cancellation;
+    const own = { profile: choice, report, secrets, outlast };
+    return await soundResult(handling, { ...base, ...own });
+  }
   let configured: Configured;
   try {
     configured = await configure(running, host, choice);
@@ -392,16 +398,17 @@ async function answered(cli: Cli, host: Host): Promise<Answered> {
   let decided: Answered | undefined;
   host.uncaught.listen(() => {
     if (decided === undefined) cancellation.cancel(UNCAUGHT_ERROR);
-    else void host.end();
+    else void cancellation.outlasted().then(async () => host.end());
   });
   const { answer, settled, answering, mustEnd } = await written(cli, host, cancellation);
   const confirmed = await confirmAnswer(answer, settled, answering);
   const mishandled = (await host.uncaught.raised()).length > 0;
   decided = { answer: confirmed, mustEnd: mustEnd || mishandled };
+  await cancellation.outlasted();
   return decided;
 }
 
-/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. Then ends the process when the framework stopped waiting for something, which would keep it alive, and for an Uncaught error, as Node would have. */
+/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. Then ends the process when the framework stopped waiting for something, which would keep it alive, and for an Uncaught error, as Node would have. Work that has to outlast the Run is over before that. */
 export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
   const flag = findDiscoveryFlag(host.argv);
   if (flag !== undefined) return { ...(await discover(flag, cli, host)), artifacts: [] };

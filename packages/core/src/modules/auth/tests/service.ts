@@ -77,14 +77,14 @@ async function whoIs(url: string, token: string): Promise<Account> {
 
 type Auth = NonNullable<Cli["auth"]>;
 
-export function authWith(options: AuthOptions): Auth {
+export function authWith(options: AuthOptions<"token">): Auth {
   return { server: "url", methods: ["token"], load: async () => ({ default: () => options }) };
 }
 
 const auth: Auth = {
   ...authWith({}),
   load: async () => ({
-    default: ({ url }: SettingsOf<typeof settings>): AuthOptions => ({
+    default: ({ url }: SettingsOf<typeof settings>): AuthOptions<"token"> => ({
       identify: async (token) => whoIs(url, token),
     }),
   }),

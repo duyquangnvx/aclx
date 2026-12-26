@@ -47,7 +47,7 @@ export async function configure(running: Running, host: Host, choice: Choice): P
   const { signIn } = await import("../../auth/sign-in.ts");
   const profile = choice.kind === "chosen" ? choice.name : null;
   const { refusal, token } = await cancellation.wait(async () =>
-    signIn({ cliName: name, host, profile, sourced, serverKey: auth.server, secrets }),
+    signIn({ cli: { name, auth }, host, profile, sourced, secrets }),
   );
   if (refusal !== null && command.auth !== false) return without(refusal);
   return { ok: true, given: { settings, token } };

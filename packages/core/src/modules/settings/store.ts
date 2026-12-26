@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, unlink } from "node:fs/promises";
+import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { z } from "zod";
@@ -48,17 +48,24 @@ function parsed<T>(text: string, schema: z.ZodType<T>): T | null {
   return schema.safeParse(json).data ?? null;
 }
 
-/** JSON files of one kind in one directory, each under a name. A problem with a file is an `Attempt` that failed and names its path. `names` is sorted, and empty when there is no directory. `read` gives null when there is no such file. `write` replaces a file in one step and creates the directory. `remove` takes a file away whatever it holds, and says whether there was one. */
+/** JSON files of one kind in one directory, each under a name. A problem with a file is an `Attempt` that failed and names its path. `names` is sorted, and empty when there is no directory. `read` gives null when there is no such file. `write` replaces a file in one step and creates the directory, and `writable` finds out whether that would work. `remove` takes a file away whatever it holds, and says whether there was one. */
 export interface Store<T> {
   names(): Promise<Attempt<readonly string[]>>;
   read(name: string): Promise<Attempt<T | null>>;
   write(name: string, value: T): Promise<Attempt<null>>;
+  writable(name: string): Promise<Attempt<null>>;
   remove(name: string): Promise<Attempt<boolean>>;
 }
 
 /** Opens a store without touching the disk; `holds` says in a message what each of its files should hold. */
 export function openStore<T>(directory: string, holds: string, schema: z.ZodType<T>): Store<T> {
   const pathOf = (name: string): string => join(directory, `${name}${EXTENSION}`);
+
+  const unwritable = (name: string, cause: unknown): Failed<Unusable> => {
+    const message = `${couldNotWrite(pathOf(name), cause)}. Ask the user to make it writable`;
+    return failed(needsPerson(message));
+  };
+
   return {
     names: async () => {
       try {
@@ -99,8 +106,18 @@ export function openStore<T>(directory: string, holds: string, schema: z.ZodType
       } catch (thrown) {
         cause = thrown;
       }
-      const message = `${couldNotWrite(path, cause)}. Ask the user to make it writable`;
-      return failed(needsPerson(message));
+      return unwritable(name, cause);
+    },
+    writable: async (name) => {
+      const temporary = join(directory, `.${randomUUID()}.tmp`);
+      try {
+        await mkdir(directory, { recursive: true, mode: DIRECTORY_MODE });
+        await writeFile(temporary, "", { flag: "wx" });
+        await unlink(temporary);
+        return { ok: true, value: null };
+      } catch (cause) {
+        return unwritable(name, cause);
+      }
     },
     remove: async (name) => {
       const path = pathOf(name);
