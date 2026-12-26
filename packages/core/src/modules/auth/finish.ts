@@ -4,18 +4,17 @@ import { fail, type Failed } from "../envelope/fail.ts";
 import { suggestion } from "../envelope/suggestion.ts";
 import type { Attempt } from "../settings/store.ts";
 import { type Browser, redeemCode } from "./browser.ts";
-import { clockOf, pause } from "./clock.ts";
+import { clockOf } from "./clock.ts";
 import { pollDevice } from "./device.ts";
 import { hearAnswer } from "./listener.ts";
 import {
   type OAuthError,
   type ProviderProblem,
   rejected,
-  revoke,
   type TokenAnswer,
   unavailable,
 } from "./provider.ts";
-import { openSignIns } from "./sign-ins.ts";
+import { openSignIns, type TurnProblem } from "./sign-ins.ts";
 import {
   type AuthScope,
   failedBy,
@@ -31,10 +30,7 @@ import { type End, openWaiting, type Pace, secretsOf, type Waiting } from "./wai
 
 const LOGIN = "self auth login";
 
-const asItIs: Outlast = async (work) => work;
-
-const TIME_TO_SAVE_MS = 2000;
-const LOOK_AGAIN_MS = 100;
+const asItIs: Outlast = async (work) => work();
 
 const ENDED: Readonly<Record<End, string>> = {
   denied: "The user denied the sign-in",
@@ -102,13 +98,23 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
     return waiting.id === id && code === null && end === null;
   };
 
+  const canKeep = async (
+    profile: string,
+    signal: AbortSignal,
+  ): Promise<Attempt<null, TurnProblem>> => {
+    const taken = await signIns.turn(profile, signal);
+    if (!taken.ok) return taken;
+    using turn = taken.value;
+    return await turn.canKeep();
+  };
+
   const hear = async (
     profile: string,
     waiting: Waiting,
     approval: Browser,
     signal: AbortSignal,
   ): Promise<Attempt<null, ProviderProblem>> => {
-    const writable = await signIns.canKeep(profile);
+    const writable = await canKeep(profile, signal);
     if (!writable.ok) return writable;
     return hearAnswer(approval, {
       cliName: cli.name,
@@ -126,38 +132,28 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
     waiting: Waiting,
     ask: () => Promise<TokenAnswer>,
     secrets: Secrets | undefined,
-  ): Promise<{ readonly pace: Pace; readonly answer: Attempt<Told["answer"]> }> => {
+    signal: AbortSignal,
+  ): Promise<{ readonly pace: Pace; readonly answer: Attempt<Told["answer"], TurnProblem> }> => {
     const { id: from, provider, server } = waiting;
-    const writable = await signIns.canKeep(profile);
+    const taken = await signIns.turn(profile, signal);
+    if (!taken.ok) return { pace: "same", answer: taken };
+    using turn = taken.value;
+    const writable = await turn.canKeep();
     if (!writable.ok) return { pace: "same", answer: writable };
+    const now = await waitingSignIns.find(profile);
+    const stored = await signIns.cameFrom(profile, from);
+    if ((now.ok && now.value?.waiting.id !== from) || (stored.ok && stored.value !== null)) {
+      return { pace: "same", answer: { ok: true, value: "waits" } };
+    }
     const given = await ask();
     const { pace, answer } = told(given, waiting);
     if (given.kind !== "granted") return { pace, answer: { ok: true, value: answer } };
-    const { access: token, refresh: refreshToken, expiresAt } = given.tokens;
+    const { access: token, refresh: refreshToken, lifetime } = given.tokens;
     secrets?.note(token);
     if (refreshToken !== null) secrets?.note(refreshToken);
-    const now = await waitingSignIns.find(profile);
-    if (now.ok && now.value?.waiting.id !== from) {
-      await revoke(provider, given.tokens);
-      return { pace, answer: { ok: true, value: "waits" } };
-    }
-    const grant = { from, refreshToken, expiresAt, provider };
-    const kept = await signIns.keep(profile, { server, token, account: null, grant });
+    const grant = { from, refreshToken, lifetime, provider };
+    const kept = await turn.keep({ server, token, account: null, grant });
     return { pace, answer: kept.ok ? { ok: true, value: answer } : kept };
-  };
-
-  const anotherSaves = async (
-    profile: string,
-    { id }: Waiting,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const until = clock() + TIME_TO_SAVE_MS;
-    while (clock() < until && !signal.aborted) {
-      const stored = await signIns.cameFrom(profile, id);
-      if (stored.ok && stored.value !== null) return true;
-      await pause(LOOK_AGAIN_MS, signal);
-    }
-    return signal.aborted;
   };
 
   return {
@@ -203,16 +199,16 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
         if (approval.method === "device") {
           ask = async () => pollDevice(provider, approval, clock);
         } else if (code === null) {
-          const heard = await outlast(hear(profile, waiting, approval, signal));
+          const heard = await outlast(async () => hear(profile, waiting, approval, signal));
           if (!heard.ok) return failedBy(heard.problem);
           continue;
         } else {
           ask = async () => redeemCode(provider, approval, code, clock);
         }
 
-        const asked = await outlast(
+        const asked = await outlast(async () =>
           waitingSignIns.inTurn(waiting, signal, async () =>
-            askAndKeep(profile, waiting, ask, secrets),
+            askAndKeep(profile, waiting, ask, secrets, signal),
           ),
         );
         if (!asked.ok) return failedBy(asked.problem);
@@ -221,7 +217,6 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
         const { value } = asked.value;
         if (typeof value === "object") return failedBy(value);
         if (value === "waits" || value === "approved") continue;
-        if (value === "unknown" && (await anotherSaves(profile, waiting, signal))) continue;
         const ended = await waitingSignIns.end(waiting, value);
         if (!ended.ok) return failedBy(ended.problem);
       }

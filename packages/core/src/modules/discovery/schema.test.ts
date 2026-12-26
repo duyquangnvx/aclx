@@ -225,6 +225,22 @@ describe("leaf --schema", () => {
     );
   });
 
+  test("lists UNAVAILABLE too when a sign-in can expire, so that the framework renews it", async () => {
+    const { deps: _deps, ...bare } = withDeps;
+    const renewed = { ...auth, methods: ["device"] } as const;
+    const client = testCli(
+      { ...bare, settings: { url: z.url() }, auth: renewed },
+      { packageRoot: FULL },
+    );
+
+    const read = await client.run(["status", "--schema"]);
+
+    expect(read.envelope).toHaveProperty(
+      "data.errors",
+      expect.arrayContaining(["AUTH_REQUIRED", "UNAVAILABLE"]),
+    );
+  });
+
   test("publishes a Collection's fields and paging", async () => {
     expect(await schema(["issue", "list", "--schema"])).toMatchObject({
       output: {

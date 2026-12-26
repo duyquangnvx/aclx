@@ -241,8 +241,8 @@ type CommandDefinition<
   ): HandlerReturn<I, O, X, E, Hint>;
 } & PlanPairing<X, PO>;
 
-/** Keeps the process alive until the work is over, also when the Run is stopped meanwhile. */
-export type Outlast = <T>(work: Promise<T>) => Promise<T>;
+/** Does the work and keeps the process alive until it is over, also when the Run is stopped meanwhile. Rejects without starting it once the Run is stopped or over. */
+export type Outlast = <T>(work: () => Promise<T>) => Promise<T>;
 
 type LoadedArgs = FrameworkArgs & {
   readonly input: Readonly<Record<string, unknown>>;

@@ -14,7 +14,9 @@ A stored token goes only to the server it was stored for. When a variable names 
 
 The environment variable `<NAME>_TOKEN`, such as `SHOP_TOKEN`, signs in one Run. That Run uses no Profile, and fails with `USER_ACTION_REQUIRED` when `--profile` or `<NAME>_PROFILE` names one as well. `--context` lists the variable under `environment`.
 
-Without a sign-in a command ends in `AUTH_REQUIRED` with the `outcome` `not_started`, before the factory is called, and suggests `self auth login`. `--schema` lists the code for every command of such a CLI, and a typed run of `testCli` has it too.
+The framework renews an access token that has expired or is about to, before the factory is called and inside `token()`, once for all processes that need it. A renewal that has started is finished and stored before the process ends, also when the Run is stopped meanwhile, which takes 10 seconds at most. When the server cannot be reached the Run ends in `UNAVAILABLE`, when the Sign-in cannot be written in `USER_ACTION_REQUIRED`, and when the server has ended the Sign-in in `AUTH_REQUIRED`. A token from `<NAME>_TOKEN` is never renewed.
+
+Without a sign-in a command ends in `AUTH_REQUIRED` with the `outcome` `not_started`, before the factory is called, and suggests `self auth login`. `--schema` lists the code for every command of such a CLI, and `UNAVAILABLE` too with the method `browser` or `device`. A typed run of `testCli` has them too.
 
 A command that needs no account declares `auth: false`. It runs without a sign-in and gets the token when there is one. When it calls `token()` without a sign-in and lets the error through, the Run ends in `AUTH_REQUIRED` and not in `INTERNAL`, also when a client wrapped the error and kept it as the `cause`.
 

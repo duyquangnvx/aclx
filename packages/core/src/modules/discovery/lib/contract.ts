@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { describeBinding } from "../../binding/binding.ts";
 import { SELF } from "../../command-tree/self.ts";
+import { waitsForPerson } from "../../definition/auth.ts";
 import type { Cli, Example, LoadedCommand } from "../../definition/define.ts";
 import {
   detailsSchemaOf,
@@ -120,12 +121,16 @@ function frameworkCodes(command: LoadedCommand): readonly ErrorCode[] {
 
 const CONFIGURATION_CODES = ["USER_ACTION_REQUIRED", "AMBIGUOUS", "NOT_FOUND"] as const;
 
+function signInCodes({ methods }: NonNullable<Cli["auth"]>): readonly ErrorCode[] {
+  return ["AUTH_REQUIRED", ...(waitsForPerson(methods) ? (["UNAVAILABLE"] as const) : [])];
+}
+
 function preparationCodes(cli: Cli, path: string): readonly ErrorCode[] {
   if (path.split(" ", 1)[0] === SELF) return [];
   return [
     ...(cli.deps?.errors ?? []),
     ...(cli.settings === undefined ? [] : CONFIGURATION_CODES),
-    ...(cli.auth === undefined ? [] : ["AUTH_REQUIRED" as const]),
+    ...(cli.auth === undefined ? [] : signInCodes(cli.auth)),
   ];
 }
 

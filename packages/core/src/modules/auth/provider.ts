@@ -279,11 +279,28 @@ export async function post(
   return request(address, { method: "POST", headers, body }, signal);
 }
 
-/** What a server gives for a sign-in: `refresh` is null when the access token cannot be renewed, and `expiresAt` when the server does not say how long it lives. */
+/** When an access token expires, and from when on it is better renewed, since a request on its way takes time too. Both are milliseconds since the epoch. */
+export type Lifetime = { readonly renewAt: number; readonly expiresAt: number };
+
+export const lifetimeSchema: z.ZodType<Lifetime> = z.strictObject({
+  renewAt: z.number(),
+  expiresAt: z.number(),
+});
+
+const LONGEST_MARGIN_MS = 60_000;
+const MARGIN_SHARE = 0.1;
+
+function lifetimeOf(askedAt: number, seconds: number): Lifetime {
+  const lifetimeMs = seconds * MS_PER_SECOND;
+  const expiresAt = askedAt + lifetimeMs;
+  return { renewAt: expiresAt - Math.min(LONGEST_MARGIN_MS, lifetimeMs * MARGIN_SHARE), expiresAt };
+}
+
+/** What a server gives for a sign-in: `refresh` is null when the access token cannot be renewed, and `lifetime` when the server does not say how long it lives. */
 export type Tokens = {
   readonly access: string;
   readonly refresh: string | null;
-  readonly expiresAt: number | null;
+  readonly lifetime: Lifetime | null;
 };
 
 const tokensSchema = z.object({
@@ -312,9 +329,9 @@ export async function askForTokens(
   if (error !== null || status !== OK) return { kind: "refused", status, error };
   const { data } = tokensSchema.safeParse(body);
   if (data === undefined) return { kind: "unanswered", cause: "upstream" };
-  const { access_token: access, refresh_token: refresh = null, expires_in: lifetime } = data;
-  const expiresAt = lifetime === undefined ? null : askedAt + lifetime * MS_PER_SECOND;
-  return { kind: "granted", tokens: { access, refresh, expiresAt } };
+  const { access_token: access, refresh_token: refresh = null, expires_in: seconds } = data;
+  const lifetime = seconds === undefined ? null : lifetimeOf(askedAt, seconds);
+  return { kind: "granted", tokens: { access, refresh, lifetime } };
 }
 
 /** Asks the server to end the sign-in, by RFC 7009, where it has an address for that. False when it did not confirm it. */

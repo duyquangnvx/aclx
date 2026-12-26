@@ -145,7 +145,7 @@ describe("self auth finish", () => {
     }
   });
 
-  test("finds the Sign-in that another call stores while the server no longer knows the code", async () => {
+  test("waits for the tokens that another call is getting, and does not send the code again", async () => {
     const provider = await startProvider({
       token: (poll) => (poll === 1 ? granted({}, 700) : oauthError("invalid_grant")),
     });
@@ -158,7 +158,7 @@ describe("self auth finish", () => {
 
     expect(second.envelope).toMatchObject({ ok: true, data: { account: ANA } });
     expect((await first).envelope).toMatchObject({ ok: true });
-    expect(provider.polls()).toBe(2);
+    expect(provider.polls()).toBe(1);
   });
 });
 
@@ -383,20 +383,20 @@ describe("signing out", () => {
     ]);
   });
 
-  test("ends a sign-in whose tokens are on their way, at the server too", async () => {
+  test("waits for tokens that are on their way, and ends that sign-in at the server too", async () => {
     const provider = await startProvider({ token: () => granted({}, 500) });
     const client = await deviceClient(provider);
     await client.run(LOGIN);
 
     const finishing = client.run(FINISH);
     await until(() => provider.polls() === 1);
-    await client.run(LOGOUT);
-    const finished = await finishing;
+    const signedOut = await client.run(LOGOUT);
+    await finishing;
     const list = await client.run(["list"]);
 
-    expect(finished.envelope).toMatchObject({ error: { code: "AUTH_REQUIRED" } });
+    expect(signedOut.envelope).toMatchObject({ ok: true, data: { removed: true } });
     expect(list.envelope).toMatchObject({ error: { code: "AUTH_REQUIRED" } });
-    expect(provider.received.at(-1)).toEqual(REVOKED);
+    expect(provider.received.filter(({ path }) => path === "/revoke")).toEqual([REVOKED]);
   });
 
   test("ends a sign-in that waits", async () => {

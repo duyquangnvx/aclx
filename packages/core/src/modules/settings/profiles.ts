@@ -47,7 +47,7 @@ type Profile = { readonly name: string; readonly settings: StoredSettings };
  * one whose file is broken. `token` names the variable whose token signs the Run in; such a Run uses no Profile.
  * `settingsWith` gives the Settings that a Run with this choice gets. `all` is sorted by name. `change`
  * creates the Profile or changes the values given, where null removes one, and never replaces a file it cannot read.
- * `remove` takes such a file away too, after every Project Profile that names the Profile and after `signOut`, and
+ * `remove` takes such a file away too, after `signOut` and after every Project Profile that names the Profile, and
  * gives the number of those Project Profiles. `bind` and `unbind` set and remove the Project Profile of the project that the working directory is in.
  */
 export interface Profiles {
@@ -58,10 +58,10 @@ export interface Profiles {
     name: string,
     values: Readonly<Record<string, Written | null>>,
   ): Promise<Attempt<{ readonly profile: Profile; readonly created: boolean }>>;
-  remove(
+  remove<P>(
     name: string,
-    signOut: () => Promise<Attempt<unknown>>,
-  ): Promise<Attempt<{ readonly released: number }, Missing | Unusable>>;
+    signOut: () => Promise<Attempt<unknown, P>>,
+  ): Promise<Attempt<{ readonly released: number }, Missing | Unusable | P>>;
   bind(name: string): Promise<Attempt<ProjectProfile, Missing | Unusable>>;
   unbind(): Promise<Attempt<Unbound>>;
 }
@@ -205,10 +205,10 @@ export function openProfiles(cli: Declared, host: Surroundings): Profiles {
     remove: async (name, signOut) => {
       const problem = await missing(name);
       if (problem !== null) return failed(problem);
-      const released = await projects.release(name);
-      if (!released.ok) return released;
       const signedOut = await signOut();
       if (!signedOut.ok) return signedOut;
+      const released = await projects.release(name);
+      if (!released.ok) return released;
       const removed = await files.remove(name);
       return removed.ok ? { ok: true, value: { released: released.value } } : removed;
     },

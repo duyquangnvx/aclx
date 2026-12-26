@@ -17,7 +17,7 @@ function logoutCommand({ cli, host }: AuthScope): LoadedCommand {
     description: "End the sign-in of the Profile, and keep the Profile",
     output: signedOut,
     execution: { effect: "destructive", idempotency: "natural" },
-    errors: ["AMBIGUOUS", "NOT_FOUND", "USER_ACTION_REQUIRED"],
+    errors: ["AMBIGUOUS", "NOT_FOUND", "USER_ACTION_REQUIRED", "UNAVAILABLE"],
     profile: "stored",
     run: async ({
       profile: choice = NO_PROFILE,
@@ -26,7 +26,10 @@ function logoutCommand({ cli, host }: AuthScope): LoadedCommand {
     }): Promise<z.output<typeof signedOut> | Failed> => {
       const profile = profileIn(choice);
       if (profile === null) return { profile, removed: false };
-      const forgotten = await signIns.forget(profile, signal);
+      const taken = await signIns.turn(profile, signal);
+      if (!taken.ok) return failedBy(taken.problem);
+      using turn = taken.value;
+      const forgotten = await turn.forget(signal);
       if (!forgotten.ok) return failedBy(forgotten.problem);
       const { removed, warning } = forgotten.value;
       if (warning !== null) report?.(warning);
