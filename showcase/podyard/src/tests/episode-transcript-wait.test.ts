@@ -2,12 +2,10 @@ import { EventEmitter, on } from "node:events";
 import { readFile } from "node:fs/promises";
 import { setImmediate as turn } from "node:timers/promises";
 
-import type { HostView } from "@aclx/core";
 import type { TestClient } from "@aclx/core/testing";
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import createDeps from "../deps.ts";
-import type { settings } from "../settings.ts";
 import { arrival, CLOSED, HOLD_MS, REFUSED, STOPPED } from "./faults.ts";
 import { deleteFerry, FERRY, SUBTITLES, TEXT } from "./ferry.ts";
 import { ANA, META, start } from "./start.ts";
@@ -41,10 +39,8 @@ function startWaiting(
       {
         interrupts,
         flags: timeout === undefined ? {} : { timeout },
-        deps: (host: HostView<typeof settings>) => {
-          const built = createDeps(host);
-          if (!("service" in built)) return built;
-          const { service } = built;
+        deps: (view) => {
+          const { service } = createDeps(view);
           return {
             service: {
               ...service,
