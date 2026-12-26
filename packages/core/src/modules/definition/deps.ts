@@ -23,7 +23,7 @@ export type HostView<S extends Shape = never> = [S] extends [never]
   ? HostFacts
   : HostFacts & { readonly settings: SettingsOf<S> };
 
-/** What the factory of a CLI with `auth` receives, as `SignedInView<typeof settings>`: `token()` gives an access token that is valid now. A command with `auth: false` may run without a sign-in, and `token()` then rejects. */
+/** What the factory of a CLI with `auth` receives, as `SignedInView<typeof settings>`: `token()` gives the access token of the sign-in. A command with `auth: false` may run without one, and `token()` then rejects. */
 export type SignedInView<S extends Shape> = HostView<S> & {
   readonly token: () => Promise<string>;
 };

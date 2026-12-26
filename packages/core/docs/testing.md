@@ -18,7 +18,7 @@ import { assertFail, assertOk, testCli } from "@aclx/core/testing";
 import { cli } from "./cli.js";
 import type { Refund, Shop } from "./shop.js";
 
-const env = { SHOP_URL: "https://shop.example.com" };
+const env = { SHOP_URL: "https://shop.example.com", SHOP_TOKEN: "test-token" };
 
 const shopThatAnswers = (refund: Refund): Shop => ({
   order: async () => null,
@@ -32,6 +32,7 @@ const shopThatAnswers = (refund: Refund): Shop => ({
   removeCoupons: async () => {},
   startExport: async () => ({ id: "export_1", state: "running" }),
   exportStatus: async () => null,
+  isOpen: async () => true,
 });
 
 test("pays an order back", async () => {
@@ -140,7 +141,7 @@ A handler that prints to stdout, with `console.log` for example, fails here with
 
 ## Replace the Dependencies
 
-`deps` takes the place of [the factory](dependencies.md) and has its type. The [Settings](settings.md) are read and checked all the same, so give `env` a variable for each required one, as the tests above do. Leave `deps` out and pass `env` to test the factory itself, or the CLI against a real service.
+`deps` takes the place of [the factory](dependencies.md) and has its type. The [Settings](settings.md) and [the sign-in](signing-in.md#test-with-a-token) are checked all the same, so give `env` a variable for each required one, as the tests above do. Leave `deps` out and pass `env` to test the factory itself, or the CLI against a real service.
 
 ## Check the whole CLI
 

@@ -368,7 +368,7 @@ export function defineGroup<const C extends Commands>(
   return { [GROUP]: true, description: definition.description, commands: definition.commands };
 }
 
-/** Declares a CLI: its commands and groups, its Settings (`docs/settings.md` of this package) and the Dependencies its handlers receive (`docs/dependencies.md`). */
+/** Declares a CLI: its commands and groups, its Settings (`docs/settings.md` of this package), whether they need a sign-in (`docs/signing-in.md`) and the Dependencies its handlers receive (`docs/dependencies.md`). */
 export function defineCli<
   const N extends string,
   const C extends Commands,
