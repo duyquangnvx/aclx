@@ -186,7 +186,7 @@ describe("a typed run's flags", () => {
   test("rejects a key that is no Framework flag of a typed run", async () => {
     // @ts-expect-error -- The type rejects an unknown flag; an untyped caller gets the same answer at render.
     await expect(testCli(cli).run("status", {}, { flags: { bogus: true } })).rejects.toThrow(
-      "Expected flags among yes, dryRun, idempotencyKey, output, fields, limit, cursor, all, timeout, got 'bogus'",
+      "Expected flags among yes, dryRun, idempotencyKey, output, fields, limit, cursor, all, timeout, profile, got 'bogus'",
     );
   });
 

@@ -111,7 +111,7 @@ describe("--context and the environment", () => {
   const extension: Json = { environment: {}, region: "eu" };
   const claiming: Cli = { ...configured, context: () => extension };
 
-  test("lists the variable of each Setting and reads no value", async () => {
+  test("lists the variable of each Setting and that of the Profile, and reads no value", async () => {
     const env = { FIXTURE_URL: "https://pods.example", FIXTURE_TIMEOUT_MS: "soon" };
 
     const result = await testCli(configured, { packageRoot: FULL, env }).run(["--context"]);
@@ -127,6 +127,10 @@ describe("--context and the environment", () => {
             required: false,
           },
           FIXTURE_TEAM: { description: null, required: false },
+          FIXTURE_PROFILE: {
+            description: "The Profile to use when --profile names none",
+            required: false,
+          },
         },
       },
     });

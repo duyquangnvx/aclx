@@ -64,11 +64,12 @@ type Suggesting = {
   readonly cli: Cli;
   readonly cancellation: Cancellation;
   readonly secrets: Secrets;
+  readonly profile: string | null;
 };
 
-/** Loads the one command a handler suggests and renders it for Bash and as argv; any step that fails drops it with a warning that never carries a thrown message. */
+/** Loads the one command a handler suggests and renders it for Bash and as argv, with the Profile of the Run; any step that fails drops it with a warning that never carries a thrown message. */
 export async function renderSuggestion(
-  { cli, cancellation, secrets }: Suggesting,
+  { cli, cancellation, secrets, profile }: Suggesting,
   suggestion: Suggestion,
 ): Promise<Suggested> {
   const { path, input } = suggestion;
@@ -96,9 +97,10 @@ export async function renderSuggestion(
   if (jsonProblem(input) !== null) {
     return dropped(path, "the suggested input holds a value that is not JSON");
   }
+  const flags = profile === null ? {} : { profile };
   let rendered: ReturnType<typeof renderInput>;
   try {
-    rendered = renderInput(shape, command.cli, [cli.name, ...words], input);
+    rendered = renderInput(shape, command.cli, [cli.name, ...words], input, flags);
   } catch {
     return dropped(path, "the suggested input could not be rendered as a command line");
   }

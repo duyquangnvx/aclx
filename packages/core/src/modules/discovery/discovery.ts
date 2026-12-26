@@ -118,8 +118,10 @@ async function answerFor(flag: "--help" | "--schema", cli: Cli, host: Host): Pro
           : { kind: "data", data: groupContract(located.path, located.description, entries) };
       }
       const description = readPackageDescription(host.packageRoot());
-      if (flag === "--help")
-        return { kind: "text", text: rootHelp(cli.name, description, entries) };
+      if (flag === "--help") {
+        const hasProfiles = cli.settings !== undefined;
+        return { kind: "text", text: rootHelp(cli.name, description, entries, hasProfiles) };
+      }
       const version = readPackageVersion(host.packageRoot());
       return {
         kind: "data",

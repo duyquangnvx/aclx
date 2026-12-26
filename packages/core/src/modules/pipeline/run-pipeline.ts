@@ -5,6 +5,7 @@ import {
   bindInput,
   type DeliveryMode,
   type Listing,
+  type ProfileOffer,
   readArgv,
   type ReadArgv,
   timeoutIn,
@@ -24,6 +25,7 @@ import type { Host } from "../host/host.ts";
 import { droppedSuggestion } from "./lib/suggest.ts";
 import { type CollectionSpec, collectionOf } from "../schema/collection.ts";
 import { resourceTypeOf } from "../schema/resource.ts";
+import type { Choice } from "../settings/profiles.ts";
 import { refFile } from "../workspace/workspace.ts";
 import { appDirs } from "../workspace/dirs.ts";
 import { type Answering, confirmAnswer, type RunReport, writeAnswer } from "./lib/answer.ts";
@@ -43,7 +45,7 @@ import {
 import { callApp } from "./lib/app-code.ts";
 import { type Cancellation, cancellationSince } from "./lib/cancellation.ts";
 import { interruptedBy, UNCAUGHT_ERROR } from "./lib/cause.ts";
-import { type Configured, configure } from "./lib/configuration.ts";
+import { chooseProfile, type Configured, configure, notConfigured } from "./lib/configuration.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
 import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
 
@@ -65,7 +67,11 @@ type RunState = {
   readonly secrets: Secrets;
 };
 
-type Executed = { readonly settled: Settled; readonly debug: boolean };
+type Executed = {
+  readonly settled: Settled;
+  readonly debug: boolean;
+  readonly profile: string | null;
+};
 
 async function execute(
   cli: Cli,
@@ -84,7 +90,7 @@ async function execute(
       strategy: deriveStrategy("UNKNOWN_COMMAND", "not_started", undefined),
       details: { candidates: resolution.candidates },
     });
-    return { settled: { kind: "failure", error }, debug: false };
+    return { settled: { kind: "failure", error }, debug: false, profile: null };
   }
   const { path } = resolution;
   cancellation.replaceTimeout(timeoutIn(resolution.rest));
@@ -94,9 +100,11 @@ async function execute(
   let read: ReadArgv;
   let bound: Bound;
   let spec: CollectionSpec | undefined;
+  let choice: Choice = { kind: "none" };
   try {
     command = loadedCommand(path, (await cancellation.wait(resolution.load)).default);
     spec = collectionOf(command.output);
+    const offer = profileOffer(cli, framework, command);
     read = readArgv(command, resolution.rest, {
       dryRun: command.plan !== undefined,
       idempotencyKey: command.execution.idempotency === "keyed",
@@ -104,18 +112,24 @@ async function execute(
       value: spec === undefined,
       fields: spec !== undefined,
       paging: spec?.pagination !== undefined,
+      profile: offer,
     });
     ({ debug } = read.framework);
     cancellation.replaceTimeout(read.framework.timeout);
     bound = await cancellation.wait(async () => bindInput(read, host, secrets));
+    if (bound.ok && offer === "taken") {
+      const { profile } = read.framework;
+      choice = await cancellation.wait(async () => chooseProfile(cli, host, profile));
+    }
   } catch (thrown) {
-    return { settled: fault(started, "prepare", thrown), debug };
+    return { settled: fault(started, "prepare", thrown), debug, profile: null };
   }
   if (!bound.ok) {
     const error = invalidInput(path, "not_started", bound.issues);
-    return { settled: { kind: "failure", error }, debug };
+    return { settled: { kind: "failure", error }, debug, profile: null };
   }
   const { verbose, dryRun, yes, idempotencyKey } = read.framework;
+  const profile = choice.kind === "chosen" ? choice.name : null;
   const running: Running = {
     cli,
     report,
@@ -127,26 +141,37 @@ async function execute(
     idempotencyKey,
     verbose,
     cancellation,
+    profile,
   };
   const { input, listing, mode } = bound;
   const handling: Handling = { cli, host, runId, running, dryRun, mode, spec, listing };
-  return { settled: await runBound(handling, { framework, input, yes }), debug };
+  const settled = await runBound(handling, { framework, input, yes, choice });
+  return { settled, debug, profile };
+}
+
+function profileOffer(cli: Cli, framework: boolean, command: LoadedCommand): ProfileOffer {
+  if (cli.settings === undefined) return "no-settings";
+  return framework && command.profile === "argument" ? "argument" : "taken";
 }
 
 type BoundInput = {
   readonly framework: boolean;
   readonly input: HandlerArgs["input"];
   readonly yes: boolean;
+  readonly choice: Choice;
 };
 
 async function runBound(
   handling: Handling,
-  { framework, input, yes }: BoundInput,
+  { framework, input, yes, choice }: BoundInput,
 ): Promise<Settled> {
   const { cli, host, running, dryRun, listing } = handling;
   const { path, command, cancellation, report } = running;
   const stop = stopped(running, { outcome: "not_started" });
   if (stop !== null) return stop;
+  if (choice.kind === "undecided" && !framework) {
+    return { kind: "failure", error: notConfigured(choice.problem) };
+  }
   if (!dryRun) {
     let needed: boolean;
     try {
@@ -154,7 +179,9 @@ async function runBound(
     } catch (thrown) {
       return fault(running, "prepare", thrown);
     }
-    if (needed && !yes) return { kind: "failure", error: confirmationRequired(path, command) };
+    if (needed && !yes) {
+      return { kind: "failure", error: confirmationRequired(path, command, running.profile) };
+    }
   }
   const warn = (message: string): void => {
     report({ code: APP_WARNING, message });
@@ -170,10 +197,10 @@ async function runBound(
     signal,
     ...(listing === undefined ? {} : { fields: listing.fields }),
   };
-  if (framework) return await soundResult(handling, base);
+  if (framework) return await soundResult(handling, { ...base, profile: choice });
   let configured: Configured;
   try {
-    configured = configure(cli, env);
+    configured = await cancellation.wait(async () => configure(cli, host, choice));
   } catch (thrown) {
     return fault(running, "prepare", thrown);
   }
@@ -335,11 +362,21 @@ async function written(cli: Cli, host: Host, cancellation: Cancellation): Promis
     warnings.push(warning);
   };
   const secrets = createSecrets();
-  const { settled, debug, abandoned } = await settle(cli, host, runId, cancellation, {
+  const { settled, debug, profile, abandoned } = await settle(cli, host, runId, cancellation, {
     report,
     secrets,
   });
-  const answering: Answering = { cli, host, runId, startedAt, debug, warnings, report, secrets };
+  const answering: Answering = {
+    cli,
+    host,
+    runId,
+    startedAt,
+    debug,
+    profile,
+    warnings,
+    report,
+    secrets,
+  };
   const answer = await writeAnswer(settled, answering);
   return { answer, settled, answering, mustEnd: abandoned };
 }

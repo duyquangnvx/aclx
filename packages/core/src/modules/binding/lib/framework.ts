@@ -28,6 +28,7 @@ export type FrameworkFlags = {
   readonly idempotencyKey: IdempotencyKey | undefined;
   readonly all: boolean;
   readonly timeout: Timeout | undefined;
+  readonly profile: string | undefined;
 };
 
 export type ListingFlags = {
@@ -41,6 +42,9 @@ export type DeliveryFlags = {
   readonly output: string | undefined;
 };
 
+/** Whether a command takes `--profile`, or why not. */
+export type ProfileOffer = "taken" | "no-settings" | "argument";
+
 /** The Framework flags a command offers beyond those every command takes. */
 export type Offers = {
   readonly dryRun: boolean;
@@ -49,9 +53,10 @@ export type Offers = {
   readonly value: boolean;
   readonly fields: boolean;
   readonly paging: boolean;
+  readonly profile: ProfileOffer;
 };
 
-type Switch = Exclude<keyof FrameworkFlags, "idempotencyKey" | "timeout">;
+type Switch = Exclude<keyof FrameworkFlags, "idempotencyKey" | "timeout" | "profile">;
 
 export type FrameworkFlag =
   | { readonly applies: "switch"; readonly name: ReservedName; readonly field: Switch }
@@ -59,6 +64,7 @@ export type FrameworkFlag =
   | { readonly applies: "input"; readonly name: "input" }
   | { readonly applies: "key"; readonly name: "idempotency-key" }
   | { readonly applies: "timeout"; readonly name: "timeout" }
+  | { readonly applies: "profile"; readonly name: "profile" }
   | { readonly applies: "delivery"; readonly name: keyof DeliveryFlags }
   | { readonly applies: "listing"; readonly name: keyof ListingFlags }
   | {
@@ -76,6 +82,8 @@ const NOT_DELIVERABLE = "its output is neither a Resource type nor a Collection"
 const NOT_COLLECTION = "its output is not a Collection";
 const COLLECTION = "its output is a Collection";
 const NOT_PAGINATED = "its output is not a paginated Collection";
+const NO_SETTINGS = "this CLI has no Settings, so it has no Profiles";
+const PROFILE_IS_AN_ARGUMENT = "it takes the name of a Profile as its argument";
 
 function never(name: ReservedName, takesValue: boolean, because?: string): FrameworkFlag {
   return because === undefined
@@ -97,6 +105,7 @@ const FRAMEWORK_FLAGS: { readonly [N in ReservedName]: FrameworkFlag } = {
   cursor: never("cursor", true, NOT_PAGINATED),
   all: never("all", false, NOT_PAGINATED),
   timeout: { applies: "timeout", name: "timeout" },
+  profile: never("profile", true, NO_SETTINGS),
   yes: { applies: "switch", name: "yes", field: "yes" },
   "dry-run": never("dry-run", false, NO_PLAN),
   "idempotency-key": never("idempotency-key", true, NOT_KEYED),
@@ -113,7 +122,14 @@ const LIMIT: FrameworkFlag = { applies: "listing", name: "limit" };
 const CURSOR: FrameworkFlag = { applies: "listing", name: "cursor" };
 const ALL: FrameworkFlag = { applies: "switch", name: "all", field: "all" };
 
+const PROFILE: { readonly [O in ProfileOffer]: FrameworkFlag } = {
+  taken: { applies: "profile", name: "profile" },
+  "no-settings": FRAMEWORK_FLAGS.profile,
+  argument: never("profile", true, PROFILE_IS_AN_ARGUMENT),
+};
+
 export function frameworkFlag(name: ReservedName, offers: Offers): FrameworkFlag {
+  if (name === "profile") return PROFILE[offers.profile];
   if (name === "dry-run" && offers.dryRun) return DRY_RUN;
   if (name === "idempotency-key" && offers.idempotencyKey) return KEY;
   if (name === "output" && offers.output) return OUTPUT;
@@ -146,6 +162,7 @@ export type RenderedFlags = {
   readonly cursor?: string;
   readonly all?: boolean;
   readonly timeout?: string;
+  readonly profile?: string;
 };
 
 export type FlagForm = {
@@ -163,4 +180,5 @@ export const RENDERED_FLAGS: { readonly [K in keyof RenderedFlags]-?: FlagForm }
   cursor: { name: "cursor", takes: "text" },
   all: { name: "all", takes: "switch" },
   timeout: { name: "timeout", takes: "text" },
+  profile: { name: "profile", takes: "text" },
 };

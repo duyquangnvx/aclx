@@ -46,11 +46,14 @@ export function wireOf(schema: JsonSchema): Wire {
   return { kind: "json" };
 }
 
-export type Converted =
-  | { readonly ok: true; readonly value: unknown }
+export type Converted<T = unknown> =
+  | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly message: string };
 
-const BOOLEANS: Readonly<Record<string, boolean>> = { true: true, false: false };
+const BOOLEANS: ReadonlyMap<string, boolean> = new Map([
+  ["true", true],
+  ["false", false],
+]);
 
 function parseJson(text: string): Converted {
   try {
@@ -63,6 +66,8 @@ function parseJson(text: string): Converted {
 }
 
 /** Converts text from outside, such as the value of a flag or a variable, to the wire value Zod then parses. */
+export function convert(text: string, wire: Scalar): Converted<string | number | boolean>;
+export function convert(text: string, wire: Scalar | "json"): Converted;
 export function convert(text: string, wire: Scalar | "json"): Converted {
   switch (wire) {
     case "string":
@@ -73,10 +78,12 @@ export function convert(text: string, wire: Scalar | "json"): Converted {
         ? { ok: false, message: `Expected a number, got '${text}'` }
         : { ok: true, value };
     }
-    case "boolean":
-      return Object.hasOwn(BOOLEANS, text)
-        ? { ok: true, value: BOOLEANS[text] }
-        : { ok: false, message: `Expected true or false, got '${text}'` };
+    case "boolean": {
+      const value = BOOLEANS.get(text);
+      return value === undefined
+        ? { ok: false, message: `Expected true or false, got '${text}'` }
+        : { ok: true, value };
+    }
     case "json":
       return parseJson(text);
   }

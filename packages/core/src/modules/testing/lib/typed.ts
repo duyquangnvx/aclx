@@ -42,7 +42,9 @@ type CliSettings = RegisteredCli extends Cli<string, Commands, DeclarableCode, i
 
 type RunCode = Exclude<UndeclarableCode, "UNKNOWN_COMMAND">;
 
-type FrameworkCode = [CliSettings] extends [never] ? RunCode : RunCode | "USER_ACTION_REQUIRED";
+type ConfigurationCode = "USER_ACTION_REQUIRED" | "AMBIGUOUS" | "NOT_FOUND";
+
+type FrameworkCode = [CliSettings] extends [never] ? RunCode : RunCode | ConfigurationCode;
 
 /** A factory `testCli` builds the Dependencies with instead of the CLI's own; any factory while no `Register['deps']` exists. */
 export type ReplacementFactory = [Deps] extends [never]
@@ -89,8 +91,13 @@ type CollectionFlag<D> = D extends {
   ? { readonly fields?: readonly (keyof I["shape"] & string)[] } & PagingFlags<P>
   : { readonly fields?: never } & PagingFlags<false>;
 
+type ProfileFlag = [CliSettings] extends [never]
+  ? { readonly profile?: never }
+  : { readonly profile?: string };
+
 type FlagsOf<D> = Simplify<
-  { readonly yes?: boolean; readonly timeout?: string } & DryRunFlag<D> &
+  { readonly yes?: boolean; readonly timeout?: string } & ProfileFlag &
+    DryRunFlag<D> &
     KeyFlag<D> &
     OutputFlag<D> &
     CollectionFlag<D>

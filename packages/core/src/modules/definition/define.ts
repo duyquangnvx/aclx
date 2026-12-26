@@ -43,6 +43,7 @@ import {
 } from "../command-tree/names.ts";
 import { type Commands, GROUP, type Group } from "../command-tree/tree.ts";
 import type { SettingsChecks } from "../settings/checks.ts";
+import type { Choice } from "../settings/profiles.ts";
 import { checkSettings } from "../settings/settings.ts";
 import type { InputExportChecks } from "./input-export.ts";
 
@@ -242,11 +243,14 @@ type LoadedArgs = FrameworkArgs & {
   readonly plan?: unknown;
   readonly fields?: readonly string[];
   readonly paging?: { readonly limit: number; readonly cursor: string | undefined };
+  readonly profile?: Choice;
 };
 
 /**
  * Any command as the pipeline loads it, whatever its input, output, Execution, errors and plan. Its `confirm`,
  * `plan` and `run` are method types, whose parameters TypeScript compares bivariantly, so every command fits.
+ * Only a command under `self` has `profile`, when it takes the name of a Profile as its argument, and gets the
+ * Profile of the Run as an argument of its handler.
  */
 export type LoadedCommand = {
   readonly description: string;
@@ -257,6 +261,7 @@ export type LoadedCommand = {
   readonly cli?: BindingOptions;
   readonly examples?: readonly Example[];
   readonly planOutput?: z.core.$ZodType;
+  readonly profile?: "argument";
   plan?(args: LoadedArgs): unknown;
   run(args: LoadedArgs): unknown;
 };

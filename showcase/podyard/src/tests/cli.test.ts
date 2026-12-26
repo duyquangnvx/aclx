@@ -14,6 +14,7 @@ const RUN_META = {
   runId: expect.any(String) as unknown,
   durationMs: expect.any(Number) as unknown,
   warnings: [],
+  profile: null,
 };
 
 describe("podyard", () => {
@@ -38,6 +39,10 @@ describe("podyard", () => {
           PODYARD_TIMEOUT_MS: {
             description:
               "How long to wait for a reply, in milliseconds from 1 to 120000; 25000 when unset",
+            required: false,
+          },
+          PODYARD_PROFILE: {
+            description: "The Profile to use when --profile names none",
             required: false,
           },
         },

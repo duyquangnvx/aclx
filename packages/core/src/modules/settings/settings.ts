@@ -8,11 +8,22 @@ import { cliVariable, variableIn } from "../workspace/variable.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
+/** One Setting as it is written down: in JSON, before its schema makes something else of it. */
+export const writtenSchema: z.ZodType<string | number | boolean> = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+]);
+
+export type Written = z.output<typeof writtenSchema>;
+
 type Setting = {
   readonly key: string;
   readonly scalar: Scalar;
   readonly required: boolean;
   readonly description: string | undefined;
+  readonly default: Written | null | undefined;
+  readonly property: z.core.JSONSchema._JSONSchema;
 };
 
 /** The Settings of one Run, checked, by the keys the app declared them under. */
@@ -60,8 +71,16 @@ function settingsIn(shape: Shape): readonly Setting[] {
     const property = schema.properties?.[key] ?? {};
     const wire = wireOf(property);
     if (wire.kind !== "scalar") throw refused(key, NOT_SCALAR);
-    const description = typeof property === "object" ? property.description : undefined;
-    return { key, scalar: wire.scalar, required: required.has(key), description };
+    const { description, default: byDefault } =
+      typeof property === "object" ? property : { description: undefined, default: undefined };
+    return {
+      key,
+      scalar: wire.scalar,
+      required: required.has(key),
+      description,
+      default: writtenSchema.nullable().safeParse(byDefault).data,
+      property,
+    };
   });
 }
 
@@ -72,13 +91,55 @@ function variableOf(cliName: string, { key }: Setting): string {
 /** What `--context` tells about one environment variable; its value is never read. */
 export type Variable = { readonly description: string | null; readonly required: boolean };
 
-/** The variable of each Setting, by name. */
+/** The variable that names the Profile of a Run. */
+export function profileVariable(cliName: string): string {
+  return cliVariable(cliName, "PROFILE");
+}
+
+const PROFILE_VARIABLE: Variable = {
+  description: "The Profile to use when --profile names none",
+  required: false,
+};
+
+/** The variable of each Setting and that of the Profile, by name. A Setting is required when it has no default; a Profile may give it too. */
 export function variablesOf(shape: Shape, cliName: string): Readonly<Record<string, Variable>> {
+  const variables = settingsIn(shape).map((setting): readonly [string, Variable] => [
+    variableOf(cliName, setting),
+    { description: setting.description ?? null, required: setting.required },
+  ]);
+  return Object.fromEntries([...variables, [profileVariable(cliName), PROFILE_VARIABLE]]);
+}
+
+/** The values a Profile holds, by the keys of the Settings. */
+export type StoredSettings = Readonly<Record<string, Written>>;
+
+const WRITTEN: Readonly<Record<Scalar, () => z.ZodType<Written>>> = {
+  string: () => z.string(),
+  number: () => z.number(),
+  boolean: () => z.boolean(),
+};
+
+function writtenField(schema: z.core.$ZodType, { scalar, property }: Setting): z.ZodType {
+  const { default: _default, ...described } = typeof property === "object" ? property : {};
+  const { description } = described;
+  const field = WRITTEN[scalar]()
+    .superRefine((value, context) => {
+      for (const { message } of z.safeParse(schema, value).error?.issues ?? []) {
+        context.addIssue({ code: "custom", message });
+      }
+    })
+    .meta(described)
+    .nullable();
+  return (description === undefined ? field : field.describe(description)).optional();
+}
+
+/** An input shape with a field for each Setting. It takes what the Setting takes, or `null`, and gives the value as it was written, without the Setting's default or transform. */
+export function writtenShape(shape: Shape): Readonly<Record<string, z.ZodType>> {
   return Object.fromEntries(
-    settingsIn(shape).map((setting) => [
-      variableOf(cliName, setting),
-      { description: setting.description ?? null, required: setting.required },
-    ]),
+    settingsIn(shape).flatMap((setting) => {
+      const schema = shape[setting.key];
+      return schema === undefined ? [] : [[setting.key, writtenField(schema, setting)]];
+    }),
   );
 }
 
@@ -88,40 +149,120 @@ const EXPECTED: Readonly<Record<Scalar, string>> = {
   boolean: "true or false",
 };
 
-type Problem = { readonly setting: Setting; readonly wrong: string | null };
+/** Where the value of a Setting can come from; the first one that gives it wins. */
+export const SETTING_SOURCES = ["variable", "profile", "default"] as const;
 
-function worded({ setting, wrong }: Problem, cliName: string): string {
-  const state = wrong === null ? "is not set" : `is wrong: ${wrong}`;
-  const expected = setting.description ?? EXPECTED[setting.scalar];
-  return `${variableOf(cliName, setting)} ${state} (expected: ${expected})`;
-}
+type SettingSource = (typeof SETTING_SOURCES)[number];
+
+const MISSING = "Required, but nothing gives it a value";
+
+/** One Setting as a Run gets it: the value as it is written at its source, null for both when nothing gives one, and what is wrong with it. */
+export type SourcedSetting = {
+  readonly key: string;
+  readonly variable: string;
+  readonly value: Written | null;
+  readonly source: SettingSource | null;
+  readonly problem: string | null;
+};
 
 export type Read =
   | { readonly ok: true; readonly settings: SettingValues }
   | { readonly ok: false; readonly message: string };
 
-/** Reads every Setting from its variable, or takes its default. The message of a failure names each variable a person has to set or correct. */
-export function readSettings(shape: Shape, cliName: string, env: Env): Read {
-  const settings = settingsIn(shape);
-  const texts = settings.flatMap((setting) => {
-    const text = variableIn(env, variableOf(cliName, setting));
-    return text === undefined ? [] : [{ setting, converted: convert(text, setting.scalar) }];
-  });
+export type Resolved = { readonly sourced: readonly SourcedSetting[]; readonly read: Read };
+
+/** What the Settings of a Run come from beside the defaults; `profile` is null when the Run uses none. */
+export type SettingSources = {
+  readonly cliName: string;
+  readonly env: Env;
+  readonly profile: { readonly name: string; readonly settings: StoredSettings } | null;
+};
+
+type Found = {
+  readonly setting: Setting;
+  readonly variable: string;
+  readonly value: Written | null;
+  readonly source: SettingSource | null;
+  readonly misread: string | null;
+};
+
+function find(setting: Setting, { cliName, env, profile }: SettingSources): Found {
+  const variable = variableOf(cliName, setting);
+  const text = variableIn(env, variable);
+  if (text !== undefined) {
+    const converted = convert(text, setting.scalar);
+    return converted.ok
+      ? { setting, variable, value: converted.value, source: "variable", misread: null }
+      : { setting, variable, value: text, source: "variable", misread: converted.message };
+  }
+  const stored = new Map(Object.entries(profile?.settings ?? {})).get(setting.key);
+  if (stored !== undefined) {
+    return { setting, variable, value: stored, source: "profile", misread: null };
+  }
+  const { default: value } = setting;
+  return value === undefined
+    ? { setting, variable, value: null, source: null, misread: null }
+    : { setting, variable, value, source: "default", misread: null };
+}
+
+function isGiven({ source }: { readonly source: SettingSource | null }): boolean {
+  return source === "variable" || source === "profile";
+}
+
+function problemWith(found: Found, issues: readonly z.core.$ZodIssue[]): string | null {
+  if (found.misread !== null) return found.misread;
+  const own = issues.filter(({ path }) => path[0] === found.setting.key);
+  if (own.length === 0) return null;
+  return isGiven(found) ? own.map(({ message }) => message).join(", ") : MISSING;
+}
+
+function worded(
+  { setting, variable, source }: Found,
+  problem: string,
+  profile: SettingSources["profile"],
+): string {
+  const expected = `(expected: ${setting.description ?? EXPECTED[setting.scalar]})`;
+  const inProfile = profile === null ? "" : `'${setting.key}' in the Profile '${profile.name}'`;
+  if (source === "profile") return `${inProfile} is wrong: ${problem} ${expected}`;
+  if (source === "variable") return `${variable} is wrong: ${problem} ${expected}`;
+  const neither = profile === null ? "" : `, and neither is ${inProfile}`;
+  return `${variable} is not set${neither} ${expected}`;
+}
+
+function advice(onlyTheProfile: boolean, { cliName, profile }: SettingSources): string {
+  const set = `'${cliName} self profile set ${profile?.name ?? "<profile>"}'`;
+  return onlyTheProfile
+    ? `Ask the user for the right value, and give it to ${set}`
+    : `Ask the user to correct the environment, or to give the value to ${set} instead`;
+}
+
+/** Decides each Setting: its variable wins over the Profile, and that over the default. The message of a failure names each source a person has to set or correct. */
+export function resolveSettings(shape: Shape, sources: SettingSources): Resolved {
+  const all = settingsIn(shape).map((setting) => find(setting, sources));
   const document = Object.fromEntries(
-    texts.flatMap(({ setting, converted }) =>
-      converted.ok ? [[setting.key, converted.value]] : [],
-    ),
+    all
+      .filter((found) => isGiven(found) && found.misread === null)
+      .map(({ setting, value }) => [setting.key, value]),
   );
   const parsed = z.object(shape).safeParse(document);
-  const problems = settings.flatMap((setting): Problem[] => {
-    const read = texts.find((text) => text.setting === setting);
-    if (read?.converted.ok === false) return [{ setting, wrong: read.converted.message }];
-    const issues = (parsed.error?.issues ?? []).filter(({ path }) => path[0] === setting.key);
-    if (issues.length === 0) return [];
-    const wrong = read === undefined ? null : issues.map(({ message }) => message).join(", ");
-    return [{ setting, wrong }];
-  });
-  if (parsed.success && problems.length === 0) return { ok: true, settings: parsed.data };
-  const message = problems.map((problem) => worded(problem, cliName)).join("; ");
-  return { ok: false, message: `${message}. Ask the user to correct the environment` };
+  const decided = all.map((found) => ({
+    found,
+    problem: problemWith(found, parsed.error?.issues ?? []),
+  }));
+  const sourced = decided.map(({ found: { setting, variable, value, source }, problem }) => ({
+    key: setting.key,
+    variable,
+    value,
+    source,
+    problem,
+  }));
+  const wrong = decided.flatMap(({ found, problem }) =>
+    problem === null ? [] : [{ found, text: worded(found, problem, sources.profile) }],
+  );
+  if (parsed.success && wrong.length === 0) {
+    return { sourced, read: { ok: true, settings: parsed.data } };
+  }
+  const onlyTheProfile = wrong.every(({ found }) => found.source === "profile");
+  const message = `${wrong.map(({ text }) => text).join("; ")}. ${advice(onlyTheProfile, sources)}`;
+  return { sourced, read: { ok: false, message } };
 }
