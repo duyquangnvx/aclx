@@ -128,7 +128,7 @@ A handler that sleeps between two requests, such as [`export-wait`](runs.md#limi
 
 A handler that never ends does not hang the test once the Run is stopped: the framework stops waiting [500 ms later](runs.md#after-a-run-is-stopped). Where the real CLI then ends the process, the test goes on, and so does whatever the handler left running.
 
-A promise that follows `signal` and that nobody awaits when the Run is stopped, such as `b` in `await a; await b`, fails the test even if every assertion holds: the test runner reports it as an unhandled rejection. [The real CLI](runs.md#after-a-run-is-stopped) answers all the same. Await such promises together, with `await Promise.all([a, b])`.
+[An error that nobody handles](runs.md#an-error-that-nobody-handles) fails the test even if every assertion holds: the test runner reports it, and the result of the run does not show it. An example is `b` in `await a; await b`, when both follow `signal` and the Run is stopped. The real CLI answers all the same. Await such promises together, with `await Promise.all([a, b])`.
 
 A handler that prints to stdout, with `console.log` for example, fails here with `INTERNAL`. The real CLI does not check this, and the caller could then not read its output.
 

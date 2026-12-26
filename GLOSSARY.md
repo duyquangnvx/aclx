@@ -101,7 +101,7 @@ An error in the app's code that reaches nobody, such as a promise that rejects w
 _Avoid_: unhandled rejection (only one kind), crash
 
 **Cancellation**:
-The request that a Run stop, made by its Deadline, by an Interrupt, by an Uncaught error, or because the reader of its output is gone; work may go on after it.
+The request that a Run stop, made by its Deadline, by an Interrupt, by an Uncaught error, or because its output can no longer be written; work may go on after it.
 _Avoid_: abort, termination
 
 **Grace period**:
