@@ -45,7 +45,9 @@ A **Profile** holds values for the Settings under one name on the user's machine
 | `shop self profile set <profile>`    | Creates the Profile, or changes the values given. It has a flag for each Setting                |
 | `shop self profile list`             | Lists the Profiles with their values                                                            |
 | `shop self profile show`             | Shows [the Profile a command would use](#see-where-a-value-comes-from), and each value's source |
-| `shop self profile delete <profile>` | Removes the Profile; needs `--yes`                                                              |
+| `shop self profile bind <profile>`   | Uses the Profile for [every command in this project](#choose-the-profile-of-a-project)          |
+| `shop self profile unbind`           | Removes what `bind` set for this project                                                        |
+| `shop self profile delete <profile>` | Removes the Profile, and the choice of it in every project; needs `--yes`                       |
 
 ```text
 $ shop self profile set live --url https://shop.example.com
@@ -55,17 +57,18 @@ $ shop self profile set live --url https://shop.example.com
 - **The name** has only lower-case letters, digits and `-`.
 - **A value is checked** against the schema of its Setting before anything is written. A wrong one is `INVALID_INPUT`.
 - **To remove a value**, give `null` in the Input document: `shop self profile set live --input - <<< '{"timeoutMs":null}'`.
-- **The files** are in `profiles` in the CLI's configuration folder, one for each Profile, and only the user can read them. `<BIN>_CONFIG_DIR`, such as `SHOP_CONFIG_DIR`, moves the folder.
+- **The files** are in `profiles` and `projects` in the CLI's configuration folder, and only the user can read them. `<BIN>_CONFIG_DIR`, such as `SHOP_CONFIG_DIR`, moves the folder.
 
 ### Choose the Profile
 
 A command uses the first of these:
 
-1. The Profile that `--profile` names. Every command takes the flag, except `set` and `delete`, whose argument names one.
+1. The Profile that `--profile` names. Every command takes the flag, except `set`, `bind` and `delete`, whose argument names one.
 2. The Profile that `<BIN>_PROFILE` names, such as `SHOP_PROFILE`.
-3. The only Profile there is.
+3. [The Profile of the project](#choose-the-profile-of-a-project) that the working directory is in.
+4. The only Profile there is.
 
-Without any Profile the values come from variables and defaults. With several and no choice, the command fails with `AMBIGUOUS` and changes nothing. A name that does not exist is `NOT_FOUND`. Only `set` creates a Profile, so a mistyped name never does:
+Without any Profile the values come from variables and defaults. With several and no choice, the command fails with `AMBIGUOUS` and changes nothing. A name that does not exist is `NOT_FOUND`, and the message says where the name came from. Only `set` creates a Profile, so a mistyped name never does:
 
 ```text
 $ shop order list
@@ -75,6 +78,22 @@ $ shop order list --profile stagin
 ```
 
 There is no command that switches to a Profile for the calls after it, because another terminal or agent on the machine would switch too.
+
+### Choose the Profile of a project
+
+A user sets the Profile of a project once with `self profile bind`. Every command in that project then uses it, from any subfolder, unless `--profile` or the variable names another:
+
+```text
+$ shop self profile bind staging
+{"ok":true,"data":{"profile":"staging","project":"/home/ana/web"},"meta":{...,"profile":null}}
+```
+
+- **The project** is the git root above the working directory, or else the working directory itself. `<BIN>_WORKSPACE` names another folder, as it does for [the files that commands write](files.md).
+- **The choice is stored with the Profiles**, under the path of the project, and nothing is written into the project. So run `bind` again after the project has moved, and in each new git worktree.
+- **`unbind`** removes the choice. Without one it changes nothing, and `removed` in its result is `false`.
+- **`delete`** removes the choice in every project that uses the Profile, and gives their number as `projectProfilesRemoved`. A command there then has to be told which Profile to use, or uses the only one left.
+
+No file in the project changes a Setting or the Profile, not a `.env` and not a configuration file either. Whoever writes to a repository could otherwise send the user's token to a server of their own.
 
 ### The Profile in the output
 
@@ -91,7 +110,7 @@ $ SHOP_TIMEOUT_MS=5000 shop self profile show --profile staging
 {"ok":true,"data":{"profile":"staging","chosenBy":"flag","problem":null,"settings":{"url":{"value":"https://staging.shop.example.com","source":"profile","variable":"SHOP_URL","problem":null},"timeoutMs":{"value":5000,"source":"variable","variable":"SHOP_TIMEOUT_MS","problem":null}}},"meta":{...,"profile":"staging"}}
 ```
 
-`chosenBy` is `flag`, `variable` or `only`. When no Profile can be chosen, or a value is missing or wrong, `show` still answers and says so under `problem`.
+`chosenBy` is `flag`, `variable`, `project` or `only`. When no Profile can be chosen, or a value is missing or wrong, `show` still answers and says so under `problem`.
 
 ## When a Setting is missing or wrong
 
@@ -104,7 +123,7 @@ $ SHOP_TIMEOUT_MS=soon shop order get order_7
 
 The text after `expected:` is the `.describe()` of the Setting, so say there what the value has to be. You declare neither this code nor `AMBIGUOUS` and `NOT_FOUND` for a Profile: `--schema` lists them for every command of a CLI with Settings.
 
-The code is the same when the file of a Profile cannot be read or holds something else. The message has its path, and no command overwrites the file. Only `self profile delete` takes it away.
+The code is the same when the file of a Profile cannot be read or holds something else. The message has its path, and no command overwrites the file. Only `self profile delete`, or `unbind` for the file of a project, takes it away.
 
 `--help`, `--schema`, `--context` and `--version` work whatever the variables and the files hold.
 

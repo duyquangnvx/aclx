@@ -24,9 +24,19 @@ Name the Profile on the command:
 podyard show list --profile staging
 ```
 
-Without `--profile`, the command uses the Profile that `PODYARD_PROFILE` names, or else the only one there is. With several and no name it changes nothing and fails with `AMBIGUOUS`, and `error.details.candidates` holds the names. If you are an agent and the user did not say which one, ask before you change anything: a wrong one means the wrong account.
+Without `--profile`, the command uses the Profile that `PODYARD_PROFILE` names, or else the one of [the project](#choose-one-for-a-project), or else the only one there is. With several and no name it changes nothing and fails with `AMBIGUOUS`, and `error.details.candidates` holds the names. If you are an agent and the user did not say which one, ask before you change anything: a wrong one means the wrong account.
 
 `meta.profile` in every result is the Profile that was used, or `null` for none. A suggested command, in `next` or in `error.recovery`, already names the same one.
+
+## Choose one for a project
+
+When everything in a project is for one service, set its Profile once:
+
+```sh
+podyard self profile bind staging
+```
+
+Every command in that project then uses it, also from a subfolder. `podyard self profile unbind` removes it. The choice is stored on your machine and not in the project, so run `bind` again after the project has moved, and in each new git worktree.
 
 ## See where a value comes from
 
@@ -41,5 +51,5 @@ It sends nothing. Without `--profile` it shows which Profile a command would use
 ## When it fails
 
 - **`AMBIGUOUS`:** several Profiles exist and none was named. Repeat the command with `--profile`.
-- **`NOT_FOUND`, with a message about a Profile:** no Profile has that name. The message says whether `--profile` or `PODYARD_PROFILE` gave it, and which ones exist. Only `podyard self profile set` creates one.
+- **`NOT_FOUND`, with a message about a Profile:** no Profile has that name. The message says where the name came from, and which ones exist. Only `podyard self profile set` creates one.
 - **`USER_ACTION_REQUIRED`:** an address or a time limit is missing or wrong, or the file of a Profile cannot be read. The message names the variable, the Profile or the file. Ask the user.

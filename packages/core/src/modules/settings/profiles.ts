@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import { z } from "zod";
@@ -9,12 +7,7 @@ import type { Refusal } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
 import { appDirs } from "../workspace/dirs.ts";
 import { variableIn } from "../workspace/variable.ts";
-import {
-  couldNotWrite,
-  DIRECTORY_MODE,
-  errorCode,
-  writeAtomically,
-} from "../workspace/workspace.ts";
+import { openProjects, type ProjectProfile, type Unbound } from "./projects.ts";
 import {
   profileVariable,
   type Resolved,
@@ -23,22 +16,15 @@ import {
   type Written,
   writtenSchema,
 } from "./settings.ts";
+import { type Attempt, failed, openStore, type Unusable } from "./store.ts";
 
 type Missing = Extract<Refusal, { readonly code: "NOT_FOUND" }>;
-
-type Unusable = Extract<Refusal, { readonly code: "USER_ACTION_REQUIRED" }>;
 
 /** Why a Profile cannot be used, read or changed. */
 export type ProfileProblem = Extract<Refusal, { readonly code: "AMBIGUOUS" }> | Missing | Unusable;
 
-type Failed<P> = { readonly ok: false; readonly problem: P };
-
-export type Attempt<T, P extends ProfileProblem = Unusable> =
-  | { readonly ok: true; readonly value: T }
-  | Failed<P>;
-
-/** What decided the Profile of a Run: `--profile`, the variable `<BIN>_PROFILE`, or that there is no other. */
-export const CHOSEN_BY = ["flag", "variable", "only"] as const;
+/** What decided the Profile of a Run: `--profile`, the variable `<BIN>_PROFILE`, the Project Profile, or that there is no other. */
+export const CHOSEN_BY = ["flag", "variable", "project", "only"] as const;
 
 export type ChosenBy = (typeof CHOSEN_BY)[number];
 
@@ -55,7 +41,8 @@ export type Profile = { readonly name: string; readonly settings: StoredSettings
  * the path. `choose` decides the Profile of a Run whose `--profile` is `named`, by the names alone, so it can choose
  * one whose file is broken; `settingsWith` gives the Settings such a Run gets. `all` is sorted by name. `change`
  * creates the Profile or changes the values given, where null removes one, and never replaces a file it cannot read.
- * `remove` takes such a file away too.
+ * `remove` takes such a file away too, after every Project Profile that names the Profile, and gives the number of
+ * those. `bind` and `unbind` set and remove the Project Profile of the project that the working directory is in.
  */
 export interface Profiles {
   choose(named: string | undefined): Promise<Choice>;
@@ -65,7 +52,9 @@ export interface Profiles {
     name: string,
     values: Readonly<Record<string, Written | null>>,
   ): Promise<Attempt<{ readonly profile: Profile; readonly created: boolean }>>;
-  remove(name: string): Promise<Attempt<null, Missing | Unusable>>;
+  remove(name: string): Promise<Attempt<{ readonly released: number }, Missing | Unusable>>;
+  bind(name: string): Promise<Attempt<ProjectProfile, Missing | Unusable>>;
+  unbind(): Promise<Attempt<Unbound>>;
 }
 
 type Declared = { readonly name: string; readonly settings: Shape };
@@ -73,7 +62,6 @@ type Declared = { readonly name: string; readonly settings: Shape };
 type Surroundings = Pick<Host, "env" | "cwd" | "home" | "platform">;
 
 const DIRECTORY = "profiles";
-const EXTENSION = ".json";
 const NAME = /^[a-z0-9\-]+$/v;
 
 /** The name of a Profile, which is also that of its file. */
@@ -85,54 +73,20 @@ const fileSchema = z.strictObject({
   settings: z.record(z.string(), writtenSchema),
 });
 
-function failed<P extends ProfileProblem>(problem: P): Failed<P> {
-  return { ok: false, problem };
-}
-
-function needsPerson(message: string): Unusable {
-  return { code: "USER_ACTION_REQUIRED", message, details: null };
-}
-
-function unreadable(path: string, cause: unknown): Unusable {
-  const code = errorCode(cause) ?? "unknown cause";
-  return needsPerson(`Could not read ${path} (${code}). Ask the user to make it readable`);
-}
-
-function malformed(path: string): Unusable {
-  return needsPerson(`${path} does not hold a Profile. Ask the user to correct or remove it`);
-}
-
-function parsedFile(text: string): z.output<typeof fileSchema> | null {
-  let json: unknown;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  return fileSchema.safeParse(json).data ?? null;
-}
-
-type NamedBy = { readonly name: string; readonly by: ChosenBy; readonly source: string };
+type NamedBy = { readonly name: string; readonly by: ChosenBy; readonly wording: string };
 
 /** Opens the Profiles of a CLI without touching the disk. */
 export function openProfiles(cli: Declared, host: Surroundings): Profiles {
   const { name: cliName } = cli;
   const { env, cwd, home, platform } = host;
   const directory = join(appDirs({ cliName, env, cwd, home, platform }).config, DIRECTORY);
-  const pathOf = (name: string): string => join(directory, `${name}${EXTENSION}`);
+  const files = openStore(directory, "a Profile", fileSchema);
+  const projects = openProjects(cliName, host);
 
   const names = async (): Promise<Attempt<readonly string[]>> => {
-    try {
-      const files = await readdir(directory);
-      const found = files
-        .filter((file) => file.endsWith(EXTENSION))
-        .map((file) => file.slice(0, -EXTENSION.length))
-        .filter((name) => NAME.test(name));
-      return { ok: true, value: found.toSorted() };
-    } catch (cause) {
-      if (errorCode(cause) === "ENOENT") return { ok: true, value: [] };
-      return failed(unreadable(directory, cause));
-    }
+    const stored = await files.names();
+    if (!stored.ok) return stored;
+    return { ok: true, value: stored.value.filter((name) => NAME.test(name)) };
   };
 
   const notFound = async (name: string, namedBy = ""): Promise<Missing | Unusable> => {
@@ -146,50 +100,48 @@ export function openProfiles(cli: Declared, host: Surroundings): Profiles {
     return { code: "NOT_FOUND", message, details: null };
   };
 
+  const missing = async (name: string): Promise<Missing | Unusable | null> => {
+    const existing = await names();
+    if (!existing.ok) return existing.problem;
+    return existing.value.includes(name) ? null : notFound(name);
+  };
+
   const read = async (name: string): Promise<Attempt<Profile, Missing | Unusable>> => {
-    const path = pathOf(name);
-    let text: string;
-    try {
-      text = await readFile(path, "utf8");
-    } catch (cause) {
-      return failed(errorCode(cause) === "ENOENT" ? await notFound(name) : unreadable(path, cause));
-    }
-    const file = parsedFile(text);
-    if (file === null) return failed(malformed(path));
-    return { ok: true, value: { name, settings: file.settings } };
+    const file = await files.read(name);
+    if (!file.ok) return file;
+    if (file.value === null) return failed(await notFound(name));
+    return { ok: true, value: { name, settings: file.value.settings } };
   };
 
-  const write = async ({ name, settings }: Profile): Promise<Unusable | null> => {
-    const path = pathOf(name);
-    const content = new TextEncoder().encode(`${JSON.stringify({ settings }, null, 2)}\n`);
-    let cause: unknown;
-    try {
-      await mkdir(directory, { recursive: true, mode: DIRECTORY_MODE });
-      const written = await writeAtomically(join(directory, `.${randomUUID()}.tmp`), path, content);
-      if (written.ok) return null;
-      ({ cause } = written);
-    } catch (thrown) {
-      cause = thrown;
+  const named = async (flag: string | undefined): Promise<Attempt<NamedBy | null>> => {
+    if (flag !== undefined) {
+      const value: NamedBy = { name: flag, by: "flag", wording: ", which --profile names" };
+      return { ok: true, value };
     }
-    return needsPerson(`${couldNotWrite(path, cause)}. Ask the user to make it writable`);
-  };
-
-  const named = (flag: string | undefined): NamedBy | null => {
-    if (flag !== undefined) return { name: flag, by: "flag", source: "--profile" };
     const variable = profileVariable(cliName);
-    const name = variableIn(env, variable);
-    return name === undefined ? null : { name, by: "variable", source: variable };
+    const inVariable = variableIn(env, variable);
+    if (inVariable !== undefined) {
+      const wording = `, which ${variable} names`;
+      return { ok: true, value: { name: inVariable, by: "variable", wording } };
+    }
+    const bound = await projects.current();
+    if (!bound.ok) return bound;
+    if (bound.value === null) return { ok: true, value: null };
+    const { root, profile } = bound.value;
+    const wording = `, the Project Profile of ${root}`;
+    return { ok: true, value: { name: profile, by: "project", wording } };
   };
 
   return {
     choose: async (flag) => {
       const existing = await names();
       if (!existing.ok) return { kind: "undecided", problem: existing.problem };
-      const given = named(flag);
-      if (given !== null) {
-        const { name, by, source } = given;
+      const given = await named(flag);
+      if (!given.ok) return { kind: "undecided", problem: given.problem };
+      if (given.value !== null) {
+        const { name, by, wording } = given.value;
         if (existing.value.includes(name)) return { kind: "chosen", name, by };
-        return { kind: "undecided", problem: await notFound(name, `, which ${source} names`) };
+        return { kind: "undecided", problem: await notFound(name, wording) };
       }
       const [only, ...others] = existing.value;
       if (only === undefined) return { kind: "none" };
@@ -227,21 +179,21 @@ export function openProfiles(cli: Declared, host: Surroundings): Profiles {
         ),
       );
       const profile = { name, settings };
-      const problem = await write(profile);
-      return problem === null
-        ? { ok: true, value: { profile, created: !before.ok } }
-        : failed(problem);
+      const written = await files.write(name, { settings });
+      return written.ok ? { ok: true, value: { profile, created: !before.ok } } : written;
     },
     remove: async (name) => {
-      const path = pathOf(name);
-      try {
-        await unlink(path);
-        return { ok: true, value: null };
-      } catch (cause) {
-        if (errorCode(cause) === "ENOENT") return failed(await notFound(name));
-        const code = errorCode(cause) ?? "unknown cause";
-        return failed(needsPerson(`Could not remove ${path} (${code}). Ask the user to remove it`));
-      }
+      const problem = await missing(name);
+      if (problem !== null) return failed(problem);
+      const released = await projects.release(name);
+      if (!released.ok) return released;
+      const removed = await files.remove(name);
+      return removed.ok ? { ok: true, value: { released: released.value } } : removed;
     },
+    bind: async (name) => {
+      const problem = await missing(name);
+      return problem === null ? projects.bind(name) : failed(problem);
+    },
+    unbind: async () => projects.unbind(),
   };
 }
