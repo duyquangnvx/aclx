@@ -173,7 +173,7 @@ async function runBound(
   if (framework) return await soundResult(handling, base);
   let configured: Configured;
   try {
-    configured = configure(cli, env);
+    configured = await configure(running, env);
   } catch (thrown) {
     return fault(running, "prepare", thrown);
   }

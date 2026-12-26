@@ -1,3 +1,5 @@
+import process from "node:process";
+
 import { type Cli, defineCli } from "../../../../index.ts";
 
 const commands = defineCli({
@@ -23,4 +25,10 @@ const commands = defineCli({
   },
 });
 
-export const cli: Cli = { ...commands, deps: { load: async () => import("./deps.ts") } };
+const signingIn = process.env["FIXTURE_AUTH"] === "is declared" ? { settings: {}, auth: {} } : {};
+
+export const cli: Cli = {
+  ...commands,
+  ...signingIn,
+  deps: { load: async () => import("./deps.ts") },
+};

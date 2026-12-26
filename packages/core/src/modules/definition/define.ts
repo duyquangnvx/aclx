@@ -25,7 +25,7 @@ import {
   type DepsDeclaration,
   type DepsModule,
   type FactoryCode,
-  type HostView,
+  type ViewOf,
   type WithDeps,
 } from "./deps.ts";
 import type { FileRef } from "../workspace/workspace.ts";
@@ -44,6 +44,7 @@ import {
 import { type Commands, GROUP, type Group } from "../command-tree/tree.ts";
 import type { SettingsChecks } from "../settings/checks.ts";
 import { checkSettings } from "../settings/settings.ts";
+import { type AuthChecks, type AuthDeclaration, checkAuth } from "./auth.ts";
 import type { InputExportChecks } from "./input-export.ts";
 
 /** The most a command may do to business state, whatever its input; `confirm` defaults to true for `destructive`, false for `write`. */
@@ -182,6 +183,7 @@ export interface Command<
   readonly input?: I;
   readonly output: O;
   readonly execution: X;
+  readonly auth?: false;
   readonly errors: readonly E[];
   readonly cli?: BindingOptions;
   readonly examples?: readonly ExampleOf<I>[];
@@ -253,6 +255,7 @@ export type LoadedCommand = {
   readonly input?: Shape;
   readonly output: z.core.$ZodType;
   readonly execution: LoadedExecution;
+  readonly auth?: false;
   readonly errors: readonly DeclarableCode[];
   readonly cli?: BindingOptions;
   readonly examples?: readonly Example[];
@@ -303,9 +306,11 @@ export interface Cli<
   C extends Commands = Commands,
   E extends DeclarableCode = DeclarableCode,
   S extends Shape = Shape,
+  A extends AuthDeclaration = AuthDeclaration,
 > {
   readonly name: N;
   readonly settings?: S;
+  readonly auth?: A;
   readonly commands: C;
   readonly deps?: DepsDeclaration<E>;
   readonly docs?: ShippedPath;
@@ -370,17 +375,21 @@ export function defineCli<
   const E extends DeclarableCode = never,
   M extends DepsModule = never,
   const S extends Shape = never,
+  const A extends AuthDeclaration = never,
 >(
-  definition: Omit<Cli<N, C, E>, "deps" | "settings"> & {
+  definition: Omit<Cli<N, C, E>, "deps" | "settings" | "auth"> & {
     readonly settings?: S;
+    readonly auth?: A;
     readonly deps?: DepsDeclaration<E, M>;
   } & CommandNameChecks<C> &
     InputExportChecks<C> &
     SettingsChecks<S> &
-    DepsChecks<E, M, HostView<S>>,
-): Cli<N, C, E, S> {
+    AuthChecks<S, A> &
+    DepsChecks<E, M, ViewOf<S, A>>,
+): Cli<N, C, E, S, A> {
   checkCommandNames(definition.commands, "defineCli");
   if (definition.settings !== undefined) checkSettings(definition.settings);
+  checkAuth(definition);
   checkDeps(definition.deps);
   const { outputBudget } = definition;
   if (outputBudget !== undefined && !(Number.isSafeInteger(outputBudget) && outputBudget > 0)) {

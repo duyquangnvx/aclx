@@ -21,6 +21,7 @@ import {
   type Warning,
 } from "../../envelope/envelope.ts";
 import type { AnyInvalidInput, JudgedFlag, ReturnedFailure } from "../../envelope/fail.ts";
+import { type Refusal, refusalIn } from "../../envelope/refusal.ts";
 import type { Suggestion } from "../../envelope/suggestion.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
 import { Abandoned, type Cancellation } from "./cancellation.ts";
@@ -101,6 +102,13 @@ export function strategyOf(started: Started, code: ErrorCode, outcome: Outcome):
   return deriveStrategy(code, outcome, started.execution, started.keyGiven);
 }
 
+/** The error of a Run that ends in this stage because the framework cannot give it what it needs. */
+export function refused(started: Started, stage: Stage, refusal: Refusal): CatalogError {
+  const outcome = outcomeOf(stage, started.execution);
+  const strategy = strategyOf(started, refusal.code, outcome);
+  return catalogError({ ...refusal, outcome, strategy });
+}
+
 type Known = {
   readonly outcome: Outcome;
   readonly message?: string | undefined;
@@ -134,13 +142,15 @@ export function voided(started: Started, stage: Stage): Stopped | null {
   return started.cancellation.cause()?.voidsSuccess === true ? stoppedIn(started, stage) : null;
 }
 
-/** Settles a Run whose stage ended without a result: it threw, or the framework stopped waiting for it. */
+/** Settles a Run whose stage ended without a result: it threw, or the framework stopped waiting for it. A Refusal that the app let through keeps its own Error code. */
 export function fault(started: Started, stage: Stage, thrown: unknown): Settled {
   const stop = stoppedIn(started, stage);
   if (stop !== null) {
     if (thrown instanceof Abandoned) return { ...stop, handlerMayStillRun: true };
     return { kind: "fault", error: stop.error, cause: stop.cause, thrown };
   }
+  const refusal = refusalIn(thrown);
+  if (refusal !== null) return { kind: "fault", error: refused(started, stage, refusal), thrown };
   return internal(started, outcomeOf(stage, started.execution), thrown);
 }
 
