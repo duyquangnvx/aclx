@@ -9,11 +9,10 @@ import {
   type OAuthError,
   type ProviderProblem,
   rejected,
-  revoke,
   type TokenAnswer,
   unavailable,
 } from "./provider.ts";
-import { openSignIns } from "./sign-ins.ts";
+import { openSignIns, type TurnProblem } from "./sign-ins.ts";
 import {
   type AuthScope,
   failedBy,
@@ -87,24 +86,27 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
     profile: string,
     waiting: Waiting,
     secrets: Secrets | undefined,
-  ): Promise<{ readonly pace: Pace; readonly answer: Attempt<Told["answer"]> }> => {
+    signal: AbortSignal,
+  ): Promise<{ readonly pace: Pace; readonly answer: Attempt<Told["answer"], TurnProblem> }> => {
     const { id: from, provider, server, approval } = waiting;
     secrets?.note(approval.deviceCode);
-    const writable = await signIns.canKeep(profile);
+    const taken = await signIns.turn(profile, signal);
+    if (!taken.ok) return { pace: "same", answer: taken };
+    using turn = taken.value;
+    const writable = await turn.canKeep();
     if (!writable.ok) return { pace: "same", answer: writable };
+    const now = await waitingSignIns.find(profile);
+    if (now.ok && now.value?.waiting.id !== from) {
+      return { pace: "same", answer: { ok: true, value: "waits" } };
+    }
     const given = await pollDevice(provider, approval, clock);
     const { pace, answer } = told(given, waiting);
     if (given.kind !== "granted") return { pace, answer: { ok: true, value: answer } };
-    const { access: token, refresh: refreshToken, expiresAt } = given.tokens;
+    const { access: token, refresh: refreshToken, lifetime } = given.tokens;
     secrets?.note(token);
     if (refreshToken !== null) secrets?.note(refreshToken);
-    const now = await waitingSignIns.find(profile);
-    if (now.ok && now.value?.waiting.id !== from) {
-      await revoke(provider, given.tokens);
-      return { pace, answer: { ok: true, value: "waits" } };
-    }
-    const grant = { from, refreshToken, expiresAt, provider };
-    const kept = await signIns.keep(profile, { server, token, account: null, grant });
+    const grant = { from, refreshToken, lifetime, provider };
+    const kept = await turn.keep({ server, token, account: null, grant });
     return { pace, answer: kept.ok ? { ok: true, value: answer } : kept };
   };
 
@@ -160,7 +162,9 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
         if (signal.aborted) return stillWaits();
 
         const asked = await outlast(
-          waitingSignIns.inTurn(waiting, signal, async () => askAndKeep(profile, waiting, secrets)),
+          waitingSignIns.inTurn(waiting, signal, async () =>
+            askAndKeep(profile, waiting, secrets, signal),
+          ),
         );
         if (!asked.ok) return failedBy(asked.problem);
         if (asked.value === null) continue;

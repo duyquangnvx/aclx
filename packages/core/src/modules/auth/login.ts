@@ -11,7 +11,7 @@ import type { Attempt } from "../settings/store.ts";
 import { clockOf } from "./clock.ts";
 import { startDevice } from "./device.ts";
 import { offerOf } from "./provider.ts";
-import { openSignIns } from "./sign-ins.ts";
+import { openSignIns, type SignIn } from "./sign-ins.ts";
 import {
   type AuthScope,
   failedBy,
@@ -99,15 +99,27 @@ export function loginCommand(scope: AuthScope): LoadedCommand {
   ): Promise<Attempt<unknown>> =>
     held ? { ok: true, value: null } : profiles.change(profile, { [auth.server]: server });
 
+  const storeToken = async (
+    profile: string,
+    signIn: SignIn,
+    held: boolean,
+    signal: AbortSignal,
+  ): Promise<Failed | null> => {
+    const taken = await signIns.turn(profile, signal);
+    if (!taken.ok) return failedBy(taken.problem);
+    using turn = taken.value;
+    const holds = await holdServer(profile, signIn.server, held);
+    if (!holds.ok) return failedBy(holds.problem);
+    const kept = await turn.keep(signIn);
+    if (!kept.ok) return failedBy(kept.problem, held ? "not_applied" : "partial");
+    const stopped = await waitingSignIns.forget(profile);
+    return stopped.ok ? null : failedBy(stopped.problem, "partial");
+  };
+
   return {
     ...offered(scope),
     execution: { effect: "write", idempotency: "natural" },
-    errors: [
-      "AMBIGUOUS",
-      "NOT_FOUND",
-      "USER_ACTION_REQUIRED",
-      ...(waitsForPerson(auth.methods) ? (["UNAVAILABLE"] as const) : []),
-    ],
+    errors: ["AMBIGUOUS", "NOT_FOUND", "USER_ACTION_REQUIRED", "UNAVAILABLE"],
     profile: "stored",
     ...(refusal === null ? {} : { refusal }),
     run: async (args): Promise<SignedIn | WaitsForPerson | Failed> => {
@@ -118,20 +130,19 @@ export function loginCommand(scope: AuthScope): LoadedCommand {
       const { server, held, options } = target.value;
       if (options.clientSecret !== undefined) secrets?.note(options.clientSecret);
       const profile = profileIn(choice) ?? FIRST_PROFILE;
-      const outcomeOnceHeld = held ? "not_applied" : "partial";
 
       if (token !== undefined) {
-        const holds = await holdServer(profile, server, held);
-        if (!holds.ok) return failedBy(holds.problem);
         const signIn = { server, token, account: null, grant: null };
-        const kept = await signIns.keep(profile, signIn);
-        if (!kept.ok) return failedBy(kept.problem, outcomeOnceHeld);
-        const stopped = await waitingSignIns.forget(profile);
-        if (!stopped.ok) return failedBy(stopped.problem, "partial");
+        const failed = await storeToken(profile, signIn, held, signal);
+        if (failed !== null) return failed;
         const { identify } = options;
         return identified({ profile, signIn, signIns, identify, signal, report });
       }
 
+      const taken = await signIns.turn(profile, signal);
+      if (!taken.ok) return failedBy(taken.problem);
+      using untilStarted = new DisposableStack();
+      untilStarted.use(taken.value);
       const found = await waitingSignIns.find(profile);
       if (!found.ok) return failedBy(found.problem);
       if (found.value !== null && found.value.end === null) {
@@ -150,7 +161,9 @@ export function loginCommand(scope: AuthScope): LoadedCommand {
       if (!holds.ok) return failedBy(holds.problem);
       const waiting = { server, provider: offer.value.provider, approval: started.value };
       const kept = await waitingSignIns.start(profile, waiting);
-      return kept.ok ? shown(profile, waiting) : failedBy(kept.problem, outcomeOnceHeld);
+      return kept.ok
+        ? shown(profile, waiting)
+        : failedBy(kept.problem, held ? "not_applied" : "partial");
     },
   };
 }

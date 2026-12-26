@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { SignIns } from "../auth/sign-ins.ts";
+import type { SignIns, TurnProblem } from "../auth/sign-ins.ts";
 import type { Shape } from "../binding/binding.ts";
 import { SIGN_IN_SOURCES } from "../definition/auth.ts";
 import { defineCommand, type LoadedCommand } from "../definition/define.ts";
@@ -144,7 +144,7 @@ async function signInOf(
     variable: signIns.variable,
     server: facts?.server ?? null,
     account: facts?.account ?? null,
-    problem: access.ok ? null : access.refusal.message,
+    problem: access.kind === "refused" ? access.refusal.message : null,
   };
 }
 
@@ -224,20 +224,33 @@ function deleteCommand({ profiles, auth }: ProfileScope): LoadedCommand {
     output: deleted,
     execution: { effect: "destructive", idempotency: "natural" },
     cli: { positional: ["profile"] },
-    errors: ["NOT_FOUND", "USER_ACTION_REQUIRED"],
+    errors: [
+      "NOT_FOUND",
+      "USER_ACTION_REQUIRED",
+      ...(auth === null ? [] : (["UNAVAILABLE"] as const)),
+    ],
     profile: "argument",
     run: async ({ input, signal, report }): Promise<z.output<typeof deleted> | Failed> => {
       const { profile } = z.object(deleteInput).parse(input);
-      const signOut = async (): Promise<Attempt<unknown>> => {
+      let signedOut = false;
+      const signOut = async (): Promise<Attempt<unknown, TurnProblem>> => {
         if (auth === null) return { ok: true, value: null };
-        const forgotten = await auth.signIns.forget(profile, signal);
+        const taken = await auth.signIns.turn(profile, signal);
+        if (!taken.ok) return taken;
+        using turn = taken.value;
+        const forgotten = await turn.forget(signal);
         const warning = forgotten.ok ? forgotten.value.warning : null;
         if (warning !== null) report?.(warning);
+        signedOut = forgotten.ok && forgotten.value.removed;
         return forgotten;
       };
       const removed = await profiles.remove(profile, signOut);
-      if (!removed.ok) return fail(removed.problem.code, { message: removed.problem.message });
-      return { profile, projectProfilesRemoved: removed.value.released };
+      if (removed.ok) return { profile, projectProfilesRemoved: removed.value.released };
+      const { problem } = removed;
+      const { message } = problem;
+      return problem.code === "UNAVAILABLE"
+        ? fail(problem.code, { message, ...problem.details })
+        : fail(problem.code, { message, outcome: signedOut ? "partial" : "not_applied" });
     },
   };
 }

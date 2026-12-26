@@ -383,18 +383,18 @@ describe("signing out", () => {
     ]);
   });
 
-  test("ends a sign-in whose tokens are on their way, at the server too", async () => {
+  test("waits for tokens that are on their way, and ends that sign-in at the server too", async () => {
     const provider = await startProvider({ token: () => granted({}, 500) });
     const client = await deviceClient(provider);
     await client.run(LOGIN);
 
     const finishing = client.run(FINISH);
     await until(() => provider.polls() === 1);
-    await client.run(LOGOUT);
-    const finished = await finishing;
+    const signedOut = await client.run(LOGOUT);
+    await finishing;
     const list = await client.run(["list"]);
 
-    expect(finished.envelope).toMatchObject({ error: { code: "AUTH_REQUIRED" } });
+    expect(signedOut.envelope).toMatchObject({ ok: true, data: { removed: true } });
     expect(list.envelope).toMatchObject({ error: { code: "AUTH_REQUIRED" } });
     expect(provider.received.at(-1)).toEqual(REVOKED);
   });

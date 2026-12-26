@@ -53,7 +53,7 @@ const settings = {
 
 type View = HostView<typeof settings> & { readonly token: () => Promise<string> };
 
-const clientSchema = z.object({
+export const clientSchema = z.object({
   get: z.custom<(path: string) => Promise<number>>((value) => typeof value === "function"),
 });
 

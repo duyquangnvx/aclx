@@ -3,11 +3,12 @@ import type { AuthDeclaration } from "../definition/auth.ts";
 import { type Refusal, Refused } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
 import type { SourcedSetting } from "../settings/settings.ts";
-import { openSignIns } from "./sign-ins.ts";
+import { clockOf } from "./clock.ts";
+import { type Access, openSignIns } from "./sign-ins.ts";
 
-/** The sign-in of one Run: `refusal` says why there is none, and `token`, for the app, then rejects with it. */
+/** The sign-in of one Run. `check` says why there is none, and `token`, for the app, then rejects with it. Both renew a token that has expired or is about to, and calls at the same time renew it once. */
 export type RunSignIn = {
-  readonly refusal: Refusal | null;
+  readonly check: () => Promise<Refusal | null>;
   readonly token: () => Promise<string>;
 };
 
@@ -17,6 +18,7 @@ export type SigningIn = {
   readonly profile: string | null;
   readonly sourced: readonly SourcedSetting[];
   readonly secrets: Secrets;
+  readonly signal: AbortSignal;
 };
 
 function mayGoUnused<T>(ask: () => Promise<T>): () => Promise<T> {
@@ -27,21 +29,53 @@ function mayGoUnused<T>(ask: () => Promise<T>): () => Promise<T> {
   };
 }
 
-/** Signs a Run in with the token in the CLI's variable or else with the Sign-in of its Profile; the framework then writes that token nowhere. */
-export async function signIn(run: SigningIn): Promise<RunSignIn> {
-  const { cli, host, profile, sourced, secrets } = run;
-  const signIns = openSignIns(cli, host);
-  secrets.note(host.env[signIns.variable]);
-  const { access } = await signIns.standing(profile, sourced, cli.auth.server);
-  if (access.ok) {
-    secrets.note(access.token);
-    return { refusal: null, token: async () => access.token };
+async function rejectingOnceStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  const { promise: stopped, reject } = Promise.withResolvers<never>();
+  const stop = (): void => {
+    reject(signal.reason);
+  };
+  signal.addEventListener("abort", stop, { once: true });
+  if (signal.aborted) stop();
+  try {
+    return await Promise.race([work, stopped]);
+  } finally {
+    signal.removeEventListener("abort", stop);
   }
-  const { refusal } = access;
+}
+
+/** Signs a Run in with the token in the CLI's variable or else with the Sign-in of its Profile; the framework then writes that token nowhere. */
+export function signIn({ cli, host, profile, sourced, secrets, signal }: SigningIn): RunSignIn {
+  const clock = clockOf(host);
+  const signIns = openSignIns(cli, host, clock);
+  secrets.note(host.env[signIns.variable]);
+  let known: Access | null = null;
+  let asked: Promise<Access> | null = null;
+
+  const ask = async (): Promise<Access> => {
+    try {
+      known = await signIns.access({ profile, sourced, server: cli.auth.server, secrets, signal });
+      if (known.kind === "live") secrets.note(known.token);
+      return known;
+    } finally {
+      asked = null;
+    }
+  };
+
+  const access = async (): Promise<Access> => {
+    if (known?.kind === "live" && (known.renewAt === null || clock() < known.renewAt)) return known;
+    asked ??= ask();
+    return rejectingOnceStopped(asked, signal);
+  };
+
   return {
-    refusal,
+    check: async () => {
+      const found = await access();
+      return found.kind === "refused" ? found.refusal : null;
+    },
     token: mayGoUnused(async () => {
-      throw new Refused(refusal);
+      const found = await access();
+      if (found.kind === "refused") throw new Refused(found.refusal);
+      return found.token;
     }),
   };
 }

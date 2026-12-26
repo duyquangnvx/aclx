@@ -9,7 +9,7 @@ import type { AuthOptions, Cli, SettingsOf } from "../../../index.ts";
 import type { RunOptions, RunResult, TestClient, TestOptions } from "../../../testing.ts";
 import { ANA, clientOf, cliWith, setProfile } from "./service.ts";
 
-const ACCESS_TOKEN = "access-Zq1s";
+export const ACCESS_TOKEN = "access-Zq1s";
 const REFRESH_TOKEN = "refresh-W8ub";
 const DEVICE_CODE = "device-Jx0c";
 export const USER_CODE = "WDJB-MJHT";
@@ -39,6 +39,7 @@ type Script = {
   readonly metadata?: Json | ((url: string) => Answer);
   readonly device?: Json | Answer;
   readonly token?: (poll: number) => Answer | undefined;
+  readonly renewal?: (renewal: number) => Answer | undefined | Promise<Answer | undefined>;
   readonly revocation?: Answer;
 };
 
@@ -47,6 +48,7 @@ export type Provider = {
   readonly url: string;
   readonly received: readonly Received[];
   readonly polls: () => number;
+  readonly renewals: () => number;
   readonly approve: () => void;
   readonly stop: () => Promise<void>;
 };
@@ -85,12 +87,14 @@ function send(response: ServerResponse, answer: Answer): void {
   else setTimeout(reply, afterMs);
 }
 
-/** Starts a provider that keeps to RFC 8628, except where the script says otherwise: it answers a poll as pending until `approve`, then gives the tokens once. */
+/** Starts a provider that keeps to RFC 8628, except where the script says otherwise: it answers a poll as pending until `approve`, then gives the tokens once. It renews them with the latest refresh token only, for new ones that end in the number of the renewal. */
 export async function startProvider(script: Script = {}): Promise<Provider> {
   const received: Received[] = [];
   let approved = false;
   let spent = false;
   let polls = 0;
+  let renewals = 0;
+  let refreshToken = REFRESH_TOKEN;
   let started = 0;
   let url = "";
 
@@ -133,30 +137,47 @@ export async function startProvider(script: Script = {}): Promise<Provider> {
     return granted();
   };
 
-  const answerTo = ({ path, form, authorization }: Received): Answer => {
+  const renew = async (sent: string | undefined): Promise<Answer> => {
+    renewals += 1;
+    const renewal = renewals;
+    const scripted = await script.renewal?.(renewal);
+    if (scripted !== undefined) return scripted;
+    if (sent !== refreshToken) return oauthError("invalid_grant");
+    refreshToken = `${REFRESH_TOKEN}-${renewal}`;
+    return granted({ access_token: `${ACCESS_TOKEN}-${renewal}`, refresh_token: refreshToken });
+  };
+
+  const tokens = async (form: Received["form"]): Promise<Answer> => {
+    if (form["grant_type"] === DEVICE_GRANT) return poll();
+    return form["grant_type"] === "refresh_token"
+      ? renew(form["refresh_token"])
+      : oauthError("unsupported_grant_type");
+  };
+
+  const answerTo = async ({ path, form, authorization }: Received): Promise<Answer> => {
     switch (path) {
       case "/.well-known/oauth-authorization-server":
         return metadata();
       case "/device_authorization":
         return device();
       case "/token":
-        return form["grant_type"] === DEVICE_GRANT ? poll() : oauthError("unsupported_grant_type");
+        return tokens(form);
       case "/revoke":
         return script.revocation ?? { status: 200, body: {} };
       default:
-        return authorization === `Bearer ${ACCESS_TOKEN}`
+        return authorization?.startsWith(`Bearer ${ACCESS_TOKEN}`) === true
           ? { status: 200, body: ANA }
           : { status: 401, body: {} };
     }
   };
 
   const server = createServer((request, response) => {
-    void text(request).then((body) => {
+    void text(request).then(async (body) => {
       const { url: path = "/", headers } = request;
       const form = Object.fromEntries(new URLSearchParams(body));
       const asked = { path, form, authorization: headers.authorization ?? null };
       received.push(asked);
-      send(response, answerTo(asked));
+      send(response, await answerTo(asked));
     });
   });
   server.listen(0, LOOPBACK);
@@ -175,6 +196,7 @@ export async function startProvider(script: Script = {}): Promise<Provider> {
     url,
     received,
     polls: () => polls,
+    renewals: () => renewals,
     approve: () => {
       approved = true;
     },
@@ -240,6 +262,26 @@ export async function deviceClient(
   const client = clientOf(cli, options);
   await setProfile(client, "live", url);
   return client;
+}
+
+/** A client whose Profile `live` a person has signed in to the provider. */
+export async function signedInClient(
+  provider: Provider,
+  cli: Cli = deviceCli(),
+  options: TestOptions = {},
+): Promise<TestClient> {
+  const client = await deviceClient(provider, cli, options);
+  await client.run(LOGIN);
+  provider.approve();
+  await client.run(FINISH);
+  return client;
+}
+
+/** The access tokens that reached the service, in order. */
+export function sentTo({ received }: Provider, path = "/shows"): readonly string[] {
+  return received
+    .filter((request) => request.path === path)
+    .map(({ authorization }) => authorization?.slice("Bearer ".length) ?? "");
 }
 
 /** The Runs of a client, each with `--debug`, and all they wrote. */

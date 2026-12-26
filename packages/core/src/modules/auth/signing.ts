@@ -14,7 +14,7 @@ import type { Host } from "../host/host.ts";
 import { type Choice, openProfiles } from "../settings/profiles.ts";
 import { type SourcedSetting, type Written, writtenSchema } from "../settings/settings.ts";
 import { type Attempt, failed, needsPerson } from "../settings/store.ts";
-import { accountSchema, serverIn, type SignIns } from "./sign-ins.ts";
+import { accountSchema, serverIn, type SignIn, type SignIns } from "./sign-ins.ts";
 import { unencrypted } from "./tokens.ts";
 
 /** The CLI that the `self auth` commands sign in, and the Host they run on. */
@@ -124,24 +124,30 @@ async function accountOf(
 
 type Stored = {
   readonly profile: string;
-  readonly signIn: {
-    readonly server: Written;
-    readonly token: string;
-    readonly account: Account | null;
-  };
+  readonly signIn: SignIn;
   readonly signIns: SignIns;
   readonly identify: LoadedAuthOptions["identify"];
   readonly signal: AbortSignal;
   readonly report: ((warning: Warning) => void) | undefined;
 };
 
+async function nameIn(
+  { profile, signIn, signIns, signal }: Stored,
+  account: Account,
+): Promise<boolean> {
+  const taken = await signIns.turn(profile, signal);
+  if (!taken.ok) return false;
+  using turn = taken.value;
+  return (await turn.name(signIn, account)).ok;
+}
+
 /** The result of a Sign-in that is stored, with its account, which the app is asked for unless it is known. */
 export async function identified(stored: Stored): Promise<SignedIn> {
-  const { profile, signIn, signIns, identify, signal, report } = stored;
+  const { profile, signIn, identify, signal, report } = stored;
   const { server, token, account: known } = signIn;
   if (known !== null || identify === undefined) return { profile, server, account: known };
   const account = await accountOf(identify, token, signal);
-  const named = account !== null && (await signIns.name(profile, token, account)).ok;
+  const named = account !== null && (await nameIn(stored, account));
   if (!named) report?.(NOT_IDENTIFIED);
   return { profile, server, account };
 }

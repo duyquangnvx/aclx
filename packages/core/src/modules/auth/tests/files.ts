@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -14,9 +14,13 @@ export async function tempDir(): Promise<string> {
   return directory;
 }
 
+/** The files that hold something. */
 export async function filesIn(directory: string): Promise<readonly string[]> {
-  const entries = await readdir(directory, { recursive: true, withFileTypes: true });
-  return entries
-    .filter((entry) => entry.isFile())
-    .map(({ parentPath, name }) => join(parentPath, name));
+  const paths = await readdir(directory, { recursive: true });
+  const files: string[] = [];
+  for (const path of paths.map((name) => join(directory, name))) {
+    const found = await stat(path);
+    if (found.isFile() && found.size > 0) files.push(path);
+  }
+  return files;
 }
