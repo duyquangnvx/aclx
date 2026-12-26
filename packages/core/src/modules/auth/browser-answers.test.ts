@@ -210,18 +210,15 @@ describe("a sign-in in the browser that nobody can approve any more", () => {
     },
   );
 
-  test.each([{ how: "logout", argv: LOGOUT, expected: { error: { code: "AUTH_REQUIRED" } } }])(
-    "is one that $how ended while finish waits",
-    async ({ argv, expected }) => {
-      const { client, link } = await started();
+  test("is one that logout ended while finish waits", async () => {
+    const { client, link } = await started();
 
-      const finishing = client.run(FINISH);
-      await visit(redirectUriIn(link));
-      await client.run(argv);
+    const finishing = client.run(FINISH);
+    await visit(redirectUriIn(link));
+    await client.run(LOGOUT);
 
-      expect((await finishing).envelope).toMatchObject(expected);
-    },
-  );
+    expect((await finishing).envelope).toMatchObject({ error: { code: "AUTH_REQUIRED" } });
+  });
 
   test("is one that a device code replaced", async () => {
     const { provider, client, link } = await started();

@@ -165,6 +165,22 @@ describe("self auth finish in the browser", () => {
     expect(codesSent(provider)).toHaveLength(1);
   });
 
+  test("listens on 127.0.0.1 and on no other address of the machine", async () => {
+    const { provider, client, link } = await started();
+    const { port } = redirectUriIn(link);
+
+    const finishing = client.run(FINISH);
+    await visit(redirectUriIn(link));
+    const elsewhere = [
+      await isOpen(`http://127.0.0.2:${port}/`),
+      await isOpen(`http://[::1]:${port}/`),
+    ];
+    await visit(provider.allow(link));
+
+    expect(elsewhere).toEqual([false, false]);
+    expect((await finishing).envelope).toMatchObject(SIGNED_IN);
+  });
+
   test("goes on waiting while another call listens, and takes over when that one stops", async () => {
     const begun = await started();
     const { provider, client, link } = begun;
