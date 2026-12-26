@@ -11,7 +11,7 @@ Discovery flags (`--help`, `--schema`, `--context`, `--version`) are handled on 
 ## Consequences
 
 - A developer's `--context` extension is a synchronous, pure function returning JSON, declared on the CLI definition; if it throws, its field is `null` and `meta.warnings` gets a `CONTEXT_FAILED` warning with a fixed message, never the thrown one, which may hold secrets.
-- `--context` lists under `environment` each variable the CLI's Settings are read from, with its description and whether it is required ([ADR 0021](0021-an-app-declares-its-settings-and-the-framework-reads-them.md)). It takes them from the declaration and reads no value, so a wrong environment cannot make it fail.
+- `--context` lists under `environment` each variable the CLI's Settings are read from and `<BIN>_PROFILE`, with its description and whether it is required ([ADR 0021](0021-an-app-declares-its-settings-and-a-profile-keeps-their-values.md)). It takes them from the declaration and reads neither a value nor a Profile, so a wrong environment or a broken file cannot make it fail.
 - `--context` reports no Workspace, config or cache directories: it describes the installed CLI and must not depend on the working directory.
 - `environment` is a reserved key of the CLI context. An app that returns it is refused by the types. At runtime its field is `null` with a `CONTEXT_FAILED` warning, because `--context` never fails; `checkCli` reports the warning before a release.
 - `update` is a reserved key of the CLI context; update checks come after the MVP.

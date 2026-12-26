@@ -119,7 +119,7 @@ test("tells the caller to look at the order after Ctrl+C", async () => {
 
 ## Two ways to call `run`
 
-- **`run("order refund", input, options)`** takes the input as the command declares it, and types the input and the result. Flags such as `--yes`, `--dry-run` and `--timeout` go in `options.flags`, as `yes`, `dryRun` and `timeout`.
+- **`run("order refund", input, options)`** takes the input as the command declares it, and types the input and the result. Flags such as `--yes`, `--dry-run` and `--timeout` go in `options.flags`, as `yes`, `dryRun` and `timeout`. A CLI with Settings takes `profile` there too.
 - **`run(["order", "refund", ...], options)`** takes the arguments as a shell passes them. Use it to test wrong input.
 
 Both return `envelope`, `exitCode`, `stdout`, `stderr` and `artifacts`. In a typed run, `envelope.next` is the command that [`pending`](runs.md#when-the-work-goes-on-after-the-run) named. When your code threw, `thrown` holds the error.
@@ -140,7 +140,7 @@ A handler that prints to stdout, with `console.log` for example, fails here with
 
 ## Replace the Dependencies
 
-`deps` takes the place of [the factory](dependencies.md) and has its type. The [Settings](settings.md) are read and checked all the same, so give `env` a variable for each required one, as the tests above do. Leave `deps` out and pass `env` to test the factory itself, or the CLI against a real service.
+`deps` takes the place of [the factory](dependencies.md) and has its type. The [Settings](settings.md) are read and checked all the same, so give `env` a variable for each required one, as the tests above do. No [Profile](settings.md#keep-values-in-a-profile) exists in a test until one of its Runs creates it with `self profile set`, and the Runs of one client share it. Leave `deps` out and pass `env` to test the factory itself, or the CLI against a real service.
 
 ## Check the whole CLI
 

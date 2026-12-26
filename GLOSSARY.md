@@ -121,8 +121,12 @@ The app's own objects a handler works through, such as an API client or a databa
 _Avoid_: context (reserved for the CLI context), ctx, services, container
 
 **Setting**:
-A value an app declares that says where and how its CLI works, such as a service's URL; it comes from an environment variable or its default, and never fills an input field.
+A value an app declares that says where and how its CLI works, such as a service's URL; it comes from an environment variable, a Profile or its default, and never fills an input field.
 _Avoid_: option, preference, config value
+
+**Profile**:
+One name on a person's machine for a set of Setting values. A Run uses at most one, which its caller can name.
+_Avoid_: account, context, environment
 
 **Stray output**:
 Anything a command writes to the process's standard output other than through the framework, such as a `console.log` in a handler or in a library it calls; it breaks the promise that standard output carries only the Envelope.
