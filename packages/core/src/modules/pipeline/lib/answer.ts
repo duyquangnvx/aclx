@@ -48,7 +48,6 @@ function writeFailure(error: CatalogError, answering: Answering): Envelope {
   return envelope;
 }
 
-/** Writes what a settled Run answers and sets the exit code; `confirmAnswer` then says whether a success arrived. */
 export async function writeAnswer(settled: Settled, answering: Answering): Promise<RunReport> {
   const { cli, host, runId, debug, warnings, report } = answering;
   if (debug) await printErrors(settled, host);

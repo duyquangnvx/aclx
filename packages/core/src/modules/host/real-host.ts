@@ -1,5 +1,6 @@
 import { randomUUIDv7 } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
+import { Socket } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname } from "node:path";
 import process from "node:process";
@@ -30,25 +31,32 @@ async function queueEmptied(stream: NodeJS.WriteStream): Promise<void> {
   });
 }
 
-function outputFailure(error: NodeJS.ErrnoException): OutputFailure {
-  return error.code === CLOSED_BY_ITS_READER
-    ? { kind: "closed" }
-    : { kind: "failed", cause: error };
+function outputFailure(error: unknown): OutputFailure {
+  const closed = error instanceof Error && "code" in error && error.code === CLOSED_BY_ITS_READER;
+  return closed ? { kind: "closed" } : { kind: "failed", cause: error };
 }
 
 function stdoutStream(): PayloadStream {
   const { stdout } = process;
   const { promise: failed, resolve: fail } = Promise.withResolvers<OutputFailure>();
   let failure: OutputFailure | null = null;
-  const notice = (error: Error | null | undefined): void => {
+  const notice = (error: unknown): void => {
     if (error === null || error === undefined || failure !== null) return;
     failure = outputFailure(error);
     fail(failure);
   };
+  const writeWholeToFile = (chunk: string | Uint8Array): void => {
+    try {
+      writeFileSync(STDOUT_FD, chunk);
+    } catch (error) {
+      notice(error);
+    }
+  };
   stdout.on("error", notice);
   return {
     isTTY: isatty(STDOUT_FD),
-    write: (chunk) => void stdout.write(chunk, notice),
+    write:
+      stdout instanceof Socket ? (chunk) => void stdout.write(chunk, notice) : writeWholeToFile,
     drained: async () => {
       if (failure === null && stdout.writableNeedDrain) {
         const drain = new Promise<void>((resolve) => {

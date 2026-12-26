@@ -51,6 +51,10 @@ const HANDLERS = {
   "failed-already": async () => {
     void Promise.reject(new Error("failed before the handler returned"));
   },
+  "failed-before-refusal": async () => {
+    void Promise.reject(new Error("failed before the handler returned"));
+    return fail("CONFLICT", { message: "the order is closed" });
+  },
   "half-done": async (signal: AbortSignal) => {
     void failing("a request nobody waits for");
     await once(signal, "abort");
@@ -73,6 +77,7 @@ export const input = {
     "chain",
     "forgotten-write",
     "failed-already",
+    "failed-before-refusal",
     "half-done",
     "nothing",
     "later",

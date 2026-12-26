@@ -5,7 +5,7 @@ import { type CatalogError, deriveStrategy, type Standing } from "../../envelope
 import { catalogError, type Warning } from "../../envelope/envelope.ts";
 import { fileIdentity } from "../../workspace/file-identity.ts";
 import {
-  errorCode,
+  couldNotWrite,
   type FileRef,
   openWorkspace,
   type WorkspaceOptions,
@@ -50,10 +50,9 @@ export async function keepOversized(
   await cleanUp(destination, report);
   const { execution, keyGiven, limit, outcome } = budget;
   if (!written.ok) {
-    const code = errorCode(written.cause);
     const error = catalogError({
       code: "ARTIFACT_WRITE_FAILED",
-      message: `Could not write the Artifact '${name}'${code === undefined ? "" : ` (${code})`}`,
+      message: couldNotWrite(`the Artifact '${name}'`, written.cause),
       outcome,
       strategy: deriveStrategy("ARTIFACT_WRITE_FAILED", outcome, execution, keyGiven),
       details: null,

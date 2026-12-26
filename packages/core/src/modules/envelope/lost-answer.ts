@@ -1,5 +1,5 @@
 import type { Host, OutputFailure } from "../host/host.ts";
-import { errorCode } from "../workspace/workspace.ts";
+import { couldNotWrite } from "../workspace/workspace.ts";
 import { type CatalogError, defaultMessageOf, deriveStrategy, type Standing } from "./catalog.ts";
 import { catalogError } from "./envelope.ts";
 
@@ -12,9 +12,7 @@ export function lostStdout(failure: OutputFailure): LostStdout {
   if (failure.kind === "closed") {
     return { code: "STDOUT_CLOSED", message: defaultMessageOf("STDOUT_CLOSED") };
   }
-  const code = errorCode(failure.cause);
-  const reason = code === undefined ? "" : ` (${code})`;
-  return { code: "ARTIFACT_WRITE_FAILED", message: `Could not write stdout${reason}` };
+  return { code: "ARTIFACT_WRITE_FAILED", message: couldNotWrite("stdout", failure.cause) };
 }
 
 /** Waits until stdout has taken a success that was written to it, and returns the failure that takes its place when it was lost. */

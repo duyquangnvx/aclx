@@ -20,15 +20,15 @@ import {
   type Warning,
 } from "../../envelope/envelope.ts";
 import type { AnyInvalidInput, JudgedFlag, ReturnedFailure } from "../../envelope/fail.ts";
-import type { Host } from "../../host/host.ts";
 import type { Suggestion } from "../../envelope/suggestion.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
 import { Abandoned, type Cancellation } from "./cancellation.ts";
+import type { Cause } from "./cause.ts";
 import { type FailingStage, misuseOf } from "./misuse.ts";
 import { outcomeOf, type Stage } from "./stage.ts";
 import { renderSuggestion } from "./suggest.ts";
 
-/** What a Run comes to. A success carries its `standing` for the failure that takes its place when it exceeds `limit`, the Output budget, or stdout does not take it. */
+/** What a Run comes to. A success carries its `standing` for the failure that takes its place when it exceeds `limit`, the Output budget, or stdout does not take it; a failure names the `cause` of the Cancellation when that decided it. */
 export type Settled =
   | {
       readonly kind: "success";
@@ -50,12 +50,14 @@ export type Settled =
   | {
       readonly kind: "failure";
       readonly error: CatalogError;
+      readonly cause?: Cause;
       readonly artifacts?: readonly FileRef[];
       readonly handlerMayStillRun?: true;
     }
   | {
       readonly kind: "fault";
       readonly error: CatalogError;
+      readonly cause?: Cause;
       readonly thrown: unknown;
       readonly artifacts?: readonly FileRef[];
     };
@@ -102,7 +104,7 @@ type Known = {
   readonly message?: string | undefined;
 };
 
-export type Stopped = Extract<Settled, { readonly kind: "failure" }>;
+export type Stopped = Extract<Settled, { readonly kind: "failure" }> & { readonly cause: Cause };
 
 /** Settles a cancelled Run with what is known about it, or returns null while the Run may go on. */
 export function stopped(started: Started, { outcome, message }: Known): Stopped | null {
@@ -117,7 +119,7 @@ export function stopped(started: Started, { outcome, message }: Known): Stopped 
     strategy: strategyOf(started, code, outcome),
     details,
   });
-  return { kind: "failure", error };
+  return { kind: "failure", error, cause };
 }
 
 /** Settles a cancelled Run with the outcome of its stage. After an Uncaught error nothing vouches for what `run` returned, so the outcome stays that of `run`. */
@@ -126,19 +128,8 @@ export function stoppedIn(started: Started, stage: Stage): Stopped | null {
   return stopped(started, { outcome: outcomeOf(doubtful ? "run" : stage, started.execution) });
 }
 
-/** Settles a Run whose success does not stand, because of what cancelled it. */
 export function voided(started: Started, stage: Stage): Stopped | null {
   return started.cancellation.cause()?.voidsSuccess === true ? stoppedIn(started, stage) : null;
-}
-
-/** Like `voided`, for app code that has just returned: a promise it left behind may have failed already. */
-export async function voidedByNow(
-  started: Started,
-  stage: Stage,
-  host: Host,
-): Promise<Stopped | null> {
-  await host.uncaught.raised();
-  return voided(started, stage);
 }
 
 /** Settles a Run whose stage ended without a result: it threw, or the framework stopped waiting for it. */
@@ -146,7 +137,7 @@ export function fault(started: Started, stage: Stage, thrown: unknown): Settled 
   const stop = stoppedIn(started, stage);
   if (stop !== null) {
     if (thrown instanceof Abandoned) return { ...stop, handlerMayStillRun: true };
-    return { kind: "fault", error: stop.error, thrown };
+    return { kind: "fault", error: stop.error, cause: stop.cause, thrown };
   }
   return internal(started, outcomeOf(stage, started.execution), thrown);
 }

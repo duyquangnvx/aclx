@@ -8,6 +8,9 @@ const FAILS_AFTER_MS = 50;
 const DISPOSED_AFTER_MS = 200;
 
 export default function createDeps({ env }: HostView) {
+  if (env["FIXTURE_FACTORY"] === "leaves an error") {
+    void Promise.reject(new Error("the pool could not connect"));
+  }
   return {
     greeting: "hello",
     [Symbol.asyncDispose]: async (): Promise<void> => {

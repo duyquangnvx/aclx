@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { findGitRoot } from "../host/package-root.ts";
 import {
   ContentStreamError,
+  couldNotWrite,
   errorCode,
   FILE_MODE,
   removed,
@@ -25,7 +26,7 @@ export type FileRef = {
   readonly size: number;
 };
 
-export { errorCode, removed, renameWithRetry };
+export { couldNotWrite, errorCode, removed, renameWithRetry };
 export type { WritableContent };
 
 type WriteResult =

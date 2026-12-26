@@ -8,7 +8,7 @@ export type OutputFailure =
   | { readonly kind: "closed" }
   | { readonly kind: "failed"; readonly cause: unknown };
 
-/** A stream that takes every `write` and queues what its reader has not read yet. `drained` resolves once it can take more without a longer queue, or never will, and after the timers that are due had their turn. `written` resolves once nothing is queued, with the first failure if there was one; `failed` resolves at that failure, and never without one. */
+/** A stream that takes every `write` and queues what its reader has not read yet; `drained` resolves once it can take more without a longer queue, or never will, and after the timers that are due had their turn. `written` resolves once nothing is queued, with the first failure if there was one; `failed` resolves at that failure, and never without one. */
 export interface PayloadStream extends OutputStream {
   drained(): Promise<void>;
   written(): Promise<OutputFailure | null>;
@@ -20,7 +20,7 @@ interface InputStream {
   bytes(): Promise<Uint8Array>;
 }
 
-/** The Uncaught errors, for which Node ends the process. `listen` calls the listener for each one from then on, and the process goes on. `raised` gives those since then, one whose promise has just rejected included, and `restore` leaves them to Node again. */
+/** The Uncaught errors, for which Node ends the process: `listen` calls the listener for each one from then on instead, until `restore`. `raised` gives those since then, one whose promise has just rejected included. */
 export interface UncaughtErrors {
   listen(listener: (error: unknown) => void): void;
   raised(): Promise<readonly unknown[]>;

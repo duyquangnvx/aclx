@@ -37,7 +37,6 @@ import {
   stopped,
   strategyOf,
   voided,
-  voidedByNow,
   withNext,
 } from "./lib/settled.ts";
 import { callApp } from "./lib/app-code.ts";
@@ -51,7 +50,7 @@ const APP_WARNING = "APP_WARNING";
 
 const UNCAUGHT_ERROR_WARNING: Warning = {
   code: "UNCAUGHT_ERROR",
-  message: "An error that nobody handled occurred after the result was decided",
+  message: "An error that nobody handled occurred and did not change the result",
 };
 
 const NO_PLAN_OUTPUT = "a command with a plan needs planOutput, the schema of its plan";
@@ -240,7 +239,7 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
       return fault(running, "plan", new TypeError(NO_PLAN_OUTPUT));
     }
     if (isFailed(planned)) return returnedFailure(running, "plan", planned);
-    const unsound = await voidedByNow(running, "plan", host);
+    const unsound = voided(running, "plan");
     if (unsound !== null) return unsound;
     if (pendingParts(planned) !== null) {
       return fault(running, "plan", new TypeError(PENDING_PLAN));
@@ -267,7 +266,7 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
     return fault(running, "run", thrown);
   }
   if (isFailed(returned)) return returnedFailure(running, "run", returned);
-  const unsound = await voidedByNow(running, "run", host);
+  const unsound = voided(running, "run");
   if (unsound !== null) return unsound;
   const unfinished = pendingParts(returned);
   const data = unfinished === null ? returned : unfinished.data;
@@ -281,10 +280,6 @@ function debugWithoutBinding(argv: readonly string[]): boolean {
   return beforeEndOfFlags(argv).includes(DEBUG_FLAG);
 }
 
-function saysInternal(settled: Settled): boolean {
-  return "error" in settled && settled.error.code === "INTERNAL";
-}
-
 async function settle(
   cli: Cli,
   host: Host,
@@ -295,7 +290,9 @@ async function settle(
   using cancellation = created;
   const executed = await execute(cli, host, runId, cancellation, report);
   await host.uncaught.raised();
-  if (cancellation.cause()?.code === "INTERNAL" && !saysInternal(executed.settled)) {
+  const { settled } = executed;
+  const decidedBy = "cause" in settled ? settled.cause : undefined;
+  if (cancellation.cause() === UNCAUGHT_ERROR && decidedBy !== UNCAUGHT_ERROR) {
     report(UNCAUGHT_ERROR_WARNING);
   }
   return { ...executed, abandoned: cancellation.abandoned() };
@@ -303,8 +300,7 @@ async function settle(
 
 type Answered = { readonly answer: RunReport; readonly mustEnd: boolean };
 
-type Written = Pick<Answered, "mustEnd"> & {
-  readonly answer: RunReport;
+type Written = Answered & {
   readonly settled: Settled;
   readonly answering: Answering;
 };

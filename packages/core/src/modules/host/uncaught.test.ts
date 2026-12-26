@@ -1,14 +1,12 @@
-import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { rmSync } from "node:fs";
 import process from "node:process";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { buildFixture, fixtureBinIn } from "./tests/build-fixture.ts";
+import { buildFixture } from "./tests/build-fixture.ts";
+import { ROOM_FOR_A_LOADED_MACHINE, startFixture } from "./tests/start-fixture.ts";
 
-const LONG_AFTER_THE_GRACE_PERIOD_MS = 60_000;
-const ROOM_FOR_A_LOADED_MACHINE = { timeout: 2 * LONG_AFTER_THE_GRACE_PERIOD_MS };
 const ON_WINDOWS = process.platform === "win32";
 const ONE_ENVELOPE = /^\{"ok":false,.*\}\n$/u;
 
@@ -23,12 +21,7 @@ afterAll(() => {
 });
 
 function started(argv: readonly string[], env: Readonly<Record<string, string>> = {}) {
-  const child = spawn(process.execPath, [fixtureBinIn(built), ...argv], {
-    stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, ...env },
-    timeout: LONG_AFTER_THE_GRACE_PERIOD_MS,
-    killSignal: "SIGKILL",
-  });
+  const child = startFixture(built, argv, env);
   let stdout = "";
   let stderr = "";
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
@@ -84,6 +77,43 @@ describe.concurrent("an Uncaught error stops the Run", ROOM_FOR_A_LOADED_MACHINE
     });
   });
 
+  test("counts before a failure that the handler returns, when the promise had failed already", async () => {
+    const { ended } = started(["mishandles", "failed-before-refusal"]);
+
+    const { stderr, exitCode } = await ended;
+
+    expect(JSON.parse(stderr)).toMatchObject({
+      error: {
+        code: "INTERNAL",
+        message: "Unexpected error in mishandles. the order is closed",
+        outcome: "not_applied",
+      },
+      meta: { warnings: [] },
+    });
+    expect(exitCode).toBe(5);
+  });
+
+  test("starts no handler when the Dependencies factory left it", async () => {
+    const { ended } = started(["mishandles", "nothing"], { FIXTURE_FACTORY: "leaves an error" });
+
+    const { stderr, exitCode } = await ended;
+
+    expect(JSON.parse(stderr)).toMatchObject({
+      error: { code: "INTERNAL", outcome: "not_started" },
+    });
+    expect(exitCode).toBe(5);
+  });
+
+  test("asks for no further page of --all", async () => {
+    const { ended } = started(["forgets", "--all"]);
+
+    const { stderr, exitCode } = await ended;
+
+    expect(stderr).toMatch(ONE_ENVELOPE);
+    expect(JSON.parse(stderr)).toMatchObject({ error: { code: "INTERNAL" } });
+    expect(exitCode).toBe(5);
+  });
+
   test("is printed by --debug before the Envelope", async () => {
     const { ended } = started(["mishandles", "pair", "--debug"]);
 
@@ -113,6 +143,18 @@ describe.concurrent(
         data: null,
         meta: { warnings: [{ code: "UNCAUGHT_ERROR" }] },
       });
+    });
+
+    test("adds the warning to a failure that has the same code", async () => {
+      const { ended } = started(["throws"], { FIXTURE_DISPOSAL: "leaves an error" });
+
+      const { stderr, exitCode } = await ended;
+
+      expect(JSON.parse(stderr)).toMatchObject({
+        error: { code: "INTERNAL", message: "Unexpected error in throws" },
+        meta: { warnings: [{ code: "UNCAUGHT_ERROR" }] },
+      });
+      expect(exitCode).toBe(5);
     });
 
     test("ends the process after the Envelope, without another word or exit code", async () => {

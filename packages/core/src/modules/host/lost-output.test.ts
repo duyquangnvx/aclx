@@ -1,6 +1,6 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { closeSync, openSync, rmSync } from "node:fs";
+import { closeSync, openSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { text } from "node:stream/consumers";
@@ -8,9 +8,14 @@ import { text } from "node:stream/consumers";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { buildFixture, fixtureBinIn } from "./tests/build-fixture.ts";
+import {
+  LONG_AFTER_THE_GRACE_PERIOD_MS,
+  ROOM_FOR_A_LOADED_MACHINE,
+  startFixture,
+} from "./tests/start-fixture.ts";
 
-const LONG_AFTER_THE_GRACE_PERIOD_MS = 60_000;
-const ROOM_FOR_A_LOADED_MACHINE = { timeout: 2 * LONG_AFTER_THE_GRACE_PERIOD_MS };
+const ON_WINDOWS = process.platform === "win32";
+const LONGER_THAN_THE_FILE_MAY_GROW = "x".repeat(2000);
 
 let built = "";
 
@@ -23,12 +28,7 @@ afterAll(() => {
 });
 
 function started(argv: readonly string[], env: Readonly<Record<string, string>> = {}) {
-  const child = spawn(process.execPath, [fixtureBinIn(built), ...argv], {
-    stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, ...env },
-    timeout: LONG_AFTER_THE_GRACE_PERIOD_MS,
-    killSignal: "SIGKILL",
-  });
+  const child = startFixture(built, argv, env);
   const closed = once(child, "close");
   return {
     child,
@@ -119,6 +119,30 @@ describe("a stdout that cannot be written", ROOM_FOR_A_LOADED_MACHINE, () => {
     expect(stderr).toMatch(/^\{"ok":false,.*\}\n$/u);
     expect(stderr).toMatch(/"message":"Could not write stdout \(E[A-Z]+\)"/u);
     expect(JSON.parse(stderr)).toMatchObject({ error: { code: "ARTIFACT_WRITE_FAILED", outcome } });
+    expect(status).toBe(5);
+  });
+
+  test.skipIf(ON_WINDOWS)("is ARTIFACT_WRITE_FAILED when a file takes only a part", () => {
+    const answer = join(built, "answer.json");
+    const file = openSync(answer, "w");
+    const argv = [fixtureBinIn(built), "echo", LONGER_THAN_THE_FILE_MAY_GROW];
+    const { stderr, status } = spawnSync(
+      "sh",
+      ["-c", 'ulimit -f 1; exec "$@"', "sh", process.execPath, ...argv],
+      {
+        stdio: ["ignore", file, "pipe"],
+        encoding: "utf8",
+        timeout: LONG_AFTER_THE_GRACE_PERIOD_MS,
+      },
+    );
+    closeSync(file);
+
+    const { size } = statSync(answer);
+    expect(size).toBeGreaterThan(0);
+    expect(size).toBeLessThan(LONGER_THAN_THE_FILE_MAY_GROW.length);
+    expect(JSON.parse(stderr)).toMatchObject({
+      error: { code: "ARTIFACT_WRITE_FAILED", message: "Could not write stdout (EFBIG)" },
+    });
     expect(status).toBe(5);
   });
 });

@@ -8,7 +8,7 @@ import { type Delivery, deliverContent } from "../../schema/deliver.ts";
 import { valueText } from "../../schema/value-path.ts";
 import {
   type AbsolutePath,
-  errorCode,
+  couldNotWrite,
   type FileRef,
   openCallerFile,
 } from "../../workspace/workspace.ts";
@@ -26,7 +26,6 @@ import {
   stoppedIn,
   strategyOf,
   voided,
-  voidedByNow,
 } from "./settled.ts";
 import { openSpool, type Spool } from "./spool.ts";
 import { outcomeOf } from "./stage.ts";
@@ -140,10 +139,9 @@ export async function deliver(run: Delivered, data: unknown): Promise<Settled> {
 
 function writeFailed(running: Running, target: string, cause: unknown): CatalogError {
   const outcome = outcomeOf("deliver", running.command.execution);
-  const code = errorCode(cause);
   return catalogError({
     code: "ARTIFACT_WRITE_FAILED",
-    message: `Could not write ${target}${code === undefined ? "" : ` (${code})`}`,
+    message: couldNotWrite(target, cause),
     outcome,
     strategy: strategyOf(running, "ARTIFACT_WRITE_FAILED", outcome),
     details: null,
@@ -167,7 +165,7 @@ async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathe
     keep,
   });
   if (walked.ok) {
-    const unsound = await voidedByNow(running, "run", host);
+    const unsound = voided(running, "run");
     return unsound === null ? walked : { ok: false, settled: unsound };
   }
   if (walked.kind === "stopped") return walked;

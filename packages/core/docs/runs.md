@@ -106,7 +106,7 @@ export default defineCommand({
 
 ## When your code throws
 
-Return a failure you expect with [`fail()`](failures.md), and throw for the rest. The framework catches whatever `plan`, `run` or the factory throws and reports `INTERNAL` with exit code 5, or `DEADLINE_EXCEEDED` or `CANCELLED` when the Run [was stopped](#after-a-run-is-stopped). The Envelope says only `Unexpected error in <command>`. `--debug` prints the error and its stack on stderr, before the Envelope.
+Return a failure you expect with [`fail()`](failures.md), and throw for the rest. The framework catches whatever `plan`, `run` or the factory throws and reports `INTERNAL` with exit code 5, or the code of what stopped the Run when it [was stopped](#after-a-run-is-stopped) before. The Envelope says only `Unexpected error in <command>`. `--debug` prints the error and its stack on stderr, before the Envelope.
 
 What a throw from `run` says about the change depends on the command:
 
@@ -122,8 +122,8 @@ So a throw is right when a write was sent and its reply makes no sense. When you
 Some errors never reach the framework through your handler: a promise that rejects while nothing awaits it, an `error` event without a listener, a throw in a timer callback. With two requests under way, `await stock; await price` is enough: `price` can fail while only `stock` is awaited. Node would end the process for such an error. The framework treats it as a throw:
 
 - It [stops the Run](#after-a-run-is-stopped) and reports `INTERNAL`, with the `outcome` of a throw. `--debug` prints the error.
-- **A success your handler returns after that is `INTERNAL` too**, since what failed may be a write you forgot to await. A `fail()` keeps its `outcome`, its message and its suggested command.
-- **While the Dependencies are disposed**, the result stands, with an `UNCAUGHT_ERROR` warning.
+- **A success your handler returns after that is `INTERNAL` too**, since what failed may be a write you forgot to await. That includes a promise that had failed by the time you return. A `fail()` keeps its `outcome`, its message and its suggested command.
+- **While the Dependencies are disposed**, the result stands, a failure included, with an `UNCAUGHT_ERROR` warning.
 - **After the Envelope is written**, the error ends the process and changes neither the Envelope nor the exit code. The caller does not learn of it, so wait for everything you start before you return.
 
 Await such promises together, with `await Promise.all([stock, price])`. A [test](testing.md) fails on an error that nobody handles.
@@ -194,11 +194,11 @@ $ shop order export-wait export_3
 
 ## After a Run is stopped
 
-The same happens after the time is up, after Ctrl+C or SIGTERM, after [an error that nobody handles](#an-error-that-nobody-handles), and when [stdout can no longer be written](#when-stdout-cannot-be-written) while a file or list is sent to it. Below, the **code of the cause** is `DEADLINE_EXCEEDED`, `CANCELLED`, `INTERNAL` or `STDOUT_CLOSED`.
+The same happens after the time is up, after Ctrl+C or SIGTERM, after [an error that nobody handles](#an-error-that-nobody-handles), and when [stdout can no longer be written](#when-stdout-cannot-be-written) while a file or list is sent to it. Below, the **code of the cause** is `DEADLINE_EXCEEDED`, `CANCELLED` or `INTERNAL`, or for stdout `STDOUT_CLOSED` or `ARTIFACT_WRITE_FAILED`.
 
 - **Your code has 500 ms to finish**, the disposal of the [Dependencies](dependencies.md) included. This is the **Grace period**.
 - **Your code fails in that time:** the framework reports the code of the cause, whatever you returned or threw. You never have to find out why a request was aborted.
-- **Your code succeeds in that time:** the caller gets the result, with exit code 0. Only an error that nobody handles makes it a failure.
+- **Your code succeeds in that time:** the caller gets the result, with exit code 0. Only an error that nobody handles or a lost stdout makes it a failure.
 - **`plan` returns:** `run` is not called. A `--dry-run` still returns the plan.
 - **A page of `--all` arrives:** `run` is not called for a further page, and the Run fails. When it was the last page, the caller gets the whole list.
 - **A file is being written:** it may be finished in that time, and the Run is then a success. If it is not, [no file appears](files.md#when-a-run-is-stopped).
