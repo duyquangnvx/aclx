@@ -1,5 +1,60 @@
 # @aclx/core
 
+## 0.3.0
+
+### Minor Changes
+
+- 8e0b6eb: `checkCli` now checks the skills the package ships. It reports every directory in `skills/` that `self skills install` cannot install, and a skills directory that holds no skill, such as one with `skills/SKILL.md` in place of `skills/<name>/SKILL.md`.
+  
+  The `name` and `description` of a skill must now follow the [Agent Skills specification](https://agentskills.io/specification): a `name` of 1 to 64 lowercase letters, digits and single hyphens between them, and a `description` of 1 to 1024 characters that is not only spaces. `self skills install`, `status` and `uninstall` fail with `INTERNAL` on a skill that breaks these rules, as they already did when `name` was not the name of the folder.
+  
+  To upgrade: run `checkCli` and correct each `name`, with its folder, and each `description` it reports.
+- c02f8f2: Three kinds of output no longer make a correct handler a type error:
+  
+  - A handler, a `plan` and `page()` may write a literal or a tuple in place: `run: () => ({ state: "open" })` fits `z.object({ state: z.enum(["open", "closed"]) })` without `as const`. Only an `async` handler whose whole output is a literal still needs it.
+  - `z.any()` in an output takes any value, as `z.unknown()` does.
+  - A schema that refers to itself, and `z.json()`, work in `input` and `output`. Before, a schema that refers to itself also overflowed the stack in `defineCommand`. One that holds a Resource type is rejected with a message.
+  
+  `--help` now names the kinds of value a `z.lazy()` or `z.json()` field takes, and `--value` reaches fields inside a `z.lazy()`.
+  
+  To upgrade: `page()` now keeps literal types, so `page([1])` is a `Page<1>` and no longer a `Page<number>`. Write `page<number>([1])` where the wider type is needed. The types now look for a Resource type at most 8 levels deep: move a `t.file()` or `t.image()` that sits deeper in an output further up.
+- b9f7bc7: A command whose work goes on elsewhere, such as a job that a service has only accepted, can now say how to ask about it. Return `pending(data, next("job get", { id }))` from `run`, and the Envelope of the success holds that command under `next`: the Bash line, the `argv` and, when needed, the `stdin`. Every other success has no `next`.
+  
+  `pending` takes the data of any output except a Collection. The type `Pending` names what it returns, and a typed run of `testCli` can read `next`.
+  
+  A suggested command whose input schema throws while the framework checks it is now dropped with a `NEXT_FAILED` warning that says so, in a failure too. Before, the Run ended without an Envelope.
+- 14e2d6e: A failure of a `natural` command that may have changed something now advises what its Error code calls for, and no longer `retry` for every code: `AUTH_REQUIRED`, `PERMISSION_DENIED` and `USER_ACTION_REQUIRED` give `manual`, `NOT_FOUND` gives `none`, `CONFLICT` gives `reconcile` and `AMBIGUOUS` gives `correct_input`. `RATE_LIMITED` and `UNAVAILABLE` still give `retry`. `INTERNAL` and `ARTIFACT_WRITE_FAILED` give `reconcile`, because a command whose result breaks its schema fails on every repeat. The advice of a `keyed` command and of one whose Idempotency is `none` stays the same.
+  
+  To upgrade: change the tests that expect `retry` for these codes. Where a repeat does help, pass `strategy: "retry"` to `fail()`.
+- 880a08c: Every command accepts `--timeout`, such as `--timeout 30s`, which limits how long the Run may take. Ctrl+C (SIGINT) and SIGTERM stop a Run in the same way, where they used to end the process without an Envelope. `run`, `plan` and the Dependencies factory receive `signal`, an `AbortSignal` that is aborted in all these cases. Pass it to whatever they wait for.
+  
+  A Run that is stopped fails with one of two new Error codes. `DEADLINE_EXCEEDED` has exit code 4 and `details: { timeoutMs }`. `CANCELLED` has `details: { signal }` and exit code 130 after SIGINT or 143 after SIGTERM, and it never advises `retry`. The framework puts the code in place of the one the handler returned or of a thrown error, and keeps the handler's `outcome`, message and suggested command. A handler that succeeds after that keeps its success. In `testCli`, a typed run takes `timeout` in `flags`, and the run option `interrupts` lets a test send SIGINT or SIGTERM to one Run.
+  
+  A Run that ignores `signal` is answered too. 500 ms later the framework stops waiting, reports the same code with the `outcome` of the stage the Run was in, and ends the process once the Envelope is written out. It does not dispose the Dependencies then. When only their disposal takes longer, the result stands with a `DISPOSE_FAILED` warning. The process of a Run that finished by itself still ends by itself.
+  
+  This also covers what comes after the handler. `--all` asks for no further page once the Run is stopped. A file for `--output <path>` or an Artifact is finished within those 500 ms, or does not appear at all. With `--output -`, bytes, files on disk and complete lists are sent within the 500 ms too. Of a stream that the handler returned nothing more is sent, and the failure goes to stderr. Make a stream you return fail when `signal` is aborted: one that just ends looks complete.
+  
+  Once a Run is stopped, an error that nobody handles, such as the rejection of a second request that follows `signal`, costs neither the Envelope nor the exit code. `--debug` prints it when it comes before the Envelope.
+  
+  `--output -` now sends no faster than the caller reads stdout, so a returned stream no longer has to fit in memory.
+  
+  Temporary pages of `--all --output -` that cannot be removed no longer fail a Run that has sent every item. They give the `CLEANUP_FAILED` warning, as other temporary files do.
+  
+  This breaks three things:
+  
+  - `timeout` is a Reserved name. An input field that binds to `--timeout` is a type error, and `defineCommand` throws.
+  - `DEADLINE_EXCEEDED` and `CANCELLED` join the Error codes of every command in `--schema`, and `ErrorCode` and the failures of a typed run.
+  - The root `--schema` gives each Error code `exitCodes`, a list, in place of `exitCode`, because `CANCELLED` has two.
+  
+  To upgrade: rename an input field called `timeout`, for example to `requestTimeout`, or make it a positional. Add `DEADLINE_EXCEEDED` and `CANCELLED` where you handle every Error code, such as a `switch` that must be exhaustive. Read `exitCodes` where you read `exitCode` from the root `--schema`.
+- f9b3b9b: An error that nobody handles no longer costs the caller the Envelope. It is a promise that rejects while nothing awaits it, an `error` event without a listener, or a throw in a timer callback. Node ended the process for it, with a raw stack and exit code 1. The framework now treats it as a throw: it stops the Run through `signal` and reports `INTERNAL` with exit code 5 and the `outcome`. A success that the handler returns after it is `INTERNAL` too, while a `fail()` keeps its `outcome`, message and suggested command. While the Dependencies are disposed the result stands, with the new `UNCAUGHT_ERROR` warning. After the Envelope the error ends the process with the exit code it has.
+  
+  When nobody reads stdout any more, as in `… | head -1`, the exit code is 141, where the caller got an `EPIPE` stack and exit code 1. stderr stays empty when nothing changed. When something may have changed, it holds the new Error code `STDOUT_CLOSED`, with `outcome: "applied"`, so that the caller does not repeat a write whose answer was lost. A stream for `--output -` is stopped through `signal`. Any other error of stdout, such as a full disk, is `ARTIFACT_WRITE_FAILED`. A file that took only a part of the answer used to give exit code 0. When stderr cannot be written, the exit code stays that of the answer.
+  
+  This breaks one thing: `STDOUT_CLOSED` joins `ErrorCode`, the failures of a typed run, the root `--schema`, and the `--schema` of each command that can change something.
+  
+  To upgrade: add `STDOUT_CLOSED` where you handle every Error code, such as a `switch` that must be exhaustive. Remove a listener of your own for `uncaughtException`, `unhandledRejection` or the `error` event of stdout that was there to keep the Envelope.
+
 ## 0.2.0
 
 ### Minor Changes
