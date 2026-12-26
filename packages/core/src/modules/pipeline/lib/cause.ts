@@ -1,6 +1,7 @@
 import type { Timeout } from "../../binding/binding.ts";
 import { type Details, type ErrorCode, unexpectedErrorIn } from "../../envelope/catalog.ts";
-import type { Interrupt } from "../../host/host.ts";
+import { lostStdout } from "../../envelope/lost-answer.ts";
+import type { Interrupt, OutputFailure } from "../../host/host.ts";
 
 type CauseWith<C extends ErrorCode> = {
   readonly code: C;
@@ -10,7 +11,11 @@ type CauseWith<C extends ErrorCode> = {
 };
 
 /** Why a Run was cancelled, as the failure that the caller gets for it. A success that comes after it stands, unless the cause `voidsSuccess`. */
-export type Cause = CauseWith<"DEADLINE_EXCEEDED"> | CauseWith<"CANCELLED"> | CauseWith<"INTERNAL">;
+export type Cause =
+  | CauseWith<"DEADLINE_EXCEEDED">
+  | CauseWith<"CANCELLED">
+  | CauseWith<"INTERNAL">
+  | CauseWith<"STDOUT_CLOSED" | "ARTIFACT_WRITE_FAILED">;
 
 export function deadlinePassed({ ms, text }: Timeout): Cause {
   return {
@@ -28,6 +33,11 @@ export function interruptedBy(signal: Interrupt): Cause {
     details: { signal },
     voidsSuccess: false,
   };
+}
+
+export function stdoutLost(failure: OutputFailure): Cause {
+  const { code, message } = lostStdout(failure);
+  return { code, message: () => message, details: null, voidsSuccess: true };
 }
 
 export const UNCAUGHT_ERROR: Cause = {

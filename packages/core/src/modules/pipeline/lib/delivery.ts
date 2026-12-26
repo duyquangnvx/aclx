@@ -13,31 +13,26 @@ import {
   openCallerFile,
 } from "../../workspace/workspace.ts";
 import { callApp } from "./app-code.ts";
-import { type Budget, DEFAULT_OUTPUT_BUDGET } from "./budget.ts";
+import { DEFAULT_OUTPUT_BUDGET } from "./budget.ts";
+import { stdoutLost } from "./cause.ts";
 import { cleanUp, destinationOf } from "./destination.ts";
 import { jsonLines, type Keep, type Listed, walkPages } from "./pages.ts";
 import {
   returnedFailure,
   fault,
-  printed,
   type Running,
   type Settled,
+  standingIn,
   stoppedIn,
   strategyOf,
   voided,
   voidedByNow,
 } from "./settled.ts";
 import { openSpool, type Spool } from "./spool.ts";
-import { outcomeOf, type Stage } from "./stage.ts";
+import { outcomeOf } from "./stage.ts";
 
-export function budgetOf(cli: Cli, running: Running, stage: Stage): Budget {
-  const { command, keyGiven } = running;
-  return {
-    limit: cli.outputBudget ?? DEFAULT_OUTPUT_BUDGET,
-    outcome: outcomeOf(stage, command.execution),
-    execution: command.execution,
-    keyGiven,
-  };
+export function outputBudgetOf(cli: Cli): number {
+  return cli.outputBudget ?? DEFAULT_OUTPUT_BUDGET;
 }
 
 export type Delivered = {
@@ -49,10 +44,11 @@ export type Delivered = {
 };
 
 function settleDelivered(run: Delivered, data: unknown, artifacts: readonly FileRef[]): Settled {
-  const { cli, host, running, mode } = run;
+  const { cli, running, mode } = run;
+  const standing = standingIn(running, "deliver");
   if (mode.kind !== "value") {
-    const budget = mode.kind === "envelope" ? budgetOf(cli, running, "deliver") : null;
-    return { kind: "success", result: { data }, artifacts, budget };
+    const limit = mode.kind === "envelope" ? outputBudgetOf(cli) : null;
+    return { kind: "success", result: { data }, artifacts, standing, limit };
   }
   let text: string | null;
   try {
@@ -60,8 +56,7 @@ function settleDelivered(run: Delivered, data: unknown, artifacts: readonly File
   } catch (thrown) {
     return fault(running, "deliver", thrown);
   }
-  if (text !== null) host.stdout.write(`${text}\n`);
-  return printed(running, artifacts);
+  return { kind: "printed", text, artifacts, standing, verbose: running.verbose };
 }
 
 function chunkBytes(chunk: unknown): string | Uint8Array {
@@ -91,6 +86,9 @@ function payloadOf(data: unknown): Payload {
 
 async function print(run: Delivered, open: () => Payload): Promise<Settled> {
   const { host, running } = run;
+  void host.stdout.failed.then((failure) => {
+    running.cancellation.cancel(stdoutLost(failure));
+  });
   const send = async (): Promise<Settled> => {
     const { chunks, heldInFull } = open();
     for await (const chunk of chunks) {
@@ -101,7 +99,8 @@ async function print(run: Delivered, open: () => Payload): Promise<Settled> {
       if (stop !== null) return stop;
       host.stdout.write(bytes);
     }
-    return printed(running, []);
+    const standing = standingIn(running, "deliver");
+    return { kind: "printed", text: null, artifacts: [], standing, verbose: running.verbose };
   };
   try {
     return await running.cancellation.wait(send);
@@ -219,7 +218,9 @@ async function itemsToFile(
       const error = writeFailed(running, `--output ${path}`, written.cause);
       return { kind: "failure", error };
     }
-    return { kind: "success", result: { data: written.ref }, meta, artifacts: [], budget: null };
+    const standing = standingIn(running, "deliver");
+    const result = { data: written.ref };
+    return { kind: "success", result, meta, artifacts: [], standing, limit: null };
   } catch (thrown) {
     return fault(running, "deliver", thrown);
   } finally {
@@ -241,6 +242,7 @@ export async function list(run: Delivered, listed: Listed): Promise<Settled> {
   if (mode.kind === "stdout")
     return print(run, () => ({ chunks: pieces(jsonLines(items)), heldInFull: true }));
   if (mode.kind === "file") return itemsToFile(run, mode.path, items, meta);
-  const budget = budgetOf(cli, running, "deliver");
-  return { kind: "success", result: { data: items }, meta, artifacts: [], budget };
+  const standing = standingIn(running, "deliver");
+  const limit = outputBudgetOf(cli);
+  return { kind: "success", result: { data: items }, meta, artifacts: [], standing, limit };
 }

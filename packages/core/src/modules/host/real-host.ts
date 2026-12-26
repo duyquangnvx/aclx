@@ -7,13 +7,20 @@ import { buffer } from "node:stream/consumers";
 import { setImmediate as eventLoopTurn, setTimeout as sleep } from "node:timers/promises";
 import { isatty } from "node:tty";
 
-import { type Host, INTERRUPTS, type PayloadStream, type UncaughtErrors } from "./host.ts";
+import {
+  type Host,
+  INTERRUPTS,
+  type OutputFailure,
+  type PayloadStream,
+  type UncaughtErrors,
+} from "./host.ts";
 import { findPackageRoot } from "./package-root.ts";
 
 const STDIN_FD = 0;
 const STDOUT_FD = 1;
 const STDERR_FD = 2;
 const TIME_TO_READ_THE_OUTPUT_MS = 2000;
+const CLOSED_BY_ITS_READER = "EPIPE";
 
 async function queueEmptied(stream: NodeJS.WriteStream): Promise<void> {
   return new Promise((resolve) => {
@@ -23,28 +30,48 @@ async function queueEmptied(stream: NodeJS.WriteStream): Promise<void> {
   });
 }
 
-function ignoreClosedReader(): void {}
-
-async function writtenOut(stream: NodeJS.WriteStream): Promise<void> {
-  stream.on("error", ignoreClosedReader);
-  await queueEmptied(stream);
-}
-
-async function drained(stream: NodeJS.WriteStream): Promise<void> {
-  if (stream.writableNeedDrain) {
-    await new Promise<void>((resolve) => {
-      stream.once("drain", resolve);
-    });
-  }
-  await eventLoopTurn();
+function outputFailure(error: NodeJS.ErrnoException): OutputFailure {
+  return error.code === CLOSED_BY_ITS_READER
+    ? { kind: "closed" }
+    : { kind: "failed", cause: error };
 }
 
 function stdoutStream(): PayloadStream {
+  const { stdout } = process;
+  const { promise: failed, resolve: fail } = Promise.withResolvers<OutputFailure>();
+  let failure: OutputFailure | null = null;
+  const notice = (error: Error | null | undefined): void => {
+    if (error === null || error === undefined || failure !== null) return;
+    failure = outputFailure(error);
+    fail(failure);
+  };
+  stdout.on("error", notice);
   return {
     isTTY: isatty(STDOUT_FD),
-    write: (chunk) => void process.stdout.write(chunk),
-    drained: async () => drained(process.stdout),
+    write: (chunk) => void stdout.write(chunk, notice),
+    drained: async () => {
+      if (failure === null && stdout.writableNeedDrain) {
+        const drain = new Promise<void>((resolve) => {
+          stdout.once("drain", resolve);
+        });
+        await Promise.race([drain, failed]);
+      }
+      await eventLoopTurn();
+    },
+    written: async () => {
+      await queueEmptied(stdout);
+      return failure;
+    },
+    failed,
   };
+}
+
+function ignoreLostDiagnostics(): void {}
+
+function stderrStream(): Host["stderr"] {
+  const { stderr } = process;
+  stderr.on("error", ignoreLostDiagnostics);
+  return { isTTY: isatty(STDERR_FD), write: (chunk) => void stderr.write(chunk) };
 }
 
 async function outputReadOrTimeUp(): Promise<void> {
@@ -66,20 +93,11 @@ function uncaughtErrors(): UncaughtErrors {
     process.off("uncaughtException", hear);
     process.off("rejectionHandled", ignoreLateHandler);
   };
-  const leaveLostOutputToNode = (output: NodeJS.WriteStream): void => {
-    output.on("error", (error) => {
-      if (output.listenerCount("error") > 1) return;
-      restore();
-      throw error;
-    });
-  };
   return {
     listen: (heard) => {
       listener = heard;
       process.on("uncaughtException", hear);
       process.on("rejectionHandled", ignoreLateHandler);
-      leaveLostOutputToNode(process.stdout);
-      leaveLostOutputToNode(process.stderr);
     },
     raised: async () => {
       await eventLoopTurn();
@@ -119,7 +137,7 @@ export function createRealHost(): Host {
       bytes: async () => new Uint8Array(await buffer(process.stdin)),
     },
     stdout: stdoutStream(),
-    stderr: { isTTY: isatty(STDERR_FD), write: (chunk) => void process.stderr.write(chunk) },
+    stderr: stderrStream(),
     uncaught: uncaughtErrors(),
     now: () => Date.now(),
     runId: () => randomUUIDv7(),
@@ -137,7 +155,7 @@ export function createRealHost(): Host {
       };
     },
     end: async () => {
-      await Promise.all([writtenOut(process.stdout), writtenOut(process.stderr)]);
+      await Promise.all([queueEmptied(process.stdout), queueEmptied(process.stderr)]);
       exitEvenIfAnExitListenerThrows();
     },
     runHandler: async (run) => run(),

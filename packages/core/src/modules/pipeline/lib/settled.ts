@@ -8,6 +8,7 @@ import {
   type ErrorCode,
   type Outcome,
   type RecoveryStrategy,
+  type Standing,
   type SuggestedCommand,
   unexpectedErrorIn,
 } from "../../envelope/catalog.ts";
@@ -22,12 +23,12 @@ import type { AnyInvalidInput, JudgedFlag, ReturnedFailure } from "../../envelop
 import type { Host } from "../../host/host.ts";
 import type { Suggestion } from "../../envelope/suggestion.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
-import type { Budget } from "./budget.ts";
 import { Abandoned, type Cancellation } from "./cancellation.ts";
 import { type FailingStage, misuseOf } from "./misuse.ts";
 import { outcomeOf, type Stage } from "./stage.ts";
 import { renderSuggestion } from "./suggest.ts";
 
+/** What a Run comes to. A success carries its `standing` for the failure that takes its place when it exceeds `limit`, the Output budget, or stdout does not take it. */
 export type Settled =
   | {
       readonly kind: "success";
@@ -36,10 +37,13 @@ export type Settled =
         | { readonly plan: unknown };
       readonly meta?: CollectionMeta;
       readonly artifacts: readonly FileRef[];
-      readonly budget: Budget | null;
+      readonly standing: Standing;
+      readonly limit: number | null;
     }
   | {
       readonly kind: "printed";
+      readonly text: string | null;
+      readonly standing: Standing;
       readonly artifacts: readonly FileRef[];
       readonly verbose: boolean;
     }
@@ -72,8 +76,9 @@ export type Running = Started & {
   readonly verbose: boolean;
 };
 
-export function printed(running: Running, artifacts: readonly FileRef[]): Settled {
-  return { kind: "printed", artifacts, verbose: running.verbose };
+export function standingIn(running: Running, stage: Stage): Standing {
+  const { execution, keyGiven } = running;
+  return { outcome: outcomeOf(stage, execution), execution, keyGiven };
 }
 
 function internal(started: Started, outcome: Outcome, thrown: unknown): Settled {

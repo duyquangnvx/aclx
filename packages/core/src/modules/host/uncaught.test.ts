@@ -159,7 +159,12 @@ describe.concurrent(
       await once(child.stdout, "data");
       child.stdout.destroy();
 
-      expect(await ended).toMatchObject({ exitCode: 1, signal: null });
+      const { stderr, exitCode, signal } = await ended;
+
+      expect({ exitCode, signal }).toEqual({ exitCode: 141, signal: null });
+      expect(JSON.parse(stderr)).toMatchObject({
+        error: { code: "STDOUT_CLOSED", outcome: "applied", recovery: { strategy: "retry" } },
+      });
     });
 
     test("does not hide a Run that could not answer", async () => {

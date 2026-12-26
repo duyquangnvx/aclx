@@ -3,13 +3,19 @@ import { locateCommand } from "../command-tree/resolve.ts";
 import { selfCommands } from "../command-tree/self.ts";
 import type { Commands } from "../command-tree/tree.ts";
 import { type Cli, loadedCommand } from "../definition/define.ts";
-import { type CatalogError, deriveStrategy, type Json } from "../envelope/catalog.ts";
+import {
+  type CatalogError,
+  deriveStrategy,
+  type Json,
+  type Standing,
+} from "../envelope/catalog.ts";
 import {
   catalogError,
   type DiscoveryEnvelope,
   type Warning,
   writeEnvelope,
 } from "../envelope/envelope.ts";
+import { lostAnswer } from "../envelope/lost-answer.ts";
 import type { Host } from "../host/host.ts";
 import { readPackageDescription, readPackageVersion } from "../resources/package-version.ts";
 import { resolveShippedResources } from "../resources/shipped-resources.ts";
@@ -203,13 +209,12 @@ function reportContext(cli: Cli, host: Host, startedAt: number): DiscoveryReport
   return { envelope };
 }
 
-/** Answers a Discovery flag on the fast path: no command loads and no other argument is validated. */
-export async function discover(
+async function answerFlag(
   flag: DiscoveryFlag,
   cli: Cli,
   host: Host,
+  startedAt: number,
 ): Promise<DiscoveryReport> {
-  const startedAt = host.now();
   switch (flag) {
     case "--help":
     case "-h":
@@ -221,4 +226,23 @@ export async function discover(
     case "--version":
       return printVersion(host, startedAt);
   }
+}
+
+const NOTHING_CHANGED: Standing = {
+  outcome: "not_applied",
+  execution: undefined,
+  keyGiven: false,
+};
+
+/** Answers a Discovery flag on the fast path: no command loads and no other argument is validated. */
+export async function discover(
+  flag: DiscoveryFlag,
+  cli: Cli,
+  host: Host,
+): Promise<DiscoveryReport> {
+  const startedAt = host.now();
+  const report = await answerFlag(flag, cli, host, startedAt);
+  if (report.envelope?.ok === false) return report;
+  const lost = await lostAnswer(host, NOTHING_CHANGED);
+  return lost === null ? report : failed(host, startedAt, lost);
 }

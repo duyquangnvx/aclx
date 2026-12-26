@@ -103,12 +103,14 @@ function withBinding(command: LoadedCommand, schema: JsonSchema): JsonSchema {
 }
 
 function frameworkCodes(command: LoadedCommand): readonly ErrorCode[] {
+  const { execution } = command;
   return [
     "INVALID_INPUT",
-    ...(confirmOf(command.execution) === "never" ? [] : ["CONFIRMATION_REQUIRED" as const]),
+    ...(confirmOf(execution) === "never" ? [] : ["CONFIRMATION_REQUIRED" as const]),
     "OUTPUT_LIMIT_EXCEEDED",
     "DEADLINE_EXCEEDED",
     "CANCELLED",
+    ...(execution.effect === "read" ? [] : ["STDOUT_CLOSED" as const]),
     "INTERNAL",
     "ARTIFACT_WRITE_FAILED",
   ];

@@ -1,12 +1,7 @@
 import { Buffer } from "node:buffer";
 import { basename } from "node:path";
 
-import {
-  type CatalogError,
-  type DeclaredEffect,
-  deriveStrategy,
-  type Outcome,
-} from "../../envelope/catalog.ts";
+import { type CatalogError, deriveStrategy, type Standing } from "../../envelope/catalog.ts";
 import { catalogError, type Warning } from "../../envelope/envelope.ts";
 import { fileIdentity } from "../../workspace/file-identity.ts";
 import {
@@ -19,12 +14,7 @@ import { cleanUp } from "./destination.ts";
 
 export const DEFAULT_OUTPUT_BUDGET: number = 16 * 1024;
 
-export type Budget = {
-  readonly limit: number;
-  readonly outcome: Outcome;
-  readonly execution: DeclaredEffect;
-  readonly keyGiven: boolean;
-};
+type Budget = Standing & { readonly limit: number };
 
 type Kept = { readonly error: CatalogError; readonly artifacts: readonly FileRef[] };
 
