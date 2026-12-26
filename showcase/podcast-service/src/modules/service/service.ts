@@ -10,7 +10,7 @@ import {
   type SignInTimes,
 } from "../authorization/authorization.ts";
 import { type Apply, createFaults, type Fault } from "../faults/faults.ts";
-import type { Handler } from "../http/operation.ts";
+import type { Matched } from "../http/operation.ts";
 import { problem, type Reply } from "../http/reply.ts";
 import { type AppliedWrite, createLedger } from "../writes/ledger.ts";
 import { createOperations, type OperationName } from "./operations.ts";
@@ -53,7 +53,7 @@ export interface PodcastService {
 
 interface Route {
   readonly name: OperationName;
-  readonly handle: Handler;
+  readonly matched: Matched;
 }
 
 async function bodyUnlessHungUp(request: IncomingMessage): Promise<Uint8Array | null> {
@@ -89,23 +89,24 @@ export async function startPodcastService({
     names
       .filter((name) => operations[name].method === method)
       .flatMap((name) => {
-        const handle = operations[name].match(pathname);
-        return handle === null ? [] : [{ name, handle }];
+        const matched = operations[name].match(pathname);
+        return matched === null ? [] : [{ name, matched }];
       })
       .at(0);
 
   const answer = async (
-    { name, handle }: Route,
+    { name, matched }: Route,
     request: IncomingMessage,
     query: URLSearchParams,
     body: Uint8Array,
     apply: Apply,
   ): Promise<Reply> => {
+    if (matched.access === "public") return matched.answer();
     const sent = BEARER.exec(request.headers.authorization ?? "")?.groups?.["token"];
     if (sent === undefined) return UNAUTHORIZED;
     const token = tokens.has(sent) ? sent : authorization.accountOf(sent);
     if (token === null) return INVALID_TOKEN;
-    return handle({
+    return matched.handle({
       token,
       headers: request.headers,
       query,

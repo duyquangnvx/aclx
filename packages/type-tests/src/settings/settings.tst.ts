@@ -28,7 +28,9 @@ describe("the factory's view", () => {
   });
 
   test("types a DepsFactory", () => {
-    expect<DepsFactory<"AUTH_REQUIRED", typeof settings>>().type.toBeAssignableFrom(createDeps);
+    expect<DepsFactory<"AUTH_REQUIRED", HostView<typeof settings>>>().type.toBeAssignableFrom(
+      createDeps,
+    );
     expect<DepsFactory>().type.not.toBeAssignableFrom(createDeps);
   });
 

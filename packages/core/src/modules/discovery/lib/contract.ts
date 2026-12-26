@@ -123,6 +123,7 @@ function preparationCodes(cli: Cli, path: string): readonly ErrorCode[] {
   return [
     ...(cli.deps?.errors ?? []),
     ...(cli.settings === undefined ? [] : ["USER_ACTION_REQUIRED" as const]),
+    ...(cli.auth === undefined ? [] : ["AUTH_REQUIRED" as const]),
   ];
 }
 

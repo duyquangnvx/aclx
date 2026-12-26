@@ -1,16 +1,26 @@
 # Podcast service: HTTP
 
-What every operation shares. Each other page in this folder describes the operations of one resource, such as [Shows](shows.md), [Episodes](episodes.md) and [Announcements](announcements.md). [Signing in](signing-in.md) has its own form of requests and errors.
+What every operation shares. Each other page in this folder describes the operations of one resource, such as [Shows](shows.md), [Episodes](episodes.md) and [Announcements](announcements.md). [Signing in](signing-in.md) has its own form of requests and errors, and [Status](#status) is the one operation without a resource.
 
 ## Requests
 
-Send a token with every request: the account's fixed one, or one that a person gave the program by [signing in](signing-in.md). Everything a request reads or changes belongs to that account.
+Send a token with every request except the one for the [status](#status): the account's fixed one, or one that a person gave the program by [signing in](signing-in.md). Everything a request reads or changes belongs to that account.
 
 ```http
 Authorization: Bearer <token>
 ```
 
 A request body is JSON unless its operation says otherwise. A field or query parameter that an operation does not list is refused with 400.
+
+## Status
+
+`GET /status`
+
+Says that the service answers, and needs no token. Answers 200:
+
+```json
+{ "status": "ok" }
+```
 
 ## Lists
 

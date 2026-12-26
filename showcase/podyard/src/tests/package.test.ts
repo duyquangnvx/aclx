@@ -150,8 +150,8 @@ describe("the packed CLI in an empty project", () => {
         environment: {
           PODYARD_URL: { required: true },
           PODYARD_TIMEOUT_MS: { required: false },
+          PODYARD_TOKEN: { required: true },
         },
-        app: { token: expect.stringContaining("PODYARD_TOKEN") as unknown },
       },
       meta: { warnings: [] },
     });

@@ -133,6 +133,20 @@ describe("--context and the environment", () => {
     expect(result.stdout).not.toContain("pods.example");
   });
 
+  test("lists the variable of the token when the CLI declares auth, and not its value", async () => {
+    const env = { FIXTURE_TOKEN: "token-ana" };
+    const client = testCli({ ...configured, auth: {} }, { packageRoot: FULL, env });
+
+    const result = await client.run(["--context"]);
+
+    expect(result.envelope).toHaveProperty("data.environment.FIXTURE_TOKEN", {
+      description: "The access token that signs a call in",
+      required: true,
+    });
+    expect(result.envelope).toHaveProperty("data.environment.FIXTURE_URL");
+    expect(result.stdout).not.toContain("token-ana");
+  });
+
   test("keeps 'environment' from the extension, with a warning", async () => {
     const result = await testCli(claiming, { packageRoot: FULL }).run(["--context"]);
 

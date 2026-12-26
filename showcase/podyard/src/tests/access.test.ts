@@ -10,7 +10,10 @@ const EXPECTED_TIMEOUT =
   "(expected: How long to wait for a reply, in milliseconds from 1 to 120000; 25000 when unset)";
 const ASK = "Ask the user to correct the environment";
 const NO_URL = `PODYARD_URL is not set ${EXPECTED_URL}. ${ASK}`;
-const TOKEN_MESSAGE = "PODYARD_TOKEN does not hold an account's token. Ask the user for one";
+const NO_TOKEN =
+  "This command needs a sign-in, and PODYARD_TOKEN is not set. Ask the user to set it to an access token";
+const BAD_TOKEN =
+  "This command needs a sign-in, and PODYARD_TOKEN holds a character that no access token has, such as a line break. Ask the user to set it to an access token";
 
 const CREATE = ["show", "create", "--title", "Night Trains", "--description", "Sleeper cars"];
 
@@ -49,10 +52,10 @@ describe("the environment", () => {
   });
 
   test.each([
-    { problem: "is missing", token: undefined },
-    { problem: "is empty", token: "" },
-    { problem: "cannot be sent in a header", token: "token\nana" },
-  ])("a token that $problem needs a sign-in, and nothing is sent", async ({ token }) => {
+    { problem: "is missing", token: undefined, message: NO_TOKEN },
+    { problem: "is empty", token: "", message: NO_TOKEN },
+    { problem: "cannot be sent in a header", token: "token\nana", message: BAD_TOKEN },
+  ])("a token that $problem needs a sign-in, and nothing is sent", async ({ token, message }) => {
     const { service, podyard } = await start();
 
     const { envelope, exitCode } = await podyard.run(CREATE, {
@@ -63,7 +66,7 @@ describe("the environment", () => {
       ok: false,
       error: {
         code: "AUTH_REQUIRED",
-        message: TOKEN_MESSAGE,
+        message,
         outcome: "not_started",
         recovery: { strategy: "manual" },
       },
@@ -159,7 +162,7 @@ describe.each([
     {
       problem: "no token",
       settings: { PODYARD_URL: "http://127.0.0.1:1" },
-      error: { code: "AUTH_REQUIRED", message: TOKEN_MESSAGE, outcome: "not_started" },
+      error: { code: "AUTH_REQUIRED", message: NO_TOKEN, outcome: "not_started" },
       exit: 3,
     },
   ])("fails before it sends anything with $problem", async ({ settings, error, exit }) => {

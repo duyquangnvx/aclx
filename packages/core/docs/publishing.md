@@ -35,7 +35,7 @@ $ shop --context
 
 It finds the folder `docs/` and the file `CHANGELOG.md` at the root of the package by itself. Set `docs` or `changelog` in `defineCli` to a path such as `"./manual"` when they are elsewhere, or to `false` when agents should not get them.
 
-`context: () => ({ ... })` in `defineCli` adds facts of your own under `app`, such as a variable that the Dependencies factory reads from `env` itself. It runs without the Settings and the Dependencies. It may not return the key `environment`, where the framework lists [the variables of the Settings](settings.md#how-agents-learn-the-variables): that is a type error, and at runtime `app` is `null` with a `CONTEXT_FAILED` warning, which `checkCli` reports.
+`context: () => ({ ... })` in `defineCli` adds facts of your own under `app`, such as a variable that the Dependencies factory reads from `env` itself. It runs without the Settings and the Dependencies. It may not return the key `environment`, where the framework lists [the variables of the Settings and the token](settings.md#how-agents-learn-the-variables): that is a type error, and at runtime `app` is `null` with a `CONTEXT_FAILED` warning, which `checkCli` reports.
 
 ## Skills
 
