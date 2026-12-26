@@ -1,0 +1,272 @@
+import { once } from "node:events";
+import { createServer, type ServerResponse } from "node:http";
+import { text } from "node:stream/consumers";
+
+import { onTestFinished } from "vitest";
+import { z } from "zod";
+
+import type { AuthOptions, Cli, SettingsOf } from "../../../index.ts";
+import type { RunOptions, RunResult, TestClient, TestOptions } from "../../../testing.ts";
+import { ANA, clientOf, cliWith, setProfile } from "./service.ts";
+
+const ACCESS_TOKEN = "access-Zq1s";
+const REFRESH_TOKEN = "refresh-W8ub";
+const DEVICE_CODE = "device-Jx0c";
+export const USER_CODE = "WDJB-MJHT";
+export const CLIENT_SECRET = "client-S3cr:et/7";
+
+const SECRETS = [ACCESS_TOKEN, REFRESH_TOKEN, DEVICE_CODE, CLIENT_SECRET];
+
+const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+const LOOPBACK = "127.0.0.1";
+const SOON_MS = 5;
+
+type Json = Readonly<Record<string, unknown>>;
+
+/** What the provider does with one request: answer it, close the connection, or leave it open. */
+export type Answer =
+  | { readonly status: number; readonly body: Json | string; readonly afterMs?: number }
+  | "drop"
+  | "hang";
+
+type Received = {
+  readonly path: string;
+  readonly form: Readonly<Record<string, string>>;
+  readonly authorization: string | null;
+};
+
+type Script = {
+  readonly metadata?: Json | ((url: string) => Answer);
+  readonly device?: Json | Answer;
+  readonly token?: (poll: number) => Answer | undefined;
+  readonly revocation?: Answer;
+};
+
+/** An authorization server on a loopback port that also is the service, with every request that reached it. */
+export type Provider = {
+  readonly url: string;
+  readonly received: readonly Received[];
+  readonly polls: () => number;
+  readonly approve: () => void;
+  readonly stop: () => Promise<void>;
+};
+
+export function oauthError(error: string, status = 400): Answer {
+  return { status, body: { error, error_description: `No, not for ${DEVICE_CODE}` } };
+}
+
+const TOKENS: Json = {
+  access_token: ACCESS_TOKEN,
+  token_type: "bearer",
+  expires_in: 3600,
+  refresh_token: REFRESH_TOKEN,
+};
+
+export function granted(rest: Json = {}, afterMs = 0): Answer {
+  return { status: 200, body: { ...TOKENS, ...rest }, afterMs };
+}
+
+function isAnswer(value: Json | Answer): value is Answer {
+  return typeof value === "string" || "status" in value;
+}
+
+function send(response: ServerResponse, answer: Answer): void {
+  if (answer === "hang") return;
+  if (answer === "drop") {
+    response.destroy();
+    return;
+  }
+  const { status, body, afterMs = 0 } = answer;
+  const reply = (): void => {
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(typeof body === "string" ? body : JSON.stringify(body));
+  };
+  if (afterMs === 0) reply();
+  else setTimeout(reply, afterMs);
+}
+
+/** Starts a provider that keeps to RFC 8628, except where the script says otherwise: it answers a poll as pending until `approve`, then gives the tokens once. */
+export async function startProvider(script: Script = {}): Promise<Provider> {
+  const received: Received[] = [];
+  let approved = false;
+  let spent = false;
+  let polls = 0;
+  let started = 0;
+  let url = "";
+
+  const metadata = (): Answer => {
+    if (typeof script.metadata === "function") return script.metadata(url);
+    const body = {
+      issuer: url,
+      token_endpoint: `${url}/token`,
+      device_authorization_endpoint: `${url}/device_authorization`,
+      revocation_endpoint: `${url}/revoke`,
+      ...script.metadata,
+    };
+    return { status: 200, body };
+  };
+
+  const device = (): Answer => {
+    const { device: scripted = {} } = script;
+    if (isAnswer(scripted)) return scripted;
+    started += 1;
+    const code = started === 1 ? USER_CODE : `${USER_CODE}-${started}`;
+    const body = {
+      device_code: DEVICE_CODE,
+      user_code: code,
+      verification_uri: `${url}/device`,
+      verification_uri_complete: `${url}/device?user_code=${code}`,
+      expires_in: 600,
+      interval: 0,
+      ...scripted,
+    };
+    return { status: 200, body };
+  };
+
+  const poll = (): Answer => {
+    polls += 1;
+    const scripted = script.token?.(polls);
+    if (scripted !== undefined) return scripted;
+    if (spent) return oauthError("invalid_grant");
+    if (!approved) return oauthError("authorization_pending");
+    spent = true;
+    return granted();
+  };
+
+  const answerTo = ({ path, form, authorization }: Received): Answer => {
+    switch (path) {
+      case "/.well-known/oauth-authorization-server":
+        return metadata();
+      case "/device_authorization":
+        return device();
+      case "/token":
+        return form["grant_type"] === DEVICE_GRANT ? poll() : oauthError("unsupported_grant_type");
+      case "/revoke":
+        return script.revocation ?? { status: 200, body: {} };
+      default:
+        return authorization === `Bearer ${ACCESS_TOKEN}`
+          ? { status: 200, body: ANA }
+          : { status: 401, body: {} };
+    }
+  };
+
+  const server = createServer((request, response) => {
+    void text(request).then((body) => {
+      const { url: path = "/", headers } = request;
+      const form = Object.fromEntries(new URLSearchParams(body));
+      const asked = { path, form, authorization: headers.authorization ?? null };
+      received.push(asked);
+      send(response, answerTo(asked));
+    });
+  });
+  server.listen(0, LOOPBACK);
+  await once(server, "listening");
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("Expected a TCP port");
+  url = `http://${LOOPBACK}:${String(address.port)}`;
+  const stop = async (): Promise<void> => {
+    if (!server.listening) return;
+    server.closeAllConnections();
+    server.close();
+    await once(server, "close");
+  };
+  onTestFinished(stop);
+  return {
+    url,
+    received,
+    polls: () => polls,
+    approve: () => {
+      approved = true;
+    },
+    stop,
+  };
+}
+
+const settings = {
+  url: z.url().describe("The service's URL"),
+  team: z.string().optional(),
+};
+
+type Settings = SettingsOf<typeof settings>;
+
+export type Options = AuthOptions<"device" | "token">;
+
+async function whoIs(url: string, token: string): Promise<typeof ANA> {
+  const response = await fetch(`${url}/account`, { headers: { authorization: `Bearer ${token}` } });
+  return z.object({ id: z.string(), name: z.string() }).parse(await response.json());
+}
+
+type Client = Pick<Options, "clientId" | "clientSecret" | "scopes" | "identify">;
+
+/** All that the options hold beside the server. */
+export function clientAt(url: string, rest: Partial<Client> = {}): Client {
+  return {
+    clientId: "pod-yard",
+    scopes: ["shows"],
+    identify: async (token) => whoIs(url, token),
+    ...rest,
+  };
+}
+
+function deviceOptions(url: string): Options {
+  return { issuer: url, ...clientAt(url) };
+}
+
+type Methods = NonNullable<Cli["auth"]>["methods"];
+
+export function deviceCli(
+  optionsOf: (url: string) => Options = deviceOptions,
+  methods: Methods = ["device", "token"],
+): Cli {
+  return cliWith({
+    auth: {
+      server: "url",
+      methods,
+      load: async () => ({ default: ({ url }: Settings) => optionsOf(url) }),
+    },
+  });
+}
+
+export const LOGIN: readonly string[] = ["self", "auth", "login"];
+export const FINISH: readonly string[] = ["self", "auth", "finish"];
+export const LOGOUT: readonly string[] = ["self", "auth", "logout", "--yes"];
+
+/** A client whose Profile `live` names the provider. */
+export async function deviceClient(
+  { url }: Provider,
+  cli: Cli = deviceCli(),
+  options: TestOptions = {},
+): Promise<TestClient> {
+  const client = clientOf(cli, options);
+  await setProfile(client, "live", url);
+  return client;
+}
+
+/** The Runs of a client, each with `--debug`, and all they wrote. */
+export function recorded(client: TestClient): {
+  readonly run: (argv: readonly string[], options?: RunOptions) => Promise<RunResult>;
+  readonly output: () => string;
+} {
+  const written: string[] = [];
+  return {
+    run: async (argv, options) => {
+      const result = await client.run([...argv, "--debug"], options);
+      written.push(result.stdout, result.stderr);
+      return result;
+    },
+    output: () => written.join(""),
+  };
+}
+
+export function secretsIn(output: string): readonly string[] {
+  return SECRETS.filter((secret) => output.includes(secret));
+}
+
+/** Resolves once the condition holds. */
+export async function until(holds: () => boolean): Promise<void> {
+  while (!holds()) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, SOON_MS);
+    });
+  }
+}

@@ -12,7 +12,7 @@ const ASK =
   "Ask the user to correct the environment, or to give the value to 'podyard self profile set <profile>' instead";
 const NO_URL = `PODYARD_URL is not set ${EXPECTED_URL}. ${ASK}`;
 const NO_TOKEN =
-  "A sign-in is needed, and there is none. Ask the user to put an access token in a file and give its path to 'podyard self auth login --token-file <path>', or to set PODYARD_TOKEN for one call";
+  "A sign-in is needed, and there is none. Run 'podyard self auth login' and show the user the link that it returns, or ask them to set PODYARD_TOKEN for one call";
 const BAD_TOKEN =
   "A sign-in is needed, and PODYARD_TOKEN holds a character that no access token has, such as a line break. Ask the user to set it to an access token";
 

@@ -1,18 +1,20 @@
+import { waitsForPerson } from "../definition/auth.ts";
 import type { Cli } from "../definition/define.ts";
 import type { Host } from "../host/host.ts";
 import type { ProfileScope } from "../settings/commands.ts";
 import { type Commands, GROUP } from "./tree.ts";
 
 const PROFILE_COMMANDS = ["set", "list", "show", "bind", "unbind", "delete"] as const;
-const AUTH_COMMANDS = ["login", "logout"] as const;
+const AUTH_COMMANDS = ["login", "finish", "logout"] as const;
 const SKILL_COMMANDS = ["install", "status", "uninstall"] as const;
 
 export const SELF = "self";
 
 async function authOf(cli: Cli, host: Host): Promise<ProfileScope["auth"]> {
-  if (cli.auth === undefined) return null;
+  const { name, auth } = cli;
+  if (auth === undefined) return null;
   const { openSignIns } = await import("../auth/sign-ins.ts");
-  return { signIns: openSignIns(cli.name, host), server: cli.auth.server };
+  return { signIns: openSignIns({ name, auth }, host), server: auth.server };
 }
 
 function profileGroup(cli: Cli, host: Host): Commands {
@@ -38,8 +40,10 @@ function profileGroup(cli: Cli, host: Host): Commands {
 function authGroup(cli: Cli, host: Host): Commands {
   const { name: cliName, settings, auth } = cli;
   if (settings === undefined || auth === undefined) return {};
+  const twoCalls = waitsForPerson(auth.methods);
+  const names = AUTH_COMMANDS.filter((name) => name !== "finish" || twoCalls);
   const commands = Object.fromEntries(
-    AUTH_COMMANDS.map((name) => [
+    names.map((name) => [
       name,
       async () => {
         const { authCommand } = await import("../auth/commands.ts");
@@ -52,7 +56,7 @@ function authGroup(cli: Cli, host: Host): Commands {
   return { auth: { [GROUP]: true, description, commands } };
 }
 
-/** The framework's own `self` group, as a root command tree: `profile` only for a CLI with Settings, `auth` only for one that declares it. Each command loads its Module only when it runs. */
+/** The framework's own `self` group, as a root command tree: `profile` only for a CLI with Settings, `auth` only for one that declares it, with `finish` when a method waits for a person. Each command loads its Module only when it runs. */
 export function selfCommands(cli: Cli, host: Host): Commands {
   const skills = Object.fromEntries(
     SKILL_COMMANDS.map((name) => [

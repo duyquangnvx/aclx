@@ -14,6 +14,7 @@ import {
   writtenSchema,
   writtenShape,
 } from "./settings.ts";
+import type { Attempt } from "./store.ts";
 
 export type ProfileCommandName = "set" | "list" | "show" | "bind" | "unbind" | "delete";
 
@@ -209,28 +210,35 @@ function unbindCommand({ profiles }: ProfileScope): LoadedCommand {
   });
 }
 
+const deleteInput = { profile: profileArgument };
+
+const deleted = z.object({ profile: z.string(), projectProfilesRemoved: z.number() });
+
 function deleteCommand({ profiles, auth }: ProfileScope): LoadedCommand {
   return {
-    ...defineCommand({
-      description:
-        auth === null
-          ? "Remove a Profile, the values it holds, and its use by every project"
-          : "Remove a Profile, the values and the sign-in it holds, and its use by every project",
-      input: { profile: profileArgument },
-      output: z.object({ profile: z.string(), projectProfilesRemoved: z.number() }),
-      execution: { effect: "destructive", idempotency: "natural" },
-      cli: { positional: ["profile"] },
-      errors: ["NOT_FOUND", "USER_ACTION_REQUIRED"],
-      run: async ({ input: { profile } }) => {
-        const removed = await profiles.remove(
-          profile,
-          async () => auth?.signIns.forget(profile) ?? { ok: true, value: false },
-        );
-        if (!removed.ok) return fail(removed.problem.code, { message: removed.problem.message });
-        return { profile, projectProfilesRemoved: removed.value.released };
-      },
-    }),
+    description:
+      auth === null
+        ? "Remove a Profile, the values it holds, and its use by every project"
+        : "Remove a Profile, the values and the sign-in it holds, and its use by every project",
+    input: deleteInput,
+    output: deleted,
+    execution: { effect: "destructive", idempotency: "natural" },
+    cli: { positional: ["profile"] },
+    errors: ["NOT_FOUND", "USER_ACTION_REQUIRED"],
     profile: "argument",
+    run: async ({ input, signal, report }): Promise<z.output<typeof deleted> | Failed> => {
+      const { profile } = z.object(deleteInput).parse(input);
+      const signOut = async (): Promise<Attempt<unknown>> => {
+        if (auth === null) return { ok: true, value: null };
+        const forgotten = await auth.signIns.forget(profile, signal);
+        const warning = forgotten.ok ? forgotten.value.warning : null;
+        if (warning !== null) report?.(warning);
+        return forgotten;
+      };
+      const removed = await profiles.remove(profile, signOut);
+      if (!removed.ok) return fail(removed.problem.code, { message: removed.problem.message });
+      return { profile, projectProfilesRemoved: removed.value.released };
+    },
   };
 }
 

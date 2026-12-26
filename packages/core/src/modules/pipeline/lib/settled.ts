@@ -1,6 +1,7 @@
 import type { Cli, LoadedCommand } from "../../definition/define.ts";
 import { type IdempotencyKey, judgedIssues } from "../../binding/binding.ts";
 import type { Secrets } from "../../binding/secrets.ts";
+import type { Commands } from "../../command-tree/tree.ts";
 import {
   type CatalogError,
   type DeclaredEffect,
@@ -72,8 +73,10 @@ export type Started = {
   readonly cancellation: Cancellation;
 };
 
+/** `commands` is the tree that holds the command: the app's or the framework's own. */
 export type Running = Started & {
   readonly cli: Cli;
+  readonly commands: Commands;
   readonly report: (warning: Warning) => void;
   readonly secrets: Secrets;
   readonly command: LoadedCommand;

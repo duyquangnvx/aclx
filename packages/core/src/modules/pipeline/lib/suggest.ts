@@ -10,6 +10,7 @@ import {
 } from "../../binding/binding.ts";
 import type { Secrets } from "../../binding/secrets.ts";
 import { resolveCommand } from "../../command-tree/resolve.ts";
+import type { Commands } from "../../command-tree/tree.ts";
 import { type Cli, type LoadedCommand, loadedCommand } from "../../definition/define.ts";
 import type { SuggestedCommand } from "../../envelope/catalog.ts";
 import type { Warning } from "../../envelope/envelope.ts";
@@ -62,19 +63,20 @@ function secretProblem(
 
 type Suggesting = {
   readonly cli: Cli;
+  readonly commands: Commands;
   readonly cancellation: Cancellation;
   readonly secrets: Secrets;
   readonly profile: string | null;
 };
 
-/** Loads the one command a handler suggests and renders it for Bash and as argv, with the Profile of the Run; any step that fails drops it with a warning that never carries a thrown message. */
+/** Loads the one command a handler suggests, out of `commands`, and renders it for Bash and as argv, with the Profile it names or else that of the Run; any step that fails drops it with a warning that never carries a thrown message. */
 export async function renderSuggestion(
-  { cli, cancellation, secrets, profile }: Suggesting,
+  { cli, commands, cancellation, secrets, profile: ofTheRun }: Suggesting,
   suggestion: Suggestion,
 ): Promise<Suggested> {
-  const { path, input } = suggestion;
+  const { path, input, profile = ofTheRun } = suggestion;
   const words = path.split(" ");
-  const resolution = resolveCommand(cli.commands, words);
+  const resolution = resolveCommand(commands, words);
   if (resolution.kind === "unknown" || resolution.rest.length > 0) {
     return dropped(path, `it is not a command of ${cli.name}`);
   }

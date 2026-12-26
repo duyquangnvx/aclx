@@ -1,4 +1,5 @@
 import type { Timeout } from "../../binding/binding.ts";
+import type { Outlast } from "../../definition/define.ts";
 import { type Cause, deadlinePassed } from "./cause.ts";
 
 const GRACE_PERIOD_MS = 500;
@@ -8,7 +9,7 @@ const OVER: unique symbol = Symbol("the Grace period is over");
 /** What `wait` rejects with once the Grace period is over: the framework stopped waiting, and the work may still go on. */
 export class Abandoned extends Error {}
 
-/** The request that a Run stop, for the first cause that occurs, and the one Grace period that every `wait` shares after it: when that is over, `wait` rejects with `Abandoned` and `over` is aborted, so that what is no longer waited for changes nothing the caller sees. Disposing it lets the process end before the Deadline, and nothing cancels the Run after that. */
+/** The request that a Run stop, for the first cause that occurs, and the one Grace period that every `wait` shares after it: when that is over, `wait` rejects with `Abandoned` and `over` is aborted, so that what is no longer waited for changes nothing the caller sees. `outlast` marks work that must not be cut off once it has started, such as storing a token that a server gives only once: the process ends only when `outlasted` resolves, so such work has to end by itself. Disposing the Cancellation lets the process end before the Deadline, and nothing cancels the Run after that. */
 export interface Cancellation extends Disposable {
   readonly signal: AbortSignal;
   readonly over: AbortSignal;
@@ -17,6 +18,8 @@ export interface Cancellation extends Disposable {
   cause(): Cause | null;
   wait<T>(work: () => Promise<T> | T): Promise<T>;
   abandoned(): boolean;
+  readonly outlast: Outlast;
+  outlasted(): Promise<void>;
 }
 
 /** The Cancellation of a Run that started at `startedAt` on the monotonic clock of `performance`. */
@@ -28,6 +31,7 @@ export function cancellationSince(startedAt: number): Cancellation {
   let deadline: { readonly at: number; readonly passed: Cause } | undefined;
   let deadlineTimer: NodeJS.Timeout | undefined;
   let gracePeriodTimer: NodeJS.Timeout | undefined;
+  const outlasting: Promise<unknown>[] = [];
   let abandoned = false;
   let disposed = false;
   const cancelFor = (by: Cause): void => {
@@ -74,6 +78,13 @@ export function cancellationSince(startedAt: number): Cancellation {
       throw new Abandoned("The Grace period is over");
     },
     abandoned: () => abandoned,
+    outlast: async (work) => {
+      outlasting.push(work);
+      return work;
+    },
+    outlasted: async () => {
+      await Promise.allSettled(outlasting);
+    },
     [Symbol.dispose]: () => {
       disposed = true;
       clearTimeout(deadlineTimer);

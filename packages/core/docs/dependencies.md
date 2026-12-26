@@ -36,7 +36,7 @@ import { settings } from "./settings.js";
 export const cli = defineCli({
   name: "shop",
   settings,
-  auth: { server: "url", methods: ["token"], load: async () => import("./auth.js") },
+  auth: { server: "url", methods: ["device", "token"], load: async () => import("./auth.js") },
   commands: {
     coupon: defineGroup({
       description: "Manage coupons",
