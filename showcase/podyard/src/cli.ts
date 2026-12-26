@@ -10,7 +10,11 @@ export const cli = defineCli({
   name: "podyard",
   commands: { episode, service, show },
   settings,
-  auth: { server: "url", methods: ["device", "token"], load: async () => import("./auth.ts") },
+  auth: {
+    server: "url",
+    methods: ["browser", "device", "token"],
+    load: async () => import("./auth.ts"),
+  },
   deps: { load: async () => import("./deps.ts") },
 });
 

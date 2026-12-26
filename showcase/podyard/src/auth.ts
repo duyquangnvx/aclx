@@ -11,7 +11,7 @@ const accountSchema = z.object({ id: z.string(), name: z.string() });
 export default function createAuth({
   url,
   timeoutMs,
-}: SettingsOf<typeof settings>): AuthOptions<"device" | "token"> {
+}: SettingsOf<typeof settings>): AuthOptions<"browser" | "device" | "token"> {
   return {
     issuer: url.replace(/\/$/v, ""),
     clientId: "podyard",

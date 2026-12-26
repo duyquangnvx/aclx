@@ -40,11 +40,16 @@ export type ProviderProblem = Extract<
   { readonly code: "UNAVAILABLE" | "USER_ACTION_REQUIRED" }
 >;
 
-/** What the app's module says about its authorization server, with the addresses that its metadata adds. */
+/** Who the authorization server says it is, by its metadata. With `inAnswers` it promises to name itself in each answer that reaches the CLI through a browser (RFC 9207). */
+export type Issuer = { readonly id: string; readonly inAnswers: boolean };
+
+/** What the app's module says about its authorization server, with what its metadata adds. `issuer` is null for a server without metadata. */
 export type Offer = {
   readonly provider: Provider;
   readonly scopes: readonly string[];
+  readonly authorization: string | null;
   readonly deviceAuthorization: string | null;
+  readonly issuer: Issuer | null;
 };
 
 const declaredSchema = z.intersection(
@@ -60,6 +65,7 @@ const declaredSchema = z.intersection(
       endpoints: z.object({
         token: addressSchema,
         revocation: addressSchema.optional(),
+        authorization: addressSchema.optional(),
         deviceAuthorization: addressSchema.optional(),
       }),
     }),
@@ -70,10 +76,13 @@ const metadataSchema = z.object({
   issuer: z.string(),
   token_endpoint: addressSchema,
   revocation_endpoint: addressSchema.optional(),
+  authorization_endpoint: addressSchema.optional(),
   device_authorization_endpoint: addressSchema.optional(),
+  authorization_response_iss_parameter_supported: z.boolean().default(false),
 });
 
-type Endpoints = Pick<Provider, "token" | "revocation"> & Pick<Offer, "deviceAuthorization">;
+type Endpoints = Pick<Provider, "token" | "revocation"> &
+  Pick<Offer, "authorization" | "deviceAuthorization" | "issuer">;
 
 const OAUTH_ERRORS = [
   "invalid_request",
@@ -210,7 +219,9 @@ async function published(
     value: {
       token: data.token_endpoint,
       revocation: data.revocation_endpoint ?? null,
+      authorization: data.authorization_endpoint ?? null,
       deviceAuthorization: data.device_authorization_endpoint ?? null,
+      issuer: { id: issuer, inAnswers: data.authorization_response_iss_parameter_supported },
     },
   };
 }
@@ -235,15 +246,17 @@ export async function offerOf(
           value: {
             token: given.token,
             revocation: given.revocation ?? null,
+            authorization: given.authorization ?? null,
             deviceAuthorization: given.deviceAuthorization ?? null,
+            issuer: null,
           },
         };
   if (!found.ok) return found;
-  const { token, revocation, deviceAuthorization } = found.value;
-  const refusal = unsafe([token, revocation, deviceAuthorization]);
+  const { token, revocation, ...rest } = found.value;
+  const refusal = unsafe([token, revocation, rest.authorization, rest.deviceAuthorization]);
   if (refusal !== null) return failed(refusal);
   const provider = { clientId, clientSecret, token, revocation };
-  return { ok: true, value: { provider, scopes, deviceAuthorization } };
+  return { ok: true, value: { provider, scopes, ...rest } };
 }
 
 function formEncoded(text: string): string {

@@ -129,6 +129,14 @@ describe("defineCli", () => {
 describe("the auth module", () => {
   test("gives the server and the client for a method that asks a server", () => {
     const device = { ...auth, methods: ["device", "token"] } as const;
+    const browser = { ...auth, methods: ["browser", "token"] } as const;
+    expect(defineCli).type.toBeCallableWith({
+      ...signedIn,
+      auth: { ...browser, load: withIssuer },
+    });
+    expect(
+      defineCli({ ...signedIn, auth: { ...browser, load: withoutDeviceEndpoint } }),
+    ).type.toRaiseError("The auth module does not return what auth.methods need");
     expect(defineCli).type.toBeCallableWith({ ...signedIn, auth: { ...device, load: withIssuer } });
     expect(defineCli({ ...signedIn, auth: device })).type.toRaiseError(
       "The auth module does not return what auth.methods need",
@@ -154,6 +162,15 @@ describe("the auth module", () => {
     expect<AuthOptions<"device">>().type.toBeAssignableFrom({ ...client, endpoints });
     expect<AuthOptions<"device">>().type.not.toBeAssignableFrom({ ...client, issuer, endpoints });
     expect<AuthEndpoints<"device">>().type.not.toBeAssignableFrom({ token });
+    const browser = { token, authorization: `${issuer}/authorize` };
+    expect<AuthOptions<"browser">>().type.toBeAssignableFrom({ ...client, issuer });
+    expect<AuthEndpoints<"browser">>().type.toBeAssignableFrom(browser);
+    expect<AuthEndpoints<"browser">>().type.not.toBeAssignableFrom(endpoints);
+    expect<AuthEndpoints<"browser" | "device">>().type.not.toBeAssignableFrom(browser);
+    expect<AuthEndpoints<"browser" | "device">>().type.toBeAssignableFrom({
+      ...endpoints,
+      ...browser,
+    });
   });
 });
 

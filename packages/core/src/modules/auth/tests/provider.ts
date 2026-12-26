@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
@@ -12,10 +13,11 @@ import { ANA, clientOf, cliWith, setProfile } from "./service.ts";
 const ACCESS_TOKEN = "access-Zq1s";
 const REFRESH_TOKEN = "refresh-W8ub";
 const DEVICE_CODE = "device-Jx0c";
+export const AUTHORIZATION_CODE = "code-K3vd";
 export const USER_CODE = "WDJB-MJHT";
 export const CLIENT_SECRET = "client-S3cr:et/7";
 
-const SECRETS = [ACCESS_TOKEN, REFRESH_TOKEN, DEVICE_CODE, CLIENT_SECRET];
+const SECRETS = [ACCESS_TOKEN, REFRESH_TOKEN, DEVICE_CODE, AUTHORIZATION_CODE, CLIENT_SECRET];
 
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const LOOPBACK = "127.0.0.1";
@@ -35,19 +37,22 @@ type Received = {
   readonly authorization: string | null;
 };
 
-type Script = {
+export type Script = {
   readonly metadata?: Json | ((url: string) => Answer);
   readonly device?: Json | Answer;
   readonly token?: (poll: number) => Answer | undefined;
   readonly revocation?: Answer;
 };
 
-/** An authorization server on a loopback port that also is the service, with every request that reached it. */
+type Parameters = Readonly<Record<string, string | undefined>>;
+
+/** An authorization server on a loopback port that also is the service, with every request that reached it. `allow` approves the sign-in behind a link for the browser and gives the address the browser goes on to, with these parameters changed; nothing requests it. */
 export type Provider = {
   readonly url: string;
   readonly received: readonly Received[];
   readonly polls: () => number;
   readonly approve: () => void;
+  readonly allow: (link: string, parameters?: Parameters) => string;
   readonly stop: () => Promise<void>;
 };
 
@@ -85,19 +90,38 @@ function send(response: ServerResponse, answer: Answer): void {
   else setTimeout(reply, afterMs);
 }
 
-/** Starts a provider that keeps to RFC 8628, except where the script says otherwise: it answers a poll as pending until `approve`, then gives the tokens once. */
+type Allowed = {
+  readonly redirectUri: string | null;
+  readonly clientId: string | null;
+  readonly challenge: string | null;
+};
+
+function matches({ redirectUri, clientId, challenge }: Allowed, form: Received["form"]): boolean {
+  const digest = createHash("sha256").update(form["code_verifier"] ?? "");
+  return (
+    form["code"] === AUTHORIZATION_CODE &&
+    form["redirect_uri"] === redirectUri &&
+    form["client_id"] === clientId &&
+    digest.digest("base64url") === challenge
+  );
+}
+
+/** Starts a provider that keeps to RFC 8628 and RFC 7636, except where the script says otherwise: it answers a poll as pending until `approve`, and gives the tokens once, for a device code or for the code of `allow`. */
 export async function startProvider(script: Script = {}): Promise<Provider> {
   const received: Received[] = [];
   let approved = false;
   let spent = false;
   let polls = 0;
   let started = 0;
+  let allowed: Allowed | null = null;
   let url = "";
 
   const metadata = (): Answer => {
     if (typeof script.metadata === "function") return script.metadata(url);
     const body = {
       issuer: url,
+      authorization_endpoint: `${url}/authorize`,
+      authorization_response_iss_parameter_supported: true,
       token_endpoint: `${url}/token`,
       device_authorization_endpoint: `${url}/device_authorization`,
       revocation_endpoint: `${url}/revoke`,
@@ -133,6 +157,42 @@ export async function startProvider(script: Script = {}): Promise<Provider> {
     return granted();
   };
 
+  const redeem = (form: Received["form"]): Answer => {
+    polls += 1;
+    const scripted = script.token?.(polls);
+    if (scripted !== undefined) return scripted;
+    if (allowed === null || !matches(allowed, form)) return oauthError("invalid_grant");
+    allowed = null;
+    return granted();
+  };
+
+  const allow = (link: string, parameters: Parameters = {}): string => {
+    const query = new URL(link).searchParams;
+    const redirectUri = query.get("redirect_uri");
+    allowed = {
+      redirectUri,
+      clientId: query.get("client_id"),
+      challenge: query.get("code_challenge"),
+    };
+    const given = {
+      code: AUTHORIZATION_CODE,
+      state: query.get("state") ?? "",
+      iss: url,
+      ...parameters,
+    };
+    const address = new URL(redirectUri ?? "");
+    for (const [name, value] of Object.entries(given)) {
+      if (value !== undefined) address.searchParams.set(name, value);
+    }
+    return address.href;
+  };
+
+  const tokenFor = (form: Received["form"]): Answer => {
+    const { grant_type: grant } = form;
+    if (grant === DEVICE_GRANT) return poll();
+    return grant === "authorization_code" ? redeem(form) : oauthError("unsupported_grant_type");
+  };
+
   const answerTo = ({ path, form, authorization }: Received): Answer => {
     switch (path) {
       case "/.well-known/oauth-authorization-server":
@@ -140,7 +200,7 @@ export async function startProvider(script: Script = {}): Promise<Provider> {
       case "/device_authorization":
         return device();
       case "/token":
-        return form["grant_type"] === DEVICE_GRANT ? poll() : oauthError("unsupported_grant_type");
+        return tokenFor(form);
       case "/revoke":
         return script.revocation ?? { status: 200, body: {} };
       default:
@@ -178,6 +238,7 @@ export async function startProvider(script: Script = {}): Promise<Provider> {
     approve: () => {
       approved = true;
     },
+    allow,
     stop,
   };
 }
