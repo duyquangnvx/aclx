@@ -1,11 +1,11 @@
 ---
 title: Sign in to a service
-description: Require a sign-in for the CLI's commands, let a person store an access token with a Profile, get the token in the Dependencies factory, exempt a command, and test all of it.
+description: Require a sign-in for the CLI's commands, let a person approve it through a link or store an access token, get the token in the Dependencies factory, exempt a command, and test all of it.
 ---
 
 # Sign in to a service
 
-Declare `auth` in `defineCli` when your commands act on somebody's account. The framework then stores the access token that a person gives the CLI, makes sure that a command has one before it calls any code of your app, and gives it to [the Dependencies factory](dependencies.md).
+Declare `auth` in `defineCli` when your commands act on somebody's account. The framework then signs a person in and stores the access token, makes sure that a command has one before it calls any code of your app, and gives it to [the Dependencies factory](dependencies.md).
 
 ```ts
 // src/auth.ts
@@ -16,8 +16,13 @@ import type { settings } from "./settings.js";
 
 const accountSchema = z.object({ id: z.string(), name: z.string() });
 
-export default function createAuth({ url }: SettingsOf<typeof settings>): AuthOptions {
+export default function createAuth({
+  url,
+}: SettingsOf<typeof settings>): AuthOptions<"device" | "token"> {
   return {
+    issuer: new URL(url).origin,
+    clientId: "shop-cli",
+    scopes: ["orders", "products"],
     identify: async (token, signal) => {
       const headers = { authorization: `Bearer ${token}` };
       const response = await fetch(new URL("/account", url), { headers, signal });
@@ -28,38 +33,101 @@ export default function createAuth({ url }: SettingsOf<typeof settings>): AuthOp
 }
 ```
 
-The declaration is `auth: { server: "url", methods: ["token"], load: async () => import("./auth.js") }`, as in [the CLI of these examples](dependencies.md).
+The declaration is `auth: { server: "url", methods: ["device", "token"], load: async () => import("./auth.js") }`, as in [the CLI of these examples](dependencies.md).
 
 - **`server`** is the key of the [Setting](settings.md) with the address of the service. A token goes only to [the server it was stored for](#the-token-goes-to-one-server). A key that is no Setting is a type error, and so is `auth` without `settings`.
-- **`methods`** lists how a person can sign in. `token` is the only one: the person gives the CLI an access token that they already have.
-- **`load`** imports the module above only when somebody signs in. Its default export gets the Settings.
+- **`methods`** lists how a person can sign in. With `device` they open a link on any device and compare a code, so it also works when the CLI runs on a machine without a browser. With `token` they give the CLI an access token that they already have.
+- **`load`** imports the module above only when somebody signs in. Its default export gets the Settings. Give `AuthOptions` the same methods as the declaration, and the types ask for what those need. With `token` alone everything in it is optional.
+- **`issuer`** is the address of the authorization server, and `device` needs it. The framework reads the endpoints from the server's metadata ([RFC 8414](https://www.rfc-editor.org/rfc/rfc8414.html)), which has to name exactly this `issuer`. A slash at the end counts. For a server without metadata, give [`endpoints`](#a-server-without-metadata) instead.
+- **`clientId`** is the name under which the server knows your CLI, and **`scopes`** is what it asks for.
+- **`clientSecret`** is only for a server that insists on one. It ships with your CLI, so anyone can read it: it is not confidential, and the server must not trust it.
 - **`identify`** is optional. It asks the service whose token it is and returns `{ id, name }`, which the commands below show. When it throws or returns something else, the sign-in is stored all the same, without an account and with the warning `IDENTIFY_FAILED`. The warning does not repeat what it threw.
+
+### A server without metadata
+
+Give the addresses yourself, in place of `issuer`:
+
+```ts
+// src/auth-endpoints.ts
+import type { AuthOptions } from "@aclx/core";
+
+export default function createAuth(): AuthOptions<"device"> {
+  return {
+    endpoints: {
+      deviceAuthorization: "https://login.example.com/device/code",
+      token: "https://login.example.com/token",
+      revocation: "https://login.example.com/revoke",
+    },
+    clientId: "shop-cli",
+    scopes: ["orders"],
+  };
+}
+```
+
+`revocation` is optional. Without it, signing out only removes the sign-in from the user's machine.
 
 ## Sign in and out
 
 Every CLI with `auth` has these commands, and you write nothing for them:
 
-| Command                                    | What it does                                                            |
-| ------------------------------------------ | ----------------------------------------------------------------------- |
-| `shop self auth login --token-file <path>` | Stores the token in the file with the Profile; `-` reads it from a pipe |
-| `shop self auth logout`                    | Removes the sign-in and keeps the Profile; needs `--yes`                |
+| Command                                    | What it does                                                                        |
+| ------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `shop self auth login`                     | Starts a sign-in with `device`, and returns the link and the code for the user      |
+| `shop self auth finish`                    | Waits until the user has approved it, and stores the sign-in with the Profile       |
+| `shop self auth login --token-file <path>` | Stores the token in the file with the Profile; `-` reads it from a pipe             |
+| `shop self auth logout`                    | Ends the sign-in at the server and removes it, but keeps the Profile; needs `--yes` |
+
+The first two exist only with `device`, and the third only with `token`.
+
+### With a device code
+
+Signing in takes two calls, because an agent often sees the output of a command only when it has ended. The first returns at once:
+
+```text
+$ shop self auth login --profile live
+{"ok":true,"data":{"profile":"live","server":"https://shop.example.com","link":"https://shop.example.com/device?user_code=WDJB-MJHT","shortLink":"https://shop.example.com/device","code":"WDJB-MJHT","expiresAt":"2026-01-01T00:10:00.000Z"},"next":{"command":"shop self auth finish --profile live","argv":[...]},"meta":{...,"profile":"live"}}
+```
+
+Show the user `link` and `code`, also when the link contains the code: they compare it with the one on the page. `shortLink` is for typing on another device, and is the same as `link` when the server has only one. Then run the command under `next`. It waits:
+
+```text
+$ shop self auth finish --profile live
+{"ok":true,"data":{"profile":"live","server":"https://shop.example.com","account":{"id":"account_1","name":"Ana"}},"meta":{...,"profile":"live"}}
+```
+
+| What happened                                             | `finish` answers                                                                   |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| The user approved, also when another `finish` ended first | The Profile, the server and the account                                            |
+| `--timeout` ran out                                       | `DEADLINE_EXCEEDED` with `retry`: the sign-in still waits, so run the same command |
+| The server cannot be reached                              | `UNAVAILABLE` with `retry`: the same                                               |
+| The user denied, the time is over, or nothing was started | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command`            |
+
+- **Give `finish` a `--timeout`** when whatever runs it stops commands after a while. A `finish` that was cut off is repeated without a new approval.
+- **`login` again returns the same link** while the user can still approve it, and a new one afterwards. A Profile has at most one sign-in that waits, and a change of its server ends it.
+- **How often `finish` asks** is what the server says, over all calls: every 5 seconds without an `interval`, and less often after a `slow_down` or a request that timed out.
+- **No output holds the secret device code**, with `--debug` neither.
+- **`finish` that is stopped while the server sends the tokens** answers at once, but its process ends only when they are stored, after 10 seconds at most. A process that is killed in that moment loses them, and the user has to approve again.
+
+### With a token
 
 ```text
 $ shop self auth login --profile live --token-file token.txt
 {"ok":true,"data":{"profile":"live","server":"https://shop.example.com","account":{"id":"account_1","name":"Ana"}},"meta":{...,"profile":"live"}}
 ```
 
-Both act on [the Profile a command would use](settings.md#choose-the-profile), and never on a guess when there are several.
+It checks only the form of the token. Whether it works shows in `account`, or in the next command. Tell users to pass a path, or a pipe from a secret manager. An agent that writes the token into a command or a heredoc has it in its transcript.
+
+### What holds for both
+
+The commands act on [the Profile a command would use](settings.md#choose-the-profile), and never on a guess when there are several.
 
 - **Without any Profile**, `login` creates `default` and stores the server in it, which `SHOP_URL` has to name then. A Profile that has no server of its own gets it too. Other Settings that come from variables are not stored.
-- **Signing in again** replaces the token, also with one of another account. The result names the new account.
-- **`login` checks only the form of the token.** Whether it works shows in `account`, or in the next command.
+- **Signing in again** replaces the sign-in, also with one of another account. The result names the new account.
+- **`logout`** asks the server to end the sign-in, when it has an address for that, and always removes it here. When the server did not confirm it, the result has the warning `REVOKE_FAILED`. A token that a person gave the CLI is only removed.
 - **`self profile list`** shows the server and the account of each Profile, and [`self profile show`](settings.md#see-where-a-value-comes-from) what would sign a command in. No command prints a token.
-- **`self profile delete`** removes the sign-in with the Profile.
+- **`self profile delete`** ends and removes the sign-in in the same way, with the Profile.
 
-The token is kept in the folder `sign-ins` in the CLI's configuration folder, in a file that only the user can read (mode 0600, in a folder with 0700). Windows has no such modes: there the rights of the user's profile folder protect it. Every program that the user runs can read the file. When it holds something else, commands fail with `USER_ACTION_REQUIRED` and its path, and only `logout` and `self profile delete` take it away.
-
-Tell users to pass a path, or a pipe from a secret manager. An agent that writes the token into a command or a heredoc has it in its transcript.
+The sign-in is kept in the folder `sign-ins` in the CLI's configuration folder, in a file that only the user can read (mode 0600, in a folder with 0700). Windows has no such modes: there the rights of the user's profile folder protect it. Every program that the user runs can read the file. When it holds something else, commands fail with `USER_ACTION_REQUIRED` and its path, and only `logout` and `self profile delete` take it away.
 
 ## Without a sign-in
 
@@ -67,8 +135,10 @@ Every command then fails, with `--dry-run` too:
 
 ```text
 $ shop order get order_7 --profile live
-{"ok":false,"error":{"code":"AUTH_REQUIRED","message":"A sign-in is needed, and the Profile 'live' has none. Ask the user to put an access token in a file and give its path to 'shop self auth login --profile live --token-file <path>'","outcome":"not_started","recovery":{"strategy":"manual","command":"shop self auth login --profile live","argv":["shop","self","auth","login","--profile","live"]}},"meta":{...,"profile":"live"}}
+{"ok":false,"error":{"code":"AUTH_REQUIRED","message":"A sign-in is needed, and the Profile 'live' has none. Run 'shop self auth login --profile live' and show the user the link that it returns","outcome":"not_started","recovery":{"strategy":"manual","command":"shop self auth login --profile live","argv":["shop","self","auth","login","--profile","live"]}},"meta":{...,"profile":"live"}}
 ```
+
+With `token` alone, the message asks for a file with the token instead.
 
 - **When:** after the input, `--yes` and the Settings, just before the factory. So wrong input is reported first, and nothing has started when the sign-in is missing.
 - **The framework does not ask the service** whether the token is still good. When the service refuses it, [your handler says so](#when-the-service-refuses-the-token).
@@ -85,7 +155,7 @@ A sign-in is for the server that the Profile named when the person signed in. Wh
 
 The two are compared as they were written, before any `.transform()`. So `https://shop.example.com` and `https://shop.example.com/` count as different.
 
-No token goes to an `http:` address either, except on the same machine (`localhost`, `127.0.0.1` or `[::1]`). That is `USER_ACTION_REQUIRED` too, in `login` and in every command. The framework can tell only when the Setting holds a whole URL.
+No token goes to an `http:` address either, except on the same machine (`localhost`, `127.0.0.1` or `[::1]`). That is `USER_ACTION_REQUIRED` too, in `login` and in every command. The framework can tell only when the Setting holds a whole URL. The same holds for the `issuer`, for every endpoint and for the link, and `login` checks them before it sends anything to them.
 
 ## A token for one call
 
@@ -93,7 +163,7 @@ The variable `<NAME>_TOKEN`, which is `SHOP_TOKEN` for the CLI `shop`, signs in 
 
 - **A command with it uses no Profile**, not the one of the project and not the only one there is. Its Settings come from variables and defaults, and `meta.profile` is `null`.
 - **With a Profile that `--profile` or `SHOP_PROFILE` names as well**, the command fails with `USER_ACTION_REQUIRED`, and the message names both.
-- **`login` fails with `USER_ACTION_REQUIRED`** while it is set, before it reads the file, because no command would use what it stores. `logout` and `self profile` work on what is stored, and `self profile show` says that the variable is in use.
+- **`login` and `finish` fail with `USER_ACTION_REQUIRED`** while it is set, before they read a file or ask the server, because no command would use what they store. `logout` and `self profile` work on what is stored, and `self profile show` says that the variable is in use.
 - **An empty variable counts as unset.** One that holds a line break, or another character outside printable ASCII, is `AUTH_REQUIRED`, and the message says why.
 
 `shop --context` lists it beside [the variables of the Settings](settings.md#how-agents-learn-the-variables).
@@ -163,4 +233,4 @@ test("asks for a sign-in before it calls the shop", async () => {
 });
 ```
 
-The tests in [testing.md](testing.md) run with `SHOP_TOKEN`. To test with a stored token, let a Run of the client sign in first, with `--token-file -` and the token as [`stdin`](testing.md), and without `SHOP_TOKEN` in `env`: the Runs of one client share what they store. To test what your client sends, leave `deps` out and let `SHOP_URL` name a server that the test starts.
+The tests in [testing.md](testing.md) run with `SHOP_TOKEN`. To test with a stored sign-in, let a Run of the client sign in first, with `--token-file -` and the token as [`stdin`](testing.md), and without `SHOP_TOKEN` in `env`: the Runs of one client share what they store. To test what your client sends, leave `deps` out and let `SHOP_URL` name a server that the test starts.

@@ -1,9 +1,10 @@
-import { writeFile } from "node:fs/promises";
+import { stat, writeFile } from "node:fs/promises";
+import { platform } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
 
-import { tempDir } from "./tests/files.ts";
+import { filesIn, tempDir } from "./tests/files.ts";
 import {
   type Answer,
   CLIENT_SECRET,
@@ -24,6 +25,9 @@ import { ANA, clientOf, login, startService, TOKEN } from "./tests/service.ts";
 
 const NOW = Date.UTC(2026, 0, 1);
 const LIFETIME_MS = 600_000;
+
+const PERMISSIONS = 0o777;
+const OWNER_ONLY = 0o600;
 
 const METADATA = "/.well-known/oauth-authorization-server";
 
@@ -399,6 +403,19 @@ test("no output holds the device code, the tokens or the client secret", async (
 
   expect(client.output()).toContain("IDENTIFY_FAILED");
   expect(secretsIn(client.output())).toEqual([]);
+});
+
+test.skipIf(platform() === "win32")("what waits is readable by its owner only", async () => {
+  const provider = await startProvider();
+  const config = await tempDir();
+  const env = { POD_YARD_CONFIG_DIR: config };
+  await (await deviceClient(provider, deviceCli(), { env })).run(LOGIN);
+
+  const files = await filesIn(config);
+  const modes = await Promise.all(files.map(async (file) => (await stat(file)).mode & PERMISSIONS));
+
+  expect(files.length).toBeGreaterThan(1);
+  expect(new Set(modes)).toEqual(new Set([OWNER_ONLY]));
 });
 
 test("a module that does not name a server is a fault of the CLI", async () => {

@@ -133,7 +133,7 @@ The Profile a person chose for one project, kept in their own configuration and 
 _Avoid_: binding (reserved for how input passes the shell), project config
 
 **Sign-in**:
-What a Profile holds after a person gave the CLI an access token: the token, the server it is for and the account. A token in the environment takes its place for one Run.
+What a Profile holds after a person approved the CLI at a server or gave it an access token: the token, what the server gave to renew and end it, the server it is for and the account. A token in the environment takes its place for one Run.
 _Avoid_: session, login (the command)
 
 **Stray output**:

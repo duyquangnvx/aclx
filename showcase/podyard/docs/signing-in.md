@@ -1,29 +1,45 @@
 ---
 title: Sign in to a Podcast service
-description: Store the account's token once with `podyard self auth login`, see whose account a command uses, sign out, and use a token for a single call.
+description: Sign in through a link with `podyard self auth login` and `podyard self auth finish`, or store the account's token, see whose account a command uses, sign out, and use a token for a single call.
 ---
 
 # Sign in to a Podcast service
 
-Every command except `podyard service status` acts for one account and needs its token. Store it once, with [the Profile](profiles.md) of the service:
+Every command except `podyard service status` acts for one account. Sign in to it once, with [the Profile](profiles.md) of the service:
 
 ```sh
 podyard self profile set live --url https://podcasts.example.com
+podyard self auth login --profile live
+```
+
+The result holds a `link` and a `code`. Open the link on any device, check that the page shows the same code, and approve. Then run the command under `next`, or run it at once, since it waits for the approval:
+
+```sh
+podyard self auth finish --profile live --timeout 90s
+```
+
+If you are an agent, show the user the link and the code before you run `finish`. The user sees nothing of what a command returns until you say it. When `finish` ends with `DEADLINE_EXCEEDED` or `UNAVAILABLE`, run the same command again: the link stays good until `expiresAt`. When it ends with `AUTH_REQUIRED`, the user denied it or the time is over, so ask before you start again with `login`.
+
+`finish` names the account. When `account` is `null` and there is a warning, you are signed in but the service did not say to which account, so check it with `podyard show list`.
+
+With only one Profile, `--profile` can be left out. Without any, set `PODYARD_URL` for the `login`, which then creates the Profile `default` with that address.
+
+## Use a token you already have
+
+A token takes one call and no link:
+
+```sh
 podyard self auth login --profile live --token-file token.txt
 pass show podcasts/token | podyard self auth login --profile live --token-file -
 ```
 
 The token comes from a file or a pipe, because whatever is typed into a command can be seen by other processes and stays in the shell's history. If you are an agent, do not write the token yourself, in a heredoc either: it would stay in your transcript. Ask the user for a file that holds it, or for the command that prints it.
 
-The result names the account. When `account` is `null` and there is a warning, the token is stored but the service did not say whose it is, so check it with `podyard show list`.
-
-With only one Profile, `--profile` can be left out. Without any, set `PODYARD_URL` for the `login`, which then creates the Profile `default` with that address.
-
 ## Change or remove it
 
-- **Another token, or another account:** run `login` again. It replaces the earlier token.
+- **Another account:** run `login` again, and `finish`. The new sign-in replaces the earlier one.
 - **Whose account a Profile uses:** `podyard self profile list` shows it. No command shows a token.
-- **Sign out:** `podyard self auth logout --profile live --yes` removes the token and keeps the Profile. `podyard self profile delete live --yes` removes both.
+- **Sign out:** `podyard self auth logout --profile live --yes` ends the sign-in at the service, removes it here and keeps the Profile. `podyard self profile delete live --yes` removes the Profile too. The warning `REVOKE_FAILED` says that the service did not confirm it.
 
 ## Use a token for one call
 
@@ -35,9 +51,9 @@ PODYARD_URL=https://podcasts.example.com PODYARD_TOKEN="$TOKEN" podyard show lis
 
 ## When it fails
 
-- **`AUTH_REQUIRED` with the outcome `not_started`:** nobody is signed in, or the Profile's address was changed after the sign-in. `error.recovery.command` is the `login` to run. It also needs `--token-file` with the file of the user.
-- **`AUTH_REQUIRED` with another outcome:** the service does not accept the token. Ask the user for a new one and run `login` again. The old one stays until then.
+- **`AUTH_REQUIRED` with the outcome `not_started`:** nobody is signed in, or the Profile's address was changed after the sign-in. `error.recovery.command` is the `login` to run.
+- **`AUTH_REQUIRED` with another outcome:** the service does not accept the token any more. Run `login` again. The old sign-in stays until then.
 - **`USER_ACTION_REQUIRED`:** the message names what is in the way.
   - `PODYARD_URL` names another service than the one the Profile is signed in to. The token is not sent there. Unset the variable, or make a Profile for that service.
-  - `PODYARD_TOKEN` is set beside a Profile that was named, or during `login`. Use one of the two.
+  - `PODYARD_TOKEN` is set beside a Profile that was named, or during `login` or `finish`. Use one of the two.
   - The address starts with `http:`. A token goes there only on the same machine.

@@ -2,9 +2,13 @@
 "@aclx/core": minor
 ---
 
-An app can require a sign-in: `defineCli({ settings, auth: { server: "url", methods: ["token"], load: () => import("./auth.js") } })`. Every command then needs an access token, and the framework gives the Dependencies factory `token()`, which returns it. Type the factory's parameter as `SignedInView<typeof settings>`. `server` is the key of the Setting with the address of the service, and the module of `load` default-exports a function from the Settings (`SettingsOf<typeof settings>`) to `AuthOptions`: an optional `identify` that asks the service whose token it is. The new page `docs/signing-in.md` describes all of it.
+An app can require a sign-in: `defineCli({ settings, auth: { server: "url", methods: ["device", "token"], load: () => import("./auth.js") } })`. Every command then needs an access token, and the framework gives the Dependencies factory `token()`, which returns it. Type the factory's parameter as `SignedInView<typeof settings>`. `server` is the key of the Setting with the address of the service, and the module of `load` default-exports a function from the Settings (`SettingsOf<typeof settings>`) to `AuthOptions<"device" | "token">`, whose parameter is the same methods. For `device` it gives `issuer`, or `endpoints` for a server without metadata, with `clientId`, `scopes` and an optional `clientSecret`. An optional `identify` asks the service whose token it is. The new page `docs/signing-in.md` describes all of it.
 
-A person stores a token with a Profile through `self auth login --token-file <path|->`, and `self auth logout` removes it. The token is kept in a file that only the user can read. `self profile list` and `show` say which account each Profile is signed in to, and no command prints a token. Without any Profile, `login` creates `default`.
+With the method `device`, a person signs in through a link that they can open on any device ([RFC 8628](https://www.rfc-editor.org/rfc/rfc8628.html)). `self auth login` returns the link and a code at once, and `self auth finish`, which it gives under `next`, waits for the approval and stores the Sign-in with the Profile. A `finish` that was stopped or timed out is repeated without a new approval, and no output holds the device code.
+
+With the method `token`, a person stores a token that they already have through `self auth login --token-file <path|->`.
+
+`self auth logout` and `self profile delete` end the Sign-in at the server, when it has an endpoint for that, and always remove it here. The warning `REVOKE_FAILED` says that the server did not confirm it. The Sign-in is kept in a file that only the user can read. `self profile list` and `show` say which account each Profile is signed in to, and no command prints a token. Without any Profile, `login` creates `default`.
 
 A stored token goes only to the server it was stored for. When a variable names another server the Run ends in `USER_ACTION_REQUIRED`, and when the Profile's value was changed in `AUTH_REQUIRED`, both before the factory is called. No token goes to an `http:` address, except on the same machine.
 
