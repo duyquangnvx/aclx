@@ -1,26 +1,64 @@
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { text } from "node:stream/consumers";
 
 import { onTestFinished } from "vitest";
 
 const LOOPBACK = "127.0.0.1";
+const OK = 200;
+const BAD_REQUEST = 400;
 
-type Poll = { readonly error: string } | { readonly afterMs: number };
+type Poll =
+  | { readonly error: string }
+  | { readonly afterMs: number; readonly expiresInSeconds?: number };
 
-/** An authorization server for device codes on a loopback port, which answers each poll as the test decides: with an error, or with tokens after a while. */
-export type SignInServer = { readonly url: string; readonly polls: () => number };
+const HOUR_IN_SECONDS = 3600;
 
-export async function startSignInServer(answer: (poll: number) => Poll): Promise<SignInServer> {
+/** An authorization server for device codes on a loopback port, which answers each poll as the test decides: with an error, or with tokens after a while. It counts the renewals and replies to each when what `reply` returns for it resolves. A refresh token works once. A concurrent test passes `onTestFinished` of its own context, which stops the server. */
+export type SignInServer = {
+  readonly url: string;
+  readonly polls: () => number;
+  readonly renewals: () => number;
+};
+
+export async function startSignInServer(
+  answer: (poll: number) => Poll,
+  reply: (renewal: number) => Promise<void> = async () => {},
+  onFinished: typeof onTestFinished = onTestFinished,
+): Promise<SignInServer> {
   let polls = 0;
+  let renewals = 0;
+  const { promise: renewalArrived, resolve: noticeRenewal } = Promise.withResolvers<void>();
   let url = "";
-  const server = createServer((request, response) => {
-    request.resume();
-    const send = (status: number, body: Readonly<Record<string, unknown>>): void => {
+  const refreshTokens = new Set(["refresh-0"]);
+
+  const renew = async (form: URLSearchParams): Promise<readonly [number, object]> => {
+    renewals += 1;
+    const renewal = renewals;
+    const isKnown = refreshTokens.delete(form.get("refresh_token") ?? "");
+    noticeRenewal();
+    await reply(renewal);
+    if (!isKnown) return [BAD_REQUEST, { error: "invalid_grant" }];
+    refreshTokens.add(`refresh-${renewal}`);
+    return [
+      OK,
+      {
+        access_token: `access-${renewal}`,
+        token_type: "Bearer",
+        expires_in: HOUR_IN_SECONDS,
+        refresh_token: `refresh-${renewal}`,
+      },
+    ];
+  };
+
+  const answered = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    const form = new URLSearchParams(await text(request));
+    const send = (status: number, body: object): void => {
       response.writeHead(status, { "content-type": "application/json" });
       response.end(JSON.stringify(body));
     };
     if (request.url === "/.well-known/oauth-authorization-server") {
-      send(200, {
+      send(OK, {
         issuer: url,
         token_endpoint: `${url}/token`,
         device_authorization_endpoint: `${url}/device_authorization`,
@@ -28,7 +66,7 @@ export async function startSignInServer(answer: (poll: number) => Poll): Promise
       return;
     }
     if (request.url === "/device_authorization") {
-      send(200, {
+      send(OK, {
         device_code: "device-Jx0c",
         user_code: "WDJB-MJHT",
         verification_uri: `${url}/device`,
@@ -37,19 +75,34 @@ export async function startSignInServer(answer: (poll: number) => Poll): Promise
       });
       return;
     }
+    if (request.url === "/renewal-arrived") {
+      await renewalArrived;
+      send(OK, {});
+      return;
+    }
+    if (form.get("grant_type") === "refresh_token") {
+      send(...(await renew(form)));
+      return;
+    }
     polls += 1;
     const poll = answer(polls);
     if ("error" in poll) {
-      send(400, poll);
+      send(BAD_REQUEST, poll);
       return;
     }
     setTimeout(() => {
-      send(200, { access_token: "access-Zq1s", token_type: "Bearer", expires_in: 3600 });
+      send(OK, {
+        access_token: "access-0",
+        token_type: "Bearer",
+        expires_in: poll.expiresInSeconds ?? HOUR_IN_SECONDS,
+        refresh_token: "refresh-0",
+      });
     }, poll.afterMs);
-  });
+  };
+  const server = createServer((request, response) => void answered(request, response));
   server.listen(0, LOOPBACK);
   await once(server, "listening");
-  onTestFinished(async () => {
+  onFinished(async () => {
     server.closeAllConnections();
     server.close();
     await once(server, "close");
@@ -57,5 +110,5 @@ export async function startSignInServer(answer: (poll: number) => Poll): Promise
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("Expected a TCP port");
   url = `http://${LOOPBACK}:${String(address.port)}`;
-  return { url, polls: () => polls };
+  return { url, polls: () => polls, renewals: () => renewals };
 }

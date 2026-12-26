@@ -355,10 +355,7 @@ async function settle(
 
 type Answered = { readonly answer: RunReport; readonly mustEnd: boolean };
 
-type Written = Answered & {
-  readonly settled: Settled;
-  readonly answering: Answering;
-};
+type Written = { readonly confirmed: Promise<RunReport>; readonly mustEnd: boolean };
 
 async function written(cli: Cli, host: Host, cancellation: Cancellation): Promise<Written> {
   using untilWritten = new DisposableStack();
@@ -389,9 +386,12 @@ async function written(cli: Cli, host: Host, cancellation: Cancellation): Promis
     report,
     secrets,
   };
-  const answer = await writeAnswer(settled, answering);
-  await cancellation.outlasted();
-  return { answer, settled, answering, mustEnd: abandoned };
+  try {
+    const answer = await writeAnswer(settled, answering);
+    return { confirmed: confirmAnswer(answer, settled, answering), mustEnd: abandoned };
+  } finally {
+    await cancellation.outlasted();
+  }
 }
 
 async function answered(cli: Cli, host: Host): Promise<Answered> {
@@ -401,14 +401,14 @@ async function answered(cli: Cli, host: Host): Promise<Answered> {
     if (decided === undefined) cancellation.cancel(UNCAUGHT_ERROR);
     else void host.end();
   });
-  const { answer, settled, answering, mustEnd } = await written(cli, host, cancellation);
-  const confirmed = await confirmAnswer(answer, settled, answering);
+  const { confirmed, mustEnd } = await written(cli, host, cancellation);
+  const answer = await confirmed;
   const mishandled = (await host.uncaught.raised()).length > 0;
-  decided = { answer: confirmed, mustEnd: mustEnd || mishandled };
+  decided = { answer, mustEnd: mustEnd || mishandled };
   return decided;
 }
 
-/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. Then ends the process when the framework stopped waiting for something, which would keep it alive, and for an Uncaught error, as Node would have. Work that has to outlast the Run is over before that, and no Interrupt cuts it off. */
+/** Runs one CLI invocation on a Host, writes its Envelope and sets the exit code. Then ends the process when the framework stopped waiting for something, which would keep it alive, and for an Uncaught error, as Node would have. Nothing here ends the process before the work that has to outlast the Run is over, and no Interrupt cuts that off. */
 export async function runPipeline(cli: Cli, host: Host): Promise<RunReport> {
   const flag = findDiscoveryFlag(host.argv);
   if (flag !== undefined) return { ...(await discover(flag, cli, host)), artifacts: [] };

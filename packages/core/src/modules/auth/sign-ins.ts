@@ -11,6 +11,7 @@ import {
   tokenVariable,
   waitsForPerson,
 } from "../definition/auth.ts";
+import type { Outlast } from "../definition/define.ts";
 import type { SuggestedCommand } from "../envelope/catalog.ts";
 import type { Warning } from "../envelope/envelope.ts";
 import type { Refusal } from "../envelope/refusal.ts";
@@ -89,6 +90,7 @@ type TokenOfRun = {
   readonly server: string;
   readonly secrets: Secrets;
   readonly signal: AbortSignal;
+  readonly outlast: Outlast;
 };
 
 /** Why a process cannot change a Sign-in: the lock cannot be written, or another process has it for too long. */
@@ -349,7 +351,11 @@ export function openSignIns(
   const whileLive = ({ token, grant: { lifetime } }: Renewable, refusal: Refused): Access =>
     clock() < lifetime.expiresAt ? { kind: "live", token, renewAt: lifetime.expiresAt } : refusal;
 
-  const renew = async ({ profile, signIn }: Due, turn: Turn, run: TokenOfRun): Promise<Access> => {
+  const renew = async (
+    { profile, signIn }: Due,
+    turn: Turn,
+    run: TokenOfRun,
+  ): Promise<Standing["access"]> => {
     const writable = await turn.canKeep();
     if (!writable.ok) return whileLive(signIn, refused(writable.problem));
     const { provider, refreshToken } = signIn.grant;
@@ -364,8 +370,7 @@ export function openSignIns(
     }
     if (answer.error === "invalid_grant") {
       const { access: now } = await standing(profile, run.sourced, run.server);
-      if (now.kind !== "due") return now;
-      if (now.signIn.grant.refreshToken !== refreshToken) return renew(now, turn, run);
+      if (now.kind !== "due" || now.signIn.grant.refreshToken !== refreshToken) return now;
       await files.remove(profile);
       return refusedBy(profile, provider, answer);
     }
@@ -381,8 +386,12 @@ export function openSignIns(
       const taken = await takeTurn(access.profile, run.signal);
       if (!taken.ok) return whileLive(access.signIn, refused(taken.problem));
       using turn = taken.value;
-      const { access: now } = await standing(run.profile, run.sourced, run.server);
-      return now.kind === "due" ? await renew(now, turn, run) : now;
+      let { access: now } = await standing(run.profile, run.sourced, run.server);
+      while (now.kind === "due") {
+        const due = now;
+        now = await run.outlast(async () => renew(due, turn, run));
+      }
+      return now;
     },
     facts: async (profile) => {
       const file = await files.read(profile);

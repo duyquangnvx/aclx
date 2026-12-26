@@ -28,7 +28,7 @@ import { type End, openWaiting, type Pace, type Waiting } from "./waiting.ts";
 
 const LOGIN = "self auth login";
 
-const asItIs: Outlast = async (work) => work;
+const asItIs: Outlast = async (work) => work();
 
 const TIME_TO_SAVE_MS = 2000;
 const LOOK_AGAIN_MS = 100;
@@ -161,7 +161,7 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
         if (end !== null) return signInAgain(ENDED[end]);
         if (signal.aborted) return stillWaits();
 
-        const asked = await outlast(
+        const asked = await outlast(async () =>
           waitingSignIns.inTurn(waiting, signal, async () =>
             askAndKeep(profile, waiting, secrets, signal),
           ),

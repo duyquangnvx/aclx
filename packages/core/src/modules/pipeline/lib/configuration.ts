@@ -29,7 +29,7 @@ export async function chooseProfile(
 /** What the CLI's declaration adds to the Dependencies factory's view of the Host, or why this Run cannot have it. */
 export async function configure(running: Running, host: Host, choice: Choice): Promise<Configured> {
   const { cli, command, secrets, cancellation } = running;
-  const { signal } = cancellation;
+  const { signal, outlast } = cancellation;
   const { name, settings: shape, auth } = cli;
   const without = (refusal: Refusal): Configured => ({
     ok: false,
@@ -47,7 +47,15 @@ export async function configure(running: Running, host: Host, choice: Choice): P
   if (auth === undefined) return { ok: true, given: { settings } };
   const { signIn } = await import("../../auth/sign-in.ts");
   const profile = choice.kind === "chosen" ? choice.name : null;
-  const { check, token } = signIn({ cli: { name, auth }, host, profile, sourced, secrets, signal });
+  const { check, token } = signIn({
+    cli: { name, auth },
+    host,
+    profile,
+    sourced,
+    secrets,
+    signal,
+    outlast,
+  });
   const refusal = command.auth === false ? null : await cancellation.wait(check);
   return refusal === null ? { ok: true, given: { settings, token } } : without(refusal);
 }

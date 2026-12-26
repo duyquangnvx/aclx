@@ -1,5 +1,6 @@
 import type { Secrets } from "../binding/secrets.ts";
 import type { AuthDeclaration } from "../definition/auth.ts";
+import type { Outlast } from "../definition/define.ts";
 import { type Refusal, Refused } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
 import type { SourcedSetting } from "../settings/settings.ts";
@@ -19,6 +20,7 @@ export type SigningIn = {
   readonly sourced: readonly SourcedSetting[];
   readonly secrets: Secrets;
   readonly signal: AbortSignal;
+  readonly outlast: Outlast;
 };
 
 function mayGoUnused<T>(ask: () => Promise<T>): () => Promise<T> {
@@ -44,7 +46,8 @@ async function rejectingOnceStopped<T>(work: Promise<T>, signal: AbortSignal): P
 }
 
 /** Signs a Run in with the token in the CLI's variable or else with the Sign-in of its Profile; the framework then writes that token nowhere. */
-export function signIn({ cli, host, profile, sourced, secrets, signal }: SigningIn): RunSignIn {
+export function signIn(run: SigningIn): RunSignIn {
+  const { cli, host, profile, sourced, secrets, signal, outlast } = run;
   const clock = clockOf(host);
   const signIns = openSignIns(cli, host, clock);
   secrets.note(host.env[signIns.variable]);
@@ -53,7 +56,14 @@ export function signIn({ cli, host, profile, sourced, secrets, signal }: Signing
 
   const ask = async (): Promise<Access> => {
     try {
-      known = await signIns.access({ profile, sourced, server: cli.auth.server, secrets, signal });
+      known = await signIns.access({
+        profile,
+        sourced,
+        server: cli.auth.server,
+        secrets,
+        signal,
+        outlast,
+      });
       if (known.kind === "live") secrets.note(known.token);
       return known;
     } finally {
