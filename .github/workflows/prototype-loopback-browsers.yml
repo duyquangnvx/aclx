@@ -7,10 +7,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: prototype-loopback-browsers
-  cancel-in-progress: true
-
 jobs:
   try:
     name: ${{ matrix.browser }} ${{ matrix.how }} ${{ matrix.provider }} (${{ matrix.os }})
@@ -18,17 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-latest, browser: safari, how: driven, provider: http }
-          - { os: macos-latest, browser: safari, how: driven, provider: https }
-          - { os: macos-latest, browser: safari, how: plain, provider: https }
-          - { os: macos-latest, browser: firefox, how: driven, provider: https }
-          - { os: macos-latest, browser: firefox, how: plain, provider: https }
-          - { os: ubuntu-latest, browser: firefox, how: driven, provider: http }
-          - { os: ubuntu-latest, browser: firefox, how: driven, provider: https }
           - { os: ubuntu-latest, browser: firefox, how: plain, provider: https }
           - { os: windows-latest, browser: firefox, how: driven, provider: https }
           - { os: windows-latest, browser: firefox, how: plain, provider: https }
-          - { os: ubuntu-latest, browser: chrome, how: driven, provider: https }
+          - { os: ubuntu-latest, browser: chrome, how: plain, provider: https }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults:
@@ -61,7 +50,7 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -yq xvfb xdotool imagemagick
           sudo mkdir -p /etc/firefox/policies
           printf '{"policies":{"Certificates":{"Install":["%s"]}}}' "$PWD/tls/ca.pem" | sudo tee /etc/firefox/policies/policies.json
-          echo "BROWSER_VERSION=$(firefox --version), $(lsb_release -ds)" >> "$GITHUB_ENV"
+          echo "BROWSER_VERSION=$(${{ matrix.browser == 'chrome' && 'google-chrome' || 'firefox' }} --version), $(lsb_release -ds)" >> "$GITHUB_ENV"
       - name: Prepare Windows
         if: runner.os == 'Windows'
         run: |

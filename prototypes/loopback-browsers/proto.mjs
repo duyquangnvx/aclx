@@ -19,7 +19,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 const [, , browser, how, scheme, out] = process.argv;
 const HANDS_OFF_MS = 60_000;
 const AFTER_RELOAD_MS = 12_000;
-const GAP_MS = 5_000;
+// Windows retries a refused connection, so there the error page takes about 4 seconds to show.
+const GAP_MS = process.platform === "win32" ? 8_000 : 5_000;
+const LONG_GAP_MS = 10_000;
 const TRIALS = Number(process.env.TRIALS ?? 3);
 const DRIVER_PORT = 4567;
 const os = { darwin: "mac", linux: "linux", win32: "windows" }[process.platform];
@@ -157,6 +159,25 @@ const FIREFOX_PREFS = {
   "security.enterprise_roots.enabled": true,
 };
 
+// The provider runs on this machine too. A plain Firefox and Chrome are told to take its address for a
+// public one, as a real provider's is, so that their rules for local network access apply.
+const PLAIN_ARGS = {
+  firefox: (profile, _provider, link) => [FIREFOX, ["--no-remote", "--profile", profile, link]],
+  chrome: (profile, provider, link) => [
+    "google-chrome",
+    [
+      `--user-data-dir=${profile}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--ignore-certificate-errors",
+      `--ip-address-space-overrides=${provider}=public`,
+      link,
+    ],
+  ],
+};
+// Where the buttons are on the 1280x900 screen of xvfb, where no window manager gives a window focus.
+const LINUX_BUTTONS = { reload: ["127", "64"], "Try Again": ["880", "541"] };
+
 const openPlain = async () => ({
   version: process.env.BROWSER_VERSION ?? "see the log",
   async approve(link) {
@@ -168,14 +189,16 @@ const openPlain = async () => ({
     const profile = await mkdtemp(join(tmpdir(), "profile-"));
     await writeFile(
       join(profile, "user.js"),
-      Object.entries(FIREFOX_PREFS)
+      Object.entries({
+        ...FIREFOX_PREFS,
+        "network.lna.address_space.public.override": new URL(link).host,
+      })
         .map(([name, value]) => `user_pref("${name}", ${JSON.stringify(value)});`)
         .join("\n"),
     );
-    spawn(FIREFOX, ["--no-remote", "--profile", profile, auto], { stdio: "ignore" }).on(
-      "error",
-      (error) => log(`firefox: ${error.message}`),
-    );
+    const [command, args] = PLAIN_ARGS[browser](profile, new URL(link).host, auto);
+    const child = spawn(command, args, { stdio: "ignore" });
+    child.on("error", (error) => log(`${browser}: ${error.message}`));
   },
   async page() {
     if (browser !== "safari") return { url: undefined, text: "see the screenshot" };
@@ -184,24 +207,14 @@ const openPlain = async () => ({
       text: await osascript('tell application "Safari" to get name of front document'),
     };
   },
-  async reload() {
+  async reload(button) {
     if (os === "mac")
       await osascript(
         `tell application "${browser === "safari" ? "Safari" : "Firefox"}" to activate`,
         "delay 0.3",
         'tell application "System Events" to keystroke "r" using command down',
       );
-    if (os === "linux")
-      await run("xdotool", [
-        "search",
-        "--onlyvisible",
-        "--class",
-        "firefox",
-        "windowfocus",
-        "key",
-        "--clearmodifiers",
-        "F5",
-      ]);
+    if (os === "linux") await run("xdotool", ["mousemove", ...LINUX_BUTTONS[button], "click", "1"]);
     if (os === "windows")
       await powershell(
         "Add-Type -AssemblyName Microsoft.VisualBasic,System.Windows.Forms; $p=Get-Process firefox | Where-Object MainWindowTitle | Select-Object -First 1; [Microsoft.VisualBasic.Interaction]::AppActivate($p.Id); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{F5}')",
@@ -210,7 +223,7 @@ const openPlain = async () => ({
   async close() {
     if (browser === "safari") await run("pkill", ["-x", "Safari"]);
     else if (os === "windows") await run("taskkill", ["/IM", "firefox.exe", "/F", "/T"]);
-    else await run("pkill", ["-f", "irefox.*--profile"]);
+    else await run("pkill", ["-f", "profile-"]);
     await sleep(1500);
   },
 });
@@ -313,7 +326,8 @@ const trial = async ({ kind, index, listenFirst = false, reloadAtOnce = false, g
     if (!got && !listenFirst) {
       if (!reloadAtOnce) row.errorPage = await tab.page();
       const reloadedAt = Date.now();
-      const reloading = tab.reload();
+      const button = reloadAtOnce ? "reload" : "Try Again";
+      const reloading = tab.reload(button);
       got = await wait(AFTER_RELOAD_MS);
       if (got) {
         row.by = reloadAtOnce ? "reload" : "reload after the wait";
@@ -356,7 +370,8 @@ try {
   for (let index = 1; index <= TRIALS; index++)
     rows.push(await trial({ kind: "hands off", index }));
   if (browser === "chrome")
-    rows.push(await trial({ kind: "hands off long gap", index: 1, gap: 10_000 }));
+    for (let index = 1; index <= TRIALS; index++)
+      rows.push(await trial({ kind: "hands off long gap", index, gap: LONG_GAP_MS }));
 } finally {
   driver?.kill();
 }
