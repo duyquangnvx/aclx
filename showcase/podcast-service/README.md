@@ -16,6 +16,8 @@ import { startPodcastService } from "@aclx/podcast-service";
 const service = await startPodcastService({
   accounts: [
     {
+      id: "account_ana",
+      name: "Ana",
       token: "token-ana",
       senderEmailVerified: true,
       shows: [
@@ -50,6 +52,8 @@ service.writes(); // every applied write, in order
 service.duplicates(); // the duplicates among them
 await service.stop();
 ```
+
+An account without an `id` and a `name` gets them from its place in `accounts`, such as `account_1` and `Account 1`.
 
 The lists give the starting data oldest first by `createdAt`, whatever order it comes in, and keep the given order for equal times.
 
