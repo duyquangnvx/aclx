@@ -100,9 +100,13 @@ const openDriven = async () => {
     firefox: { browserName: "firefox", acceptInsecureCerts: true, pageLoadStrategy: "none" },
     chrome: { browserName: "chrome", acceptInsecureCerts: true, pageLoadStrategy: "none" },
   }[browser];
-  const { sessionId, capabilities } = await wire("POST", "/session", {
-    capabilities: { alwaysMatch: wanted },
-  });
+  const create = () => wire("POST", "/session", { capabilities: { alwaysMatch: wanted } });
+  // The first start of Safari on a hosted Intel runner takes longer than safaridriver waits.
+  const again = (error) => {
+    log(`  driver: ${error.message}`);
+    return create();
+  };
+  const { sessionId, capabilities } = await create().catch(again).catch(again);
   const at = `/session/${sessionId}`;
   const quietly = (promise) => promise.catch((error) => log(`  driver: ${error.message}`));
   return {
@@ -200,13 +204,8 @@ const openPlain = async () => ({
     const child = spawn(command, args, { stdio: "ignore" });
     child.on("error", (error) => log(`${browser}: ${error.message}`));
   },
-  async page() {
-    if (browser !== "safari") return { url: undefined, text: "see the screenshot" };
-    return {
-      url: await osascript('tell application "Safari" to get URL of front document'),
-      text: await osascript('tell application "Safari" to get name of front document'),
-    };
-  },
+  // AppleScript could ask Safari, but a prompt for permission stops it on a hosted runner.
+  page: async () => ({ url: undefined, text: "see the screenshot" }),
   async reload(button) {
     if (os === "mac")
       await osascript(

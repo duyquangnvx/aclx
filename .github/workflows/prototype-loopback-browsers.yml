@@ -15,11 +15,8 @@ jobs:
       matrix:
         include:
           - { os: macos-26-intel, browser: safari, how: driven, provider: https }
-          - { os: macos-26-intel, browser: safari, how: plain, provider: https }
-          - { os: macos-15-intel, browser: safari, how: driven, provider: http }
-          - { os: macos-15, browser: safari, how: driven, provider: https }
-          - { os: macos-26, browser: safari, how: plain, provider: https }
-          - { os: macos-26-intel, browser: firefox, how: driven, provider: https }
+          - { os: macos-26-intel, browser: safari, how: driven, provider: http }
+          - { os: macos-26-intel, browser: safari, how: plain, provider: http }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults:
@@ -45,6 +42,7 @@ jobs:
           sudo security authorizationdb write com.apple.trust-settings.admin allow || true
           sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain tls/ca.pem
           sudo safaridriver --enable
+          open -a Safari && sleep 25 && pkill -x Safari
           echo "BROWSER_VERSION=${{ matrix.browser }} $(defaults read "/Applications/${{ matrix.browser == 'safari' && 'Safari' || 'Firefox' }}.app/Contents/Info" CFBundleShortVersionString), macOS $(sw_vers -productVersion)" >> "$GITHUB_ENV"
       - name: Prepare Linux
         if: runner.os == 'Linux'
