@@ -48,6 +48,13 @@ const withIssuer = async () => ({
   }),
 });
 
+const withBrowser = async () => ({
+  default: ({ url }: { readonly url: string }): AuthOptions<"browser"> => ({
+    ...client,
+    issuer: url,
+  }),
+});
+
 const withoutServer = async () => ({ default: () => client });
 
 const withoutDeviceEndpoint = async () => ({
@@ -132,7 +139,7 @@ describe("the auth module", () => {
     const browser = { ...auth, methods: ["browser", "token"] } as const;
     expect(defineCli).type.toBeCallableWith({
       ...signedIn,
-      auth: { ...browser, load: withIssuer },
+      auth: { ...browser, load: withBrowser },
     });
     expect(
       defineCli({ ...signedIn, auth: { ...browser, load: withoutDeviceEndpoint } }),

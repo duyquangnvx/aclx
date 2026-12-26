@@ -27,8 +27,7 @@ export type Expected = {
   readonly issuer: Issuer | null;
 };
 
-/** What the server says through the browser: a code, or why there will be none. `otherServer` is an answer that does not name the server which was asked, `failed` one of a server that had a problem, and `portTaken` says that another program listens where the answer would arrive. */
-export type Answer = { readonly code: string } | "denied" | "failed" | "otherServer" | "portTaken";
+type Answer = { readonly code: string } | "denied" | "failed" | "otherServer" | "portTaken";
 
 type Received = Attempt<Answer, ProviderProblem>;
 
@@ -200,9 +199,10 @@ async function hear(server: Server, expected: Expected, listening: Listening): P
 /**
  * Listens at the redirect address until the answer that is expected arrives, `goesOn` says that nobody needs it any
  * more, or the signal is aborted. `keep` stores the answer before the person sees a page about it, and the port is
- * closed when this resolves. Any other request learns nothing and changes nothing. While another `finish` listens for
- * the same sign-in, this only waits for a moment, so that the caller can look at the files again. When another
- * program has the port, `keep` gets `portTaken`.
+ * closed when this resolves. An answer is the code, or why there will be none: `otherServer` did not name the server
+ * that was asked, and `failed` is from a server that had a problem. Any other request learns nothing and changes
+ * nothing. While another `finish` listens for the same sign-in, this only waits for a moment, so that the caller can
+ * look at the files again. When another program has the port, `keep` gets `portTaken`.
  */
 export async function hearAnswer(expected: Expected, listening: Listening): Promise<Heard> {
   const { signal, keep } = listening;
