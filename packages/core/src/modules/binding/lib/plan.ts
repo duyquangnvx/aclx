@@ -1,8 +1,9 @@
 import { z } from "zod";
 
 import { claimsStdin, wireShapeOf } from "../../schema/resolve.ts";
+import { flagOf, keyFault } from "../keys.ts";
 import { isReservedFlag, RESERVED_ALIAS } from "../reserved.ts";
-import { type Wire, wireOf } from "./wire.ts";
+import { type Wire, wireOf } from "../../schema/wire.ts";
 
 export type Shape = Readonly<Record<string, z.core.$ZodType>>;
 
@@ -38,14 +39,6 @@ export type BindingPlan = {
 
 const ALIAS = /^[A-Za-z]$/v;
 
-const CAPITAL = /\p{Lu}/gv;
-const DOUBLE_CAPITAL = /\p{Lu}{2}/v;
-const LEADING_CAPITAL = /^\p{Lu}/v;
-
-function flagOf(key: string): string {
-  return key.replaceAll(CAPITAL, (capital) => `-${capital.toLowerCase()}`);
-}
-
 const FILE_SUFFIX = "-file";
 
 export function fileFlagOf(field: Field): string {
@@ -59,12 +52,13 @@ export function displayName(field: Field): string {
 }
 
 function checkKey(key: string): void {
-  if (LEADING_CAPITAL.test(key)) {
+  const fault = keyFault(key);
+  if (fault === "leading-capital") {
     throw new Error(
       `defineCommand: input key '${key}' must not start with a capital, since each capital binds to '-' plus its lower case`,
     );
   }
-  if (DOUBLE_CAPITAL.test(key) || key.includes("_") || key.includes("-")) {
+  if (fault === "unsplittable") {
     throw new Error(
       `defineCommand: input key '${key}' must not have two capitals in a row, '_' or '-', since each capital binds to '-' plus its lower case`,
     );

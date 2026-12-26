@@ -13,7 +13,7 @@ import {
 } from "./framework.ts";
 import { parseTimeout, TIMEOUT_RULE } from "./timeout.ts";
 import { type BindingPlan, displayName, type Field, fileFlagOf } from "./plan.ts";
-import { convert, type Converted } from "./wire.ts";
+import { convert, type Converted } from "../../schema/wire.ts";
 
 export type Read =
   | { readonly kind: "document"; readonly from: string }

@@ -117,8 +117,12 @@ Everything a Run reads from or writes to outside the CLI's own code: its argumen
 _Avoid_: harness (reserved for the agent harness that runs the CLI), environment, runtime
 
 **Dependencies**:
-The app's own objects a handler works through, such as an API client, a database or the app's configuration, built for each Run that reaches its handler and replaced by a test with its own.
+The app's own objects a handler works through, such as an API client or a database, built from its Settings for each Run that reaches its handler and replaced by a test with its own.
 _Avoid_: context (reserved for the CLI context), ctx, services, container
+
+**Setting**:
+A value an app declares that says where and how its CLI works, such as a service's URL; it comes from an environment variable or its default, and never fills an input field.
+_Avoid_: option, preference, config value
 
 **Stray output**:
 Anything a command writes to the process's standard output other than through the framework, such as a `console.log` in a handler or in a library it calls; it breaks the promise that standard output carries only the Envelope.
@@ -145,7 +149,7 @@ A Framework flag that describes the CLI instead of running a command: `--help`, 
 _Avoid_: meta command, introspection command
 
 **CLI context**:
-What `--context` reports about the installed CLI: its name and version, the absolute paths of the documentation and changelog it ships, and the fields its developer adds. It describes the executable, never the project the caller is working in.
+What `--context` reports about the installed CLI: its name and version, the absolute paths of the documentation and changelog it ships, the environment variables it reads, and the fields its developer adds. It describes the executable, never the project the caller is working in.
 _Avoid_: environment, status, manifest
 
 **Shipped resource**:

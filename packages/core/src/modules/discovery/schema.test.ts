@@ -1,6 +1,7 @@
 import { join } from "node:path";
 
 import { beforeEach, describe, expect, test } from "vitest";
+import { z } from "zod";
 
 import { testCli } from "../../testing.ts";
 import { broken, cli, loaded, withDeps } from "./tests/help/cli.ts";
@@ -161,6 +162,33 @@ describe("leaf --schema", () => {
       },
     });
     expect(loaded).toEqual(["close"]);
+  });
+
+  test("lists USER_ACTION_REQUIRED for every command of a CLI with Settings, but not for the framework's own", async () => {
+    const configured = { ...withDeps, settings: { url: z.string() } };
+    const client = testCli(configured, { packageRoot: FULL });
+
+    const read = await client.run(["status", "--schema"]);
+    const own = await client.run(["self", "skills", "status", "--schema"]);
+
+    expect(read.envelope).toHaveProperty("data.errors", [
+      "AUTH_REQUIRED",
+      "USER_ACTION_REQUIRED",
+      "INVALID_INPUT",
+      "OUTPUT_LIMIT_EXCEEDED",
+      "DEADLINE_EXCEEDED",
+      "CANCELLED",
+      "INTERNAL",
+      "ARTIFACT_WRITE_FAILED",
+    ]);
+    expect(own.envelope).toHaveProperty("data.errors", [
+      "INVALID_INPUT",
+      "OUTPUT_LIMIT_EXCEEDED",
+      "DEADLINE_EXCEEDED",
+      "CANCELLED",
+      "INTERNAL",
+      "ARTIFACT_WRITE_FAILED",
+    ]);
   });
 
   test("publishes a Collection's fields and paging", async () => {

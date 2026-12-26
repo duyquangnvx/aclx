@@ -115,6 +115,23 @@ describe("an error with the secret, under --debug", () => {
     expect(written).not.toContain(VALUE);
   });
 
+  test("is printed without it when the Settings step throws", async () => {
+    const region = z.string().transform((value): string => {
+      throw new Error(`No region ${value}`);
+    });
+    const cli = { ...cliWith(protect(z.string())), settings: { region } };
+    const client = testCli(cli, { env: { FIXTURE_REGION: VALUE } });
+
+    const { envelope, stdout, stderr } = await client.run(
+      ["cmd", "--password-file", "-", "--debug"],
+      { stdin: VALUE },
+    );
+
+    expect(envelope).toMatchObject({ error: { code: "INTERNAL", outcome: "not_started" } });
+    expect(stderr).toContain("Error: No region ***\n    at ");
+    expect(stdout + stderr).not.toContain(VALUE);
+  });
+
   test("is printed without it in its message, its properties and its cause", async () => {
     const command = protect(z.string(), ({ input }) => {
       const body = JSON.stringify(input);

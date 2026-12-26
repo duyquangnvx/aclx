@@ -1,33 +1,29 @@
 ---
 title: Give handlers an API client
-description: Build the objects your handlers work through, such as an API client, from the environment, and register their type.
+description: Build the objects your handlers work through, such as an API client, from the CLI's settings, and register their type.
 ---
 
 # Give handlers an API client
 
-The **Dependencies** are what your handlers work through: an API client, a database, configuration. One factory builds them for each Run, and `plan` and `run` receive them as `deps`.
+The **Dependencies** are what your handlers work through: an API client or a database. One factory builds them for each Run, and `plan` and `run` receive them as `deps`. What it builds them from, such as the address of a service, are the CLI's [Settings](settings.md), which it receives checked and typed.
 
 ```ts
 // src/deps.ts
 import { fail, type HostView } from "@aclx/core";
-import { z } from "zod";
 
+import type { settings } from "./settings.js";
 import { createShop } from "./shop.js";
 
-const urlSchema = z.url();
-
-export default function createDeps({ env, signal }: HostView) {
-  const url = urlSchema.safeParse(env["SHOP_URL"]);
-  if (!url.success) {
-    return fail("USER_ACTION_REQUIRED", {
-      message: "Expected SHOP_URL to hold the shop's address. Ask the user for it",
-    });
-  }
+export default function createDeps({
+  settings: { url, timeoutMs },
+  env,
+  signal,
+}: HostView<typeof settings>) {
   const key = env["SHOP_KEY"];
   if (key === undefined || key === "") {
     return fail("AUTH_REQUIRED", { message: "SHOP_KEY is not set. Ask the user for an API key" });
   }
-  return { shop: createShop(url.data, key, signal) };
+  return { shop: createShop({ url, key, timeoutMs, signal }) };
 }
 
 export type AppDeps = Awaited<ReturnType<typeof createDeps>>;
@@ -39,9 +35,11 @@ import { defineCli, defineGroup } from "@aclx/core";
 
 import { product } from "./commands/product/group.js";
 import type { AppDeps } from "./deps.js";
+import { settings } from "./settings.js";
 
 export const cli = defineCli({
   name: "shop",
+  settings,
   commands: {
     coupon: defineGroup({
       description: "Manage coupons",
@@ -63,7 +61,7 @@ export const cli = defineCli({
     product,
   },
   deps: {
-    errors: ["USER_ACTION_REQUIRED", "AUTH_REQUIRED"],
+    errors: ["AUTH_REQUIRED"],
     load: async () => import("./deps.js"),
   },
 });
@@ -80,13 +78,13 @@ declare module "@aclx/core" {
 
 ## When the factory runs
 
-It runs once in each Run that reaches a handler, with `--dry-run` too. It does not run for `--help` and the other flags that describe the CLI, for invalid input or when `--yes` is missing. So those work without any configuration.
+It runs once in each Run that reaches a handler, with `--dry-run` too. It does not run for `--help` and the other flags that describe the CLI, for invalid input or when `--yes` is missing. So those work without any configuration. It does not run either when [a Setting is missing or wrong](settings.md#when-a-setting-is-missing-or-wrong).
 
 - It returns `fail()` with a code in `deps.errors`. The Run ends with that code and the `outcome` `not_started`. Every command may report these codes, and a handler may return them too, such as `AUTH_REQUIRED` when the service refuses the key.
 - It may be `async`. When it throws, the Run ends with `INTERNAL`.
 - When the object it returns has a `[Symbol.asyncDispose]` method, the framework awaits it after the handler. When the Run was stopped, it waits [500 ms at most](runs.md#after-a-run-is-stopped), and it leaves out the disposal while a handler is still running.
 
-Besides `env` and [`signal`](#stop-requests-with-signal), the factory gets `cwd`, `warn`, and `dirs`, the folders for the CLI's own configuration and cache. `dirs` holds paths only, so create the folder before you write to it. Read the environment here and not in a handler: a [test](testing.md) passes an environment of its own.
+Besides `settings`, `env` and [`signal`](#stop-requests-with-signal), the factory gets `cwd`, `warn`, and `dirs`, the folders for the CLI's own configuration and cache. `dirs` holds paths only, so create the folder before you write to it. Read the environment here and not in a handler: a [test](testing.md) passes an environment of its own.
 
 ## The client
 
@@ -158,7 +156,14 @@ export interface Shop {
   exportStatus(id: string): Promise<Export | null>;
 }
 
-export declare function createShop(url: string, key: string, signal: AbortSignal): Shop;
+export interface ShopOptions {
+  readonly url: string;
+  readonly key: string;
+  readonly timeoutMs: number;
+  readonly signal: AbortSignal;
+}
+
+export declare function createShop(options: ShopOptions): Shop;
 ```
 
 ## Stop requests with `signal`
@@ -167,14 +172,17 @@ export declare function createShop(url: string, key: string, signal: AbortSignal
 
 ```ts
 // src/exchange.ts
-const REPLY_WITHIN_MS = 10_000;
-
 export type Exchange =
   | { readonly ok: true; readonly response: Response }
   | { readonly ok: false; readonly reason: "no-reply"; readonly cause: unknown };
 
-export async function post(url: URL, body: string, signal: AbortSignal): Promise<Exchange> {
-  const limited = AbortSignal.any([signal, AbortSignal.timeout(REPLY_WITHIN_MS)]);
+export interface Limits {
+  readonly timeoutMs: number;
+  readonly signal: AbortSignal;
+}
+
+export async function post(url: URL, body: string, limits: Limits): Promise<Exchange> {
+  const limited = AbortSignal.any([limits.signal, AbortSignal.timeout(limits.timeoutMs)]);
   try {
     return { ok: true, response: await fetch(url, { method: "POST", body, signal: limited }) };
   } catch (cause) {

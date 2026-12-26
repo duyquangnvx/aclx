@@ -18,6 +18,8 @@ import { assertFail, assertOk, testCli } from "@aclx/core/testing";
 import { cli } from "./cli.js";
 import type { Refund, Shop } from "./shop.js";
 
+const env = { SHOP_URL: "https://shop.example.com" };
+
 const shopThatAnswers = (refund: Refund): Shop => ({
   order: async () => null,
   orders: async () => null,
@@ -34,6 +36,7 @@ const shopThatAnswers = (refund: Refund): Shop => ({
 
 test("pays an order back", async () => {
   await using shop = testCli(cli, {
+    env,
     deps: () => ({ shop: shopThatAnswers({ ok: true, value: "refund_1" }) }),
   });
 
@@ -49,6 +52,7 @@ test("pays an order back", async () => {
 
 test("tells the caller to look at the order when no reply came", async () => {
   await using shop = testCli(cli, {
+    env,
     deps: () => ({ shop: shopThatAnswers({ ok: false, reason: "no-reply" }) }),
   });
 
@@ -62,6 +66,7 @@ test("tells the caller to look at the order when no reply came", async () => {
 
 test("tells the caller to look at the order when the time ran out", async () => {
   await using shop = testCli(cli, {
+    env,
     deps: ({ signal }) => ({
       shop: {
         ...shopThatAnswers({ ok: true, value: "refund_1" }),
@@ -88,6 +93,7 @@ test("tells the caller to look at the order after Ctrl+C", async () => {
   const { promise: interrupt, resolve: interrupts } =
     Promise.withResolvers<(signal: "SIGINT" | "SIGTERM") => void>();
   await using shop = testCli(cli, {
+    env,
     deps: () => ({
       shop: {
         ...shopThatAnswers({ ok: true, value: "refund_1" }),
@@ -134,7 +140,7 @@ A handler that prints to stdout, with `console.log` for example, fails here with
 
 ## Replace the Dependencies
 
-`deps` takes the place of [the factory](dependencies.md) and has its type. Leave it out and pass `env` to test the factory itself, or the CLI against a real service.
+`deps` takes the place of [the factory](dependencies.md) and has its type. The [Settings](settings.md) are read and checked all the same, so give `env` a variable for each required one, as the tests above do. Leave `deps` out and pass `env` to test the factory itself, or the CLI against a real service.
 
 ## Check the whole CLI
 

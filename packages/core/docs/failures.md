@@ -70,14 +70,14 @@ These are the codes your code can return. Some take details, which `fail()` requ
 | `NOT_FOUND`            | The thing the input names does not exist                                         | 1         | `none`                  |
 | `AMBIGUOUS`            | The input matches several things; name them as candidates                        | 1         | `correct_input`         |
 | `CONFLICT`             | The current state does not allow it                                              | 1         | `reconcile`             |
-| `USER_ACTION_REQUIRED` | A person must do something first, such as set a variable or accept terms         | 1         | `manual`                |
+| `USER_ACTION_REQUIRED` | A person must do something first, such as accept terms or pay a bill             | 1         | `manual`                |
 | `INVALID_INPUT`        | The input is wrong in a way only your code can tell; [see below](#invalid-input) | 2         | `correct_input`         |
 | `AUTH_REQUIRED`        | There are no credentials, or the service does not accept them                    | 3         | `manual`                |
 | `PERMISSION_DENIED`    | The credentials are fine, but do not allow this                                  | 3         | `manual`                |
 | `RATE_LIMITED`         | The service asks to wait                                                         | 4         | `retry`                 |
 | `UNAVAILABLE`          | A service timed out, could not be reached or is down                             | 4         | `retry`                 |
 
-The framework alone reports the others: `UNKNOWN_COMMAND`, `CONFIRMATION_REQUIRED` and `OUTPUT_LIMIT_EXCEEDED` (exit code 2), `DEADLINE_EXCEEDED` (exit code 4), `CANCELLED` (exit code 130 after Ctrl+C, 143 after SIGTERM), `STDOUT_CLOSED` ([exit code 141](runs.md#when-stdout-cannot-be-written)), `INTERNAL` and `ARTIFACT_WRITE_FAILED` (exit code 5). There is no `fail("INTERNAL")`: [throw](runs.md#when-your-code-throws) instead. `--schema` without a command lists every code with its `details` and its `exitCodes`.
+The framework reports `USER_ACTION_REQUIRED` too, for [a Setting that is missing or wrong](settings.md#when-a-setting-is-missing-or-wrong). It alone reports the others: `UNKNOWN_COMMAND`, `CONFIRMATION_REQUIRED` and `OUTPUT_LIMIT_EXCEEDED` (exit code 2), `DEADLINE_EXCEEDED` (exit code 4), `CANCELLED` (exit code 130 after Ctrl+C, 143 after SIGTERM), `STDOUT_CLOSED` ([exit code 141](runs.md#when-stdout-cannot-be-written)), `INTERNAL` and `ARTIFACT_WRITE_FAILED` (exit code 5). There is no `fail("INTERNAL")`: [throw](runs.md#when-your-code-throws) instead. `--schema` without a command lists every code with its `details` and its `exitCodes`.
 
 `UNAVAILABLE` with the cause `timeout` and `DEADLINE_EXCEEDED` are about different limits. Return the first when the service did not answer within the limit of your client. The framework reports the second when the caller's [`--timeout`](runs.md#limit-a-run-with---timeout) ran out.
 

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 
 import { describeBinding } from "../../binding/binding.ts";
+import { SELF } from "../../command-tree/self.ts";
 import type { Cli, Example, LoadedCommand } from "../../definition/define.ts";
 import {
   detailsSchemaOf,
@@ -117,6 +118,14 @@ function frameworkCodes(command: LoadedCommand): readonly ErrorCode[] {
   ];
 }
 
+function preparationCodes(cli: Cli, path: string): readonly ErrorCode[] {
+  if (path.split(" ", 1)[0] === SELF) return [];
+  return [
+    ...(cli.deps?.errors ?? []),
+    ...(cli.settings === undefined ? [] : ["USER_ACTION_REQUIRED" as const]),
+  ];
+}
+
 function executionOf(command: LoadedCommand): ExecutionContract {
   const { execution } = command;
   return {
@@ -136,7 +145,7 @@ function collectionContract(command: LoadedCommand): CollectionContract | null {
 
 /** A leaf's `--schema` data: the Input document and `data` as JSON Schemas, its Execution, every code it may fail with and its Examples. Throws on a schema JSON Schema cannot represent. */
 export function leafContract(cli: Cli, path: string, command: LoadedCommand): LeafContract {
-  const codes = [...command.errors, ...(cli.deps?.errors ?? []), ...frameworkCodes(command)];
+  const codes = [...command.errors, ...preparationCodes(cli, path), ...frameworkCodes(command)];
   return {
     command: path,
     description: command.description,

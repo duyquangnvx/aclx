@@ -147,13 +147,11 @@ describe("the packed CLI in an empty project", () => {
         name: "podyard",
         docs: expect.stringMatching(/podyard.docs$/u) as unknown,
         changelog: expect.stringMatching(/podyard.CHANGELOG\.md$/u) as unknown,
-        app: {
-          environment: {
-            PODYARD_URL: expect.any(String) as unknown,
-            PODYARD_TOKEN: expect.any(String) as unknown,
-            PODYARD_TIMEOUT_MS: expect.any(String) as unknown,
-          },
+        environment: {
+          PODYARD_URL: { required: true },
+          PODYARD_TIMEOUT_MS: { required: false },
         },
+        app: { token: expect.stringContaining("PODYARD_TOKEN") as unknown },
       },
       meta: { warnings: [] },
     });

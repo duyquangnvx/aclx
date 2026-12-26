@@ -28,20 +28,27 @@ type IsBadKey<K extends string> = K extends `${string}${"_" | "-"}${string}`
 
 type StartsWithCapital<K extends string> = K extends `${infer C}${string}` ? IsCapital<C> : false;
 
-type FlagOf<K extends string> = K extends `${infer C}${infer R}`
+export type FlagOf<K extends string> = K extends `${infer C}${infer R}`
   ? `${IsCapital<C> extends true ? `-${Lowercase<C>}` : C}${FlagOf<R>}`
   : "";
 
-type KeyProblem<K extends string, P extends readonly unknown[]> =
+/** The type-level `keyFault`: `never` for a sound key. */
+export type KeyFaultOf<K extends string> =
   StartsWithCapital<K> extends true
-    ? `Input key '${K}' must not start with a capital; each capital binds to '-' plus its lower case`
+    ? "leading-capital"
     : IsBadKey<K> extends true
-      ? `Input key '${K}' must not have two capitals in a row, '_' or '-'; each capital binds to '-' plus its lower case`
-      : K extends P[number]
-        ? never
-        : FlagOf<K> extends ReservedFlag
-          ? `Input key '${K}' binds to --${FlagOf<K>}, a Reserved name`
-          : never;
+      ? "unsplittable"
+      : never;
+
+type KeyProblem<K extends string, P extends readonly unknown[]> = [KeyFaultOf<K>] extends [never]
+  ? K extends P[number]
+    ? never
+    : FlagOf<K> extends ReservedFlag
+      ? `Input key '${K}' binds to --${FlagOf<K>}, a Reserved name`
+      : never
+  : KeyFaultOf<K> extends "leading-capital"
+    ? `Input key '${K}' must not start with a capital; each capital binds to '-' plus its lower case`
+    : `Input key '${K}' must not have two capitals in a row, '_' or '-'; each capital binds to '-' plus its lower case`;
 
 type KeyErrors<I extends Shape, P extends readonly unknown[]> = {
   readonly [K in keyof I & string as [KeyProblem<K, P>] extends [never] ? never : K]: KeyProblem<
@@ -50,9 +57,9 @@ type KeyErrors<I extends Shape, P extends readonly unknown[]> = {
   >;
 };
 
-type ScalarWire = string | number | boolean;
+export type ScalarWire = string | number | boolean;
 
-type Wire<I extends Shape, K extends keyof I> = Exclude<z.input<I[K]>, null | undefined>;
+export type Wire<I extends Shape, K extends keyof I> = Exclude<z.input<I[K]>, null | undefined>;
 
 type IsOptional<I extends Shape, K extends keyof I> =
   undefined extends z.input<I[K]> ? true : false;
