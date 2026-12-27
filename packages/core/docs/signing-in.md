@@ -159,9 +159,9 @@ $ shop self auth finish --profile live
 | Another command has not finished its change in 30 seconds | `UNAVAILABLE` with `retry`: the same                                               |
 | The user denied, the time is over, or nothing was started | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command`            |
 | `logout` ended the sign-in meanwhile                      | The same                                                                           |
-| The Profile got another server and a new link meanwhile   | The same, and that `login` returns the new link                                    |
 | With `browser`: another program has the port of the link  | The same                                                                           |
 | With `browser`: the answer came from another server       | The same, and nothing was sent to any server                                       |
+| The Profile got another server and a new link meanwhile   | The same, and the `login` returns the new link                                     |
 | With `browser`: the server refused the link itself        | `USER_ACTION_REQUIRED` with the reason, and `AUTH_REQUIRED` from then on           |
 
 - **Give `finish` a `--timeout`** when whatever runs it stops commands after a while. A `finish` that was cut off is repeated without a new approval.
