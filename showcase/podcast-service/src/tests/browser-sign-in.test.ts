@@ -7,7 +7,7 @@ import {
   parametersOf,
   passSeconds,
   redeem,
-  REDIRECT_URI,
+  redirectUriOf,
   STATE,
   tokensIn,
 } from "./sign-in-client.ts";
@@ -19,7 +19,7 @@ describe("a sign-in in the browser", () => {
 
     const address = service.approve(await browserLink(service), ANA);
 
-    expect(address.startsWith(`${REDIRECT_URI}?`)).toBe(true);
+    expect(address.startsWith(`${redirectUriOf(service)}?`)).toBe(true);
     expect(parametersOf(address)).toEqual({
       code: expect.stringMatching(/^\S{20,}$/u) as unknown,
       state: STATE,
@@ -39,7 +39,7 @@ describe("a sign-in in the browser", () => {
 
     const address = service.deny(await browserLink(service));
 
-    expect(address.startsWith(`${REDIRECT_URI}?`)).toBe(true);
+    expect(address.startsWith(`${redirectUriOf(service)}?`)).toBe(true);
     expect(parametersOf(address)).toEqual({
       error: "access_denied",
       error_description: expect.any(String) as unknown,
@@ -48,33 +48,47 @@ describe("a sign-in in the browser", () => {
     });
   });
 
-  test.each([
-    "http://127.0.0.1:1/",
-    "http://127.0.0.1:65535/callback/2?kept=yes",
-    "http://[::1]:50123/callback",
-  ])("goes back to any port and path on a loopback address: %s", async (redirectUri) => {
+  test.each([1, 443, 65_535])("goes back to the registered address on port %i", async (port) => {
     const service = await start();
+    const redirectUri = redirectUriOf(service, port);
     const link = await browserLink(service, { redirect_uri: redirectUri });
 
     const address = service.approve(link, ANA);
 
-    const [sent, asked] = [new URL(address), new URL(redirectUri)];
-    expect(sent.origin + sent.pathname).toBe(asked.origin + asked.pathname);
-    expect(parametersOf(address)).toMatchObject(parametersOf(redirectUri));
+    expect(address.startsWith(`${redirectUri}?`)).toBe(true);
     const response = await redeem(service, address, { redirect_uri: redirectUri });
     expect(response.status).toBe(200);
   });
 
-  test.each([
-    ["no address", ""],
-    ["a name for the loopback address", "http://localhost:50123/callback"],
-    ["another machine", "http://192.0.2.1:50123/callback"],
-    ["another scheme", "https://127.0.0.1:50123/callback"],
-    ["a fragment", "http://127.0.0.1:50123/callback#top"],
-    ["no URL", "callback"],
-  ])("never sends the browser to %s", async (_, redirectUri) => {
+  test("gives no tokens for the registered address on another port than the browser went to", async () => {
     const service = await start();
-    const link = await browserLink(service, { redirect_uri: redirectUri });
+    const address = service.approve(await browserLink(service), ANA);
+
+    const response = await redeem(service, address, {
+      redirect_uri: redirectUriOf(service, 50_124),
+    });
+
+    expect(await errorIn(response)).toBe("invalid_grant");
+  });
+
+  test.each([
+    ["nothing left of it", () => ""],
+    ["only its path", () => "callback"],
+    ["a longer path", (registered: string) => `${registered}/1`],
+    ["a slash at the end", (registered: string) => `${registered}/`],
+    ["another path", (registered: string) => registered.replace("callback", "Callback")],
+    ["the path of another server", (registered: string) => registered.replace(/\d+$/u, "1")],
+    ["a query", (registered: string) => `${registered}?kept=yes`],
+    ["a fragment", (registered: string) => `${registered}#top`],
+    ["a user", (registered: string) => registered.replace("//", "//ana@")],
+    ["a port that is none", (registered: string) => registered.replace("50123", "99999")],
+    ["a name for it", (registered: string) => registered.replace("127.0.0.1", "localhost")],
+    ["the IPv6 address", (registered: string) => registered.replace("127.0.0.1", "[::1]")],
+    ["another machine", (registered: string) => registered.replace("127.0.0.1", "192.0.2.1")],
+    ["another scheme", (registered: string) => registered.replace("http:", "https:")],
+  ])("never sends the browser to the registered address with %s", async (_, change) => {
+    const service = await start();
+    const link = await browserLink(service, { redirect_uri: change(redirectUriOf(service)) });
 
     const response = await fetch(link, { redirect: "manual" });
 
@@ -98,7 +112,7 @@ describe("a sign-in in the browser", () => {
 
     expect(response.status).toBe(303);
     const address = response.headers.get("location") ?? "";
-    expect(address.startsWith(`${REDIRECT_URI}?`)).toBe(true);
+    expect(address.startsWith(`${redirectUriOf(service)}?`)).toBe(true);
     expect(parametersOf(address)).toEqual({
       error,
       error_description: expect.any(String) as unknown,
@@ -119,7 +133,7 @@ describe("a sign-in in the browser", () => {
   test.each([
     ["another verifier", { code_verifier: "a".repeat(43) }, "invalid_grant"],
     ["no verifier", { code_verifier: "" }, "invalid_request"],
-    ["another redirect_uri", { redirect_uri: `${REDIRECT_URI}/` }, "invalid_grant"],
+    ["another redirect_uri", { redirect_uri: "http://127.0.0.1:50123/callback" }, "invalid_grant"],
     ["no redirect_uri", { redirect_uri: "" }, "invalid_request"],
     ["another client", { client_id: "another" }, "invalid_grant"],
     ["an unknown code", { code: "nothing" }, "invalid_grant"],

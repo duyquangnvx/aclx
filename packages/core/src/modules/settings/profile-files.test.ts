@@ -106,7 +106,7 @@ describe("the files of the Profiles", () => {
     }
   });
 
-  test("need a person when that of the project is spoiled, until unbind takes it away", async () => {
+  test("need a person in a project whose own is spoiled, until unbind takes it away", async () => {
     const config = await tempDir();
     const cwd = await tempDir();
     const at = { cwd, env: { POD_YARD_CONFIG_DIR: config } };
@@ -126,16 +126,43 @@ describe("the files of the Profiles", () => {
     const run = await client.run(["cmd"], at);
     const named = await client.run(["cmd", "--profile", "live"], at);
     const bound = await client.run(["self", "profile", "bind", "live"], at);
-    const deleted = await client.run(["self", "profile", "delete", "live", "--yes"], at);
     const unbound = await client.run(["self", "profile", "unbind"], at);
     const after = await client.run(["cmd"], at);
 
     expect(run.envelope).toMatchObject(refused);
     expect(named.envelope).toMatchObject({ ok: true });
     expect(bound.envelope).toMatchObject(refused);
-    expect(deleted.envelope).toMatchObject(refused);
     expect(unbound.envelope).toMatchObject({ ok: true, data: { removed: true } });
     expect(after.envelope).toMatchObject({ ok: true, data: { url: LIVE } });
+  });
+
+  test("do not keep a Profile from being deleted when that of a project is spoiled", async () => {
+    const config = await tempDir();
+    const env = { POD_YARD_CONFIG_DIR: config };
+    const client = testCli(cliWith({ cmd: show }));
+    await client.run(["self", "profile", "set", "live", "--url", LIVE], { env });
+    const [profile = ""] = await filesIn(config);
+    await client.run(["self", "profile", "bind", "live"], { env, cwd: await tempDir() });
+    const [path = ""] = (await filesIn(config)).filter((file) => file !== profile);
+    await writeFile(path, "{");
+    await client.run(["self", "profile", "bind", "live"], { env, cwd: await tempDir() });
+
+    const deleted = await client.run(["self", "profile", "delete", "live", "--yes"], { env });
+    const listed = await client.run(["self", "profile", "list"], { env });
+
+    expect(deleted.envelope).toMatchObject({
+      ok: true,
+      data: { profile: "live", projectProfilesLeft: 1 },
+      meta: {
+        warnings: [
+          {
+            code: "PROJECT_PROFILE_UNREADABLE",
+            message: `More projects than counted may use the Profile. ${path} does not hold a Project Profile. Ask the user to correct or remove it`,
+          },
+        ],
+      },
+    });
+    expect(listed.envelope).toMatchObject({ data: [] });
   });
 
   test.skipIf(platform() === "win32")("have mode 0600 in a directory with mode 0700", async () => {

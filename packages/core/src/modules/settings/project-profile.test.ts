@@ -1,11 +1,11 @@
-import { mkdir, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, realpath, symlink, writeFile } from "node:fs/promises";
 import { platform } from "node:os";
 import { dirname, join } from "node:path";
 
 import { describe, expect, test } from "vitest";
 
 import type { TestClient } from "../../testing.ts";
-import { clientWith, filesIn, LIVE, STAGING, tempDir } from "./tests/profiles.ts";
+import { clientWith, LIVE, STAGING, tempDir } from "./tests/profiles.ts";
 
 const BOTH = { live: ["--url", LIVE], staging: ["--url", STAGING] };
 
@@ -128,30 +128,6 @@ describe("a Project Profile", () => {
     expect(run.envelope).toMatchObject({ ok: true, meta: { profile } });
     expect(shown.envelope).toMatchObject({ ok: true, data: { profile, chosenBy } });
   });
-
-  test("wins over an only Profile, and fails the Run when its Profile is gone", async () => {
-    const config = await tempDir();
-    const env = { POD_YARD_CONFIG_DIR: config };
-    const client = await clientWith({});
-    const cwd = await gitProject();
-    for (const name of ["live", "staging"]) {
-      await client.run(["self", "profile", "set", name, "--url", LIVE], { env });
-    }
-    await client.run(["self", "profile", "bind", "staging"], { cwd, env });
-    const [removed = ""] = (await filesIn(config)).filter((path) => path.endsWith("staging.json"));
-    await rm(removed);
-
-    const result = await client.run(["cmd"], { cwd, env });
-
-    expect(result.envelope).toMatchObject({
-      error: {
-        code: "NOT_FOUND",
-        message: `No Profile is called 'staging', the Project Profile of ${await realpath(cwd)}. There are: live`,
-        outcome: "not_started",
-      },
-      meta: { profile: null },
-    });
-  });
 });
 
 describe("self profile bind", () => {
@@ -196,7 +172,7 @@ describe("self profile unbind", () => {
 });
 
 describe("self profile delete", () => {
-  test("removes each Project Profile that names the Profile, and says how many", async () => {
+  test("leaves each Project Profile that names the Profile, and says how many", async () => {
     const client = await clientWith({ ...BOTH, spare: ["--url", LIVE] });
     const [first, second, third] = [await gitProject(), await gitProject(), await gitProject()];
     await bind(client, first, "staging");
@@ -206,18 +182,71 @@ describe("self profile delete", () => {
     const missing = await client.run(["self", "profile", "delete", "stagin", "--yes"]);
     const deleted = await client.run(["self", "profile", "delete", "staging", "--yes"]);
     const unused = await client.run(["self", "profile", "delete", "spare", "--yes"]);
-    await client.run(["self", "profile", "set", "staging", "--url", STAGING]);
-    const run = await client.run(["cmd"], { cwd: first });
     const kept = await client.run(["cmd"], { cwd: third });
 
     expect(missing.envelope).toMatchObject({ error: { code: "NOT_FOUND" } });
     expect(deleted.envelope).toMatchObject({
       ok: true,
-      data: { profile: "staging", projectProfilesRemoved: 2 },
+      data: { profile: "staging", projectProfilesLeft: 2 },
+      meta: { warnings: [] },
     });
-    expect(unused.envelope).toMatchObject({ data: { projectProfilesRemoved: 0 } });
-    expect(run.envelope).toMatchObject({ error: { code: "AMBIGUOUS" } });
+    expect(unused.envelope).toMatchObject({ data: { projectProfilesLeft: 0 } });
     expect(kept.envelope).toMatchObject({ meta: { profile: "live" } });
+  });
+});
+
+describe("a project whose Profile was deleted", () => {
+  const TO_DECIDE =
+    "Ask the user which Profile this project should use: 'pod-yard self profile bind <profile>' sets it, and 'pod-yard self profile unbind' removes the choice";
+
+  test.each([
+    { left: "one other Profile", profiles: BOTH, existing: "There are: live" },
+    {
+      left: "none",
+      profiles: { staging: BOTH.staging },
+      existing: "There are none yet; 'pod-yard self profile set <profile>' creates one",
+    },
+  ])(
+    "gets no other Profile when $left is left, and show says the same",
+    async ({ profiles, existing }) => {
+      const client = await clientWith(profiles);
+      const cwd = await gitProject();
+      await bind(client, cwd, "staging");
+      await client.run(["self", "profile", "delete", "staging", "--yes"]);
+
+      const run = await client.run(["cmd"], { cwd, env: { POD_YARD_URL: LIVE } });
+      const shown = await client.run(["self", "profile", "show"], { cwd });
+
+      const message = `No Profile is called 'staging', the Project Profile of ${await realpath(cwd)}. ${existing}. ${TO_DECIDE}`;
+      expect(run.envelope).toMatchObject({
+        error: { code: "NOT_FOUND", message, outcome: "not_started" },
+        meta: { profile: null },
+      });
+      expect(shown.envelope).toMatchObject({
+        ok: true,
+        data: { profile: null, chosenBy: null, problem: { code: "NOT_FOUND", message } },
+      });
+    },
+  );
+
+  test.each([
+    { way: "bind", argv: ["bind", "live"], profile: "live" },
+    { way: "unbind", argv: ["unbind"], profile: "live" },
+    {
+      way: "a new Profile of that name",
+      argv: ["set", "staging", "--url", STAGING],
+      profile: "staging",
+    },
+  ])("works again after $way", async ({ argv, profile }) => {
+    const client = await clientWith(BOTH);
+    const cwd = await gitProject();
+    await bind(client, cwd, "staging");
+    await client.run(["self", "profile", "delete", "staging", "--yes"]);
+
+    await client.run(["self", "profile", ...argv], { cwd });
+    const run = await client.run(["cmd"], { cwd });
+
+    expect(run.envelope).toMatchObject({ ok: true, meta: { profile } });
   });
 });
 

@@ -5,6 +5,7 @@ import type { Shape } from "../binding/binding.ts";
 import { SIGN_IN_SOURCES } from "../definition/auth.ts";
 import { defineCommand, type LoadedCommand } from "../definition/define.ts";
 import { fail, type Failed } from "../envelope/fail.ts";
+import type { Warning } from "../envelope/envelope.ts";
 import { collection, page } from "../schema/collection.ts";
 import { CHOSEN_BY, type Choice, profileNameSchema, type Profiles } from "./profiles.ts";
 import {
@@ -14,7 +15,7 @@ import {
   writtenSchema,
   writtenShape,
 } from "./settings.ts";
-import type { Attempt } from "./store.ts";
+import type { Attempt, Unusable } from "./store.ts";
 
 export type ProfileCommandName = "set" | "list" | "show" | "bind" | "unbind" | "delete";
 
@@ -212,14 +213,21 @@ function unbindCommand({ profiles }: ProfileScope): LoadedCommand {
 
 const deleteInput = { profile: profileArgument };
 
-const deleted = z.object({ profile: z.string(), projectProfilesRemoved: z.number() });
+const deleted = z.object({ profile: z.string(), projectProfilesLeft: z.number() });
+
+function uncounted({ message }: Unusable): Warning {
+  return {
+    code: "PROJECT_PROFILE_UNREADABLE",
+    message: `More projects than counted may use the Profile. ${message}`,
+  };
+}
 
 function deleteCommand({ profiles, auth }: ProfileScope): LoadedCommand {
   return {
     description:
       auth === null
-        ? "Remove a Profile, the values it holds, and its use by every project"
-        : "Remove a Profile, the values and the sign-in it holds, and its use by every project",
+        ? "Remove a Profile and the values it holds"
+        : "Remove a Profile, and the values and the sign-in it holds",
     input: deleteInput,
     output: deleted,
     execution: { effect: "destructive", idempotency: "natural" },
@@ -245,7 +253,11 @@ function deleteCommand({ profiles, auth }: ProfileScope): LoadedCommand {
         return forgotten;
       };
       const removed = await profiles.remove(profile, signOut);
-      if (removed.ok) return { profile, projectProfilesRemoved: removed.value.released };
+      if (removed.ok) {
+        const { count, unread } = removed.value;
+        if (unread !== null) report?.(uncounted(unread));
+        return { profile, projectProfilesLeft: count };
+      }
       const { problem } = removed;
       const { message } = problem;
       return problem.code === "UNAVAILABLE"

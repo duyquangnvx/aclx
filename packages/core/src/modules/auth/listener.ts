@@ -59,13 +59,16 @@ function answerIn(
 ): Received | null {
   const { method, url = "", headers } = asked;
   const [path = "", ...query] = url.split("?");
-  if (method !== "GET" || `http://${String(headers.host)}${path}` !== redirectUri) return null;
+  const origin = `http://${String(headers.host)}`;
+  if (method !== "GET" || origin !== new URL(redirectUri).origin) return null;
   const parameters = new URLSearchParams(query.join("?"));
   const given = (name: string): readonly string[] =>
     parameters.getAll(name).filter((value) => value !== "");
   const [stateGiven, ...otherStates] = given("state");
   if (stateGiven !== state || otherStates.length > 0) return null;
-  if (!comesFrom(issuer, given("iss"))) return { ok: true, value: "otherServer" };
+  if (`${origin}${path}` !== redirectUri || !comesFrom(issuer, given("iss"))) {
+    return { ok: true, value: "otherServer" };
+  }
   const [error] = given("error");
   if (error !== undefined) return answerFor(error);
   const [code, ...otherCodes] = given("code");
@@ -110,8 +113,11 @@ export async function freePort(): Promise<Attempt<number>> {
   return { ok: true, value: address.port };
 }
 
-export function redirectUriAt(port: number): string {
-  return `http://${LOOPBACK}:${port}/callback/${randomUUID()}`;
+/** The address that the browser goes back to from a server, which that server has registered: the same for every sign-in there, except for the port. */
+export function redirectUriAt(port: number, server: string): string {
+  const { host } = new URL(server);
+  const segment = host.replace("[", "%5B").replace("]", "%5D");
+  return `http://${LOOPBACK}:${port}/callback/${segment}`;
 }
 
 function proofOf({ verifier }: Expected, nonce: string): string {
@@ -199,8 +205,9 @@ async function hear(server: Server, expected: Expected, listening: Listening): P
 /**
  * Listens at the redirect address until the answer that is expected arrives, `goesOn` says that nobody needs it any
  * more, or the signal is aborted. `keep` stores the answer before the person sees a page about it, and the port is
- * closed when this resolves. An answer is the code, or why there will be none: `otherServer` did not name the server
- * that was asked, and `failed` is from a server that had a problem. Any other request learns nothing and changes
+ * closed when this resolves. An answer is a request with the right `state`: it is the code, or why there will be none.
+ * `otherServer` did not name the server that was asked, or came to the address of another one, and `failed` is from a
+ * server that had a problem. Any other request learns nothing and changes
  * nothing. While another `finish` listens for the same sign-in, this only waits for a moment, so that the caller can
  * look at the files again. When another program has the port, `keep` gets `portTaken`.
  */

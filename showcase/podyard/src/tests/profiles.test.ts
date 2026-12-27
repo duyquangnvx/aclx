@@ -70,6 +70,28 @@ describe("two Podcast services with a Profile each", () => {
     expect([...live.writes(), ...staging.writes()]).toEqual([]);
   });
 
+  test("get no write from the project of a deleted Profile until the user chose another", async () => {
+    const { live, podyard } = await twoServices();
+    await podyard.run(["self", "profile", "bind", "staging"], NO_VARIABLES);
+
+    const deleted = await podyard.run(
+      ["self", "profile", "delete", "staging", "--yes"],
+      NO_VARIABLES,
+    );
+    const refused = await podyard.run(CREATE, NO_VARIABLES);
+    const before = live.writes().length;
+    await podyard.run(["self", "profile", "bind", "live"], NO_VARIABLES);
+    const created = await podyard.run(CREATE, NO_VARIABLES);
+
+    expect(deleted.envelope).toMatchObject({ data: { projectProfilesLeft: 1 } });
+    expect(refused.envelope).toMatchObject({
+      error: { code: "NOT_FOUND", outcome: "not_started" },
+      meta: META,
+    });
+    expect(before).toBe(0);
+    expect(created.envelope).toMatchObject({ ok: true, meta: { profile: "live" } });
+  });
+
   test("get the command that a lost reply suggests where the write went", async () => {
     const { podyard } = await twoServices([
       { operation: "createShow", call: 1, kind: "drop-reply" },

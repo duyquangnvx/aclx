@@ -29,13 +29,18 @@ import {
 const NOW = Date.UTC(2026, 0, 1);
 const LIFETIME_MS = 900_000;
 
+function onPortOf(link: string, address: string): string {
+  const { port } = redirectUriIn(link);
+  return Object.assign(new URL(address), { port }).href;
+}
+
 describe("a request that is not the answer", () => {
   test("changes nothing, learns nothing and does not end the wait", async () => {
     const begun = await started();
     const { provider, client, link } = begun;
     const address = provider.allow(link);
     const callback = redirectUriIn(link);
-    const { origin, pathname, search } = new URL(address);
+    const { origin } = callback;
     const withState = (state: string): string => address.replace(/state=[^&]+/v, `state=${state}`);
 
     const finishing = client.run(FINISH);
@@ -43,8 +48,6 @@ describe("a request that is not the answer", () => {
       visit(`${origin}/`),
       visit(`${origin}/favicon.ico`),
       visit(callback),
-      visit(`${origin}/callback/another-sign-in${search}`),
-      visit(`${origin}${pathname}/${search}`),
       visit(withState("wrong")),
       visit(withState("")),
       visit(`${address}&state=second`),
@@ -89,6 +92,43 @@ describe("a request that is not the answer", () => {
   });
 });
 
+describe("the answer to a sign-in that is over", () => {
+  test("does not end or answer the next one, whose redirect address is the same", async () => {
+    const begun = await started();
+    const { provider, client, link } = begun;
+    const old = provider.allow(link);
+    await client.run([...LOGIN, "--method", "device"]);
+    const next = linkIn(await client.run([...LOGIN, "--method", "browser"]));
+
+    const finishing = client.run(FINISH);
+    const early = await visit(onPortOf(next, old));
+    const sentMeanwhile = codesSent(provider);
+    await visit(provider.allow(next));
+
+    expect(redirectUriIn(next).pathname).toBe(redirectUriIn(link).pathname);
+    expect(early.status).toBe(404);
+    expect(early.text).toContain("Open the newest link");
+    expect(sentMeanwhile).toEqual([]);
+    expect((await finishing).envelope).toMatchObject(SIGNED_IN);
+  });
+
+  test("changes nothing when its page is loaded again during the next one", async () => {
+    const begun = await started();
+    const { provider, client, link } = begun;
+    const old = provider.allow(link);
+    await answered(begun, old);
+    const next = linkIn(await client.run(LOGIN));
+
+    const finishing = client.run(FINISH);
+    const reloaded = await visit(onPortOf(next, old));
+    await visit(provider.allow(next));
+
+    expect(reloaded.status).toBe(404);
+    expect((await finishing).envelope).toMatchObject(SIGNED_IN);
+    expect(codesSent(provider)).toHaveLength(2);
+  });
+});
+
 describe("an answer that ends the sign-in", () => {
   test.each<{
     readonly answer: Readonly<Record<string, string | undefined>>;
@@ -122,6 +162,34 @@ describe("an answer that ends the sign-in", () => {
     expect(page.text).not.toContain("has your approval");
     expect(codesSent(provider)).toEqual([]);
     expect(linkIn(anew)).not.toBe(link);
+  });
+
+  test.each([
+    { path: "of another server", change: () => "/callback/pods.example" },
+    { path: "with more after it", change: (path: string) => `${path}/` },
+    { path: "that names no server", change: () => "/callback" },
+  ])("is one with the right state on a path $path", async ({ change }) => {
+    const begun = await started({
+      metadata: { authorization_response_iss_parameter_supported: undefined },
+    });
+    const { provider, client, link } = begun;
+    const address = new URL(provider.allow(link, { iss: undefined }));
+    address.pathname = change(address.pathname);
+
+    const [finished, page] = await answered(begun, address.href);
+    const again = await client.run(FINISH);
+
+    for (const { envelope } of [finished, again]) {
+      expect(envelope).toMatchObject({
+        error: {
+          code: "AUTH_REQUIRED",
+          message: expect.stringContaining("another server") as unknown,
+          recovery: SIGN_IN_AGAIN,
+        },
+      });
+    }
+    expect(page.text).not.toContain("has your approval");
+    expect(codesSent(provider)).toEqual([]);
   });
 
   test("is compared with the issuer as it is written", async () => {

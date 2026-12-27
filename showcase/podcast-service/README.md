@@ -74,7 +74,7 @@ const address = service.approve(link, "token-ana"); // as the account with this 
 service.deny(link);
 ```
 
-Both work for a link with a device code, which is the `verification_uri_complete`, and for one that opens in the browser. They return the address the person's browser goes on to: a page of the service for a device code, and the program's own `redirect_uri` with the code or the error for the browser. Nothing requests that address, so the test decides when the answer arrives, such as with `await fetch(address)`. They throw when no sign-in waits behind the link.
+Both work for a link with a device code, which is the `verification_uri_complete`, and for one that opens in the browser. They return the address the person's browser goes on to: a page of the service for a device code, and the program's own `redirect_uri` with the code or the error for the browser. The service compares the `redirect_uri` with [the one it has registered](docs/http/signing-in.md#in-the-browser). Nothing requests that address, so the test decides when the answer arrives, such as with `await fetch(address)`. They throw when no sign-in waits behind the link.
 
 A person opens the link, enters the account's fixed token and chooses Approve or Deny. A script can post the same form to the link: `token`, `decision` as `approve` or `deny`, and `user_code` for a device code.
 

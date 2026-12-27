@@ -7,7 +7,8 @@ import type { Decision } from "./device.ts";
 import { type Granted, type Grants, secondsFromNow, secret } from "./grants.ts";
 import { ANOTHER_ISSUER, readParameters } from "./protocol.ts";
 
-const LOOPBACK_HOSTS = ["127.0.0.1", "[::1]"];
+const LOOPBACK = "http://127.0.0.1";
+const PORT = /^(?::\d{1,5})?$/u;
 const S256_CHALLENGE = /^[\w-]{43}$/u;
 
 const requestSchema = z.object({
@@ -17,7 +18,7 @@ const requestSchema = z.object({
 
 interface CodeRequest {
   readonly query: URLSearchParams;
-  readonly issuer: string | null;
+  readonly issuer: string;
 }
 
 type Opened =
@@ -36,7 +37,7 @@ export const codeSchema = z.object({
 /**
  * `open` says what a link leads to: a question to the person, an address the browser goes on to, or
  * neither. `decide` answers the question and returns the address the browser goes on to; use it only
- * when `open` asks. A null issuer leaves `iss` out of the answer.
+ * when `open` asks.
  */
 export interface BrowserSignIns {
   readonly open: (request: CodeRequest) => Opened;
@@ -61,16 +62,21 @@ function refused(description: string): Granted {
   return { ok: false, error: "invalid_grant", description };
 }
 
-function isLoopbackRedirect(address: string): boolean {
-  if (!URL.canParse(address) || address.includes("#")) return false;
-  const { protocol, hostname, username, password } = new URL(address);
-  return (
-    protocol === "http:" && LOOPBACK_HOSTS.includes(hostname) && username === "" && password === ""
-  );
+function registeredPath(issuer: string): string {
+  return `/callback/${new URL(issuer).host}`;
+}
+
+function isRegistered(address: string, issuer: string): boolean {
+  const path = registeredPath(issuer);
+  if (!URL.canParse(address) || !address.startsWith(LOOPBACK) || !address.endsWith(path)) {
+    return false;
+  }
+  return PORT.test(address.slice(LOOPBACK.length, -path.length));
 }
 
 function goingBack(
-  { query, issuer }: CodeRequest,
+  query: URLSearchParams,
+  issuer: string | null,
   result: Readonly<Record<string, string>>,
 ): string {
   const address = new URL(query.get("redirect_uri") ?? "");
@@ -84,13 +90,12 @@ function goingBack(
   return address.href;
 }
 
-function open(request: CodeRequest): Opened {
-  const { query } = request;
+function open({ query, issuer }: CodeRequest): Opened {
   const [redirectUri = "", ...otherRedirects] = query.getAll("redirect_uri");
-  if (!isLoopbackRedirect(redirectUri) || otherRedirects.length > 0) {
+  if (!isRegistered(redirectUri, issuer) || otherRedirects.length > 0) {
     return {
       kind: "refused",
-      reason: "The redirect_uri must be one http address on 127.0.0.1 or [::1], on any port.",
+      reason: `The redirect_uri must be ${LOOPBACK}:<port>${registeredPath(issuer)}, on any port.`,
     };
   }
   const [clientId = "", ...otherClients] = query.getAll("client_id");
@@ -99,7 +104,7 @@ function open(request: CodeRequest): Opened {
   }
   const failed = (error: string, description: string): Opened => ({
     kind: "goes-back",
-    address: goingBack(request, { error, error_description: description }),
+    address: goingBack(query, issuer, { error, error_description: description }),
   });
   const input = readParameters(requestSchema, query);
   if (!input.ok) return failed("invalid_request", input.reason);
@@ -108,7 +113,7 @@ function open(request: CodeRequest): Opened {
     : failed("unsupported_response_type", "The only response_type is code.");
 }
 
-function issuerAfterFault(issuer: string | null, fault: SignInFaultKind | null): string | null {
+function issuerAfterFault(issuer: string, fault: SignInFaultKind | null): string | null {
   if (fault === "omit-iss") return null;
   return fault === "send-wrong-iss" ? ANOTHER_ISSUER : issuer;
 }
@@ -122,9 +127,9 @@ export function createBrowserSignIns(
   return {
     open,
     decide: ({ query, issuer }, decision, fault) => {
-      const request = { query, issuer: issuerAfterFault(issuer, fault) };
+      const named = issuerAfterFault(issuer, fault);
       if (decision.kind === "denied" || fault === "deny-sign-in") {
-        return goingBack(request, {
+        return goingBack(query, named, {
           error: "access_denied",
           error_description: "The person denied the sign-in.",
         });
@@ -138,7 +143,7 @@ export function createBrowserSignIns(
         expiresAt: secondsFromNow(fault === "expire-sign-in" ? 0 : authorizationCodeSeconds),
         grantId: null,
       });
-      return goingBack(request, { code });
+      return goingBack(query, named, { code });
     },
     redeem: ({ code, redirect_uri: redirectUri, code_verifier: verifier, client_id: clientId }) => {
       const given = codes.get(code);

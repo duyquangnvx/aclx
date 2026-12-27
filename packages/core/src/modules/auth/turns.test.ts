@@ -90,22 +90,6 @@ describe("a renewal that is under way", () => {
       expect(provider.renewals()).toBe(1);
     },
   );
-
-  test("leaves the Project Profile alone when a delete stops waiting for it", async () => {
-    const { provider, release } = await holdingProvider();
-    const client = await signedInClient(provider);
-    const remove = ["self", "profile", "delete", "live", "--yes"];
-    await client.run(["self", "profile", "bind", "live"]);
-
-    const renewing = client.run(["list"], EXPIRED);
-    await until(() => provider.renewals() === 1);
-    await client.run([...remove, ...SHORTLY]);
-    release();
-    await renewing;
-    const removed = await client.run(remove);
-
-    expect(removed.envelope).toMatchObject({ ok: true, data: { projectProfilesRemoved: 1 } });
-  });
 });
 
 test("two logins at once give the same link", async () => {

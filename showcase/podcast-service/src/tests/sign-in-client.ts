@@ -94,8 +94,12 @@ export function passSeconds(seconds: number): void {
 const RFC_7636_VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 const RFC_7636_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 
-export const REDIRECT_URI = "http://127.0.0.1:50123/callback/1";
 export const STATE = "state 1&2";
+
+/** The address that the service has registered for programs, with a port of the program's own. */
+export function redirectUriOf({ url }: PodcastService, port = 50_123): string {
+  return `http://127.0.0.1:${port}/callback/127.0.0.1:${new URL(url).port}`;
+}
 
 /** The link that `podyard` would show for a sign-in in the browser. */
 export async function browserLink(
@@ -106,7 +110,7 @@ export async function browserLink(
   const query = new URLSearchParams({
     response_type: "code",
     client_id: CLIENT_ID,
-    redirect_uri: REDIRECT_URI,
+    redirect_uri: redirectUriOf(service),
     state: STATE,
     scope: "shows",
     code_challenge: RFC_7636_CHALLENGE,
@@ -129,7 +133,7 @@ export async function redeem(
   return post(endpoint, {
     grant_type: "authorization_code",
     code: parametersOf(address)["code"] ?? "",
-    redirect_uri: REDIRECT_URI,
+    redirect_uri: redirectUriOf(service),
     code_verifier: RFC_7636_VERIFIER,
     ...parameters,
   });

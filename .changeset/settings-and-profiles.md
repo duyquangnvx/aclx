@@ -8,7 +8,7 @@ A Setting that is missing or wrong ends the Run in `USER_ACTION_REQUIRED` with t
 
 A **Profile** keeps values for the Settings under a name on the user's machine, so that one CLI can work with several servers. Every CLI with Settings has `self profile set`, `list`, `show`, `bind`, `unbind` and `delete`. A Run uses the Profile that `--profile` names, else the one of `<BIN>_PROFILE`, else the one of the project, else the only one there is. With several and no choice it fails with `AMBIGUOUS`, and with a name that does not exist with `NOT_FOUND`, both before anything starts. There is no current Profile to switch.
 
-`self profile bind <profile>` sets the Profile of the project that the working directory is in, and `self profile unbind` removes it. The choice is kept in the user's configuration under the path of the project, so a project that moved and a new worktree need `bind` again. No file in a project is read for a Setting or a Profile.
+`self profile bind <profile>` sets the Profile of the project that the working directory is in, and `self profile unbind` removes it. The choice is kept in the user's configuration under the path of the project, so a project that moved and a new worktree need `bind` again. `self profile delete` leaves the choice, and gives the number of such projects as `projectProfilesLeft`. A Run there fails with `NOT_FOUND` until `bind` or `unbind`, and never uses another Profile. No file in a project is read for a Setting or a Profile.
 
 On a CLI with Settings, `meta.profile` in every Envelope names the Profile that was used, or is `null`. `CONFIRMATION_REQUIRED` names it in its message, and a suggested command carries `--profile`. In `testCli`, a typed run takes `profile` in `flags`.
 

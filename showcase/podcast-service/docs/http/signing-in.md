@@ -10,7 +10,7 @@ Answers 200 with the metadata of [RFC 8414](https://www.rfc-editor.org/rfc/rfc84
 
 ## Requests
 
-Send parameters as `application/x-www-form-urlencoded`. A program is a public client: it names itself with any `client_id`, needs no registration and has no secret. What was given to one `client_id` is refused to another. An empty parameter counts as left out, an unknown one is ignored, and none may come twice.
+Send parameters as `application/x-www-form-urlencoded`. A program is a public client: it names itself with any `client_id`, needs no registration of its own and has no secret. What was given to one `client_id` is refused to another. An empty parameter counts as left out, an unknown one is ignored, and none may come twice.
 
 The only scope is `shows`. Every sign-in has it, whatever `scope` asks for, and it covers the account's Shows and Episodes.
 
@@ -49,14 +49,16 @@ This is the authorization code flow with [PKCE](https://www.rfc-editor.org/rfc/r
 
 Open `/authorize` in the browser with these query parameters:
 
-| Parameter               | Value                                                                                       |
-| ----------------------- | ------------------------------------------------------------------------------------------- |
-| `response_type`         | `code`                                                                                      |
-| `client_id`             | The name of the program                                                                     |
-| `redirect_uri`          | An `http` address on `127.0.0.1` or `[::1]`, with any port and path; `localhost` is refused |
-| `code_challenge`        | The SHA-256 digest of the verifier, in base64url                                            |
-| `code_challenge_method` | `S256`                                                                                      |
-| `state`                 | Any text, which comes back unchanged; optional                                              |
+| Parameter               | Value                                                    |
+| ----------------------- | -------------------------------------------------------- |
+| `response_type`         | `code`                                                   |
+| `client_id`             | The name of the program                                  |
+| `redirect_uri`          | `http://127.0.0.1:<port>/callback/<host>`, with any port |
+| `code_challenge`        | The SHA-256 digest of the verifier, in base64url         |
+| `code_challenge_method` | `S256`                                                   |
+| `state`                 | Any text, which comes back unchanged; optional           |
+
+The service has registered one `redirect_uri` for all programs. `<host>` in it is the host and port of the `issuer`, such as `http://127.0.0.1:50123/callback/127.0.0.1:50000` for the issuer `http://127.0.0.1:50000`. Only the port of the program is free, and every other difference is refused, a slash at the end included.
 
 The browser comes back to the `redirect_uri` with a `code`, or with an `error` such as `access_denied`. Both come with the `state`, and with the `iss` of [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207.html), which has to equal the `issuer`. When the `redirect_uri` or the `client_id` itself is wrong, the browser stays on a page that says so.
 

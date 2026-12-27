@@ -52,6 +52,10 @@ export function redirectUriIn(link: string): URL {
   return new URL(new URL(link).searchParams.get("redirect_uri") ?? "");
 }
 
+export function stateIn(link: string): string {
+  return new URL(link).searchParams.get("state") ?? "";
+}
+
 export type Page = {
   readonly status: number;
   readonly text: string;

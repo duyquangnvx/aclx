@@ -49,7 +49,7 @@ export async function startBrowser(
   }
   const port = await freePort();
   if (!port.ok) return port;
-  const redirectUri = redirectUriAt(port.value);
+  const redirectUri = redirectUriAt(port.value, issuer?.id ?? authorization);
   const state = secret();
   const verifier = secret();
   const scope = scopes.join(" ");

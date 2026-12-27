@@ -38,6 +38,8 @@ podyard self profile bind staging
 
 Every command in that project then uses it, also from a subfolder. `podyard self profile unbind` removes it. The choice is stored on your machine and not in the project, so run `bind` again after the project has moved, and in each new git worktree.
 
+Deleting a Profile does not change this choice, and `projectProfilesLeft` in the result of `delete` says how many projects still have it. Every command there fails with `NOT_FOUND`, even when only one other Profile is left. Run `bind` in the project with another Profile, or `unbind`.
+
 ## See where a value comes from
 
 A variable such as `PODYARD_URL` wins over the value in the Profile. So when a command reaches the wrong service, look at each value and its `source`:
@@ -51,5 +53,5 @@ It sends nothing. Without `--profile` it shows which Profile a command would use
 ## When it fails
 
 - **`AMBIGUOUS`:** several Profiles exist and none was named. Repeat the command with `--profile`.
-- **`NOT_FOUND`, with a message about a Profile:** no Profile has that name. The message says where the name came from, and which ones exist. Only `podyard self profile set` creates one.
+- **`NOT_FOUND`, with a message about a Profile:** no Profile has that name. The message says where the name came from, and which ones exist. Only `podyard self profile set` creates one. When the name is the one of the project, the Profile was deleted. If you are an agent, ask the user which one this project should use now.
 - **`USER_ACTION_REQUIRED`:** an address or a time limit is missing or wrong, a variable [stands in the way of the sign-in](signing-in.md#when-it-fails), or the file of a Profile cannot be read. The message names the variable, the Profile or the file. Ask the user.

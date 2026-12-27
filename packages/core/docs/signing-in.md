@@ -45,11 +45,11 @@ The declaration is `auth: { server: "url", methods: ["browser", "device", "token
 
 ### Choose the methods
 
-| Method    | What the user does                                                     | Offer it                                                         |
-| --------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `browser` | Opens a link on the machine that runs the CLI, and approves            | First, when your server [accepts the redirect](#in-the-browser)  |
-| `device`  | Opens a link on any device, compares a code, and approves              | Also, for a CLI that runs on a remote machine or in a container  |
-| `token`   | Puts an access token that they already have in a file or behind a pipe | When your service gives its users tokens, or has no OAuth server |
+| Method    | What the user does                                                     | Offer it                                                                      |
+| --------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `browser` | Opens a link on the machine that runs the CLI, and approves            | First, once you have [registered its address](#register-the-redirect-address) |
+| `device`  | Opens a link on any device, compares a code, and approves              | Also, for a CLI that runs on a remote machine or in a container               |
+| `token`   | Puts an access token that they already have in a file or behind a pipe | When your service gives its users tokens, or has no OAuth server              |
 
 - **`browser` is the safer one on the same machine.** The approval comes back to the machine that asked for it, so nobody can trick the user into approving a sign-in of their own. With `device` only the comparison of the code prevents that, which is why a flow for two devices [should not be used on one](https://www.rfc-editor.org/rfc/rfc10027.html#section-5).
 - **Offer both where your server has both.** `browser` needs a browser on the machine that runs the CLI. `device` covers [only a few scopes at Google](https://developers.google.com/identity/protocols/oauth2/limited-input-device#allowedscopes), and an organisation can [block it at Microsoft](https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-block-authentication-flows).
@@ -81,6 +81,26 @@ export default function createAuth(): AuthOptions<"browser" | "device"> {
 
 Prefer `issuer` when you can: with it the framework also checks that the answer in the browser comes from your server and no other ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207.html)).
 
+### Register the redirect address
+
+With `browser`, the server sends the user's browser back to the CLI, at an address on the user's own machine. A server accepts only an address that is registered for your `clientId`, so register this one:
+
+| What the module names                                                 | The address to register                            |
+| --------------------------------------------------------------------- | -------------------------------------------------- |
+| `issuer: "https://shop.example.com"`                                  | `http://127.0.0.1/callback/shop.example.com`       |
+| `issuer: "https://login.example.com:8443/shop"`                       | `http://127.0.0.1/callback/login.example.com:8443` |
+| `authorization: "https://login.example.com/authorize"` in `endpoints` | `http://127.0.0.1/callback/login.example.com`      |
+
+- **The last part is the host** of `issuer`, or of `authorization` when you give `endpoints`, in lower case, with its port unless that is the default one. The brackets of an IPv6 address are written `%5B` and `%5D`. To see the whole address, look at `redirect_uri` in a link of `login`.
+- **Leave the port of `127.0.0.1` out.** Each sign-in uses one that is free, and a server [has to accept any](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3). It compares [the rest exactly](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1), so add no slash at the end.
+- **Register one address at each server** when the users of your CLI can choose between several.
+- **When it is not registered**, the server shows the user an error of its own and sends nothing back, so `finish` waits until the time is over.
+
+Two servers that need more than this:
+
+- **GitHub's OAuth apps** take the address as a callback URL and [accept any port](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#loopback-redirect-urls). They also need a `clientSecret` for `browser`. Leave wildcard matching off.
+- **Microsoft Entra** takes an `http` address on `127.0.0.1` [only through the app manifest](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url#prefer-127001-over-localhost), and its documentation promises to [ignore the port only for `localhost`](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url#localhost-exceptions), which the framework does not use. Try a sign-in before you offer `browser` there, and offer `device`.
+
 ## Sign in and out
 
 Every CLI with `auth` has these commands, and you write nothing for them:
@@ -109,7 +129,7 @@ Show the user `link` and `instructions`, then run the command under `next` at on
 - **The link works only on the machine that runs the CLI**, because the server sends the browser back to `127.0.0.1`. When the CLI runs in a container, on a remote machine or in a sandbox with a network of its own, use `--method device`.
 - **`finish` is what the browser goes back to.** When the user approves while it does not run, the browser shows an error such as "refused to connect". The approval is not lost: the user reloads that page while `finish` waits. Chrome does it alone after some time, Firefox and Safari do not.
 - **The page in the browser** then says that the CLI has the approval. Whether the sign-in worked is what `finish` answers.
-- **Your server has to accept the redirect address** `http://127.0.0.1:<port>/callback/<id>`, with any port, as [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3) demands, and with any `<id>`, which is new for each sign-in. A server that compares the whole path with a registered one shows the user an error of its own, and `finish` waits until the time is over. [Microsoft Entra](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url#localhost-exceptions) does so. Leave `browser` out for such a server.
+- **When the page of the server is an error**, such as one about a `redirect_uri`, the CLI's [address is not registered](#register-the-redirect-address) there. The user cannot repair that.
 - **PKCE and `state`** protect the sign-in, and you configure nothing for them.
 
 ### With a device code
