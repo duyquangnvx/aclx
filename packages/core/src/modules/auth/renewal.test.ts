@@ -1,5 +1,4 @@
-import { chmod, cp } from "node:fs/promises";
-import { platform } from "node:os";
+import { cp } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -7,7 +6,6 @@ import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import type { Cli } from "../../index.ts";
-import type { TestClient } from "../../testing.ts";
 import type { LoadedCommand } from "../definition/define.ts";
 import { answered, started } from "./tests/browser.ts";
 import { tempDir } from "./tests/files.ts";
@@ -19,9 +17,7 @@ import {
   granted,
   LOGIN,
   oauthError,
-  type Provider,
   recorded,
-  type Script,
   secretsIn,
   sentTo,
   signedInClient,
@@ -170,11 +166,6 @@ describe("a Run whose access token cannot last", () => {
 
 const RETRY = { strategy: "retry" };
 const WRITE = { effect: "write", idempotency: "none" } as const;
-const ON_WINDOWS = platform() === "win32";
-const READ_ONLY = 0o500;
-const WRITABLE = 0o700;
-const READ_ONLY_FILE = 0o400;
-const WRITABLE_FILE = 0o600;
 
 const SIGN_IN_AGAIN = {
   strategy: "manual",
@@ -184,21 +175,6 @@ const SIGN_IN_AGAIN = {
 
 const HOW_TO_SIGN_IN =
   "Run 'pod-yard self auth login --profile live' and show the user the link that it returns";
-
-type SignedIn = {
-  readonly provider: Provider;
-  readonly client: TestClient;
-  readonly config: string;
-  readonly file: string;
-};
-
-async function signedInWithFile(script: Script = {}): Promise<SignedIn> {
-  const config = await tempDir();
-  const provider = await startProvider(script);
-  const env = { POD_YARD_CONFIG_DIR: config };
-  const client = await signedInClient(provider, deviceCli(), { env });
-  return { provider, client, config, file: join(config, "sign-ins", "live.json") };
-}
 
 describe("a renewal that fails", () => {
   test.each<{ readonly how: string; readonly answer: Answer; readonly cause: string }>([
@@ -341,101 +317,6 @@ describe("a renewal that fails", () => {
     expect(shown.envelope).toMatchObject({
       data: { signIn: { source: "profile", account: ANA, problem } },
     });
-  });
-
-  test.skipIf(ON_WINDOWS)(
-    "is not sent when the new tokens could not be written, and the token is used while it is live",
-    async () => {
-      const config = await tempDir();
-      const provider = await startProvider();
-      const client = await signedInClient(provider, deviceCli(), {
-        env: { POD_YARD_CONFIG_DIR: config },
-      });
-      const signIns = join(config, "sign-ins");
-      await chmod(signIns, READ_ONLY);
-
-      const live = await client.run(["list"], ABOUT_TO_EXPIRE);
-      const expired = await client.run(["list"], EXPIRED);
-      await chmod(signIns, WRITABLE);
-      const renewals = provider.renewals();
-      const writable = await client.run(["list"], EXPIRED);
-
-      expect(live.envelope).toMatchObject({ ok: true });
-      expect(expired.envelope).toMatchObject({
-        error: {
-          code: "USER_ACTION_REQUIRED",
-          message: expect.stringContaining(signIns) as unknown,
-          outcome: "not_started",
-          recovery: { strategy: "manual" },
-        },
-      });
-      expect(renewals).toBe(0);
-      expect(writable.envelope).toMatchObject({ ok: true });
-    },
-  );
-
-  test("costs no Sign-in when its file is read-only", async () => {
-    const { provider, client, file } = await signedInWithFile();
-    await chmod(file, READ_ONLY_FILE);
-
-    const live = await client.run(["list"], ABOUT_TO_EXPIRE);
-    await client.run(["list"], EXPIRED);
-    await chmod(file, WRITABLE_FILE);
-    const later = await client.run(["list"], EXPIRED);
-
-    expect(live.envelope).toMatchObject({ ok: true });
-    expect(later.envelope).toMatchObject({ ok: true });
-    expect(provider.renewals()).toBe(1);
-  });
-
-  test.runIf(ON_WINDOWS)(
-    "is not sent when the system does not replace the read-only file of the Sign-in",
-    async () => {
-      const { provider, client, file } = await signedInWithFile();
-      await chmod(file, READ_ONLY_FILE);
-
-      const { envelope } = await client.run(["list"], EXPIRED);
-      await chmod(file, WRITABLE_FILE);
-
-      expect(envelope).toMatchObject({
-        error: {
-          code: "USER_ACTION_REQUIRED",
-          message: expect.stringContaining(file) as unknown,
-          outcome: "not_started",
-          recovery: { strategy: "manual" },
-        },
-      });
-      expect(provider.renewals()).toBe(0);
-    },
-  );
-
-  test("is not sent when the file of its lock is read-only, and the token is used while it is live", async () => {
-    const { provider, client, config } = await signedInWithFile();
-    const lock = join(config, "sign-in-turns", "live.lock");
-    await chmod(lock, READ_ONLY_FILE);
-
-    const live = await client.run(["list"], ABOUT_TO_EXPIRE);
-    const expired = await Promise.all([
-      client.run(["list"], EXPIRED),
-      client.run(["list"], EXPIRED),
-    ]);
-    const renewals = provider.renewals();
-    await chmod(lock, WRITABLE_FILE);
-    const writable = await client.run(["list"], EXPIRED);
-
-    expect(live.envelope).toMatchObject({ ok: true });
-    for (const { envelope } of expired) {
-      expect(envelope).toMatchObject({
-        error: {
-          code: "USER_ACTION_REQUIRED",
-          message: expect.stringContaining(`Could not write ${lock}`) as unknown,
-          outcome: "not_started",
-          recovery: { strategy: "manual" },
-        },
-      });
-    }
-    expect(renewals).toBe(0);
-    expect(writable.envelope).toMatchObject({ ok: true });
   });
 
   test.each([

@@ -143,10 +143,11 @@ const NOT_REVOKED: Warning = {
     "The sign-in is removed here, but the server did not confirm that it ended it, so its tokens may still work",
 };
 
+const ENDED_BY_SERVER = "The server has ended the sign-in of";
 const OTHER_CLIENT = "The server does not take the client any more that signed in";
 
 const WHY_SIGN_IN_AGAIN: Readonly<Partial<Record<OAuthError, string>>> = {
-  invalid_grant: "The server has ended the sign-in of",
+  invalid_grant: ENDED_BY_SERVER,
   invalid_client: OTHER_CLIENT,
   unauthorized_client: OTHER_CLIENT,
 };
@@ -347,6 +348,15 @@ export function openSignIns(
     );
   };
 
+  const problemToRemove = async (profile: string, { grant }: Renewable) => {
+    const waits = await waiting.find(profile);
+    const isItsOwn = waits.ok && waits.value?.waiting.id === grant.from;
+    const forgotten = isItsOwn ? await waiting.forget(profile) : waits;
+    const removed = await files.remove(profile);
+    if (!removed.ok) return removed.problem;
+    return forgotten.ok ? null : forgotten.problem;
+  };
+
   const whileLive = ({ token, grant: { lifetime } }: Renewable, refusal: Refused): Access =>
     clock() < lifetime.expiresAt ? { kind: "live", token, renewAt: lifetime.expiresAt } : refusal;
 
@@ -370,10 +380,9 @@ export function openSignIns(
     if (answer.error === "invalid_grant") {
       const { access: now } = await standing(profile, run.sourced, run.server);
       if (now.kind !== "due" || now.signIn.grant.refreshToken !== refreshToken) return now;
-      const led = await waiting.find(profile);
-      if (led.ok && led.value?.waiting.id === signIn.grant.from) await waiting.forget(profile);
-      await files.remove(profile);
-      return refusedBy(profile, provider, answer);
+      const left = await problemToRemove(profile, signIn);
+      if (left === null) return refusedBy(profile, provider, answer);
+      return refused(needsPerson(`${ENDED_BY_SERVER} the Profile '${profile}'. ${left.message}`));
     }
     return whileLive(signIn, refusedBy(profile, provider, answer));
   };

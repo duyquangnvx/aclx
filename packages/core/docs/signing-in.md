@@ -191,14 +191,15 @@ An access token lives for minutes or hours, and a sign-in lives longer when the 
 
 One command at a time changes the sign-in of a Profile. Several that start with an expired token cause one renewal, and all of them use the result. `login`, `logout`, `finish` and `self profile delete` wait for a renewal under way too.
 
-| Why there is no new token                                                     | The command answers                                                     | The sign-in                  |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------- |
-| The server cannot be reached, or its answer was lost                          | `UNAVAILABLE` with `retry`                                              | Stays                        |
-| Another command has not finished its change within 30 seconds                 | `UNAVAILABLE` with `retry`                                              | Stays                        |
-| The sign-in cannot be written, as in a sandbox                                | `USER_ACTION_REQUIRED` with the path. The server was not asked          | Stays                        |
-| The server has ended the sign-in                                              | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command` | Its tokens are removed       |
-| The server does not take the `clientId` any more that was used for signing in | The same                                                                | Stays until the next `login` |
-| The server gave no refresh token                                              | The same                                                                | Stays until the next `login` |
+| Why there is no new token                                                     | The command answers                                                     | The sign-in                     |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------- |
+| The server cannot be reached, or its answer was lost                          | `UNAVAILABLE` with `retry`                                              | Stays                           |
+| Another command has not finished its change within 30 seconds                 | `UNAVAILABLE` with `retry`                                              | Stays                           |
+| The sign-in cannot be written, as in a sandbox                                | `USER_ACTION_REQUIRED` with the path. The server was not asked          | Stays                           |
+| The server has ended the sign-in                                              | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command` | Its tokens are removed          |
+| The same, and the file with the tokens cannot be removed                      | `USER_ACTION_REQUIRED` with the path                                    | Stays until the user removes it |
+| The server does not take the `clientId` any more that was used for signing in | The same                                                                | Stays until the next `login`    |
+| The server gave no refresh token                                              | The same                                                                | Stays until the next `login`    |
 
 - **A token that is still live is used** in all of these cases but the one where the server has ended the sign-in.
 - **The `outcome`** is `not_started` before the factory. When `token()` fails later and your code lets the error through, it is that of [the step the Run was in](#a-command-that-needs-no-account).
