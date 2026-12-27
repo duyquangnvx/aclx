@@ -52,7 +52,8 @@ const fileSchema: z.ZodType<SignIn> = z.strictObject({
 /** Why a process cannot change a Sign-in: the lock cannot be written, or another process has it for too long. */
 export type TurnProblem = Unusable | Extract<Refusal, { readonly code: "UNAVAILABLE" }>;
 
-type Forgotten = { readonly removed: boolean; readonly warning: Warning | null };
+/** What `forget` did: whether there was a Sign-in to remove, and the warning when its server did not confirm the end. */
+export type Forgotten = { readonly removed: boolean; readonly warning: Warning | null };
 
 /**
  * The turn of one Profile. Whoever has it disposes it, and asks for no other one before that.

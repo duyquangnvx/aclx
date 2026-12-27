@@ -16,7 +16,13 @@ import type { Refusal } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
 import { type Choice, chosenProfile, type Missing, openProfiles } from "../settings/profiles.ts";
 import { type SourcedSetting, type Written, writtenSchema } from "../settings/settings.ts";
-import { otherServerInVariable, serverIn, type SignIn, type SignIns } from "./sign-ins.ts";
+import {
+  otherServerInVariable,
+  serverIn,
+  type SignIn,
+  type SignIns,
+  type Target,
+} from "./sign-ins.ts";
 import { unencrypted } from "./tokens.ts";
 
 /** The CLI that the `self auth` commands sign in, and the Host they run on. */
@@ -61,13 +67,7 @@ function isWrittenFormOf(
   return schema !== undefined && isDeepStrictEqual(z.safeParse(schema, value).data, used);
 }
 
-export type Target = {
-  readonly server: Written;
-  readonly toStore: Readonly<Record<string, Written>> | null;
-  readonly options: LoadedAuthOptions;
-};
-
-/** Decides the server that a sign-in is for, by the Profile and the variables of the Run. `toStore` is what the Profile lacks so that the next Run has that server too, or null when the Profile names it. It is empty for a default that no written value gives. `options` is what the app's module says about it. */
+/** Decides the server that a sign-in is for, by the Profile and the variables of the Run. `toStore` is empty for a default that no written value gives. */
 export async function targetOf(
   { cli: { name, settings, auth }, host }: AuthScope,
   choice: Choice,
@@ -124,23 +124,13 @@ type Stored = {
   readonly report: (warning: Warning) => void;
 };
 
-async function nameIn(
-  { profile, signIn, signIns, signal }: Stored,
-  account: Account,
-): Promise<boolean> {
-  const taken = await signIns.turn(profile, signal);
-  if (!taken.ok) return false;
-  using turn = taken.value;
-  return (await turn.name(signIn, account)).ok;
-}
-
 /** The result of a Sign-in that is stored, with its account, which the app is asked for unless it is known. */
 export async function identified(stored: Stored): Promise<SignedIn> {
-  const { profile, signIn, identify, signal, report } = stored;
+  const { profile, signIn, signIns, identify, signal, report } = stored;
   const { server, token, account: known } = signIn;
   if (known !== null || identify === undefined) return { profile, server, account: known };
   const account = await accountOf(identify, token, signal);
-  const named = account !== null && (await nameIn(stored, account));
-  if (!named) report(NOT_IDENTIFIED);
+  const named = account === null ? null : await signIns.name(profile, signIn, account, signal);
+  if (named?.ok !== true) report(NOT_IDENTIFIED);
   return { profile, server, account };
 }

@@ -1,6 +1,7 @@
-import { bashLine, renderInput } from "../binding/binding.ts";
+import { bashLine, renderInput, type Shape } from "../binding/binding.ts";
 import type { Secrets } from "../binding/secrets.ts";
 import {
+  type Account,
   type AuthDeclaration,
   type SIGN_IN_SOURCES,
   tokenVariable,
@@ -11,17 +12,19 @@ import { type Attempt, needsPerson, type Unusable } from "../envelope/attempt.ts
 import type { SuggestedCommand } from "../envelope/catalog.ts";
 import type { Refusal } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
+import { openProfiles } from "../settings/profiles.ts";
 import type { SourcedSetting, Written } from "../settings/settings.ts";
 import { variableIn } from "../workspace/variable.ts";
 import { type Clock, clockOf } from "./clock.ts";
 import { type Finish, finishing } from "./finishing.ts";
 import {
+  type Forgotten,
   type Grant,
-  type Held,
   openHeld,
   type SignIn,
   type SignInFacts,
   type Turn,
+  type TurnProblem,
 } from "./held.ts";
 import {
   askForTokens,
@@ -33,10 +36,12 @@ import {
   type Tokens,
   unavailable,
 } from "./provider.ts";
+import { type Starting, starting } from "./starting.ts";
 import { TOKEN_CHARACTERS, unencrypted } from "./tokens.ts";
 
 export type { Ended } from "./finishing.ts";
 export type { SignIn, TurnProblem } from "./held.ts";
+export type { Started, Target } from "./starting.ts";
 export type { End } from "./waiting.ts";
 
 type Renewable = SignIn & {
@@ -73,13 +78,21 @@ type TokenOfRun = {
  * - `standing` and `access`: a token goes only to the server it was kept for, which is the value of the Setting `server`
  *   among the `sourced` ones. `access` also renews a token that has expired or is about to, once for all processes, and
  *   a failure to do so counts only when it has expired.
+ * - `start`: gives the link that waits for the person already, or a new one when that one is for another server, client or
+ *   method, or cannot lead to a Sign-in any more. The server is asked first, so nothing has changed when it fails.
+ * - `store`: keeps a token that a person gave, in place of the Sign-in and the Waiting sign-in before it.
  * - `finish`: waits for the person and stores the Sign-in, in one call. Any number of processes may make it at once, and
  *   it comes to the same when it is made again.
- * - `waits`: the Waiting sign-in, which only a turn changes.
- * - `cameFrom`: the Sign-in that a Waiting sign-in led to, with its token, which only `identify` may get.
- * - `turn`: waits until no other process changes what this Profile holds about signing in, or the signal is aborted.
+ * - `name`: stores whose account a Sign-in is, and does nothing when another one has replaced it.
+ * - `end`: takes away the Sign-in and the Waiting sign-in, also from a file that cannot be read, after it has asked the
+ *   server to end the tokens. When the server did not confirm that, the warning says so.
+ *
+ * `start` and `store` also store the server in a Profile that lacks it, and create the Profile when there is none. The
+ * `outcome` of a problem is `partial` when something had changed before it.
+ *
+ * Whatever changes something first waits until no other process changes what the Profile holds, or the signal is aborted.
  */
-export interface SignIns extends Pick<Held, "waits" | "cameFrom" | "turn"> {
+export interface SignIns extends Starting {
   readonly variable: string;
   standing(
     profile: string | null,
@@ -88,6 +101,13 @@ export interface SignIns extends Pick<Held, "waits" | "cameFrom" | "turn"> {
   ): Promise<Standing>;
   access(run: TokenOfRun): Promise<Access>;
   readonly finish: Finish;
+  name(
+    profile: string,
+    signIn: SignIn,
+    account: Account,
+    signal: AbortSignal,
+  ): Promise<Attempt<null, TurnProblem>>;
+  end(profile: string, signal: AbortSignal): Promise<Attempt<Forgotten, TurnProblem>>;
   facts(profile: string): Promise<Attempt<SignInFacts | null>>;
 }
 
@@ -144,11 +164,15 @@ async function keepRenewed(
   return { kind: "live", token, renewAt: lifetime?.renewAt ?? null };
 }
 
-type SigningCli = { readonly name: string; readonly auth: Pick<AuthDeclaration, "methods"> };
+type SigningCli = {
+  readonly name: string;
+  readonly settings: Shape;
+  readonly auth: Pick<AuthDeclaration, "methods">;
+};
 
 /** Opens the Sign-ins of the CLI without touching the disk. */
 export function openSignIns(
-  { name: cliName, auth }: SigningCli,
+  { name: cliName, settings, auth }: SigningCli,
   host: Host,
   clock: Clock = clockOf(host),
 ): SignIns {
@@ -283,6 +307,7 @@ export function openSignIns(
   };
 
   return {
+    ...starting({ held, profiles: openProfiles({ name: cliName, settings }, host), clock }),
     variable,
     standing,
     access: async (run) => {
@@ -304,8 +329,17 @@ export function openSignIns(
       return { ok: true, value: factsOf(file.value) };
     },
     finish: finishing({ cliName, held, clock }),
-    waits: async (profile) => held.waits(profile),
-    cameFrom: async (profile, id) => held.cameFrom(profile, id),
-    turn: async (profile, signal) => held.turn(profile, signal),
+    name: async (profile, signIn, account, signal) => {
+      const taken = await held.turn(profile, signal);
+      if (!taken.ok) return taken;
+      using turn = taken.value;
+      return await turn.name(signIn, account);
+    },
+    end: async (profile, signal) => {
+      const taken = await held.turn(profile, signal);
+      if (!taken.ok) return taken;
+      using turn = taken.value;
+      return await turn.forget(signal);
+    },
   };
 }

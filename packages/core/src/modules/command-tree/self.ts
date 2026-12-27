@@ -1,3 +1,4 @@
+import type { Shape } from "../binding/binding.ts";
 import { waitsForPerson } from "../definition/auth.ts";
 import type { Cli } from "../definition/define.ts";
 import type { Host } from "../host/host.ts";
@@ -10,11 +11,14 @@ const SKILL_COMMANDS = ["install", "status", "uninstall"] as const;
 
 export const SELF = "self";
 
-async function authOf(cli: Cli, host: Host): Promise<ProfileScope["auth"]> {
-  const { name, auth } = cli;
+async function authOf(
+  { name, auth }: Cli,
+  settings: Shape,
+  host: Host,
+): Promise<ProfileScope["auth"]> {
   if (auth === undefined) return null;
   const { openSignIns } = await import("../auth/sign-ins.ts");
-  return { signIns: openSignIns({ name, auth }, host), server: auth.server };
+  return { signIns: openSignIns({ name, settings, auth }, host), server: auth.server };
 }
 
 function profileGroup(cli: Cli, host: Host): Commands {
@@ -27,7 +31,7 @@ function profileGroup(cli: Cli, host: Host): Commands {
         const { profileCommand } = await import("../settings/commands.ts");
         const { openProfiles } = await import("../settings/profiles.ts");
         const profiles = openProfiles({ name: cli.name, settings }, host);
-        const auth = await authOf(cli, host);
+        const auth = await authOf(cli, settings, host);
         const command = profileCommand(name, { settings, profiles, auth });
         return { input: command.input, default: command };
       },
