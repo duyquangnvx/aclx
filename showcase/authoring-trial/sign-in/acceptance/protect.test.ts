@@ -5,7 +5,7 @@ import { type Machine, machine, MARLOW, protect, show, startService } from "./ai
 
 const TIDES = show("show_tides", "Tide Tables");
 const HERS = show("show_hers", "Someone else's");
-const PASSWORD = "high water at noon";
+const PASSWORD = "kelp and salt 4471";
 const SET = [
   {
     operation: "setListenerPassword",

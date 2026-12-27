@@ -13,7 +13,7 @@ import {
 
 const LIVE = show("show_live", "On air");
 const REHEARSAL = show("show_rehearsal", "Not on air");
-const PASSWORD = "high water at noon";
+const PASSWORD = "kelp and salt 4471";
 
 test("two names reach two services, and never without saying which", async () => {
   const airwave = await machine();

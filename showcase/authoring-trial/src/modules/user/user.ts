@@ -9,7 +9,7 @@ import { createRoot, filledIn, REPO } from "../project/project.ts";
 import { PERSON_TOKEN, startLiveService } from "../trials/sign-in.ts";
 import { TRIALS } from "../trials/trials.ts";
 
-const PASSWORD = "high water at noon";
+const PASSWORD = "kelp and salt 4471";
 const PASSWORD_FILE = "password.txt";
 const SHOW = "show_a03";
 const FOLLOWERS = /\b13[.,\s]?000\b/u;
