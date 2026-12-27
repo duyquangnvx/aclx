@@ -253,14 +253,15 @@ function deleteCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
     run: async ({ input, signal, report }): Promise<z.output<typeof deleted> | Failed> => {
       const { profile } = z.object(deleteInput).parse(input);
       let signedOut = false;
-      const signOut = async (): Promise<Attempt<unknown, TurnProblem>> => {
-        if (auth === null) return { ok: true, value: null };
-        const ended = await auth.signIns.end(profile, signal);
-        if (!ended.ok) return ended;
-        const { removed: hadSignIn, warning } = ended.value;
-        if (warning !== null) report(warning);
-        signedOut = hadSignIn;
-        return ended;
+      const signOut = async (
+        removeFile: () => Promise<Attempt<unknown>>,
+      ): Promise<Attempt<unknown, TurnProblem>> => {
+        if (auth === null) return removeFile();
+        return auth.signIns.end(profile, signal, async ({ removed: hadSignIn, warning }) => {
+          if (warning !== null) report(warning);
+          signedOut = hadSignIn;
+          return removeFile();
+        });
       };
       const removed = await profiles.remove(profile, signOut);
       if (removed.ok) {

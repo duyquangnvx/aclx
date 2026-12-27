@@ -51,21 +51,23 @@ type Profile = { readonly name: string; readonly settings: StoredSettings };
  *
  * - `choose`: decides by the names alone, so it can choose a Profile whose file is broken. `token` is the variable whose
  *   token signs the Run in, and such a Run uses no Profile.
+ * - `missing`: the problem when there is no Profile with this name, and null when there is one, even with a broken file.
  * - `change`: creates the Profile when there is none, and null removes a value.
- * - `remove`: comes after `signOut`, and also takes away a file that cannot be read. The Project Profiles that name the
- *   Profile stay, and `choose` gives a problem in those projects.
+ * - `remove`: lets `signOut` take the file away as its last step, also one that cannot be read. The Project Profiles that
+ *   name the Profile stay, and `choose` gives a problem in those projects.
  */
 export interface Profiles {
   choose(named: string | undefined, token: string | null): Promise<Choice>;
   settingsWith(choice: Choice): Promise<Attempt<Resolved, Missing | Unusable>>;
   all(): Promise<Attempt<readonly Profile[]>>;
+  missing(name: string): Promise<Missing | Unusable | null>;
   change(
     name: string,
     values: Readonly<Record<string, Written | null>>,
   ): Promise<Attempt<{ readonly profile: Profile; readonly created: boolean }>>;
   remove<P>(
     name: string,
-    signOut: () => Promise<Attempt<unknown, P>>,
+    signOut: (removeFile: () => Promise<Attempt<unknown>>) => Promise<Attempt<unknown, P>>,
   ): Promise<Attempt<Naming, Missing | Unusable | P>>;
   bind(name: string): Promise<Attempt<ProjectProfile, Missing | Unusable>>;
   unbind(): Promise<Attempt<Unbound>>;
@@ -202,6 +204,7 @@ export function openProfiles(cli: Declared, host: Surroundings): Profiles {
       }
       return { ok: true, value: profiles };
     },
+    missing,
     change: async (name, values) => {
       const before = await read(name);
       if (!before.ok && before.problem.code === "USER_ACTION_REQUIRED") {
@@ -220,9 +223,7 @@ export function openProfiles(cli: Declared, host: Surroundings): Profiles {
     remove: async (name, signOut) => {
       const problem = await missing(name);
       if (problem !== null) return failed(problem);
-      const signedOut = await signOut();
-      if (!signedOut.ok) return signedOut;
-      const removed = await files.remove(name);
+      const removed = await signOut(async () => files.remove(name));
       return removed.ok ? { ok: true, value: await projects.naming(name) } : removed;
     },
     bind: async (name) => {

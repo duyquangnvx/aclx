@@ -1,7 +1,7 @@
 import type { Secrets } from "../binding/secrets.ts";
 import type { LoadedAuthOptions } from "../definition/auth.ts";
 import { type Attempt, failed, type Unusable } from "../envelope/attempt.ts";
-import type { Profiles } from "../settings/profiles.ts";
+import type { Missing, Profiles } from "../settings/profiles.ts";
 import type { Written } from "../settings/settings.ts";
 import { startBrowser } from "./browser.ts";
 import type { Clock } from "./clock.ts";
@@ -15,6 +15,7 @@ export type Target = {
   readonly server: Written;
   readonly toStore: Readonly<Record<string, Written>> | null;
   readonly options: LoadedAuthOptions;
+  readonly isForNewProfile: boolean;
 };
 
 type Signing = {
@@ -25,7 +26,7 @@ type Signing = {
 };
 
 type NotStarted = {
-  readonly refusal: ProviderProblem | TurnProblem;
+  readonly refusal: ProviderProblem | TurnProblem | Missing;
   readonly outcome: "not_applied" | "partial";
 };
 
@@ -54,9 +55,16 @@ export function starting({ held, profiles, clock }: StartingMeans): Starting {
   const holdServer = async (profile: string, { toStore }: Target): Promise<Attempt<unknown>> =>
     toStore === null ? { ok: true, value: null } : profiles.change(profile, toStore);
 
+  const deleted = async (
+    profile: string,
+    { isForNewProfile }: Target,
+  ): Promise<Missing | Unusable | null> => (isForNewProfile ? null : profiles.missing(profile));
+
   return {
     start: async ({ profile, target, method, secrets, signal }) =>
       held.inTurn({ profile, signal, without: unchanged }, async (turn) => {
+        const gone = await deleted(profile, target);
+        if (gone !== null) return unchanged(gone);
         const { server, options } = target;
         const found = await held.waits(profile, secrets);
         if (!found.ok) return unchanged(found.problem);
@@ -87,6 +95,8 @@ export function starting({ held, profiles, clock }: StartingMeans): Starting {
       }),
     store: async ({ profile, target, token, secrets, signal }) =>
       held.inTurn({ profile, signal, without: unchanged }, async (turn) => {
+        const gone = await deleted(profile, target);
+        if (gone !== null) return unchanged(gone);
         const holds = await holdServer(profile, target);
         if (!holds.ok) return unchanged(holds.problem);
         const signIn = { server: target.server, token, account: null, grant: null };
