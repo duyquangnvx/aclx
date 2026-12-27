@@ -25,7 +25,7 @@ const ENDS = [
 /** How a sign-in stopped waiting without tokens: the person denied it, its time is over, the server does not know it any more, had a problem or took the link for a wrong request, an answer came from another server, or another program has the port for the answer. */
 export type End = (typeof ENDS)[number];
 
-/** A sign-in that waits for a person. `id` is its own, and the Sign-in that comes from it keeps it. `approval` holds what its method needs, secrets included. */
+/** A Waiting sign-in, with the secrets that its method needs in `approval`. The Sign-in that comes from it keeps its `id`. */
 export type Waiting = {
   readonly id: string;
   readonly server: Written;
@@ -72,7 +72,7 @@ const NEXT_INTERVAL: Readonly<Record<Pace, (intervalMs: number) => number>> = {
 
 const TIME_FOR_OTHER_TURNS_MS = 100;
 
-/** A Waiting sign-in and how far it is. `code` is what the browser brought, and stays null for a device code, where only the server knows. `end` is null while it may still lead to tokens, and `dueInMs` says when the server may be asked next. */
+/** A Waiting sign-in and how far it is: `code` is what the browser brought, and stays null for a device code, where only the server knows. `end` is null while it may still lead to tokens. */
 export type Found = {
   readonly waiting: Waiting;
   readonly code: string | null;
@@ -81,17 +81,13 @@ export type Found = {
 };
 
 /** What an answer in the browser changes: the code for the tokens, or an end without them. */
-export type Brought = { readonly code: string } | { readonly end: End };
+export type Brought =
+  | { readonly kind: "code"; readonly code: string }
+  | { readonly kind: "end"; readonly end: End };
 
 type Asked<T> = { readonly pace: Pace; readonly end: End | null; readonly answer: T };
 
-/**
- * The Waiting sign-in of one Profile, for whoever has the turn of that Profile. Each change reads the file again, and
- * leaves it alone when it no longer holds the Waiting sign-in with this `id`.
- *
- * - `answer`: keeps what the browser brought, and says `over` when nobody waits for that any more.
- * - `ask`: gives null without a request when the next one is not due.
- */
+/** The Waiting sign-in of one Profile, for whoever has the turn of that Profile. When the file does not hold the one with this `id` any more, `answer` is `over` and `ask` gives null without a request, as it does when the next one is not due. */
 export interface WaitingInTurn {
   start(waiting: Omit<Waiting, "id">): Promise<Attempt<null>>;
   answer(id: string, brought: Brought): Promise<Attempt<"kept" | "over">>;
@@ -108,7 +104,7 @@ export interface WaitingSignIns {
 /** Opens the Waiting sign-ins of a CLI without touching the disk. */
 export function openWaiting(cliName: string, host: Surroundings, clock: Clock): WaitingSignIns {
   const directory = join(appDirs({ ...host, cliName }).config, "waiting-sign-ins");
-  const files = openStore(directory, "a sign-in that waits", fileSchema);
+  const files = openStore(directory, "a Waiting sign-in", fileSchema);
 
   let seen = { askAt: Number.NaN, due: 0 };
 
@@ -149,10 +145,11 @@ export function openWaiting(cliName: string, host: Surroundings, clock: Clock): 
         const { value: kept } = file;
         if (kept === null || kept.end !== null) return { ok: true, value: "over" };
         if (kept.code !== null) {
-          const isAgain = "code" in brought && brought.code === kept.code;
+          const isAgain = brought.kind === "code" && brought.code === kept.code;
           return { ok: true, value: isAgain ? "kept" : "over" };
         }
-        const written = await files.write(profile, { ...kept, ...brought });
+        const change = brought.kind === "code" ? { code: brought.code } : { end: brought.end };
+        const written = await files.write(profile, { ...kept, ...change });
         return written.ok ? { ok: true, value: "kept" } : written;
       },
       ask: async (id, request) => {

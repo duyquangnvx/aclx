@@ -30,12 +30,9 @@ export type Expected = {
 
 /** What the browser brought, or that another program has the port where it would arrive. */
 export type Answer =
-  | { readonly code: string }
-  | { readonly refused: Unusable }
-  | "denied"
-  | "failed"
-  | "otherServer"
-  | "portTaken";
+  | { readonly kind: "code"; readonly code: string }
+  | { readonly kind: "refused"; readonly problem: Unusable }
+  | { readonly kind: "denied" | "failed" | "otherServer" | "portTaken" };
 
 const REQUEST_ERRORS: ReadonlySet<string> = new Set([
   "invalid_request",
@@ -45,11 +42,11 @@ const REQUEST_ERRORS: ReadonlySet<string> = new Set([
 ]);
 
 function answerFor(error: string): Answer {
-  if (error === "access_denied") return "denied";
-  if (error === "server_error" || error === "temporarily_unavailable") return "failed";
+  if (error === "access_denied") return { kind: "denied" };
+  if (error === "server_error" || error === "temporarily_unavailable") return { kind: "failed" };
   const said = REQUEST_ERRORS.has(error) ? `'${error}'` : "an error that OAuth does not define";
   const message = `The sign-in server refused the link with ${said}. Ask the user to report it to whoever maintains this CLI or that server`;
-  return { refused: needsPerson(message) };
+  return { kind: "refused", problem: needsPerson(message) };
 }
 
 function comesFrom(issuer: Issuer | null, named: readonly string[]): boolean {
@@ -68,19 +65,19 @@ function answerIn({ redirectUri, state, issuer }: Expected, asked: IncomingMessa
   const [stateGiven, ...otherStates] = given("state");
   if (stateGiven !== state || otherStates.length > 0) return null;
   if (`${origin}${path}` !== redirectUri || !comesFrom(issuer, given("iss"))) {
-    return "otherServer";
+    return { kind: "otherServer" };
   }
   const [error] = given("error");
   if (error !== undefined) return answerFor(error);
   const [code, ...otherCodes] = given("code");
-  return code === undefined || otherCodes.length > 0 ? null : { code };
+  return code === undefined || otherCodes.length > 0 ? null : { kind: "code", code };
 }
 
 function pageOf(cliName: string, answer: Answer, kept: Kept): Page {
   if (!kept.ok) return NOT_STORED;
   if (kept.value === "over") return NOTHING_HERE;
-  if (answer === "denied") return DENIED;
-  return typeof answer === "object" && "code" in answer ? approved(cliName) : NOT_TAKEN;
+  if (answer.kind === "denied") return DENIED;
+  return answer.kind === "code" ? approved(cliName) : NOT_TAKEN;
 }
 
 async function problemToListen(server: Server, port: number): Promise<string | null> {
@@ -157,8 +154,8 @@ const NOTHING_HEARD: Heard = { ok: true, value: null };
 
 function heardIn(answer: Answer, kept: Kept): Heard {
   if (!kept.ok) return kept;
-  const isRefused = kept.value === "kept" && typeof answer === "object" && "refused" in answer;
-  return isRefused ? failed(answer.refused) : NOTHING_HEARD;
+  const isRefused = kept.value === "kept" && answer.kind === "refused";
+  return isRefused ? failed(answer.problem) : NOTHING_HEARD;
 }
 
 type First = { readonly answer: Answer; readonly kept: Promise<Kept> };
@@ -219,12 +216,7 @@ async function hear(server: Server, expected: Expected, listening: Listening): P
   }
 }
 
-/**
- * Waits at the redirect address for the answer to a sign-in, until `goesOn` says that nobody needs it any more or the
- * signal is aborted. `keep` stores the answer before the person sees a page about it, also when the signal is aborted
- * meanwhile, and says `over` when nobody waits for it any more. While another `finish` listens for the same sign-in,
- * this only waits for a moment, so that the caller can look at the files again.
- */
+/** Waits at the redirect address for the answer to a sign-in until `goesOn` is false or the signal is aborted, but only for a moment while another `finish` listens for the same one. `keep` stores the answer before the person sees a page about it, also when the signal is aborted meanwhile, and says `over` when nobody waits for it any more. */
 export async function hearAnswer(expected: Expected, listening: Listening): Promise<Heard> {
   const { signal, keep } = listening;
   const port = Number(new URL(expected.redirectUri).port);
@@ -233,7 +225,8 @@ export async function hearAnswer(expected: Expected, listening: Listening): Prom
     if ((await problemToListen(server, port)) === null) return hear(server, expected, listening);
     const isShared = await isAnotherFinish(expected, signal);
     if (!isShared && !signal.aborted && tries === TRIES_TO_LISTEN) {
-      return heardIn("portTaken", await keep("portTaken"));
+      const answer: Answer = { kind: "portTaken" };
+      return heardIn(answer, await keep(answer));
     }
     await pause(LISTEN_AGAIN_MS, signal);
     if (isShared) break;

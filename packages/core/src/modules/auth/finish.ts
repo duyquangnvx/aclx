@@ -53,6 +53,10 @@ export function finishCommand(scope: AuthScope): FrameworkCommand {
       const problem = `The sign-in was started for ${String(ended.server)}, and the Profile '${profile}' is for ${server} since then`;
       return signInAgain(problem, ended.method);
     }
+    if (ended.why === "serverChangedMeanwhile") {
+      const problem = `The Profile '${profile}' was changed from ${server} to ${String(ended.server)} while this command waited`;
+      return signInAgain(problem, ended.method);
+    }
     return signInAgain(ENDED[ended.why], ended.method);
   };
 

@@ -1,9 +1,10 @@
 import { once } from "node:events";
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import process from "node:process";
 import { text } from "node:stream/consumers";
 
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import { buildFixture } from "./tests/build-fixture.ts";
 import { FINISH, waitingCli } from "./tests/sign-in-cli.ts";
@@ -76,5 +77,35 @@ describe("self auth finish as a real process", ROOM_FOR_A_LOADED_MACHINE, () => 
     const all = await Promise.all([run(FINISH), run(FINISH), run(FINISH)]);
 
     for (const { envelope } of all) expect(envelope).toMatchObject(SIGNED_IN);
+  });
+});
+
+const LEAVES_THE_TOKEN = { FIXTURE_IDENTIFY: "leaves an error" };
+
+describe("what --debug prints of an error that identify leaves", ROOM_FOR_A_LOADED_MACHINE, () => {
+  test("hides a token that finish got in an earlier call", async () => {
+    const server = await startSignInServer(() => ({ afterMs: 0 }));
+    const { start, run } = await waitingCli(built, server, onTestFinished, LEAVES_THE_TOKEN);
+    await run(FINISH);
+
+    const stderr = await text(start([...FINISH, "--debug"]).stderr);
+
+    expect(server.polls()).toBe(1);
+    expect(stderr).toContain("the service refused ***");
+    expect(stderr).not.toContain("access-0");
+  });
+
+  test("hides a token that a person gave while finish waited", async () => {
+    const server = await startSignInServer(() => ({ error: "authorization_pending" }));
+    const { start, run } = await waitingCli(built, server, onTestFinished, LEAVES_THE_TOKEN);
+    const file = join(built, "given-token.txt");
+    writeFileSync(file, "given-Zq1s");
+
+    const stderr = text(start([...FINISH, "--debug"]).stderr);
+    await vi.waitUntil(() => server.polls() > 0, { timeout: LONG_AFTER_THE_ANSWER_MS });
+    await run(["self", "auth", "login", "--token-file", file]);
+
+    expect(await stderr).toContain("the service refused ***");
+    expect(await stderr).not.toContain("given-Zq1s");
   });
 });

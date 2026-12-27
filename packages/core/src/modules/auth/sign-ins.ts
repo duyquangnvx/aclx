@@ -8,7 +8,7 @@ import {
   waitsForPerson,
 } from "../definition/auth.ts";
 import type { Outlast } from "../definition/framework-command.ts";
-import { type Attempt, needsPerson, type Unusable } from "../envelope/attempt.ts";
+import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
 import type { SuggestedCommand } from "../envelope/catalog.ts";
 import type { Refusal } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
@@ -63,42 +63,38 @@ type Standing = {
   readonly access: Access | Due;
 };
 
-type TokenOfRun = {
+type StandingOfRun = {
   readonly profile: string | null;
   readonly sourced: readonly SourcedSetting[];
   readonly server: string;
   readonly secrets: Secrets;
+};
+
+type TokenOfRun = StandingOfRun & {
   readonly signal: AbortSignal;
   readonly outlast: Outlast;
 };
 
 /**
- * The Sign-ins and the Waiting sign-ins of a CLI's Profiles. A problem with a file names its path.
+ * The Sign-ins and the Waiting sign-ins of a CLI's Profiles. Whatever changes something first waits until no other
+ * process changes what the Profile holds, or the signal is aborted.
  *
- * - `standing` and `access`: a token goes only to the server it was kept for, which is the value of the Setting `server`
- *   among the `sourced` ones. `access` also renews a token that has expired or is about to, once for all processes, and
- *   a failure to do so counts only when it has expired.
- * - `start`: gives the link that waits for the person already, or a new one when that one is for another server, client or
- *   method, or cannot lead to a Sign-in any more. The server is asked first, so nothing has changed when it fails.
- * - `store`: keeps a token that a person gave, in place of the Sign-in and the Waiting sign-in before it.
- * - `finish`: waits for the person and stores the Sign-in, in one call. Any number of processes may make it at once, and
- *   it comes to the same when it is made again.
- * - `name`: stores whose account a Sign-in is, and does nothing when another one has replaced it.
- * - `end`: takes away the Sign-in and the Waiting sign-in, also from a file that cannot be read, after it has asked the
- *   server to end the tokens. When the server did not confirm that, the warning says so.
- *
- * `start` and `store` also store the server in a Profile that lacks it, and create the Profile when there is none. The
- * `outcome` of a problem is `partial` when something had changed before it.
- *
- * Whatever changes something first waits until no other process changes what the Profile holds, or the signal is aborted.
+ * - `standing`: a token goes only to the server it was kept for, which is the value of the Setting `server` among the
+ *   `sourced` ones.
+ * - `access`: the same, and it renews a token that has expired or is about to, once for all processes. A failure to do so
+ *   counts only when the token has expired.
+ * - `start`: gives the link that waits already, or a new one when that one is for another server, client or method, or
+ *   cannot lead to a Sign-in any more. The server is asked first, so nothing has changed when it fails.
+ * - `store`: replaces the Sign-in and the Waiting sign-in. Like `start`, it also stores the server in a Profile that lacks
+ *   it, and the `outcome` of a problem is `partial` when something had changed before it.
+ * - `finish`: any number of processes may call it at once, and it comes to the same when it is called again.
+ * - `name`: does nothing when another Sign-in has replaced the given one.
+ * - `end`: takes away the Sign-in and the Waiting sign-in, also from a file that cannot be read and when the server did
+ *   not confirm the end, which is then the warning.
  */
 export interface SignIns extends Starting {
   readonly variable: string;
-  standing(
-    profile: string | null,
-    sourced: readonly SourcedSetting[],
-    server: string,
-  ): Promise<Standing>;
+  standing(run: StandingOfRun): Promise<Standing>;
   access(run: TokenOfRun): Promise<Access>;
   readonly finish: Finish;
   name(
@@ -140,10 +136,6 @@ function refused(refusal: Refusal): Refused {
 
 function unsafeServer({ value }: SourcedSetting): Refusal | null {
   return value === null ? null : unencrypted(value);
-}
-
-function factsOf({ server, account }: SignIn): SignInFacts {
-  return { server, account };
 }
 
 function loginCommand(cliName: string, profile: string | null): SuggestedCommand {
@@ -241,10 +233,11 @@ export function openSignIns(
     return refused(authRequired(problem, profile));
   };
 
-  const standing: SignIns["standing"] = async (profile, sourced, key) => {
+  const standing: SignIns["standing"] = async ({ profile, sourced, server: key, secrets }) => {
     const server = serverIn(sourced, key);
     const given = variableIn(env, variable);
     if (given !== undefined) {
+      secrets.note(given);
       return { source: "variable", facts: null, access: inVariable(given, server) };
     }
     const none = { source: null, facts: null };
@@ -252,13 +245,14 @@ export function openSignIns(
       const refusal = authRequired("A sign-in is needed, and there is none", null);
       return { ...none, access: refused(refusal) };
     }
-    const file = await held.signIn(profile);
+    const file = await held.signIn(profile, secrets);
     if (!file.ok) return { ...none, access: refused(file.problem) };
     if (file.value === null) {
       const problem = `A sign-in is needed, and the Profile '${profile}' has none`;
       return { ...none, access: refused(authRequired(problem, profile)) };
     }
-    const facts = factsOf(file.value);
+    const { server: keptFor, account } = file.value;
+    const facts = { server: keptFor, account };
     return { source: "profile", facts, access: inProfile(profile, file.value, server) };
   };
 
@@ -295,7 +289,7 @@ export function openSignIns(
       return keepRenewed(signIn, turn, answer.tokens, run.secrets);
     }
     if (answer.error === "invalid_grant") {
-      const { access: now } = await standing(profile, run.sourced, run.server);
+      const { access: now } = await standing(run);
       if (now.kind !== "due" || now.signIn.grant.refreshToken !== refreshToken) return now;
       const left = await turn.drop(signIn.grant);
       if (left.ok) return refusedBy(profile, provider, answer);
@@ -311,35 +305,25 @@ export function openSignIns(
     variable,
     standing,
     access: async (run) => {
-      const { access } = await standing(run.profile, run.sourced, run.server);
+      const { access } = await standing(run);
       if (access.kind !== "due") return access;
-      const taken = await held.turn(access.profile, run.signal);
-      if (!taken.ok) return whileLive(access.signIn, refused(taken.problem));
-      using turn = taken.value;
-      let { access: now } = await standing(run.profile, run.sourced, run.server);
-      while (now.kind === "due") {
-        const due = now;
-        now = await run.outlast(async () => renew(due, turn, run));
-      }
-      return now;
+      const { profile, signIn } = access;
+      const { signal } = run;
+      const without = (problem: TurnProblem): Access => whileLive(signIn, refused(problem));
+      return held.inTurn({ profile, signal, without }, async (turn) => {
+        let { access: now } = await standing(run);
+        while (now.kind === "due") {
+          const due = now;
+          now = await run.outlast(async () => renew(due, turn, run));
+        }
+        return now;
+      });
     },
-    facts: async (profile) => {
-      const file = await held.signIn(profile);
-      if (!file.ok || file.value === null) return file;
-      return { ok: true, value: factsOf(file.value) };
-    },
+    facts: async (profile) => held.facts(profile),
     finish: finishing({ cliName, held, clock }),
-    name: async (profile, signIn, account, signal) => {
-      const taken = await held.turn(profile, signal);
-      if (!taken.ok) return taken;
-      using turn = taken.value;
-      return await turn.name(signIn, account);
-    },
-    end: async (profile, signal) => {
-      const taken = await held.turn(profile, signal);
-      if (!taken.ok) return taken;
-      using turn = taken.value;
-      return await turn.forget(signal);
-    },
+    name: async (profile, signIn, account, signal) =>
+      held.inTurn({ profile, signal, without: failed }, async (turn) => turn.name(signIn, account)),
+    end: async (profile, signal) =>
+      held.inTurn({ profile, signal, without: failed }, async (turn) => turn.forget(signal)),
   };
 }

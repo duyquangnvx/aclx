@@ -31,8 +31,16 @@ const commands = defineCli({
 
 const settings = { url: z.url().default("https://pods.example") };
 
+async function leavesAnError(token: string): Promise<never> {
+  void Promise.reject(new Error(`the service refused ${token}`));
+  throw new Error("nobody knows whose token it is");
+}
+
 function optionsOf({ url }: SettingsOf<typeof settings>): AuthOptions<"device" | "token"> {
-  return { issuer: url, clientId: "fixture", scopes: [] };
+  const options = { issuer: url, clientId: "fixture", scopes: [] };
+  return process.env["FIXTURE_IDENTIFY"] === "leaves an error"
+    ? { ...options, identify: leavesAnError }
+    : options;
 }
 
 const signingIn: Pick<Cli, "settings" | "auth"> = {

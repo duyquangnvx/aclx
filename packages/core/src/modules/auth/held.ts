@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import type { Secrets } from "../binding/secrets.ts";
 import { type Account, accountSchema } from "../definition/auth.ts";
-import { type Attempt, failed, type Unusable } from "../envelope/attempt.ts";
+import type { Attempt, Unusable } from "../envelope/attempt.ts";
 import type { Warning } from "../envelope/envelope.ts";
 import type { Refusal } from "../envelope/refusal.ts";
 import { type Written, writtenSchema } from "../settings/settings.ts";
@@ -20,7 +20,7 @@ import {
 } from "./provider.ts";
 import { accessTokenSchema } from "./tokens.ts";
 import { openTurns } from "./turns.ts";
-import { type Found, openWaiting, type WaitingInTurn } from "./waiting.ts";
+import { type Found, openWaiting, secretsOf, type WaitingInTurn } from "./waiting.ts";
 
 export type SignInFacts = { readonly server: Written; readonly account: Account | null };
 
@@ -55,41 +55,30 @@ export type TurnProblem = Unusable | Extract<Refusal, { readonly code: "UNAVAILA
 /** What `forget` did: whether there was a Sign-in to remove, and the warning when its server did not confirm the end. */
 export type Forgotten = { readonly removed: boolean; readonly warning: Warning | null };
 
-/**
- * The turn of one Profile. Whoever has it disposes it, and asks for no other one before that.
- *
- * - `canKeep`: comes before a token is asked for, which would be lost if `keep` then failed.
- * - `keep`: notes the tokens of the Sign-in in `secrets`, the refresh token too, and then stores it. Whatever gets tokens
- *   passes them here first.
- * - `given`: the Sign-in when it is a token that a person gave.
- * - `name`: does nothing when another Sign-in has replaced the given one.
- * - `forget`: asks the server to end the tokens, and warns when it did not. It also takes away a Waiting sign-in and a
- *   file that cannot be read.
- * - `drop`: takes away a Sign-in that its server has ended, with the Waiting sign-in it came from.
- */
-export interface Turn extends Disposable {
+/** What may change in the turn of one Profile, for work that takes no second turn, since that would wait for the first one. Whatever gets tokens calls `canKeep` before it asks for them, as they are given once, and passes them to `keep` first, which notes them in `secrets`. */
+export interface Turn {
   readonly waiting: WaitingInTurn;
   canKeep(): Promise<Attempt<null>>;
   keep(signIn: SignIn, secrets: Secrets): Promise<Attempt<null>>;
-  given(): Promise<Attempt<SignIn | null>>;
+  given(secrets: Secrets): Promise<Attempt<SignIn | null>>;
   name(signIn: SignIn, account: Account): Promise<Attempt<null>>;
   forget(signal: AbortSignal): Promise<Attempt<Forgotten>>;
   drop(grant: Grant): Promise<Attempt<null>>;
 }
 
-/**
- * What each Profile holds about signing in: at most one Sign-in and one Waiting sign-in. A problem with a file names
- * its path.
- *
- * - `cameFrom`: the Sign-in that the Waiting sign-in with this `id` led to.
- * - `turn`: waits until no other process changes what this Profile holds, or the signal is aborted. Nothing changes
- *   without one.
- */
+type Asking<N> = {
+  readonly profile: string;
+  readonly signal: AbortSignal;
+  readonly without: (problem: TurnProblem) => N;
+};
+
+/** What each Profile holds about signing in, where whatever gives out a secret notes it in `secrets` first. `inTurn` does the work once no other process changes what the Profile holds, and gives the result of `without` when the turn does not come or the signal is aborted before that. */
 export interface Held {
-  signIn(profile: string): Promise<Attempt<SignIn | null>>;
-  waits(profile: string): Promise<Attempt<Found | null>>;
-  cameFrom(profile: string, waiting: string): Promise<Attempt<SignIn | null>>;
-  turn(profile: string, signal: AbortSignal): Promise<Attempt<Turn, TurnProblem>>;
+  facts(profile: string): Promise<Attempt<SignInFacts | null>>;
+  signIn(profile: string, secrets: Secrets): Promise<Attempt<SignIn | null>>;
+  waits(profile: string, secrets: Secrets): Promise<Attempt<Found | null>>;
+  cameFrom(profile: string, id: string, secrets: Secrets): Promise<Attempt<SignIn | null>>;
+  inTurn<R, N>(asking: Asking<N>, work: (turn: Turn) => Promise<R>): Promise<R | N>;
 }
 
 const NOT_REVOKED: Warning = {
@@ -107,6 +96,11 @@ function isSame(one: SignIn, other: SignIn): boolean {
   return one.grant === null ? one.token === other.token : one.grant.from === other.grant?.from;
 }
 
+function noteTokens({ token, grant }: SignIn, secrets: Secrets): void {
+  secrets.note(token);
+  secrets.note(grant?.refreshToken);
+}
+
 async function isEnded(signIn: SignIn | null, signal: AbortSignal): Promise<boolean> {
   if (signIn === null || signIn.grant === null) return true;
   const { provider, refreshToken: refresh } = signIn.grant;
@@ -120,24 +114,27 @@ export function openHeld(cliName: string, host: Surroundings, clock: Clock): Hel
   const turns = openTurns(join(directory, "sign-in-turns"));
   const waitingSignIns = openWaiting(cliName, host, clock);
 
-  const turnOf = (profile: string, taken: Disposable): Turn => {
+  const readNoted = async (profile: string, secrets: Secrets): Promise<Attempt<SignIn | null>> => {
+    const file = await files.read(profile);
+    if (file.ok && file.value !== null) noteTokens(file.value, secrets);
+    return file;
+  };
+
+  const turnOf = (profile: string): Turn => {
     const waiting = waitingSignIns.inTurn(profile);
     return {
       waiting,
-      [Symbol.dispose]: () => {
-        taken[Symbol.dispose]();
-      },
       canKeep: async () => {
         const before = await files.read(profile);
         return before.ok ? files.writable(profile) : before;
       },
       keep: async (signIn, secrets) => {
-        for (const token of [signIn.token, signIn.grant?.refreshToken]) secrets.note(token);
+        noteTokens(signIn, secrets);
         const before = await files.read(profile);
         return before.ok ? files.write(profile, signIn) : before;
       },
-      given: async () => {
-        const file = await files.read(profile);
+      given: async (secrets) => {
+        const file = await readNoted(profile, secrets);
         if (!file.ok) return file;
         return { ok: true, value: file.value?.grant === null ? file.value : null };
       },
@@ -171,17 +168,34 @@ export function openHeld(cliName: string, host: Surroundings, clock: Clock): Hel
   };
 
   return {
-    signIn: async (profile) => files.read(profile),
-    waits: async (profile) => waitingSignIns.find(profile),
-    cameFrom: async (profile, id) => {
+    facts: async (profile) => {
       const file = await files.read(profile);
+      if (!file.ok || file.value === null) return file;
+      const { server, account } = file.value;
+      return { ok: true, value: { server, account } };
+    },
+    signIn: readNoted,
+    waits: async (profile, secrets) => {
+      const found = await waitingSignIns.find(profile);
+      if (found.ok && found.value !== null) {
+        const { waiting, code } = found.value;
+        for (const secret of [...secretsOf(waiting.approval), code]) secrets.note(secret);
+      }
+      return found;
+    },
+    cameFrom: async (profile, id, secrets) => {
+      const file = await readNoted(profile, secrets);
       if (!file.ok) return file;
       return { ok: true, value: file.value?.grant?.from === id ? file.value : null };
     },
-    turn: async (profile, signal) => {
+    inTurn: async ({ profile, signal, without }, work) => {
       const taken = await turns.take(profile, signal);
-      if (taken.ok) return { ok: true, value: turnOf(profile, taken.value) };
-      return failed(taken.problem === "busy" ? stillChanging(profile) : taken.problem);
+      if (!taken.ok) {
+        return without(taken.problem === "busy" ? stillChanging(profile) : taken.problem);
+      }
+      using untilDone = new DisposableStack();
+      untilDone.use(taken.value);
+      return await work(turnOf(profile));
     },
   };
 }
