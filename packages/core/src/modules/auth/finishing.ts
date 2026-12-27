@@ -18,12 +18,12 @@ import { type Brought, type End, type Found, type Pace, type Waiting } from "./w
 
 type Method = Waiting["approval"]["method"];
 
-/** Why no Sign-in comes any more: nothing waits, the Waiting sign-in is for another `server` than the one asked for, or it ended without tokens. */
+/** Why no Sign-in comes any more: nothing waits, the Waiting sign-in is for another `server` than the one asked for, or it ended without tokens. The Profile got another server before this call or, with `serverChangedMeanwhile`, during it. */
 export type Ended =
   | { readonly kind: "ended"; readonly why: "nothingWaits" }
   | {
       readonly kind: "ended";
-      readonly why: "serverChanged";
+      readonly why: "serverChanged" | "serverChangedMeanwhile";
       readonly method: Method;
       readonly server: Written;
     }
@@ -188,11 +188,12 @@ export function finishing({ cliName, held, clock }: Means): Finish {
   const resultOf = async (
     { profile, server, secrets, signal }: Finishing,
     { waiting, end }: Found,
+    hasWaited: boolean,
   ): Promise<Attempt<Finished | null>> => {
     const { method } = waiting.approval;
     if (waiting.server !== server) {
       const { server: startedFor } = waiting;
-      const why = "serverChanged";
+      const why = hasWaited ? "serverChangedMeanwhile" : "serverChanged";
       return { ok: true, value: { kind: "ended", why, method, server: startedFor } };
     }
     const stored = await held.cameFrom(profile, waiting.id, secrets);
@@ -229,7 +230,7 @@ export function finishing({ cliName, held, clock }: Means): Finish {
       if (!found.ok) return found;
       const { value: now } = found;
       if (now === null && !hasWaited) return { ok: true, value: NOTHING_WAITS };
-      const result = now === null ? await givenInstead(run) : await resultOf(run, now);
+      const result = now === null ? await givenInstead(run) : await resultOf(run, now, hasWaited);
       if (!result.ok) return result;
       if (result.value !== null) return { ok: true, value: result.value };
       if (now === null) continue;

@@ -167,6 +167,49 @@ describe.each(["browser", "device"])("finish that waits with the method %s", (me
   });
 });
 
+describe("finish whose Profile gets another server", () => {
+  test("says so when login replaced its link meanwhile, and login gives the new link again", async () => {
+    const provider = await startProvider();
+    const other = await startProvider();
+    const signedOut = await deviceClient(provider, browserCli());
+    const { client, finishing } = await finishingWith(provider, signedOut, "browser");
+
+    await client.run(["self", "profile", "set", "live", "--url", other.url]);
+    const link = linkIn(await client.run(LOGIN));
+
+    expect((await finishing).envelope).toMatchObject({
+      error: {
+        code: "AUTH_REQUIRED",
+        outcome: "not_applied",
+        message: expect.stringContaining(
+          `The Profile 'live' was changed from ${provider.url} to ${other.url} while this command waited`,
+        ) as unknown,
+        recovery: SIGN_IN_AGAIN,
+      },
+    });
+    expect(linkIn(await client.run(LOGIN))).toBe(link);
+    expect(other.received.filter(({ path }) => path === "/token")).toEqual([]);
+  });
+
+  test("says that the sign-in is for the older one when it starts after that", async () => {
+    const provider = await startProvider();
+    const other = await startProvider();
+    const client = await deviceClient(provider, browserCli());
+    await client.run(LOGIN);
+    await client.run(["self", "profile", "set", "live", "--url", other.url]);
+
+    expect((await client.run(FINISH)).envelope).toMatchObject({
+      error: {
+        code: "AUTH_REQUIRED",
+        message: expect.stringContaining(
+          `The sign-in was started for ${provider.url}, and the Profile 'live' is for ${other.url} since then`,
+        ) as unknown,
+        recovery: SIGN_IN_AGAIN,
+      },
+    });
+  });
+});
+
 test("finish that starts when nothing waits is AUTH_REQUIRED, whatever token the Profile has", async () => {
   const provider = await startProvider();
   const client = await deviceClient(provider, browserCli());
