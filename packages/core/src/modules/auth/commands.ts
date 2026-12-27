@@ -29,12 +29,9 @@ function logoutCommand({ cli, host }: AuthScope): FrameworkCommand {
     }): Promise<z.output<typeof signedOut> | Failed> => {
       const profile = chosenProfile(choice);
       if (profile === null) return { profile, removed: false };
-      const taken = await signIns.turn(profile, signal);
-      if (!taken.ok) return failedBy(taken.problem);
-      using turn = taken.value;
-      const forgotten = await turn.forget(signal);
-      if (!forgotten.ok) return failedBy(forgotten.problem);
-      const { removed, warning } = forgotten.value;
+      const ended = await signIns.end(profile, signal);
+      if (!ended.ok) return failedBy(ended.problem);
+      const { removed, warning } = ended.value;
       if (warning !== null) report(warning);
       return { profile, removed };
     },

@@ -130,7 +130,7 @@ Show the user `link` and `instructions`, then run the command under `next` at on
 
 - **The link works only on the machine that runs the CLI**, because the server sends the browser back to `127.0.0.1`. When the CLI runs in a container, on a remote machine or in a sandbox with a network of its own, use `--method device`.
 - **`finish` is what the browser goes back to.** When the user approves while it does not run, the browser shows an error such as "refused to connect". The approval is not lost: the user reloads that page while `finish` waits. Chrome does it alone after some time, Firefox and Safari do not.
-- **The page in the browser** then says that the CLI has the approval. Whether the sign-in worked is what `finish` answers.
+- **The page in the browser** then says that the CLI has the approval. Whether the sign-in worked is what `finish` answers. When the page says that the approval was not taken, the user keeps it open and loads it again while the next `finish` waits.
 - **When the page of the server is an error**, such as one about a `redirect_uri`, the CLI's [address is not registered](#register-the-redirect-address) there. The user cannot repair that.
 - **PKCE and `state`** protect the sign-in, and you configure nothing for them.
 
@@ -153,18 +153,22 @@ $ shop self auth finish --profile live
 | What happened                                             | `finish` answers                                                                   |
 | --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | The user approved, also when another `finish` ended first | The Profile, the server and the account                                            |
+| The user approved a newer link instead, or gave a token   | The same, when the token is for the same server                                    |
 | `--timeout` ran out                                       | `DEADLINE_EXCEEDED` with `retry`: the sign-in still waits, so run the same command |
 | The server cannot be reached                              | `UNAVAILABLE` with `retry`: the same                                               |
+| Another command has not finished its change in 30 seconds | `UNAVAILABLE` with `retry`: the same                                               |
 | The user denied, the time is over, or nothing was started | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command`            |
+| `logout` ended the sign-in meanwhile                      | The same                                                                           |
 | With `browser`: another program has the port of the link  | The same                                                                           |
 | With `browser`: the answer came from another server       | The same, and nothing was sent to any server                                       |
+| The Profile got another server and a new link meanwhile   | The same, and the `login` returns the new link                                     |
 | With `browser`: the server refused the link itself        | `USER_ACTION_REQUIRED` with the reason, and `AUTH_REQUIRED` from then on           |
 
 - **Give `finish` a `--timeout`** when whatever runs it stops commands after a while. A `finish` that was cut off is repeated without a new approval.
-- **`login` again returns the same link** while the user can still approve it, and a new one afterwards. A Profile has at most one sign-in that waits. Another method or a change of its server ends it.
+- **`login` again returns the same link** while the user can still approve it, and a new one afterwards. A Profile has at most one Waiting sign-in, which is one that the user has still to approve. Another method, a change of its server or a token ends it. A `finish` that is waiting goes on with what took its place, so there is no need to stop it before another `login`. Only a link for another server ends it, with `AUTH_REQUIRED`, since a command keeps the server that it started with.
 - **How often `finish` asks** with `device` is what the server says, over all calls: every 5 seconds without an `interval`, and less often after a `slow_down` or a request that timed out.
 - **No output holds the secrets of the sign-in**, the device code, the PKCE verifier and the code from the browser, with `--debug` neither. The link is for the user alone.
-- **`finish` that is stopped while the server sends the tokens** answers at once, but its process ends only when they are stored, after 10 seconds at most. A process that is killed in that moment loses them, and the user has to approve again. An approval that came through the browser is stored first, so the next `finish` uses it when the server could not be reached.
+- **`finish` that is stopped while the server sends the tokens** answers at once, but its process ends only when they are stored, after 10 seconds at most. A process that is killed in that moment loses them, and the user has to approve again. An approval that came through the browser is stored first, so the next `finish` uses it when the server could not be reached. While another command changes the sign-in, storing it can take 30 seconds, and the process ends only after that too.
 
 ### With a token
 
@@ -260,7 +264,7 @@ Type the factory's parameter as `SignedInView<typeof settings>`, which is `HostV
 
 Do not read the variable from `env` yourself.
 
-What `--debug` prints of an error has `***` in place of the token. What your code returns or prints itself is not covered.
+What `--debug` prints of an error has `***` in place of the token, and of a refresh token that the framework got in that Run. What your code returns or prints itself is not covered.
 
 ## A command that needs no account
 

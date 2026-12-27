@@ -25,12 +25,18 @@ export async function waitingCli(
   built: string,
   { url }: SignInServer,
   onFinished: typeof onTestFinished = onTestFinished,
+  variables: Readonly<Record<string, string>> = {},
 ): Promise<StartedCli> {
   const config = await mkdtemp(join(tmpdir(), "aclx-outlasting-"));
   onFinished(async () => {
     await rm(config, { recursive: true, force: true, maxRetries: REMOVE_RETRIES });
   });
-  const env = { FIXTURE_AUTH: "is declared", FIXTURE_URL: url, FIXTURE_CONFIG_DIR: config };
+  const env = {
+    ...variables,
+    FIXTURE_AUTH: "is declared",
+    FIXTURE_URL: url,
+    FIXTURE_CONFIG_DIR: config,
+  };
   const start: StartedCli["start"] = (argv) => startFixture(built, argv, env);
   const run: StartedCli["run"] = async (argv) => {
     const startedAt = performance.now();

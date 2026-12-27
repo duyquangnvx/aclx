@@ -2,28 +2,22 @@ import { z } from "zod";
 
 import { waitingMethods } from "../definition/auth.ts";
 import type { FrameworkCommand } from "../definition/framework-command.ts";
-import { type Attempt, failedBy } from "../envelope/attempt.ts";
+import { failedBy } from "../envelope/attempt.ts";
 import { type AnyInvalidInput, fail, type Failed } from "../envelope/fail.ts";
 import { pending, type Pending } from "../envelope/pending.ts";
 import { suggestion } from "../envelope/suggestion.ts";
-import { chosenProfile, openProfiles } from "../settings/profiles.ts";
+import { chosenProfile } from "../settings/profiles.ts";
 import { writtenSchema } from "../settings/settings.ts";
-import { startBrowser } from "./browser.ts";
-import { clockOf } from "./clock.ts";
-import { startDevice } from "./device.ts";
-import { offerOf } from "./provider.ts";
-import { openSignIns, type SignIn } from "./sign-ins.ts";
+import { openSignIns, type Started } from "./sign-ins.ts";
 import {
   type AuthScope,
   identified,
   type SignedIn,
   signedInSchema,
-  type Target,
   targetOf,
   variableWins,
 } from "./signing.ts";
 import { accessTokenSchema } from "./tokens.ts";
-import { openWaiting, secretsOf, type Waiting } from "./waiting.ts";
 
 const FIRST_PROFILE = "default";
 
@@ -58,11 +52,7 @@ function instructionsFor(cliName: string): string {
   return `Open the link in a browser on the machine that runs ${cliName}. If the browser shows an error after the approval, reload that page while '${cliName} ${FINISH}' waits`;
 }
 
-function dataOf(
-  cliName: string,
-  profile: string,
-  { server, approval }: Omit<Waiting, "id">,
-): Waits {
+function dataOf(cliName: string, profile: string, { server, approval }: Started): Waits {
   const expiresAt = new Date(approval.expiresAt).toISOString();
   const { link } = approval;
   if (approval.method === "browser") {
@@ -113,39 +103,10 @@ function offered({ cli: { auth } }: AuthScope): Offered {
 /** `self auth login`: stores the token it is given, or else starts the first method that waits for a person. */
 export function loginCommand(scope: AuthScope): FrameworkCommand {
   const { cli, host } = scope;
-  const { name, settings, auth } = cli;
-  const clock = clockOf(host);
-  const profiles = openProfiles({ name, settings }, host);
+  const { name, auth } = cli;
   const signIns = openSignIns(cli, host);
-  const waitingSignIns = openWaiting(name, host, clock);
   const refusal = variableWins(scope);
   const methods = waitingMethods(auth.methods);
-
-  const shown = (profile: string, waiting: Omit<Waiting, "id">): WaitsForPerson =>
-    pending(dataOf(name, profile, waiting), suggestion(FINISH, {}, profile));
-
-  const holdServer = async (
-    profile: string,
-    toStore: Target["toStore"],
-  ): Promise<Attempt<unknown>> =>
-    toStore === null ? { ok: true, value: null } : profiles.change(profile, toStore);
-
-  const storeToken = async (
-    profile: string,
-    signIn: SignIn,
-    toStore: Target["toStore"],
-    signal: AbortSignal,
-  ): Promise<Failed | null> => {
-    const taken = await signIns.turn(profile, signal);
-    if (!taken.ok) return failedBy(taken.problem);
-    using turn = taken.value;
-    const holds = await holdServer(profile, toStore);
-    if (!holds.ok) return failedBy(holds.problem);
-    const kept = await turn.keep(signIn);
-    if (!kept.ok) return failedBy(kept.problem, toStore === null ? "not_applied" : "partial");
-    const stopped = await waitingSignIns.forget(profile);
-    return stopped.ok ? null : failedBy(stopped.problem, "partial");
-  };
 
   return {
     ...offered(scope),
@@ -163,50 +124,22 @@ export function loginCommand(scope: AuthScope): FrameworkCommand {
       const method = chosen ?? methods[0];
       const target = await targetOf(scope, choice);
       if (!target.ok) return failedBy(target.problem);
-      const { server, toStore, options } = target.value;
-      if (options.clientSecret !== undefined) secrets.note(options.clientSecret);
+      const { clientSecret, identify } = target.value.options;
+      if (clientSecret !== undefined) secrets.note(clientSecret);
       const profile = chosenProfile(choice) ?? FIRST_PROFILE;
+      const signing = { profile, target: target.value, secrets, signal };
 
       if (token !== undefined) {
-        const signIn = { server, token, account: null, grant: null };
-        const failed = await storeToken(profile, signIn, toStore, signal);
-        if (failed !== null) return failed;
-        const { identify } = options;
-        return identified({ profile, signIn, signIns, identify, signal, report });
+        const stored = await signIns.store({ ...signing, token });
+        if (!stored.ok) return failedBy(stored.problem.refusal, stored.problem.outcome);
+        return identified({ profile, signIn: stored.value, signIns, identify, signal, report });
       }
-
-      const taken = await signIns.turn(profile, signal);
-      if (!taken.ok) return failedBy(taken.problem);
-      using untilStarted = new DisposableStack();
-      untilStarted.use(taken.value);
-      const found = await waitingSignIns.find(profile);
-      if (!found.ok) return failedBy(found.problem);
-      const live = found.value?.end === null && found.value.code === null;
-      if (found.value !== null && live) {
-        const { waiting } = found.value;
-        const spent = await signIns.cameFrom(profile, waiting.id);
-        if (!spent.ok) return failedBy(spent.problem);
-        const same =
-          waiting.server === server &&
-          waiting.provider.clientId === options.clientId &&
-          waiting.approval.method === method;
-        if (same && spent.value === null) return shown(profile, waiting);
+      if (method === undefined) {
+        throw new TypeError("Expected a token, since no method of the CLI waits for a person");
       }
-      const offer = await offerOf(options, signal);
-      if (!offer.ok) return failedBy(offer.problem);
-      const started =
-        method === "browser"
-          ? await startBrowser(offer.value, clock)
-          : await startDevice(offer.value, clock, signal);
-      if (!started.ok) return failedBy(started.problem);
-      for (const secret of secretsOf(started.value)) secrets.note(secret);
-      const holds = await holdServer(profile, toStore);
-      if (!holds.ok) return failedBy(holds.problem);
-      const waiting = { server, provider: offer.value.provider, approval: started.value };
-      const kept = await waitingSignIns.start(profile, waiting);
-      return kept.ok
-        ? shown(profile, waiting)
-        : failedBy(kept.problem, toStore === null ? "not_applied" : "partial");
+      const started = await signIns.start({ ...signing, method });
+      if (!started.ok) return failedBy(started.problem.refusal, started.problem.outcome);
+      return pending(dataOf(name, profile, started.value), suggestion(FINISH, {}, profile));
     },
   };
 }

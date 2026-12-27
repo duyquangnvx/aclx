@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { SignIns, TurnProblem } from "../auth/sign-ins.ts";
 import type { Shape } from "../binding/binding.ts";
+import type { Secrets } from "../binding/secrets.ts";
 import { accountSchema, SIGN_IN_SOURCES } from "../definition/auth.ts";
 import { defineCommand } from "../definition/define.ts";
 import { type FrameworkCommand, plainCommand } from "../definition/framework-command.ts";
@@ -132,14 +133,19 @@ function problemOf(choice: Choice): Shown["problem"] {
   return { code, message };
 }
 
+type SignInShown = {
+  readonly choice: Choice;
+  readonly sourced: readonly SourcedSetting[];
+  readonly secrets: Secrets;
+};
+
 async function signInOf(
   { signIns, server }: NonNullable<ProfileScope["auth"]>,
-  choice: Choice,
-  sourced: readonly SourcedSetting[],
+  { choice, sourced, secrets }: SignInShown,
 ): Promise<Shown["signIn"]> {
   if (choice.kind === "undecided") return null;
-  const name = "name" in choice ? choice.name : null;
-  const { source, facts, access } = await signIns.standing(name, sourced, server);
+  const profile = "name" in choice ? choice.name : null;
+  const { source, facts, access } = await signIns.standing({ profile, sourced, server, secrets });
   return {
     source,
     variable: signIns.variable,
@@ -157,7 +163,7 @@ function showCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
     errors: ["NOT_FOUND", "USER_ACTION_REQUIRED"],
     profile: "shown",
     refusal: null,
-    run: async ({ profile: choice }): Promise<Shown | Failed> => {
+    run: async ({ profile: choice, secrets }): Promise<Shown | Failed> => {
       if (choice.kind === "undecided" && choice.problem.code === "USER_ACTION_REQUIRED") {
         return failedBy(choice.problem);
       }
@@ -174,7 +180,7 @@ function showCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
             { value, source, variable, problem },
           ]),
         ),
-        ...(auth === null ? {} : { signIn: await signInOf(auth, choice, sourced) }),
+        ...(auth === null ? {} : { signIn: await signInOf(auth, { choice, sourced, secrets }) }),
       };
     },
   };
@@ -249,14 +255,12 @@ function deleteCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
       let signedOut = false;
       const signOut = async (): Promise<Attempt<unknown, TurnProblem>> => {
         if (auth === null) return { ok: true, value: null };
-        const taken = await auth.signIns.turn(profile, signal);
-        if (!taken.ok) return taken;
-        using turn = taken.value;
-        const forgotten = await turn.forget(signal);
-        const warning = forgotten.ok ? forgotten.value.warning : null;
+        const ended = await auth.signIns.end(profile, signal);
+        if (!ended.ok) return ended;
+        const { removed: hadSignIn, warning } = ended.value;
         if (warning !== null) report(warning);
-        signedOut = forgotten.ok && forgotten.value.removed;
-        return forgotten;
+        signedOut = hadSignIn;
+        return ended;
       };
       const removed = await profiles.remove(profile, signOut);
       if (removed.ok) {

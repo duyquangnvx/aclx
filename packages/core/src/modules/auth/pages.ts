@@ -22,6 +22,12 @@ export const NOT_TAKEN: Page = {
   text: `${GO_BACK} There you learn why.`,
 };
 
+export const NOT_STORED: Page = {
+  status: 503,
+  title: "Your approval was not taken",
+  text: "Keep this page open, and go back to where you got the link. There you learn why. When the command waits again, load this page again.",
+};
+
 export const NOTHING_HERE: Page = {
   status: 404,
   title: "Nothing to see here",

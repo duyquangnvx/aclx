@@ -136,6 +136,10 @@ _Avoid_: binding (reserved for how input passes the shell), project config
 What a Profile holds after a person approved the CLI at a server or gave it an access token: the token, what the server gave to renew and end it, the server it is for and the account. It outlives its access token, which the framework renews. A token in the environment takes its place for one Run.
 _Avoid_: session, login (the command)
 
+**Waiting sign-in**:
+What a Profile holds from the moment the CLI asks a person to approve it until that leads to a Sign-in or ends: the link, and what the CLI needs to get the tokens. A Profile has at most one, beside the Sign-in it may already have.
+_Avoid_: pending sign-in, sign-in attempt, session
+
 **Stray output**:
 Anything a command writes to the process's standard output other than through the framework, such as a `console.log` in a handler or in a library it calls; it breaks the promise that standard output carries only the Envelope.
 _Avoid_: leaked output, console noise

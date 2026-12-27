@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
 import { because } from "../settings/store.ts";
 import { pause } from "./clock.ts";
-import { approved, DENIED, NOT_TAKEN, NOTHING_HERE, type Page, show } from "./pages.ts";
+import { approved, DENIED, NOT_STORED, NOT_TAKEN, NOTHING_HERE, type Page, show } from "./pages.ts";
 import type { Issuer, ProviderProblem } from "./provider.ts";
 
 const LOOPBACK = "127.0.0.1";
@@ -28,13 +28,11 @@ export type Expected = {
   readonly issuer: Issuer | null;
 };
 
-type Answer =
-  | { readonly code: string }
-  | { readonly refused: Unusable }
-  | "denied"
-  | "failed"
-  | "otherServer"
-  | "portTaken";
+/** What the browser brought, or that another program has the port where it would arrive. */
+export type Answer =
+  | { readonly kind: "code"; readonly code: string }
+  | { readonly kind: "refused"; readonly problem: Unusable }
+  | { readonly kind: "denied" | "failed" | "otherServer" | "portTaken" };
 
 const REQUEST_ERRORS: ReadonlySet<string> = new Set([
   "invalid_request",
@@ -44,11 +42,11 @@ const REQUEST_ERRORS: ReadonlySet<string> = new Set([
 ]);
 
 function answerFor(error: string): Answer {
-  if (error === "access_denied") return "denied";
-  if (error === "server_error" || error === "temporarily_unavailable") return "failed";
+  if (error === "access_denied") return { kind: "denied" };
+  if (error === "server_error" || error === "temporarily_unavailable") return { kind: "failed" };
   const said = REQUEST_ERRORS.has(error) ? `'${error}'` : "an error that OAuth does not define";
   const message = `The sign-in server refused the link with ${said}. Ask the user to report it to whoever maintains this CLI or that server`;
-  return { refused: needsPerson(message) };
+  return { kind: "refused", problem: needsPerson(message) };
 }
 
 function comesFrom(issuer: Issuer | null, named: readonly string[]): boolean {
@@ -67,17 +65,19 @@ function answerIn({ redirectUri, state, issuer }: Expected, asked: IncomingMessa
   const [stateGiven, ...otherStates] = given("state");
   if (stateGiven !== state || otherStates.length > 0) return null;
   if (`${origin}${path}` !== redirectUri || !comesFrom(issuer, given("iss"))) {
-    return "otherServer";
+    return { kind: "otherServer" };
   }
   const [error] = given("error");
   if (error !== undefined) return answerFor(error);
   const [code, ...otherCodes] = given("code");
-  return code === undefined || otherCodes.length > 0 ? null : { code };
+  return code === undefined || otherCodes.length > 0 ? null : { kind: "code", code };
 }
 
-function pageOf(cliName: string, answer: Answer): Page {
-  if (answer === "denied") return DENIED;
-  return typeof answer === "object" && "code" in answer ? approved(cliName) : NOT_TAKEN;
+function pageOf(cliName: string, answer: Answer, kept: Kept): Page {
+  if (!kept.ok) return NOT_STORED;
+  if (kept.value === "over") return NOTHING_HERE;
+  if (answer.kind === "denied") return DENIED;
+  return answer.kind === "code" ? approved(cliName) : NOT_TAKEN;
 }
 
 async function problemToListen(server: Server, port: number): Promise<string | null> {
@@ -139,16 +139,26 @@ async function isAnotherFinish(expected: Expected, signal: AbortSignal): Promise
   }
 }
 
+type Kept = Attempt<"kept" | "over", ProviderProblem>;
+
 type Heard = Attempt<null, ProviderProblem>;
 
 type Listening = {
   readonly cliName: string;
   readonly signal: AbortSignal;
   readonly goesOn: () => Promise<boolean>;
-  readonly keep: (answer: Answer) => Promise<Heard>;
+  readonly keep: (answer: Answer) => Promise<Kept>;
 };
 
 const NOTHING_HEARD: Heard = { ok: true, value: null };
+
+function heardIn(answer: Answer, kept: Kept): Heard {
+  if (!kept.ok) return kept;
+  const isRefused = kept.value === "kept" && answer.kind === "refused";
+  return isRefused ? failed(answer.problem) : NOTHING_HEARD;
+}
+
+type First = { readonly answer: Answer; readonly kept: Promise<Kept> };
 
 async function untilShown(pages: ReadonlySet<Promise<void>>): Promise<void> {
   const timeUp = new AbortController();
@@ -163,7 +173,7 @@ async function hear(server: Server, expected: Expected, listening: Listening): P
   const { cliName, signal, goesOn, keep } = listening;
   const pages = new Set<Promise<void>>();
   const answered = Promise.withResolvers<null>();
-  const first: { heard: Promise<Heard> | null } = { heard: null };
+  const heard: { first: First | null } = { first: null };
 
   const respond = async (asked: IncomingMessage, response: ServerResponse): Promise<void> => {
     const over = new Promise<void>((resolve) => {
@@ -175,9 +185,9 @@ async function hear(server: Server, expected: Expected, listening: Listening): P
     if (answer === null) {
       show(response, NOTHING_HERE);
     } else {
-      first.heard ??= keep(answer);
+      const first = (heard.first ??= { answer, kept: keep(answer) });
       answered.resolve(null);
-      show(response, (await first.heard).ok ? pageOf(cliName, answer) : NOT_TAKEN);
+      show(response, pageOf(cliName, first.answer, await first.kept));
     }
     await over;
   };
@@ -195,18 +205,18 @@ async function hear(server: Server, expected: Expected, listening: Listening): P
 
   try {
     await Promise.race([answered.promise, watch()]);
-    await untilShown(pages);
-    return first.heard === null ? NOTHING_HEARD : await first.heard;
+    for (;;) {
+      const { first } = heard;
+      const result = first === null ? NOTHING_HEARD : heardIn(first.answer, await first.kept);
+      await untilShown(pages);
+      if (heard.first === first) return result;
+    }
   } finally {
     await close(server);
   }
 }
 
-/**
- * Waits at the redirect address for the answer to a sign-in, until `goesOn` says that nobody needs it any more or the
- * signal is aborted. `keep` stores the answer before the person sees a page about it. While another `finish` listens
- * for the same sign-in, this only waits for a moment, so that the caller can look at the files again.
- */
+/** Waits at the redirect address for the answer to a sign-in until `goesOn` is false or the signal is aborted, but only for a moment while another `finish` listens for the same one. `keep` stores the answer before the person sees a page about it, also when the signal is aborted meanwhile, and says `over` when nobody waits for it any more. */
 export async function hearAnswer(expected: Expected, listening: Listening): Promise<Heard> {
   const { signal, keep } = listening;
   const port = Number(new URL(expected.redirectUri).port);
@@ -214,7 +224,10 @@ export async function hearAnswer(expected: Expected, listening: Listening): Prom
     const server = createServer();
     if ((await problemToListen(server, port)) === null) return hear(server, expected, listening);
     const isShared = await isAnotherFinish(expected, signal);
-    if (!isShared && !signal.aborted && tries === TRIES_TO_LISTEN) return keep("portTaken");
+    if (!isShared && !signal.aborted && tries === TRIES_TO_LISTEN) {
+      const answer: Answer = { kind: "portTaken" };
+      return heardIn(answer, await keep(answer));
+    }
     await pause(LISTEN_AGAIN_MS, signal);
     if (isShared) break;
   }

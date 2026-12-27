@@ -1,3 +1,4 @@
+import type { Shape } from "../binding/binding.ts";
 import type { Secrets } from "../binding/secrets.ts";
 import type { AuthDeclaration } from "../definition/auth.ts";
 import type { Outlast } from "../definition/framework-command.ts";
@@ -14,7 +15,7 @@ export type RunSignIn = {
 };
 
 export type SigningIn = {
-  readonly cli: { readonly name: string; readonly auth: AuthDeclaration };
+  readonly cli: { readonly name: string; readonly settings: Shape; readonly auth: AuthDeclaration };
   readonly host: Host;
   readonly profile: string | null;
   readonly sourced: readonly SourcedSetting[];
@@ -64,7 +65,6 @@ export function signIn(run: SigningIn): RunSignIn {
         signal,
         outlast,
       });
-      if (known.kind === "live") secrets.note(known.token);
       return known;
     } finally {
       asked = null;
