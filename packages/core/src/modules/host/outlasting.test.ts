@@ -3,6 +3,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { text } from "node:stream/consumers";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
 
@@ -13,6 +14,7 @@ import { ROOM_FOR_A_LOADED_MACHINE } from "./tests/start-fixture.ts";
 
 const LONG_AFTER_THE_ANSWER_MS = 5000;
 const SEND_AGAIN_MS = 100;
+const INTERRUPTS_UNTIL_AFTER_THE_GRACE_PERIOD = 10;
 const ON_WINDOWS = process.platform === "win32";
 
 let built = "";
@@ -50,16 +52,24 @@ describe("self auth finish as a real process", ROOM_FOR_A_LOADED_MACHINE, () => 
   });
 
   test.skipIf(ON_WINDOWS)("stays also when it is interrupted again and again", async () => {
-    const server = await lateServer();
+    const { promise: interrupted, resolve: letServerAnswer } = Promise.withResolvers<void>();
+    const server = await startSignInServer(async (poll) => {
+      if (poll > 1) return { error: "invalid_grant" };
+      await interrupted;
+      return { afterMs: 0 };
+    });
     const { start, run } = await waitingCli(built, server);
 
     const child = start(FINISH);
     const ended = once(child, "exit");
     const stderr = text(child.stderr);
     await vi.waitUntil(() => server.polls() === 1, { timeout: LONG_AFTER_THE_ANSWER_MS });
-    const interrupting = setInterval(() => child.kill("SIGINT"), SEND_AGAIN_MS);
+    for (let sent = 0; sent < INTERRUPTS_UNTIL_AFTER_THE_GRACE_PERIOD; sent += 1) {
+      child.kill("SIGINT");
+      await sleep(SEND_AGAIN_MS);
+    }
+    letServerAnswer();
     await ended;
-    clearInterval(interrupting);
     const finished = await run(FINISH);
 
     expect(child.exitCode).toBe(130);
