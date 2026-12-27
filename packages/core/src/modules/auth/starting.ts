@@ -60,11 +60,11 @@ export function starting({ held, profiles, clock }: Means): Starting {
       const taken = await held.turn(profile, signal);
       if (!taken.ok) return unchanged(taken.problem);
       using turn = taken.value;
-      const found = await held.waits(profile);
+      const found = await held.waits(profile, secrets);
       if (!found.ok) return unchanged(found.problem);
       if (found.value !== null && found.value.end === null && found.value.code === null) {
         const { waiting } = found.value;
-        const spent = await held.cameFrom(profile, waiting.id);
+        const spent = await held.cameFrom(profile, waiting.id, secrets);
         if (!spent.ok) return unchanged(spent.problem);
         const isSame =
           waiting.server === server &&

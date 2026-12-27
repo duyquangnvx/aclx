@@ -63,11 +63,14 @@ type Standing = {
   readonly access: Access | Due;
 };
 
-type TokenOfRun = {
+type StandingOfRun = {
   readonly profile: string | null;
   readonly sourced: readonly SourcedSetting[];
   readonly server: string;
   readonly secrets: Secrets;
+};
+
+type TokenOfRun = StandingOfRun & {
   readonly signal: AbortSignal;
   readonly outlast: Outlast;
 };
@@ -94,11 +97,7 @@ type TokenOfRun = {
  */
 export interface SignIns extends Starting {
   readonly variable: string;
-  standing(
-    profile: string | null,
-    sourced: readonly SourcedSetting[],
-    server: string,
-  ): Promise<Standing>;
+  standing(run: StandingOfRun): Promise<Standing>;
   access(run: TokenOfRun): Promise<Access>;
   readonly finish: Finish;
   name(
@@ -140,10 +139,6 @@ function refused(refusal: Refusal): Refused {
 
 function unsafeServer({ value }: SourcedSetting): Refusal | null {
   return value === null ? null : unencrypted(value);
-}
-
-function factsOf({ server, account }: SignIn): SignInFacts {
-  return { server, account };
 }
 
 function loginCommand(cliName: string, profile: string | null): SuggestedCommand {
@@ -241,10 +236,11 @@ export function openSignIns(
     return refused(authRequired(problem, profile));
   };
 
-  const standing: SignIns["standing"] = async (profile, sourced, key) => {
+  const standing: SignIns["standing"] = async ({ profile, sourced, server: key, secrets }) => {
     const server = serverIn(sourced, key);
     const given = variableIn(env, variable);
     if (given !== undefined) {
+      secrets.note(given);
       return { source: "variable", facts: null, access: inVariable(given, server) };
     }
     const none = { source: null, facts: null };
@@ -252,13 +248,14 @@ export function openSignIns(
       const refusal = authRequired("A sign-in is needed, and there is none", null);
       return { ...none, access: refused(refusal) };
     }
-    const file = await held.signIn(profile);
+    const file = await held.signIn(profile, secrets);
     if (!file.ok) return { ...none, access: refused(file.problem) };
     if (file.value === null) {
       const problem = `A sign-in is needed, and the Profile '${profile}' has none`;
       return { ...none, access: refused(authRequired(problem, profile)) };
     }
-    const facts = factsOf(file.value);
+    const { server: keptFor, account } = file.value;
+    const facts = { server: keptFor, account };
     return { source: "profile", facts, access: inProfile(profile, file.value, server) };
   };
 
@@ -295,7 +292,7 @@ export function openSignIns(
       return keepRenewed(signIn, turn, answer.tokens, run.secrets);
     }
     if (answer.error === "invalid_grant") {
-      const { access: now } = await standing(profile, run.sourced, run.server);
+      const { access: now } = await standing(run);
       if (now.kind !== "due" || now.signIn.grant.refreshToken !== refreshToken) return now;
       const left = await turn.drop(signIn.grant);
       if (left.ok) return refusedBy(profile, provider, answer);
@@ -311,23 +308,19 @@ export function openSignIns(
     variable,
     standing,
     access: async (run) => {
-      const { access } = await standing(run.profile, run.sourced, run.server);
+      const { access } = await standing(run);
       if (access.kind !== "due") return access;
       const taken = await held.turn(access.profile, run.signal);
       if (!taken.ok) return whileLive(access.signIn, refused(taken.problem));
       using turn = taken.value;
-      let { access: now } = await standing(run.profile, run.sourced, run.server);
+      let { access: now } = await standing(run);
       while (now.kind === "due") {
         const due = now;
         now = await run.outlast(async () => renew(due, turn, run));
       }
       return now;
     },
-    facts: async (profile) => {
-      const file = await held.signIn(profile);
-      if (!file.ok || file.value === null) return file;
-      return { ok: true, value: factsOf(file.value) };
-    },
+    facts: async (profile) => held.facts(profile),
     finish: finishing({ cliName, held, clock }),
     name: async (profile, signIn, account, signal) => {
       const taken = await held.turn(profile, signal);

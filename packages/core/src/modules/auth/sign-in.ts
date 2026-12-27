@@ -65,7 +65,6 @@ export function signIn(run: SigningIn): RunSignIn {
         signal,
         outlast,
       });
-      if (known.kind === "live") secrets.note(known.token);
       return known;
     } finally {
       asked = null;

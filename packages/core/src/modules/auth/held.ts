@@ -20,7 +20,7 @@ import {
 } from "./provider.ts";
 import { accessTokenSchema } from "./tokens.ts";
 import { openTurns } from "./turns.ts";
-import { type Found, openWaiting, type WaitingInTurn } from "./waiting.ts";
+import { type Found, openWaiting, secretsOf, type WaitingInTurn } from "./waiting.ts";
 
 export type SignInFacts = { readonly server: Written; readonly account: Account | null };
 
@@ -71,7 +71,7 @@ export interface Turn extends Disposable {
   readonly waiting: WaitingInTurn;
   canKeep(): Promise<Attempt<null>>;
   keep(signIn: SignIn, secrets: Secrets): Promise<Attempt<null>>;
-  given(): Promise<Attempt<SignIn | null>>;
+  given(secrets: Secrets): Promise<Attempt<SignIn | null>>;
   name(signIn: SignIn, account: Account): Promise<Attempt<null>>;
   forget(signal: AbortSignal): Promise<Attempt<Forgotten>>;
   drop(grant: Grant): Promise<Attempt<null>>;
@@ -79,16 +79,17 @@ export interface Turn extends Disposable {
 
 /**
  * What each Profile holds about signing in: at most one Sign-in and one Waiting sign-in. A problem with a file names
- * its path.
+ * its path. Whatever gives out a token, a code or what an approval keeps secret notes it in `secrets` first.
  *
  * - `cameFrom`: the Sign-in that the Waiting sign-in with this `id` led to.
  * - `turn`: waits until no other process changes what this Profile holds, or the signal is aborted. Nothing changes
  *   without one.
  */
 export interface Held {
-  signIn(profile: string): Promise<Attempt<SignIn | null>>;
-  waits(profile: string): Promise<Attempt<Found | null>>;
-  cameFrom(profile: string, waiting: string): Promise<Attempt<SignIn | null>>;
+  facts(profile: string): Promise<Attempt<SignInFacts | null>>;
+  signIn(profile: string, secrets: Secrets): Promise<Attempt<SignIn | null>>;
+  waits(profile: string, secrets: Secrets): Promise<Attempt<Found | null>>;
+  cameFrom(profile: string, waiting: string, secrets: Secrets): Promise<Attempt<SignIn | null>>;
   turn(profile: string, signal: AbortSignal): Promise<Attempt<Turn, TurnProblem>>;
 }
 
@@ -107,6 +108,11 @@ function isSame(one: SignIn, other: SignIn): boolean {
   return one.grant === null ? one.token === other.token : one.grant.from === other.grant?.from;
 }
 
+function noteTokens({ token, grant }: SignIn, secrets: Secrets): void {
+  secrets.note(token);
+  secrets.note(grant?.refreshToken);
+}
+
 async function isEnded(signIn: SignIn | null, signal: AbortSignal): Promise<boolean> {
   if (signIn === null || signIn.grant === null) return true;
   const { provider, refreshToken: refresh } = signIn.grant;
@@ -120,6 +126,12 @@ export function openHeld(cliName: string, host: Surroundings, clock: Clock): Hel
   const turns = openTurns(join(directory, "sign-in-turns"));
   const waitingSignIns = openWaiting(cliName, host, clock);
 
+  const readNoted = async (profile: string, secrets: Secrets): Promise<Attempt<SignIn | null>> => {
+    const file = await files.read(profile);
+    if (file.ok && file.value !== null) noteTokens(file.value, secrets);
+    return file;
+  };
+
   const turnOf = (profile: string, taken: Disposable): Turn => {
     const waiting = waitingSignIns.inTurn(profile);
     return {
@@ -132,12 +144,12 @@ export function openHeld(cliName: string, host: Surroundings, clock: Clock): Hel
         return before.ok ? files.writable(profile) : before;
       },
       keep: async (signIn, secrets) => {
-        for (const token of [signIn.token, signIn.grant?.refreshToken]) secrets.note(token);
+        noteTokens(signIn, secrets);
         const before = await files.read(profile);
         return before.ok ? files.write(profile, signIn) : before;
       },
-      given: async () => {
-        const file = await files.read(profile);
+      given: async (secrets) => {
+        const file = await readNoted(profile, secrets);
         if (!file.ok) return file;
         return { ok: true, value: file.value?.grant === null ? file.value : null };
       },
@@ -171,10 +183,23 @@ export function openHeld(cliName: string, host: Surroundings, clock: Clock): Hel
   };
 
   return {
-    signIn: async (profile) => files.read(profile),
-    waits: async (profile) => waitingSignIns.find(profile),
-    cameFrom: async (profile, id) => {
+    facts: async (profile) => {
       const file = await files.read(profile);
+      if (!file.ok || file.value === null) return file;
+      const { server, account } = file.value;
+      return { ok: true, value: { server, account } };
+    },
+    signIn: readNoted,
+    waits: async (profile, secrets) => {
+      const found = await waitingSignIns.find(profile);
+      if (found.ok && found.value !== null) {
+        const { waiting, code } = found.value;
+        for (const secret of [...secretsOf(waiting.approval), code]) secrets.note(secret);
+      }
+      return found;
+    },
+    cameFrom: async (profile, id, secrets) => {
+      const file = await readNoted(profile, secrets);
       if (!file.ok) return file;
       return { ok: true, value: file.value?.grant?.from === id ? file.value : null };
     },

@@ -14,14 +14,7 @@ import {
   type TokenAnswer,
   unavailable,
 } from "./provider.ts";
-import {
-  type Brought,
-  type End,
-  type Found,
-  type Pace,
-  secretsOf,
-  type Waiting,
-} from "./waiting.ts";
+import { type Brought, type End, type Found, type Pace, type Waiting } from "./waiting.ts";
 
 type Method = Waiting["approval"]["method"];
 
@@ -110,8 +103,11 @@ type Means = { readonly cliName: string; readonly held: Held; readonly clock: Cl
 
 /** Makes the `finish` of the Sign-ins that are `held`. */
 export function finishing({ cliName, held, clock }: Means): Finish {
-  const mayStillCome = async (profile: string, { id }: Waiting): Promise<boolean> => {
-    const found = await held.waits(profile);
+  const mayStillCome = async (
+    { profile, secrets }: Finishing,
+    { id }: Waiting,
+  ): Promise<boolean> => {
+    const found = await held.waits(profile, secrets);
     if (!found.ok || found.value === null) return false;
     const { waiting, code, end } = found.value;
     return waiting.id === id && code === null && end === null;
@@ -125,14 +121,15 @@ export function finishing({ cliName, held, clock }: Means): Finish {
   };
 
   const hear = async (run: Finishing, waiting: Waiting, approval: Browser): Promise<Done> => {
-    const { profile, signal } = run;
+    const { profile, secrets, signal } = run;
     const writable = await canKeep(run);
     if (!writable.ok) return writable;
     return hearAnswer(approval, {
       cliName,
       signal,
-      goesOn: async () => mayStillCome(profile, waiting),
+      goesOn: async () => mayStillCome(run, waiting),
       keep: async (answer) => {
+        if (typeof answer === "object" && "code" in answer) secrets.note(answer.code);
         const taken = await held.turn(profile, NOT_WITH_THE_RUN);
         if (!taken.ok) return taken;
         using turn = taken.value;
@@ -152,7 +149,7 @@ export function finishing({ cliName, held, clock }: Means): Finish {
     using turn = taken.value;
     const writable = await turn.canKeep();
     if (!writable.ok) return writable;
-    const stored = await held.cameFrom(profile, from);
+    const stored = await held.cameFrom(profile, from, secrets);
     if (!stored.ok) return stored;
     if (stored.value !== null || signal.aborted) return DONE;
     const asked = await turn.waiting.ask(from, async () => {
@@ -172,15 +169,16 @@ export function finishing({ cliName, held, clock }: Means): Finish {
   const givenInstead = async ({
     profile,
     server,
+    secrets,
     signal,
   }: Finishing): Promise<Attempt<Finished | null, FinishProblem>> => {
     const taken = await held.turn(profile, signal);
     if (!taken.ok) return taken;
     using turn = taken.value;
-    const next = await held.waits(profile);
+    const next = await held.waits(profile, secrets);
     if (!next.ok) return next;
     if (next.value !== null) return DONE;
-    const given = await turn.given();
+    const given = await turn.given(secrets);
     if (!given.ok) return given;
     const { value: signIn } = given;
     const isForServer = signIn !== null && signIn.server === server;
@@ -188,7 +186,7 @@ export function finishing({ cliName, held, clock }: Means): Finish {
   };
 
   const resultOf = async (
-    { profile, server, signal }: Finishing,
+    { profile, server, secrets, signal }: Finishing,
     { waiting, end }: Found,
   ): Promise<Attempt<Finished | null>> => {
     const { method } = waiting.approval;
@@ -197,7 +195,7 @@ export function finishing({ cliName, held, clock }: Means): Finish {
       const why = "serverChanged";
       return { ok: true, value: { kind: "ended", why, method, server: startedFor } };
     }
-    const stored = await held.cameFrom(profile, waiting.id);
+    const stored = await held.cameFrom(profile, waiting.id, secrets);
     if (!stored.ok) return stored;
     if (stored.value !== null) {
       return { ok: true, value: { kind: "signedIn", signIn: stored.value } };
@@ -227,13 +225,10 @@ export function finishing({ cliName, held, clock }: Means): Finish {
   return async (run) => {
     const { profile, secrets } = run;
     for (let hasWaited = false; ; hasWaited = true) {
-      const found = await held.waits(profile);
+      const found = await held.waits(profile, secrets);
       if (!found.ok) return found;
       const { value: now } = found;
       if (now === null && !hasWaited) return { ok: true, value: NOTHING_WAITS };
-      if (now !== null) {
-        for (const secret of [...secretsOf(now.waiting.approval), now.code]) secrets.note(secret);
-      }
       const result = now === null ? await givenInstead(run) : await resultOf(run, now);
       if (!result.ok) return result;
       if (result.value !== null) return { ok: true, value: result.value };
