@@ -80,6 +80,9 @@ export type Found = {
   readonly dueInMs: number;
 };
 
+/** What an answer in the browser changes: the code for the tokens, or an end without them. */
+export type Brought = { readonly code: string } | { readonly end: End };
+
 type Asked<T> = { readonly pace: Pace; readonly end: End | null; readonly answer: T };
 
 /**
@@ -91,10 +94,7 @@ type Asked<T> = { readonly pace: Pace; readonly end: End | null; readonly answer
  */
 export interface WaitingInTurn {
   start(waiting: Omit<Waiting, "id">): Promise<Attempt<null>>;
-  answer(
-    id: string,
-    brought: { readonly code: string } | { readonly end: End },
-  ): Promise<Attempt<"kept" | "over">>;
+  answer(id: string, brought: Brought): Promise<Attempt<"kept" | "over">>;
   ask<T>(id: string, request: () => Promise<Asked<T>>): Promise<Attempt<T | null>>;
   forget(): Promise<Attempt<null>>;
 }

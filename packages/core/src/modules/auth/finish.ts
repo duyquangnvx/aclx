@@ -8,7 +8,7 @@ import { chosenProfile } from "../settings/profiles.ts";
 import { type Browser, redeemCode } from "./browser.ts";
 import { clockOf, pause } from "./clock.ts";
 import { pollDevice } from "./device.ts";
-import { hearAnswer } from "./listener.ts";
+import { type Answer, hearAnswer } from "./listener.ts";
 import {
   type OAuthError,
   type ProviderProblem,
@@ -25,7 +25,7 @@ import {
   targetOf,
   variableWins,
 } from "./signing.ts";
-import { type End, type Pace, secretsOf, type Waiting } from "./waiting.ts";
+import { type Brought, type End, type Pace, secretsOf, type Waiting } from "./waiting.ts";
 
 const LOGIN = "self auth login";
 
@@ -72,6 +72,13 @@ function told(
   const known = answer.error === null ? undefined : TOLD_BY_ERROR[approval.method][answer.error];
   return known ?? { ...WAITS, problem: rejected(provider.token, answer) };
 }
+
+function broughtBy(answer: Answer): Brought {
+  if (typeof answer === "string") return { end: answer };
+  return "code" in answer ? answer : { end: "refused" };
+}
+
+const NOT_WITH_THE_RUN = new AbortController().signal;
 
 const LONGEST_PAUSE_MS = 1000;
 
@@ -125,19 +132,10 @@ export function finishCommand(scope: AuthScope): FrameworkCommand {
       signal,
       goesOn: async () => mayStillCome(profile, waiting),
       keep: async (answer) => {
-        const taken = await signIns.turn(profile, signal);
+        const taken = await signIns.turn(profile, NOT_WITH_THE_RUN);
         if (!taken.ok) return taken;
         using turn = taken.value;
-        if (typeof answer === "string") {
-          const ended = await turn.waiting.answer(waiting.id, { end: answer });
-          return ended.ok ? DONE : ended;
-        }
-        if ("code" in answer) {
-          const kept = await turn.waiting.answer(waiting.id, answer);
-          return kept.ok ? DONE : kept;
-        }
-        const ended = await turn.waiting.answer(waiting.id, { end: "refused" });
-        return ended.ok ? failed(answer.refused) : ended;
+        return await turn.waiting.answer(waiting.id, broughtBy(answer));
       },
     });
   };

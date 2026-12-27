@@ -2,7 +2,16 @@ import { readFile } from "node:fs/promises";
 
 import { describe, expect, test } from "vitest";
 
-import { answered, browserCli, linkIn, SIGNED_IN } from "./tests/browser.ts";
+import {
+  answered,
+  browserCli,
+  codesSent,
+  linkIn,
+  redirectUriIn,
+  SIGNED_IN,
+  started,
+  visit,
+} from "./tests/browser.ts";
 import { filesIn, tempDir } from "./tests/files.ts";
 import {
   AUTHORIZATION_CODE,
@@ -57,5 +66,23 @@ describe("login while finish is under way", () => {
     );
     expect(finished.envelope).toMatchObject(SIGNED_IN);
     expect(contents.filter((content) => content.includes(AUTHORIZATION_CODE))).toEqual([]);
+  });
+
+  test("shows the person who approved the replaced link that nobody waits for it", async () => {
+    const begun = await started({ device: SLOW_DEVICE });
+    const { provider, client, link } = begun;
+
+    const finishing = client.run(FINISH);
+    await visit(redirectUriIn(link));
+    const replacing = client.run(WITH_DEVICE);
+    await until(() => asksForDeviceCode(provider));
+    const page = await visit(provider.allow(link));
+    await replacing;
+    provider.approve();
+
+    expect(page.status).toBe(404);
+    expect(page.text).toContain("Open the newest link");
+    expect((await finishing).envelope).toMatchObject(SIGNED_IN);
+    expect(codesSent(provider)).toEqual([]);
   });
 });
