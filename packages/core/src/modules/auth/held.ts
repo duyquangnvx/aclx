@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
+import type { Secrets } from "../binding/secrets.ts";
 import { type Account, accountSchema } from "../definition/auth.ts";
 import { type Attempt, failed, type Unusable } from "../envelope/attempt.ts";
 import type { Warning } from "../envelope/envelope.ts";
@@ -51,12 +52,15 @@ const fileSchema: z.ZodType<SignIn> = z.strictObject({
 /** Why a process cannot change a Sign-in: the lock cannot be written, or another process has it for too long. */
 export type TurnProblem = Unusable | Extract<Refusal, { readonly code: "UNAVAILABLE" }>;
 
-type Forgotten = { readonly removed: boolean; readonly warning: Warning | null };
+/** What `forget` did: whether there was a Sign-in to remove, and the warning when its server did not confirm the end. */
+export type Forgotten = { readonly removed: boolean; readonly warning: Warning | null };
 
 /**
  * The turn of one Profile. Whoever has it disposes it, and asks for no other one before that.
  *
  * - `canKeep`: comes before a token is asked for, which would be lost if `keep` then failed.
+ * - `keep`: notes the tokens of the Sign-in in `secrets`, the refresh token too, and then stores it. Whatever gets tokens
+ *   passes them here first.
  * - `given`: the Sign-in when it is a token that a person gave.
  * - `name`: does nothing when another Sign-in has replaced the given one.
  * - `forget`: asks the server to end the tokens, and warns when it did not. It also takes away a Waiting sign-in and a
@@ -66,7 +70,7 @@ type Forgotten = { readonly removed: boolean; readonly warning: Warning | null }
 export interface Turn extends Disposable {
   readonly waiting: WaitingInTurn;
   canKeep(): Promise<Attempt<null>>;
-  keep(signIn: SignIn): Promise<Attempt<null>>;
+  keep(signIn: SignIn, secrets: Secrets): Promise<Attempt<null>>;
   given(): Promise<Attempt<SignIn | null>>;
   name(signIn: SignIn, account: Account): Promise<Attempt<null>>;
   forget(signal: AbortSignal): Promise<Attempt<Forgotten>>;
@@ -127,7 +131,8 @@ export function openHeld(cliName: string, host: Surroundings, clock: Clock): Hel
         const before = await files.read(profile);
         return before.ok ? files.writable(profile) : before;
       },
-      keep: async (signIn) => {
+      keep: async (signIn, secrets) => {
+        for (const token of [signIn.token, signIn.grant?.refreshToken]) secrets.note(token);
         const before = await files.read(profile);
         return before.ok ? files.write(profile, signIn) : before;
       },

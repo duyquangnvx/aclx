@@ -249,14 +249,12 @@ function deleteCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
       let signedOut = false;
       const signOut = async (): Promise<Attempt<unknown, TurnProblem>> => {
         if (auth === null) return { ok: true, value: null };
-        const taken = await auth.signIns.turn(profile, signal);
-        if (!taken.ok) return taken;
-        using turn = taken.value;
-        const forgotten = await turn.forget(signal);
-        const warning = forgotten.ok ? forgotten.value.warning : null;
+        const ended = await auth.signIns.end(profile, signal);
+        if (!ended.ok) return ended;
+        const { removed: hadSignIn, warning } = ended.value;
         if (warning !== null) report(warning);
-        signedOut = forgotten.ok && forgotten.value.removed;
-        return forgotten;
+        signedOut = hadSignIn;
+        return ended;
       };
       const removed = await profiles.remove(profile, signOut);
       if (removed.ok) {

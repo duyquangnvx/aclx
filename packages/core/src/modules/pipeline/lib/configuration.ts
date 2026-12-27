@@ -55,7 +55,7 @@ export async function configure(running: Running, host: Host, choice: Choice): P
   const { signIn } = await import("../../auth/sign-in.ts");
   const profile = chosenProfile(choice);
   const { check, token } = signIn({
-    cli: { name, auth },
+    cli: { name, settings: shape, auth },
     host,
     profile,
     sourced,

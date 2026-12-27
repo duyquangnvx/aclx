@@ -263,7 +263,7 @@ Type the factory's parameter as `SignedInView<typeof settings>`, which is `HostV
 
 Do not read the variable from `env` yourself.
 
-What `--debug` prints of an error has `***` in place of the token. What your code returns or prints itself is not covered.
+What `--debug` prints of an error has `***` in place of the token, and of a refresh token that the framework got in that Run. What your code returns or prints itself is not covered.
 
 ## A command that needs no account
 
