@@ -1,11 +1,16 @@
+import { cp } from "node:fs/promises";
+
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { TestClient } from "../../testing.ts";
 import type { Interrupt } from "../host/host.ts";
+import { tempDir } from "./tests/files.ts";
 import {
   type Answer,
+  deviceCli,
   deviceClient,
   FINISH,
+  granted,
   LOGIN,
   oauthError,
   type Provider,
@@ -113,4 +118,46 @@ describe("how often finish asks", () => {
 
     expect(polls).toEqual([1, 2]);
   });
+});
+
+describe("two finish at once", () => {
+  test.each([
+    { answer: "authorization_pending", most: 3 },
+    { answer: "slow_down", most: 1 },
+  ])("ask as often as one does when the server says $answer", async ({ answer, most }) => {
+    const provider = await startProvider({
+      device: { interval: 1 },
+      token: () => oauthError(answer),
+    });
+    const client = await deviceClient(provider);
+    await client.run(LOGIN);
+
+    const waiting = [...FINISH, "--timeout", "3500ms"];
+    await Promise.all([client.run(waiting), client.run(waiting)]);
+
+    expect(provider.polls()).toBeGreaterThan(0);
+    expect(provider.polls()).toBeLessThanOrEqual(most);
+  });
+});
+
+test("finish asks no sooner after one that was killed during its request", async () => {
+  const config = await tempDir();
+  const asLeftBehind = await tempDir();
+  const provider = await startProvider({ token: () => granted({}, 1500) });
+  const client = await deviceClient(provider, deviceCli(), {
+    env: { POD_YARD_CONFIG_DIR: config },
+  });
+  await client.run(LOGIN);
+
+  const finishing = client.run(FINISH);
+  await until(() => provider.polls() === 1);
+  await cp(config, asLeftBehind, { recursive: true });
+  const next = await client.run([...FINISH, "--timeout", "500ms"], {
+    env: { POD_YARD_CONFIG_DIR: asLeftBehind },
+  });
+  const pollsMeanwhile = provider.polls();
+  await finishing;
+
+  expect(next.envelope).toMatchObject({ error: { code: "DEADLINE_EXCEEDED" } });
+  expect(pollsMeanwhile).toBe(1);
 });
