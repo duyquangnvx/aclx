@@ -8,7 +8,7 @@ import {
   waitsForPerson,
 } from "../definition/auth.ts";
 import type { Outlast } from "../definition/framework-command.ts";
-import { type Attempt, needsPerson, type Unusable } from "../envelope/attempt.ts";
+import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
 import type { SuggestedCommand } from "../envelope/catalog.ts";
 import type { Refusal } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
@@ -310,29 +310,23 @@ export function openSignIns(
     access: async (run) => {
       const { access } = await standing(run);
       if (access.kind !== "due") return access;
-      const taken = await held.turn(access.profile, run.signal);
-      if (!taken.ok) return whileLive(access.signIn, refused(taken.problem));
-      using turn = taken.value;
-      let { access: now } = await standing(run);
-      while (now.kind === "due") {
-        const due = now;
-        now = await run.outlast(async () => renew(due, turn, run));
-      }
-      return now;
+      const { profile, signIn } = access;
+      const { signal } = run;
+      const without = (problem: TurnProblem): Access => whileLive(signIn, refused(problem));
+      return held.inTurn({ profile, signal, without }, async (turn) => {
+        let { access: now } = await standing(run);
+        while (now.kind === "due") {
+          const due = now;
+          now = await run.outlast(async () => renew(due, turn, run));
+        }
+        return now;
+      });
     },
     facts: async (profile) => held.facts(profile),
     finish: finishing({ cliName, held, clock }),
-    name: async (profile, signIn, account, signal) => {
-      const taken = await held.turn(profile, signal);
-      if (!taken.ok) return taken;
-      using turn = taken.value;
-      return await turn.name(signIn, account);
-    },
-    end: async (profile, signal) => {
-      const taken = await held.turn(profile, signal);
-      if (!taken.ok) return taken;
-      using turn = taken.value;
-      return await turn.forget(signal);
-    },
+    name: async (profile, signIn, account, signal) =>
+      held.inTurn({ profile, signal, without: failed }, async (turn) => turn.name(signIn, account)),
+    end: async (profile, signal) =>
+      held.inTurn({ profile, signal, without: failed }, async (turn) => turn.forget(signal)),
   };
 }

@@ -112,15 +112,11 @@ export function finishing({ cliName, held, clock }: Means): Finish {
     return waiting.id === id && code === null && end === null;
   };
 
-  const canKeep = async ({ profile, signal }: Finishing): Promise<Done> => {
-    const taken = await held.turn(profile, signal);
-    if (!taken.ok) return taken;
-    using turn = taken.value;
-    return await turn.canKeep();
-  };
+  const canKeep = async (run: Finishing): Promise<Done> =>
+    held.inTurn({ ...run, without: failed }, async (turn) => turn.canKeep());
 
   const hear = async (run: Finishing, waiting: Waiting, approval: Browser): Promise<Done> => {
-    const { profile, secrets, signal } = run;
+    const { secrets, signal } = run;
     const writable = await canKeep(run);
     if (!writable.ok) return writable;
     return hearAnswer(approval, {
@@ -129,60 +125,52 @@ export function finishing({ cliName, held, clock }: Means): Finish {
       goesOn: async () => mayStillCome(run, waiting),
       keep: async (answer) => {
         if (answer.kind === "code") secrets.note(answer.code);
-        const taken = await held.turn(profile, NOT_WITH_THE_RUN);
-        if (!taken.ok) return taken;
-        using turn = taken.value;
-        return await turn.waiting.answer(waiting.id, broughtBy(answer));
+        return held.inTurn({ ...run, signal: NOT_WITH_THE_RUN, without: failed }, async (turn) =>
+          turn.waiting.answer(waiting.id, broughtBy(answer)),
+        );
       },
     });
   };
 
   const askAndKeep = async (
-    { profile, secrets, signal }: Finishing,
+    run: Finishing,
     waiting: Waiting,
     request: () => Promise<TokenAnswer>,
-  ): Promise<Done> => {
-    const { id: from, provider, server } = waiting;
-    const taken = await held.turn(profile, signal);
-    if (!taken.ok) return taken;
-    using turn = taken.value;
-    const writable = await turn.canKeep();
-    if (!writable.ok) return writable;
-    const stored = await held.cameFrom(profile, from, secrets);
-    if (!stored.ok) return stored;
-    if (stored.value !== null || signal.aborted) return DONE;
-    const asked = await turn.waiting.ask(from, async () => {
-      const given = await request();
-      if (given.kind !== "granted") {
-        const { pace, end, problem } = told(given, waiting);
-        return { pace, end, answer: problem === null ? DONE : failed(problem) };
-      }
-      const { access: token, refresh: refreshToken, lifetime } = given.tokens;
-      const grant = { from, refreshToken, lifetime, provider };
-      const kept: Done = await turn.keep({ server, token, account: null, grant }, secrets);
-      return { pace: "same", end: null, answer: kept };
+  ): Promise<Done> =>
+    held.inTurn({ ...run, without: failed }, async (turn) => {
+      const { profile, secrets, signal } = run;
+      const { id: from, provider, server } = waiting;
+      const writable = await turn.canKeep();
+      if (!writable.ok) return writable;
+      const stored = await held.cameFrom(profile, from, secrets);
+      if (!stored.ok) return stored;
+      if (stored.value !== null || signal.aborted) return DONE;
+      const asked = await turn.waiting.ask(from, async () => {
+        const given = await request();
+        if (given.kind !== "granted") {
+          const { pace, end, problem } = told(given, waiting);
+          return { pace, end, answer: problem === null ? DONE : failed(problem) };
+        }
+        const { access: token, refresh: refreshToken, lifetime } = given.tokens;
+        const grant = { from, refreshToken, lifetime, provider };
+        const kept: Done = await turn.keep({ server, token, account: null, grant }, secrets);
+        return { pace: "same", end: null, answer: kept };
+      });
+      return asked.ok ? (asked.value ?? DONE) : asked;
     });
-    return asked.ok ? (asked.value ?? DONE) : asked;
-  };
 
-  const givenInstead = async ({
-    profile,
-    server,
-    secrets,
-    signal,
-  }: Finishing): Promise<Attempt<Finished | null, FinishProblem>> => {
-    const taken = await held.turn(profile, signal);
-    if (!taken.ok) return taken;
-    using turn = taken.value;
-    const next = await held.waits(profile, secrets);
-    if (!next.ok) return next;
-    if (next.value !== null) return DONE;
-    const given = await turn.given(secrets);
-    if (!given.ok) return given;
-    const { value: signIn } = given;
-    const isForServer = signIn !== null && signIn.server === server;
-    return { ok: true, value: isForServer ? { kind: "signedIn", signIn } : NOTHING_WAITS };
-  };
+  const givenInstead = async (run: Finishing): Promise<Attempt<Finished | null, FinishProblem>> =>
+    held.inTurn({ ...run, without: failed }, async (turn) => {
+      const { profile, server, secrets } = run;
+      const next = await held.waits(profile, secrets);
+      if (!next.ok) return next;
+      if (next.value !== null) return DONE;
+      const given = await turn.given(secrets);
+      if (!given.ok) return given;
+      const { value: signIn } = given;
+      const isForServer = signIn !== null && signIn.server === server;
+      return { ok: true, value: isForServer ? { kind: "signedIn", signIn } : NOTHING_WAITS };
+    });
 
   const resultOf = async (
     { profile, server, secrets, signal }: Finishing,
