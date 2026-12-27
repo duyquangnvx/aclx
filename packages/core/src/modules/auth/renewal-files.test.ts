@@ -169,7 +169,7 @@ describe("the files of a Sign-in that the server has ended", () => {
 
   test("are named when the one of what waited cannot be read, and the tokens are removed", async () => {
     const config = await tempDir();
-    const directory = join(config, "waiting-sign-ins", "turns");
+    const directory = join(config, "waiting-sign-ins", "progress");
     const { client, provider } = await signedInWithFile(
       {
         renewal: async () => {

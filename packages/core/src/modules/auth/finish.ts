@@ -210,7 +210,7 @@ export function finishCommand(scope: AuthScope): FrameworkCommand {
         }
 
         const asked = await outlast(async () =>
-          waitingSignIns.inTurn(waiting, signal, async () =>
+          waitingSignIns.askWhenDue(waiting, signal, async () =>
             askAndKeep(profile, waiting, ask, secrets, signal),
           ),
         );
