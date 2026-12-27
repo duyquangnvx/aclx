@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { Secrets } from "../binding/secrets.ts";
 import { waitingMethods } from "../definition/auth.ts";
 import type { FrameworkCommand } from "../definition/framework-command.ts";
 import { type Attempt, failedBy } from "../envelope/attempt.ts";
@@ -134,13 +135,14 @@ export function loginCommand(scope: AuthScope): FrameworkCommand {
     signIn: SignIn,
     toStore: Target["toStore"],
     signal: AbortSignal,
+    secrets: Secrets,
   ): Promise<Failed | null> => {
     const taken = await signIns.turn(profile, signal);
     if (!taken.ok) return failedBy(taken.problem);
     using turn = taken.value;
     const holds = await holdServer(profile, toStore);
     if (!holds.ok) return failedBy(holds.problem);
-    const kept = await turn.keep(signIn);
+    const kept = await turn.keep(signIn, secrets);
     if (!kept.ok) return failedBy(kept.problem, toStore === null ? "not_applied" : "partial");
     const stopped = await turn.waiting.forget();
     return stopped.ok ? null : failedBy(stopped.problem, "partial");
@@ -168,7 +170,7 @@ export function loginCommand(scope: AuthScope): FrameworkCommand {
 
       if (token !== undefined) {
         const signIn = { server, token, account: null, grant: null };
-        const failed = await storeToken(profile, signIn, toStore, signal);
+        const failed = await storeToken(profile, signIn, toStore, signal, secrets);
         if (failed !== null) return failed;
         const { identify } = options;
         return identified({ profile, signIn, signIns, identify, signal, report });

@@ -162,10 +162,8 @@ export function finishing({ cliName, held, clock }: Means): Finish {
         return { pace, end, answer: problem === null ? DONE : failed(problem) };
       }
       const { access: token, refresh: refreshToken, lifetime } = given.tokens;
-      secrets.note(token);
-      if (refreshToken !== null) secrets.note(refreshToken);
       const grant = { from, refreshToken, lifetime, provider };
-      const kept: Done = await turn.keep({ server, token, account: null, grant });
+      const kept: Done = await turn.keep({ server, token, account: null, grant }, secrets);
       return { pace: "same", end: null, answer: kept };
     });
     return asked.ok ? (asked.value ?? DONE) : asked;

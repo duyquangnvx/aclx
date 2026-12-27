@@ -162,6 +162,27 @@ describe("a Run whose access token cannot last", () => {
     expect(output()).toContain("401 from the service");
     expect(secretsIn(output())).toEqual([]);
   });
+
+  test.each([
+    { which: "the new refresh token", renewed: "refresh-N3xt", held: "refresh-N3xt" },
+    { which: "the one that goes on being used", renewed: undefined, held: "refresh-F1rst" },
+  ])("hides $which in what --debug prints of an error", async ({ renewed, held }) => {
+    const provider = await startProvider({
+      token: () => granted({ refresh_token: "refresh-F1rst" }),
+      renewal: () => granted({ access_token: SECOND_TOKEN, refresh_token: renewed }),
+    });
+    const leaks = cliThat(async (get) => {
+      await get("/shows");
+      throw new Error(`the service refused ${held}`);
+    });
+    const client = await signedInClient(provider, leaks);
+
+    const { stderr } = await client.run(["cmd", "--debug"], EXPIRED);
+
+    expect(provider.renewals()).toBe(1);
+    expect(stderr).toContain("the service refused ***");
+    expect(stderr).not.toContain(held);
+  });
 });
 
 const RETRY = { strategy: "retry" };

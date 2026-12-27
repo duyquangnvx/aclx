@@ -136,9 +136,10 @@ async function keepRenewed(
   { grant, ...signIn }: Renewable,
   turn: Turn,
   { access: token, refresh, lifetime }: Tokens,
+  secrets: Secrets,
 ): Promise<Access> {
   const renewed = { ...grant, refreshToken: refresh ?? grant.refreshToken, lifetime };
-  const kept = await turn.keep({ ...signIn, token, grant: renewed });
+  const kept = await turn.keep({ ...signIn, token, grant: renewed }, secrets);
   if (!kept.ok) return refused(kept.problem);
   return { kind: "live", token, renewAt: lifetime?.renewAt ?? null };
 }
@@ -267,8 +268,7 @@ export function openSignIns(
       return whileLive(signIn, refused(unavailable(provider.token, answer.cause)));
     }
     if (answer.kind === "granted") {
-      run.secrets.note(answer.tokens.access);
-      return keepRenewed(signIn, turn, answer.tokens);
+      return keepRenewed(signIn, turn, answer.tokens, run.secrets);
     }
     if (answer.error === "invalid_grant") {
       const { access: now } = await standing(profile, run.sourced, run.server);
