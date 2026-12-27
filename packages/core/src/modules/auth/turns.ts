@@ -15,6 +15,8 @@ const LONGEST_WAIT_MS = 30_000;
 const SQLITE_BUSY = 5;
 const PRIMARY_CODE = 0xff;
 
+const FAILS_ON_A_READ_ONLY_FILE = "PRAGMA user_version = 1";
+
 const sqliteErrorSchema = z.object({ errcode: z.number() });
 
 type Busy = "busy";
@@ -37,7 +39,7 @@ function isBusy(thrown: unknown): boolean {
 function locked(path: string): Disposable | null {
   const database = new DatabaseSync(path, { timeout: 0 });
   try {
-    database.exec("PRAGMA journal_mode = MEMORY; BEGIN EXCLUSIVE");
+    database.exec(`PRAGMA journal_mode = MEMORY; BEGIN EXCLUSIVE; ${FAILS_ON_A_READ_ONLY_FILE}`);
   } catch (thrown) {
     database.close();
     if (isBusy(thrown)) return null;

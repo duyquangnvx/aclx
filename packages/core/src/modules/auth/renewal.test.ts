@@ -409,6 +409,35 @@ describe("a renewal that fails", () => {
     },
   );
 
+  test("is not sent when the file of its lock is read-only, and the token is used while it is live", async () => {
+    const { provider, client, config } = await signedInWithFile();
+    const lock = join(config, "sign-in-turns", "live.lock");
+    await chmod(lock, READ_ONLY_FILE);
+
+    const live = await client.run(["list"], ABOUT_TO_EXPIRE);
+    const expired = await Promise.all([
+      client.run(["list"], EXPIRED),
+      client.run(["list"], EXPIRED),
+    ]);
+    const renewals = provider.renewals();
+    await chmod(lock, WRITABLE_FILE);
+    const writable = await client.run(["list"], EXPIRED);
+
+    expect(live.envelope).toMatchObject({ ok: true });
+    for (const { envelope } of expired) {
+      expect(envelope).toMatchObject({
+        error: {
+          code: "USER_ACTION_REQUIRED",
+          message: expect.stringContaining(`Could not write ${lock}`) as unknown,
+          outcome: "not_started",
+          recovery: { strategy: "manual" },
+        },
+      });
+    }
+    expect(renewals).toBe(0);
+    expect(writable.envelope).toMatchObject({ ok: true });
+  });
+
   test.each([
     { state: "a read", execution: { effect: "read" } as const, outcome: "not_applied" },
     { state: "a write", execution: WRITE, outcome: "unknown" },
