@@ -104,23 +104,18 @@ interface Turn extends Disposable {
 }
 
 /**
- * The Sign-ins of a CLI's Profiles, each in a file of its own beside the Profile's, so that a change of the one never
- * undoes a change of the other. Only `standing` and `access` give a token out, and only for a Run with the server it
- * was kept for, which is the value of the Setting `server` among the `sourced` ones; `profile` is null for a Run
- * without one, and `variable` is where a token comes first from. Its `source` is null when neither the variable nor the Profile
- * has one. `account` is null when nobody could tell whose it is. `access` gives the token too, and renews one that has
- * expired or is about to, once for all processes; a failure to do so counts only when the token has expired. `cameFrom`
- * gives the Sign-in that a waiting sign-in led to, its token included, which only `identify` may get. A problem with a
- * file names its path. The `grant` of a Sign-in is what a server gave with the token, or null for a token that a person
- * gave: `from` is the id of the waiting sign-in, and `provider` takes the renewal with `refreshToken` and the
- * revocation.
+ * The Sign-ins of a CLI's Profiles. A problem with a file names its path.
  *
- * Only the process whose turn it is may change the Sign-in of a Profile. `turn` waits until no other process does, or
- * until the signal is aborted. Whoever has a turn passes it on by disposing it and must not ask for another one before
- * that. In a turn, `keep` replaces a Sign-in, but not a file it cannot read, and `canKeep` finds out before a token is
- * asked for that would then be lost. `name` adds the account to the Sign-in it is given, unless another one has
- * replaced that. `forget` takes away the Sign-in, a file that cannot be read and a sign-in that waits. It asks the
- * server to end the tokens before that, and gives a warning when the server did not.
+ * - `standing` and `access`: a token goes only to the server it was kept for, which is the value of the Setting `server`
+ *   among the `sourced` ones. `access` also renews a token that has expired or is about to, once for all processes, and
+ *   a failure to do so counts only when it has expired.
+ * - `cameFrom`: the Sign-in that a waiting sign-in led to, with its token, which only `identify` may get.
+ * - `turn`: waits until no other process changes this Sign-in, or the signal is aborted. Whoever has a turn disposes it,
+ *   and asks for no other one before that.
+ * - `canKeep` of a turn: comes before a token is asked for, which would be lost if `keep` then failed.
+ * - `name` of a turn: does nothing when another Sign-in has replaced the given one.
+ * - `forget` of a turn: asks the server to end the tokens, and warns when it did not. It also takes away a sign-in that
+ *   waits and a file that cannot be read.
  */
 export interface SignIns {
   readonly variable: string;

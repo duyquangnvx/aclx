@@ -43,7 +43,14 @@ async function contentOf(path: string): Promise<Uint8Array | null> {
   }
 }
 
-/** JSON files of one kind in one directory, each under a name. A problem with a file is an `Attempt` that failed and names its path. `names` is sorted, and empty when there is no directory. `read` gives null when there is no such file. `write` replaces a file in one step and creates the directory, and `writable` finds out whether that would work by doing it: it puts some bytes on the disk and replaces the file with what it holds, so only the one process that may change the file calls it. `remove` takes a file away whatever it holds, and says whether there was one. */
+/**
+ * JSON files of one kind in one directory, each under a name. A problem with a file names its path.
+ *
+ * - `read`: null when there is no such file.
+ * - `writable`: finds out whether `write` would work by writing, and puts back what the file holds. So only the one
+ *   process that may change the file calls it.
+ * - `remove`: takes a file away whatever it holds, and says whether there was one.
+ */
 export interface Store<T> {
   names(): Promise<Attempt<readonly string[]>>;
   read(name: string): Promise<Attempt<T | null>>;

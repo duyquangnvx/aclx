@@ -47,13 +47,13 @@ export function chosenProfile(choice: Choice): string | null {
 type Profile = { readonly name: string; readonly settings: StoredSettings };
 
 /**
- * A CLI's Profiles, kept in its configuration directory. A problem with a file is an `Attempt` that failed and names
- * the path. `choose` decides the Profile of a Run whose `--profile` is `named`, by the names alone, so it can choose
- * one whose file is broken. `token` names the variable whose token signs the Run in; such a Run uses no Profile.
- * `settingsWith` gives the Settings that a Run with this choice gets. `all` is sorted by name. `change`
- * creates the Profile or changes the values given, where null removes one, and never replaces a file it cannot read.
- * `remove` takes such a file away too, after `signOut`, and tells how many Project Profiles name the Profile. They
- * stay, and `choose` gives a problem in those projects and no other Profile. `bind` and `unbind` set and remove the Project Profile of the project that the working directory is in.
+ * A CLI's Profiles. A problem with a file names its path.
+ *
+ * - `choose`: decides by the names alone, so it can choose a Profile whose file is broken. `token` is the variable whose
+ *   token signs the Run in, and such a Run uses no Profile.
+ * - `change`: creates the Profile when there is none, and null removes a value.
+ * - `remove`: comes after `signOut`, and also takes away a file that cannot be read. The Project Profiles that name the
+ *   Profile stay, and `choose` gives a problem in those projects.
  */
 export interface Profiles {
   choose(named: string | undefined, token: string | null): Promise<Choice>;

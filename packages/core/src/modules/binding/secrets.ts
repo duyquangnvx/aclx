@@ -6,8 +6,9 @@ const LETTER_OR_DIGIT = /[\p{L}\p{N}]/v;
 const QUOTE = "'";
 
 /**
- * The values of the Secret fields one Run was given: `note` one before any code of the app sees it. `hide` replaces them
- * in a text, line by line too, `inspect` prints a thrown value without them, and `areIn` finds one anywhere in a value.
+ * What no output of one Run may hold: the values of its Secret fields, and the tokens, codes, verifiers and client
+ * secret of a sign-in. `note` one before any code of the app sees it. `hide` replaces them in a text, line by line too,
+ * `inspect` prints a thrown value without them, and `areIn` finds one anywhere in a value.
  */
 export type Secrets = {
   readonly note: (value: unknown) => void;
