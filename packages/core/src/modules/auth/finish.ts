@@ -1,8 +1,9 @@
 import type { Secrets } from "../binding/secrets.ts";
+import { waitingMethods } from "../definition/auth.ts";
 import type { LoadedCommand, Outlast } from "../definition/define.ts";
 import { fail, type Failed } from "../envelope/fail.ts";
 import { suggestion } from "../envelope/suggestion.ts";
-import type { Attempt } from "../settings/store.ts";
+import { type Attempt, failed } from "../settings/store.ts";
 import { type Browser, redeemCode } from "./browser.ts";
 import { clockOf } from "./clock.ts";
 import { pollDevice } from "./device.ts";
@@ -37,6 +38,7 @@ const ENDED: Readonly<Record<End, string>> = {
   expired: "The time to approve the sign-in is over",
   unknown: "The server does not know the sign-in any more",
   failed: "The server could not complete the sign-in",
+  refused: "The server refused the link of the sign-in",
   otherServer:
     "The answer to the sign-in came from another server than the one that was asked, so nothing was sent to either",
   portTaken: "Another program has taken the port where the answer of the browser would arrive",
@@ -73,11 +75,6 @@ function told(answer: TokenAnswer, { provider, approval }: Waiting): Told {
   }
 }
 
-function signInAgain(problem: string): Failed {
-  const message = `${problem}. Start a new sign-in with the command in 'recovery', and show the user its link`;
-  return fail("AUTH_REQUIRED", { message, command: suggestion(LOGIN, {}) });
-}
-
 function stillWaits(): Failed {
   const message = "The sign-in still waits for the user, so run the same command again";
   return fail("UNAVAILABLE", { message, cause: "timeout" });
@@ -90,6 +87,13 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
   const signIns = openSignIns(cli, host);
   const waitingSignIns = openWaiting(cli.name, host, clock);
   const refusal = variableWins(scope);
+  const [byItself, ...others] = waitingMethods(cli.auth.methods);
+
+  const signInAgain = (problem: string, method = byItself): Failed => {
+    const message = `${problem}. Start a new sign-in with the command in 'recovery', and show the user its link`;
+    const input = others.some((other) => other === method) ? { method } : {};
+    return fail("AUTH_REQUIRED", { message, command: suggestion(LOGIN, input) });
+  };
 
   const mayStillCome = async (profile: string, { id }: Waiting): Promise<boolean> => {
     const found = await waitingSignIns.find(profile);
@@ -120,10 +124,12 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
       cliName: cli.name,
       signal,
       goesOn: async () => mayStillCome(profile, waiting),
-      keep: async (answer) =>
-        typeof answer === "object"
-          ? waitingSignIns.approve(waiting, answer.code)
-          : waitingSignIns.end(waiting, answer),
+      keep: async (answer) => {
+        if (typeof answer === "string") return waitingSignIns.end(waiting, answer);
+        if ("code" in answer) return waitingSignIns.approve(waiting, answer.code);
+        const ended = await waitingSignIns.end(waiting, "refused");
+        return ended.ok ? failed(answer.refused) : ended;
+      },
     });
   };
 
@@ -183,7 +189,7 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
         for (const secret of [...secretsOf(approval), code]) secrets?.note(secret);
         if (waiting.server !== server) {
           const problem = `The sign-in was started for ${String(waiting.server)}, and the Profile '${profile}' is for ${String(server)} since then`;
-          return signInAgain(problem);
+          return signInAgain(problem, approval.method);
         }
         const stored = await signIns.cameFrom(profile, waiting.id);
         if (!stored.ok) return failedBy(stored.problem);
@@ -192,7 +198,7 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
           const signIn = stored.value;
           return identified({ profile, signIn, signIns, identify, signal, report });
         }
-        if (end !== null) return signInAgain(ENDED[end]);
+        if (end !== null) return signInAgain(ENDED[end], approval.method);
         if (signal.aborted) return stillWaits();
 
         let ask: () => Promise<TokenAnswer>;

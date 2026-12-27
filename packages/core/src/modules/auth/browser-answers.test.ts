@@ -239,6 +239,28 @@ describe("an answer that ends the sign-in", () => {
     });
     expect(client.output()).not.toContain("W8ub");
   });
+
+  test.each(["invalid_scope", "interaction_required"])(
+    "makes login start anew when the server refused the link with %s",
+    async (error) => {
+      const begun = await started();
+      const { provider, client, link } = begun;
+
+      const [refused] = await answered(begun, provider.allow(link, { code: undefined, error }));
+      const again = await client.run(FINISH);
+      const anew = await client.run(LOGIN);
+
+      expect(refused.envelope).toMatchObject({ error: { code: "USER_ACTION_REQUIRED" } });
+      expect(again.envelope).toMatchObject({
+        error: {
+          code: "AUTH_REQUIRED",
+          message: expect.stringContaining("refused the link") as unknown,
+          recovery: SIGN_IN_AGAIN,
+        },
+      });
+      expect(linkIn(anew)).not.toBe(link);
+    },
+  );
 });
 
 describe("a sign-in in the browser that nobody can approve any more", () => {

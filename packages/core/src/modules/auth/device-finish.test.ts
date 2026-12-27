@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 import type { Interrupt } from "../host/host.ts";
+import { browserCli } from "./tests/browser.ts";
 import { filesIn, tempDir } from "./tests/files.ts";
 import {
   type Answer,
@@ -189,6 +190,30 @@ describe("a sign-in that nobody can approve any more", () => {
     expect(provider.polls()).toBe(1);
     expect(started.envelope).toMatchObject({ data: { code: `${USER_CODE}-2` } });
   });
+
+  test.each([
+    { methods: ["browser", "device"], argv: ["--method", "device"] },
+    { methods: ["token", "device", "browser"], argv: [] },
+  ] as const)(
+    "names the method that login would not take by itself, for $methods",
+    async ({ methods, argv }) => {
+      const provider = await startProvider({ token: () => oauthError("access_denied") });
+      const client = await deviceClient(provider, browserCli(undefined, methods));
+      await client.run([...LOGIN, ...argv]);
+
+      const { envelope } = await client.run(FINISH);
+
+      expect(envelope).toMatchObject({
+        error: {
+          code: "AUTH_REQUIRED",
+          recovery: {
+            strategy: "manual",
+            argv: ["pod-yard", "self", "auth", "login", "--profile", "live", ...argv],
+          },
+        },
+      });
+    },
+  );
 
   test("is one whose time is over, without asking the server", async () => {
     const provider = await startProvider();

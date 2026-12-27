@@ -156,6 +156,7 @@ $ shop self auth finish --profile live
 | The user denied, the time is over, or nothing was started | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command`            |
 | With `browser`: another program has the port of the link  | The same                                                                           |
 | With `browser`: the answer came from another server       | The same, and nothing was sent to any server                                       |
+| With `browser`: the server refused the link itself        | `USER_ACTION_REQUIRED` with the reason, and `AUTH_REQUIRED` from then on           |
 
 - **Give `finish` a `--timeout`** when whatever runs it stops commands after a while. A `finish` that was cut off is repeated without a new approval.
 - **`login` again returns the same link** while the user can still approve it, and a new one afterwards. A Profile has at most one sign-in that waits. Another method or a change of its server ends it.

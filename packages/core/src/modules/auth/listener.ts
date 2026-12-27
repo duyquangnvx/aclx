@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
-import { type Attempt, because, failed, needsPerson } from "../settings/store.ts";
+import { type Attempt, because, failed, needsPerson, type Unusable } from "../settings/store.ts";
 import { pause } from "./clock.ts";
 import { approved, DENIED, NOT_TAKEN, NOTHING_HERE, type Page, show } from "./pages.ts";
 import type { Issuer, ProviderProblem } from "./provider.ts";
@@ -27,9 +27,13 @@ export type Expected = {
   readonly issuer: Issuer | null;
 };
 
-type Answer = { readonly code: string } | "denied" | "failed" | "otherServer" | "portTaken";
-
-type Received = Attempt<Answer, ProviderProblem>;
+type Answer =
+  | { readonly code: string }
+  | { readonly refused: Unusable }
+  | "denied"
+  | "failed"
+  | "otherServer"
+  | "portTaken";
 
 const REQUEST_ERRORS: ReadonlySet<string> = new Set([
   "invalid_request",
@@ -38,14 +42,12 @@ const REQUEST_ERRORS: ReadonlySet<string> = new Set([
   "invalid_scope",
 ]);
 
-function answerFor(error: string): Received {
-  if (error === "access_denied") return { ok: true, value: "denied" };
-  if (error === "server_error" || error === "temporarily_unavailable") {
-    return { ok: true, value: "failed" };
-  }
+function answerFor(error: string): Answer {
+  if (error === "access_denied") return "denied";
+  if (error === "server_error" || error === "temporarily_unavailable") return "failed";
   const said = REQUEST_ERRORS.has(error) ? `'${error}'` : "an error that OAuth does not define";
   const message = `The sign-in server refused the link with ${said}. Ask the user to report it to whoever maintains this CLI or that server`;
-  return failed(needsPerson(message));
+  return { refused: needsPerson(message) };
 }
 
 function comesFrom(issuer: Issuer | null, named: readonly string[]): boolean {
@@ -53,10 +55,7 @@ function comesFrom(issuer: Issuer | null, named: readonly string[]): boolean {
   return named.length === 0 ? !issuer.inAnswers : named.every((id) => id === issuer.id);
 }
 
-function answerIn(
-  { redirectUri, state, issuer }: Expected,
-  asked: IncomingMessage,
-): Received | null {
+function answerIn({ redirectUri, state, issuer }: Expected, asked: IncomingMessage): Answer | null {
   const { method, url = "", headers } = asked;
   const [path = "", ...query] = url.split("?");
   const origin = `http://${String(headers.host)}`;
@@ -67,17 +66,17 @@ function answerIn(
   const [stateGiven, ...otherStates] = given("state");
   if (stateGiven !== state || otherStates.length > 0) return null;
   if (`${origin}${path}` !== redirectUri || !comesFrom(issuer, given("iss"))) {
-    return { ok: true, value: "otherServer" };
+    return "otherServer";
   }
   const [error] = given("error");
   if (error !== undefined) return answerFor(error);
   const [code, ...otherCodes] = given("code");
-  return code === undefined || otherCodes.length > 0 ? null : { ok: true, value: { code } };
+  return code === undefined || otherCodes.length > 0 ? null : { code };
 }
 
-function pageOf(cliName: string, answer: Received): Page {
-  if (answer.ok && answer.value === "denied") return DENIED;
-  return answer.ok && typeof answer.value === "object" ? approved(cliName) : NOT_TAKEN;
+function pageOf(cliName: string, answer: Answer): Page {
+  if (answer === "denied") return DENIED;
+  return typeof answer === "object" && "code" in answer ? approved(cliName) : NOT_TAKEN;
 }
 
 async function problemToListen(server: Server, port: number): Promise<string | null> {
@@ -139,14 +138,14 @@ async function isAnotherFinish(expected: Expected, signal: AbortSignal): Promise
   }
 }
 
+type Heard = Attempt<null, ProviderProblem>;
+
 type Listening = {
   readonly cliName: string;
   readonly signal: AbortSignal;
   readonly goesOn: () => Promise<boolean>;
-  readonly keep: (answer: Answer) => Promise<Attempt<null>>;
+  readonly keep: (answer: Answer) => Promise<Heard>;
 };
-
-type Heard = Attempt<null, ProviderProblem>;
 
 const NOTHING_HEARD: Heard = { ok: true, value: null };
 
@@ -175,7 +174,7 @@ async function hear(server: Server, expected: Expected, listening: Listening): P
     if (answer === null) {
       show(response, NOTHING_HERE);
     } else {
-      first.heard ??= answer.ok ? keep(answer.value) : Promise.resolve(answer);
+      first.heard ??= keep(answer);
       answered.resolve(null);
       show(response, (await first.heard).ok ? pageOf(cliName, answer) : NOT_TAKEN);
     }
@@ -206,7 +205,8 @@ async function hear(server: Server, expected: Expected, listening: Listening): P
  * Listens at the redirect address until the answer that is expected arrives, `goesOn` says that nobody needs it any
  * more, or the signal is aborted. `keep` stores the answer before the person sees a page about it, and the port is
  * closed when this resolves. An answer is a request with the right `state`: it is the code, or why there will be none.
- * `otherServer` did not name the server that was asked, or came to the address of another one, and `failed` is from a
+ * `refused` is
+ * what a person has to know when the server took the link for a wrong request. `otherServer` did not name the server that was asked, or came to the address of another one, and `failed` is from a
  * server that had a problem. Any other request learns nothing and changes
  * nothing. While another `finish` listens for the same sign-in, this only waits for a moment, so that the caller can
  * look at the files again. When another program has the port, `keep` gets `portTaken`.
