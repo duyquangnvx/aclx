@@ -25,7 +25,7 @@ const ENDS = [
 /** How a sign-in stopped waiting without tokens: the person denied it, its time is over, the server does not know it any more, had a problem or took the link for a wrong request, an answer came from another server, or another program has the port for the answer. */
 export type End = (typeof ENDS)[number];
 
-/** A sign-in that waits for a person. `id` is its own, and the Sign-in that comes from it keeps it. `approval` holds what its method needs, secrets included. */
+/** A Waiting sign-in, with the secrets that its method needs in `approval`. The Sign-in that comes from it keeps its `id`. */
 export type Waiting = {
   readonly id: string;
   readonly server: Written;
@@ -110,7 +110,7 @@ export interface WaitingSignIns {
 /** Opens the Waiting sign-ins of a CLI without touching the disk. */
 export function openWaiting(cliName: string, host: Surroundings, clock: Clock): WaitingSignIns {
   const directory = join(appDirs({ ...host, cliName }).config, "waiting-sign-ins");
-  const files = openStore(directory, "a sign-in that waits", fileSchema);
+  const files = openStore(directory, "a Waiting sign-in", fileSchema);
 
   let seen = { askAt: Number.NaN, due: 0 };
 
