@@ -100,6 +100,7 @@ interface Turn extends Disposable {
   readonly waiting: WaitingInTurn;
   canKeep(): Promise<Attempt<null>>;
   keep(signIn: SignIn): Promise<Attempt<null>>;
+  given(): Promise<Attempt<SignIn | null>>;
   name(signIn: SignIn, account: Account): Promise<Attempt<null>>;
   forget(signal: AbortSignal): Promise<Attempt<Forgotten>>;
 }
@@ -115,6 +116,7 @@ interface Turn extends Disposable {
  * - `turn`: waits until no other process changes what this Profile holds about signing in, or the signal is aborted.
  *   Whoever has a turn disposes it, and asks for no other one before that.
  * - `canKeep` of a turn: comes before a token is asked for, which would be lost if `keep` then failed.
+ * - `given` of a turn: the Sign-in when it is a token that a person gave.
  * - `name` of a turn: does nothing when another Sign-in has replaced the given one.
  * - `forget` of a turn: asks the server to end the tokens, and warns when it did not. It also takes away a Waiting
  *   sign-in and a file that cannot be read.
@@ -265,6 +267,11 @@ export function openSignIns(
     keep: async (signIn) => {
       const before = await files.read(profile);
       return before.ok ? files.write(profile, signIn) : before;
+    },
+    given: async () => {
+      const file = await files.read(profile);
+      if (!file.ok) return file;
+      return { ok: true, value: file.value?.grant === null ? file.value : null };
     },
     name: async (signIn, account) => {
       const before = await files.read(profile);

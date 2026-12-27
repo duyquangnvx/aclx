@@ -16,7 +16,7 @@ import {
   type TokenAnswer,
   unavailable,
 } from "./provider.ts";
-import { openSignIns } from "./sign-ins.ts";
+import { openSignIns, type SignIn, type TurnProblem } from "./sign-ins.ts";
 import {
   type AuthScope,
   identified,
@@ -140,6 +140,18 @@ export function finishCommand(scope: AuthScope): FrameworkCommand {
     });
   };
 
+  const instead = async (
+    profile: string,
+    signal: AbortSignal,
+  ): Promise<Attempt<SignIn | "waits" | null, TurnProblem>> => {
+    const taken = await signIns.turn(profile, signal);
+    if (!taken.ok) return taken;
+    using turn = taken.value;
+    const next = await signIns.waits(profile);
+    if (!next.ok) return next;
+    return next.value === null ? await turn.given() : { ok: true, value: "waits" };
+  };
+
   const askAndKeep = async (
     profile: string,
     waiting: Waiting,
@@ -188,10 +200,18 @@ export function finishCommand(scope: AuthScope): FrameworkCommand {
       const { server, options } = target.value;
       if (options.clientSecret !== undefined) secrets.note(options.clientSecret);
 
-      for (;;) {
+      const { identify } = options;
+      const signedIn = async (signIn: SignIn): Promise<SignedIn> =>
+        identified({ profile, signIn, signIns, identify, signal, report });
+
+      for (let hasWaited = false; ; hasWaited = true) {
         const found = await signIns.waits(profile);
         if (!found.ok) return failedBy(found.problem);
         if (found.value === null) {
+          const now = hasWaited ? await instead(profile, signal) : DONE;
+          if (!now.ok) return failedBy(now.problem);
+          if (now.value === "waits") continue;
+          if (now.value?.server === server) return signedIn(now.value);
           return signInAgain(`No sign-in was started for the Profile '${profile}'`);
         }
         const { waiting, code, end, dueInMs } = found.value;
@@ -203,11 +223,7 @@ export function finishCommand(scope: AuthScope): FrameworkCommand {
         }
         const stored = await signIns.cameFrom(profile, waiting.id);
         if (!stored.ok) return failedBy(stored.problem);
-        if (stored.value !== null) {
-          const { identify } = options;
-          const signIn = stored.value;
-          return identified({ profile, signIn, signIns, identify, signal, report });
-        }
+        if (stored.value !== null) return signedIn(stored.value);
         if (end !== null) return signInAgain(ENDED[end], approval.method);
         if (signal.aborted) return stillWaits();
 
