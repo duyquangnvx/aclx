@@ -13,7 +13,7 @@ export default function createAuth({
   timeoutMs,
 }: SettingsOf<typeof settings>): AuthOptions<"browser" | "device" | "token"> {
   return {
-    issuer: url.replace(/\/$/v, ""),
+    issuer: url,
     clientId: "podyard",
     scopes: ["shows"],
     identify: async (token, signal) => {
