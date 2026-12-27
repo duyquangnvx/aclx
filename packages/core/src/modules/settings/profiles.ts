@@ -39,6 +39,11 @@ export type Choice =
   | { readonly kind: "none" }
   | { readonly kind: "undecided"; readonly problem: ProfileProblem };
 
+/** The name of the Profile that a Run uses, or null when it uses none. */
+export function chosenProfile(choice: Choice): string | null {
+  return choice.kind === "chosen" ? choice.name : null;
+}
+
 type Profile = { readonly name: string; readonly settings: StoredSettings };
 
 /**

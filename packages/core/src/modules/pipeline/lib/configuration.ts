@@ -1,9 +1,10 @@
 import { tokenInUse } from "../../definition/auth.ts";
-import type { Cli, ProfileUse } from "../../definition/define.ts";
+import type { Cli } from "../../definition/define.ts";
+import type { ProfileUse } from "../../definition/framework-command.ts";
 import type { CatalogError } from "../../envelope/catalog.ts";
 import type { Refusal } from "../../envelope/refusal.ts";
 import type { Host } from "../../host/host.ts";
-import { type Choice, openProfiles } from "../../settings/profiles.ts";
+import { type Choice, chosenProfile, openProfiles } from "../../settings/profiles.ts";
 import type { SettingValues } from "../../settings/settings.ts";
 import { refused, type Running } from "./settled.ts";
 
@@ -19,7 +20,7 @@ const NO_PROFILE: Choice = { kind: "none" };
 export async function chooseProfile(
   cli: Cli,
   host: Host,
-  use: ProfileUse | undefined,
+  use: ProfileUse | null,
   named: string | undefined,
 ): Promise<Choice> {
   const { name, settings } = cli;
@@ -52,7 +53,7 @@ export async function configure(running: Running, host: Host, choice: Choice): P
   const { settings } = read;
   if (auth === undefined) return { ok: true, given: { settings } };
   const { signIn } = await import("../../auth/sign-in.ts");
-  const profile = choice.kind === "chosen" ? choice.name : null;
+  const profile = chosenProfile(choice);
   const { check, token } = signIn({
     cli: { name, auth },
     host,

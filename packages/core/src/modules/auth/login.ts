@@ -1,11 +1,11 @@
 import { z } from "zod";
 
 import { waitingMethods } from "../definition/auth.ts";
-import type { LoadedCommand } from "../definition/define.ts";
+import type { FrameworkCommand } from "../definition/framework-command.ts";
 import { type AnyInvalidInput, fail, type Failed } from "../envelope/fail.ts";
 import { pending, type Pending } from "../envelope/pending.ts";
 import { suggestion } from "../envelope/suggestion.ts";
-import { openProfiles } from "../settings/profiles.ts";
+import { chosenProfile, openProfiles } from "../settings/profiles.ts";
 import { writtenSchema } from "../settings/settings.ts";
 import type { Attempt } from "../settings/store.ts";
 import { startBrowser } from "./browser.ts";
@@ -17,8 +17,6 @@ import {
   type AuthScope,
   failedBy,
   identified,
-  NO_PROFILE,
-  profileIn,
   type SignedIn,
   signedInSchema,
   type Target,
@@ -75,7 +73,7 @@ function dataOf(
   return { profile, server, link, shortLink, code, expiresAt };
 }
 
-type Offered = Pick<LoadedCommand, "description" | "input" | "output" | "cli">;
+type Offered = Pick<FrameworkCommand, "description" | "input" | "output" | "cli">;
 
 const WITH_TOKEN: Offered = {
   description: "Sign in with an access token, which the Profile keeps for later commands",
@@ -114,7 +112,7 @@ function offered({ cli: { auth } }: AuthScope): Offered {
 }
 
 /** `self auth login`: stores the token it is given, or else starts the first method that waits for a person. */
-export function loginCommand(scope: AuthScope): LoadedCommand {
+export function loginCommand(scope: AuthScope): FrameworkCommand {
   const { cli, host } = scope;
   const { name, settings, auth } = cli;
   const clock = clockOf(host);
@@ -155,9 +153,9 @@ export function loginCommand(scope: AuthScope): LoadedCommand {
     execution: { effect: "write", idempotency: "natural" },
     errors: ["AMBIGUOUS", "NOT_FOUND", "USER_ACTION_REQUIRED", "UNAVAILABLE"],
     profile: "stored",
-    ...(refusal === null ? {} : { refusal }),
+    refusal,
     run: async (args): Promise<SignedIn | WaitsForPerson | Failed | AnyInvalidInput> => {
-      const { input, profile: choice = NO_PROFILE, signal, report, secrets } = args;
+      const { input, profile: choice, signal, report, secrets } = args;
       const { token, method: chosen } = inputSchema.parse(input);
       if (token !== undefined && chosen !== undefined) {
         const message = "cannot be combined with --token-file, which signs in at once";
@@ -167,8 +165,8 @@ export function loginCommand(scope: AuthScope): LoadedCommand {
       const target = await targetOf(scope, choice);
       if (!target.ok) return failedBy(target.problem);
       const { server, toStore, options } = target.value;
-      if (options.clientSecret !== undefined) secrets?.note(options.clientSecret);
-      const profile = profileIn(choice) ?? FIRST_PROFILE;
+      if (options.clientSecret !== undefined) secrets.note(options.clientSecret);
+      const profile = chosenProfile(choice) ?? FIRST_PROFILE;
 
       if (token !== undefined) {
         const signIn = { server, token, account: null, grant: null };
@@ -202,7 +200,7 @@ export function loginCommand(scope: AuthScope): LoadedCommand {
           ? await startBrowser(offer.value, clock)
           : await startDevice(offer.value, clock, signal);
       if (!started.ok) return failedBy(started.problem);
-      for (const secret of secretsOf(started.value)) secrets?.note(secret);
+      for (const secret of secretsOf(started.value)) secrets.note(secret);
       const holds = await holdServer(profile, toStore);
       if (!holds.ok) return failedBy(holds.problem);
       const waiting = { server, provider: offer.value.provider, approval: started.value };

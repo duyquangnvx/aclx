@@ -13,7 +13,7 @@ import type { Warning } from "../envelope/envelope.ts";
 import { fail, type Failed, type HandlerOutcome } from "../envelope/fail.ts";
 import type { Refusal } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
-import { type Choice, openProfiles } from "../settings/profiles.ts";
+import { type Choice, chosenProfile, openProfiles } from "../settings/profiles.ts";
 import { type SourcedSetting, type Written, writtenSchema } from "../settings/settings.ts";
 import { type Attempt, failed, needsPerson } from "../settings/store.ts";
 import { accountSchema, serverIn, type SignIn, type SignIns } from "./sign-ins.ts";
@@ -25,17 +25,11 @@ export type AuthScope = {
   readonly host: Host;
 };
 
-export const NO_PROFILE: Choice = { kind: "none" };
-
 const NOT_IDENTIFIED: Warning = {
   code: "IDENTIFY_FAILED",
   message:
     "The sign-in is stored, but the service did not say whose account it is, so the token may not work",
 };
-
-export function profileIn(choice: Choice): string | null {
-  return choice.kind === "chosen" ? choice.name : null;
-}
 
 /** Why nobody signs in while a token in the environment would be used instead. */
 export function variableWins({ cli, host }: AuthScope): Refusal | null {
@@ -90,7 +84,7 @@ export async function targetOf(
   if (!resolved.ok) return resolved;
   const { sourced, read } = resolved.value;
   if (!read.ok) return failed(needsPerson(read.message));
-  const profile = profileIn(choice);
+  const profile = chosenProfile(choice);
   const setting = serverIn(sourced, auth.server);
   const server = serverFor(profile, setting);
   if (!server.ok) return server;
@@ -143,7 +137,7 @@ type Stored = {
   readonly signIns: SignIns;
   readonly identify: LoadedAuthOptions["identify"];
   readonly signal: AbortSignal;
-  readonly report: ((warning: Warning) => void) | undefined;
+  readonly report: (warning: Warning) => void;
 };
 
 async function nameIn(
@@ -163,6 +157,6 @@ export async function identified(stored: Stored): Promise<SignedIn> {
   if (known !== null || identify === undefined) return { profile, server, account: known };
   const account = await accountOf(identify, token, signal);
   const named = account !== null && (await nameIn(stored, account));
-  if (!named) report?.(NOT_IDENTIFIED);
+  if (!named) report(NOT_IDENTIFIED);
   return { profile, server, account };
 }

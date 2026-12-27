@@ -11,7 +11,7 @@ import {
   tokenVariable,
   waitsForPerson,
 } from "../definition/auth.ts";
-import type { Outlast } from "../definition/define.ts";
+import type { Outlast } from "../definition/framework-command.ts";
 import type { SuggestedCommand } from "../envelope/catalog.ts";
 import type { Warning } from "../envelope/envelope.ts";
 import type { Refusal } from "../envelope/refusal.ts";

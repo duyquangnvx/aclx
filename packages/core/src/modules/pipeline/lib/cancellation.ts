@@ -1,5 +1,5 @@
 import type { Timeout } from "../../binding/binding.ts";
-import type { Outlast } from "../../definition/define.ts";
+import type { Outlast } from "../../definition/framework-command.ts";
 import { type Cause, deadlinePassed } from "./cause.ts";
 
 const GRACE_PERIOD_MS = 500;
