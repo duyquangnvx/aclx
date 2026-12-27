@@ -23,7 +23,7 @@ import {
   variableWins,
 } from "./signing.ts";
 import { accessTokenSchema } from "./tokens.ts";
-import { openWaiting, secretsOf, type Waiting } from "./waiting.ts";
+import { secretsOf, type Waiting } from "./waiting.ts";
 
 const FIRST_PROFILE = "default";
 
@@ -116,8 +116,7 @@ export function loginCommand(scope: AuthScope): FrameworkCommand {
   const { name, settings, auth } = cli;
   const clock = clockOf(host);
   const profiles = openProfiles({ name, settings }, host);
-  const signIns = openSignIns(cli, host);
-  const waitingSignIns = openWaiting(name, host, clock);
+  const signIns = openSignIns(cli, host, clock);
   const refusal = variableWins(scope);
   const methods = waitingMethods(auth.methods);
 
@@ -143,7 +142,7 @@ export function loginCommand(scope: AuthScope): FrameworkCommand {
     if (!holds.ok) return failedBy(holds.problem);
     const kept = await turn.keep(signIn);
     if (!kept.ok) return failedBy(kept.problem, toStore === null ? "not_applied" : "partial");
-    const stopped = await waitingSignIns.forget(profile);
+    const stopped = await turn.waiting.forget();
     return stopped.ok ? null : failedBy(stopped.problem, "partial");
   };
 
@@ -177,9 +176,8 @@ export function loginCommand(scope: AuthScope): FrameworkCommand {
 
       const taken = await signIns.turn(profile, signal);
       if (!taken.ok) return failedBy(taken.problem);
-      using untilStarted = new DisposableStack();
-      untilStarted.use(taken.value);
-      const found = await waitingSignIns.find(profile);
+      using turn = taken.value;
+      const found = await signIns.waits(profile);
       if (!found.ok) return failedBy(found.problem);
       const live = found.value?.end === null && found.value.code === null;
       if (found.value !== null && live) {
@@ -203,7 +201,7 @@ export function loginCommand(scope: AuthScope): FrameworkCommand {
       const holds = await holdServer(profile, toStore);
       if (!holds.ok) return failedBy(holds.problem);
       const waiting = { server, provider: offer.value.provider, approval: started.value };
-      const kept = await waitingSignIns.start(profile, waiting);
+      const kept = await turn.waiting.start(waiting);
       return kept.ok
         ? shown(profile, waiting)
         : failedBy(kept.problem, toStore === null ? "not_applied" : "partial");
