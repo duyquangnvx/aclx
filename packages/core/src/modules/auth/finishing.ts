@@ -51,43 +51,44 @@ type FinishProblem = ProviderProblem | TurnProblem;
  */
 export type Finish = (run: Finishing) => Promise<Attempt<Finished, FinishProblem>>;
 
-type Done = Attempt<null, FinishProblem>;
+type Step = Attempt<null, FinishProblem>;
 
-const DONE: Done = { ok: true, value: null };
+const LOOK_AGAIN: Step = { ok: true, value: null };
 
 const NOTHING_WAITS: Finished = { kind: "ended", why: "nothingWaits" };
 
-type Told = {
+type NextPoll = {
   readonly pace: Pace;
   readonly end: End | null;
   readonly problem: ProviderProblem | null;
 };
 
-const WAITS: Told = { pace: "same", end: null, problem: null };
+const AS_BEFORE: NextPoll = { pace: "same", end: null, problem: null };
 
-type ToldBy = Readonly<Partial<Record<OAuthError, Told>>>;
+type NextPollBy = Readonly<Partial<Record<OAuthError, NextPoll>>>;
 
-const TOLD_BY_ERROR: Readonly<Record<Method, ToldBy>> = {
-  browser: { invalid_grant: { ...WAITS, end: "unknown" } },
+const NEXT_POLL_BY_ERROR: Readonly<Record<Method, NextPollBy>> = {
+  browser: { invalid_grant: { ...AS_BEFORE, end: "unknown" } },
   device: {
-    authorization_pending: WAITS,
-    slow_down: { ...WAITS, pace: "slower" },
-    access_denied: { ...WAITS, end: "denied" },
-    expired_token: { ...WAITS, end: "expired" },
-    invalid_grant: { ...WAITS, end: "unknown" },
+    authorization_pending: AS_BEFORE,
+    slow_down: { ...AS_BEFORE, pace: "slower" },
+    access_denied: { ...AS_BEFORE, end: "denied" },
+    expired_token: { ...AS_BEFORE, end: "expired" },
+    invalid_grant: { ...AS_BEFORE, end: "unknown" },
   },
 };
 
-function told(
+function nextPollAfter(
   answer: Exclude<TokenAnswer, { readonly kind: "granted" }>,
   { provider, approval }: Waiting,
-): Told {
+): NextPoll {
   if (answer.kind === "unanswered") {
     const pace = answer.cause === "timeout" ? "backOff" : "same";
     return { pace, end: null, problem: unavailable(provider.token, answer.cause) };
   }
-  const known = answer.error === null ? undefined : TOLD_BY_ERROR[approval.method][answer.error];
-  return known ?? { ...WAITS, problem: rejected(provider.token, answer) };
+  const known =
+    answer.error === null ? undefined : NEXT_POLL_BY_ERROR[approval.method][answer.error];
+  return known ?? { ...AS_BEFORE, problem: rejected(provider.token, answer) };
 }
 
 function broughtBy(answer: Answer): Brought {
@@ -98,10 +99,10 @@ const NOT_WITH_THE_RUN = new AbortController().signal;
 
 const LONGEST_PAUSE_MS = 1000;
 
-type Means = { readonly cliName: string; readonly held: Held; readonly clock: Clock };
+type FinishingMeans = { readonly cliName: string; readonly held: Held; readonly clock: Clock };
 
 /** Makes the `finish` of the Sign-ins that are `held`. */
-export function finishing({ cliName, held, clock }: Means): Finish {
+export function finishing({ cliName, held, clock }: FinishingMeans): Finish {
   const mayStillCome = async (
     { profile, secrets }: Finishing,
     { id }: Waiting,
@@ -112,10 +113,10 @@ export function finishing({ cliName, held, clock }: Means): Finish {
     return waiting.id === id && code === null && end === null;
   };
 
-  const canKeep = async (run: Finishing): Promise<Done> =>
+  const canKeep = async (run: Finishing): Promise<Step> =>
     held.inTurn({ ...run, without: failed }, async (turn) => turn.canKeep());
 
-  const hear = async (run: Finishing, waiting: Waiting, approval: Browser): Promise<Done> => {
+  const hear = async (run: Finishing, waiting: Waiting, approval: Browser): Promise<Step> => {
     const { secrets, signal } = run;
     const writable = await canKeep(run);
     if (!writable.ok) return writable;
@@ -136,7 +137,7 @@ export function finishing({ cliName, held, clock }: Means): Finish {
     run: Finishing,
     waiting: Waiting,
     request: () => Promise<TokenAnswer>,
-  ): Promise<Done> =>
+  ): Promise<Step> =>
     held.inTurn({ ...run, without: failed }, async (turn) => {
       const { profile, secrets, signal } = run;
       const { id: from, provider, server } = waiting;
@@ -144,19 +145,19 @@ export function finishing({ cliName, held, clock }: Means): Finish {
       if (!writable.ok) return writable;
       const stored = await held.cameFrom(profile, from, secrets);
       if (!stored.ok) return stored;
-      if (stored.value !== null || signal.aborted) return DONE;
+      if (stored.value !== null || signal.aborted) return LOOK_AGAIN;
       const asked = await turn.waiting.ask(from, async () => {
         const given = await request();
         if (given.kind !== "granted") {
-          const { pace, end, problem } = told(given, waiting);
-          return { pace, end, answer: problem === null ? DONE : failed(problem) };
+          const { pace, end, problem } = nextPollAfter(given, waiting);
+          return { pace, end, answer: problem === null ? LOOK_AGAIN : failed(problem) };
         }
         const { access: token, refresh: refreshToken, lifetime } = given.tokens;
         const grant = { from, refreshToken, lifetime, provider };
-        const kept: Done = await turn.keep({ server, token, account: null, grant }, secrets);
+        const kept: Step = await turn.keep({ server, token, account: null, grant }, secrets);
         return { pace: "same", end: null, answer: kept };
       });
-      return asked.ok ? (asked.value ?? DONE) : asked;
+      return asked.ok ? (asked.value ?? LOOK_AGAIN) : asked;
     });
 
   const givenInstead = async (run: Finishing): Promise<Attempt<Finished | null, FinishProblem>> =>
@@ -164,7 +165,7 @@ export function finishing({ cliName, held, clock }: Means): Finish {
       const { profile, server, secrets } = run;
       const next = await held.waits(profile, secrets);
       if (!next.ok) return next;
-      if (next.value !== null) return DONE;
+      if (next.value !== null) return LOOK_AGAIN;
       const given = await turn.given(secrets);
       if (!given.ok) return given;
       const { value: signIn } = given;
@@ -192,7 +193,7 @@ export function finishing({ cliName, held, clock }: Means): Finish {
     return { ok: true, value: signal.aborted ? { kind: "waits" } : null };
   };
 
-  const goOn = async (run: Finishing, { waiting, code, dueInMs }: Found): Promise<Done> => {
+  const goOn = async (run: Finishing, { waiting, code, dueInMs }: Found): Promise<Step> => {
     const { signal, outlast } = run;
     const { provider, approval } = waiting;
     let request: () => Promise<TokenAnswer>;
@@ -205,7 +206,7 @@ export function finishing({ cliName, held, clock }: Means): Finish {
     }
     if (dueInMs > 0) {
       await pause(Math.min(dueInMs, LONGEST_PAUSE_MS), signal);
-      return DONE;
+      return LOOK_AGAIN;
     }
     return outlast(async () => askAndKeep(run, waiting, request));
   };
@@ -221,8 +222,8 @@ export function finishing({ cliName, held, clock }: Means): Finish {
       if (!result.ok) return result;
       if (result.value !== null) return { ok: true, value: result.value };
       if (now === null) continue;
-      const done = await goOn(run, now);
-      if (!done.ok) return done;
+      const step = await goOn(run, now);
+      if (!step.ok) return step;
     }
   };
 }

@@ -39,7 +39,7 @@ export type Starting = {
   store(run: Signing & { readonly token: string }): Promise<Attempt<SignIn, NotStarted>>;
 };
 
-type Means = { readonly held: Held; readonly profiles: Profiles; readonly clock: Clock };
+type StartingMeans = { readonly held: Held; readonly profiles: Profiles; readonly clock: Clock };
 
 function unchanged(refusal: NotStarted["refusal"]): Attempt<never, NotStarted> {
   return failed({ refusal, outcome: "not_applied" });
@@ -50,7 +50,7 @@ function afterServer({ toStore }: Target, refusal: Unusable): Attempt<never, Not
 }
 
 /** Makes the `start` and the `store` of the Sign-ins that are `held`. */
-export function starting({ held, profiles, clock }: Means): Starting {
+export function starting({ held, profiles, clock }: StartingMeans): Starting {
   const holdServer = async (profile: string, { toStore }: Target): Promise<Attempt<unknown>> =>
     toStore === null ? { ok: true, value: null } : profiles.change(profile, toStore);
 
