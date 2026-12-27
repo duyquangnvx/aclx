@@ -8,7 +8,7 @@ import {
   parametersOf,
   poll,
   redeem,
-  REDIRECT_URI,
+  redirectUriOf,
   tokensIn,
 } from "./sign-in-client.ts";
 
@@ -39,7 +39,7 @@ describe("a person in a browser", () => {
     const answer = await submit(await browserLink(service), { token: "", decision: "deny" });
 
     const address = answer.headers.get("location") ?? "";
-    expect(address.startsWith(REDIRECT_URI)).toBe(true);
+    expect(address.startsWith(redirectUriOf(service))).toBe(true);
     expect(parametersOf(address)).toMatchObject({ error: "access_denied" });
   });
 

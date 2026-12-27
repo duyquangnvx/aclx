@@ -112,6 +112,22 @@ describe("self auth finish in the browser", () => {
     });
   });
 
+  test("takes the approval of a server whose address is an IPv6 one", async () => {
+    const cli = browserCli((url) => ({
+      ...clientAt(url),
+      endpoints: {
+        authorization: "https://[2001:db8::1]:8443/authorize",
+        token: `${url}/token`,
+        deviceAuthorization: `${url}/device_authorization`,
+      },
+    }));
+    const begun = await started({}, cli);
+
+    const [finished] = await answered(begun, begun.provider.allow(begun.link));
+
+    expect(finished.envelope).toMatchObject(SIGNED_IN);
+  });
+
   test("ends with its Timeout, and the next one takes the approval", async () => {
     const begun = await started();
     const { provider, client, link } = begun;

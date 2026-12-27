@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { browserCli, isOpen, linkIn, redirectUriIn } from "./tests/browser.ts";
+import { browserCli, isOpen, linkIn, redirectUriIn, stateIn } from "./tests/browser.ts";
 import {
   clientAt,
   deviceClient,
@@ -53,9 +53,7 @@ describe("self auth login in the browser", () => {
     expect(Object.fromEntries(new URL(link).searchParams)).toEqual({
       response_type: "code",
       client_id: "pod-yard",
-      redirect_uri: expect.stringMatching(
-        /^http:\/\/127\.0\.0\.1:\d+\/callback\/[\w\-]+$/v,
-      ) as unknown,
+      redirect_uri: `http://127.0.0.1:${redirectUriIn(link).port}/callback/127.0.0.1:${new URL(provider.url).port}`,
       scope: "shows",
       state: expect.stringMatching(SECRET_TEXT) as unknown,
       code_challenge: expect.stringMatching(/^[\w\-]{43}$/v) as unknown,
@@ -93,7 +91,40 @@ describe("self auth login in the browser", () => {
     const expired = linkIn(await client.run(LOGIN, { now: NOW + LIFETIME_MS + 5000 }));
 
     expect(again).toBe(first);
-    expect(redirectUriIn(expired).pathname).not.toBe(redirectUriIn(first).pathname);
+    expect(stateIn(expired)).not.toBe(stateIn(first));
+    expect(redirectUriIn(expired).pathname).toBe(redirectUriIn(first).pathname);
+  });
+
+  test.each([
+    { authorization: "https://login.example.com/authorize", path: "/callback/login.example.com" },
+    { authorization: "https://LOGIN.example.com:443/v2", path: "/callback/login.example.com" },
+    { authorization: "https://login.example.com:8443/", path: "/callback/login.example.com:8443" },
+    { authorization: "https://[2001:db8::1]/authorize", path: "/callback/%5B2001:db8::1%5D" },
+    { authorization: "https://[2001:db8::1]:8443/", path: "/callback/%5B2001:db8::1%5D:8443" },
+  ])("names $authorization in the redirect address", async ({ authorization, path }) => {
+    const provider = await startProvider();
+    const cli = browserCli((url) => ({
+      ...clientAt(url),
+      endpoints: {
+        authorization,
+        token: `${url}/token`,
+        deviceAuthorization: `${url}/device_authorization`,
+      },
+    }));
+    const client = await deviceClient(provider, cli);
+
+    expect(redirectUriIn(linkIn(await client.run(LOGIN))).pathname).toBe(path);
+  });
+
+  test("names the issuer in the redirect address, wherever its endpoint is", async () => {
+    const provider = await startProvider({
+      metadata: { authorization_endpoint: "https://login.example.com/authorize" },
+    });
+    const client = await deviceClient(provider, browserCli());
+
+    const { pathname } = redirectUriIn(linkIn(await client.run(LOGIN)));
+
+    expect(pathname).toBe(`/callback/${new URL(provider.url).host}`);
   });
 
   test("is chosen by --method out of those the CLI declares, and each method starts anew", async () => {
@@ -182,7 +213,6 @@ test("no output holds what finish needs beside the link", async () => {
   await client.run(["list"]);
   await client.run(["self", "profile", "show"]);
 
-  const state = new URL(link).searchParams.get("state") ?? "";
-  expect(client.output().replaceAll(link, "")).not.toContain(state);
+  expect(client.output().replaceAll(link, "")).not.toContain(stateIn(link));
   expect(client.output()).not.toContain("verifier");
 });
