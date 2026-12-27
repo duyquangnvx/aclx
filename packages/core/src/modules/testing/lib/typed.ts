@@ -5,6 +5,11 @@ import type { Commands } from "../../command-tree/tree.ts";
 import type { WaitingMethod } from "../../definition/auth.ts";
 import type { Cli, LoadedCommand } from "../../definition/define.ts";
 import type { Deps, DepsFactory, ViewOf } from "../../definition/deps.ts";
+import type {
+  CONFIGURATION_CODES,
+  RENEWAL_CODES,
+  SIGN_IN_CODES,
+} from "../../definition/preparation-codes.ts";
 import type { ModuleAt, RegisteredCli, RegisteredPath } from "../../definition/register.ts";
 import type { DeclarableCode, ErrorCode, UndeclarableCode } from "../../envelope/catalog.ts";
 import type {
@@ -48,17 +53,17 @@ type CliView = ViewOf<CliSettings, CliAuth>;
 
 type RunCode = Exclude<UndeclarableCode, "UNKNOWN_COMMAND">;
 
-type ConfigurationCode = "USER_ACTION_REQUIRED" | "AMBIGUOUS" | "NOT_FOUND";
-
-type CheckedCode = [CliSettings] extends [never] ? RunCode : RunCode | ConfigurationCode;
+type CheckedCode = [CliSettings] extends [never]
+  ? RunCode
+  : RunCode | (typeof CONFIGURATION_CODES)[number];
 
 type WaitsForPerson = CliAuth extends { readonly methods: readonly (infer M)[] }
   ? Extract<M, WaitingMethod>
   : never;
 
 type SignInCode = [WaitsForPerson] extends [never]
-  ? "AUTH_REQUIRED"
-  : "AUTH_REQUIRED" | "UNAVAILABLE";
+  ? (typeof SIGN_IN_CODES)[number]
+  : (typeof SIGN_IN_CODES | typeof RENEWAL_CODES)[number];
 
 type FrameworkCode = [CliAuth] extends [never] ? CheckedCode : CheckedCode | SignInCode;
 

@@ -8,6 +8,11 @@ import { waitsForPerson } from "../../definition/auth.ts";
 import type { Cli, Example, LoadedCommand } from "../../definition/define.ts";
 import { frameworkCommand } from "../../definition/framework-command.ts";
 import {
+  CONFIGURATION_CODES,
+  RENEWAL_CODES,
+  SIGN_IN_CODES,
+} from "../../definition/preparation-codes.ts";
+import {
   detailsSchemaOf,
   ERROR_CODES,
   type ErrorCode,
@@ -122,10 +127,8 @@ function frameworkCodes(command: LoadedCommand): readonly ErrorCode[] {
 
 const NAMED_PROFILE_CODES = ["USER_ACTION_REQUIRED", "NOT_FOUND"] as const;
 
-const CONFIGURATION_CODES = ["USER_ACTION_REQUIRED", "AMBIGUOUS", "NOT_FOUND"] as const;
-
 function signInCodes({ methods }: NonNullable<Cli["auth"]>): readonly ErrorCode[] {
-  return ["AUTH_REQUIRED", ...(waitsForPerson(methods) ? (["UNAVAILABLE"] as const) : [])];
+  return [...SIGN_IN_CODES, ...(waitsForPerson(methods) ? RENEWAL_CODES : [])];
 }
 
 function preparationCodes(cli: Cli, path: string, command: LoadedCommand): readonly ErrorCode[] {
