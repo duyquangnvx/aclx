@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { machine, MARLOW, show, startService, textWith } from "./airwave.ts";
 
 const TIDES = show("show_tides", "Tide Tables");
+const SOONER_THAN_THE_DEFAULT_MS = 3000;
 
 test("a missing address is for the person to put right, and names the variable", async () => {
   const airwave = await machine();
@@ -53,7 +54,13 @@ test("AIRWAVE_TIMEOUT_MS limits the wait for a reply", async () => {
     { marlow: [TIDES] },
     {
       faults: [
-        { operation: "listShows", call: 1, kind: "hold-reply", apply: "after", holdMs: 30_000 },
+        {
+          operation: "listShows",
+          call: 1,
+          kind: "hold-reply",
+          apply: "after",
+          holdMs: SOONER_THAN_THE_DEFAULT_MS,
+        },
       ],
     },
   );
