@@ -81,7 +81,9 @@ export type Found = {
 };
 
 /** What an answer in the browser changes: the code for the tokens, or an end without them. */
-export type Brought = { readonly code: string } | { readonly end: End };
+export type Brought =
+  | { readonly kind: "code"; readonly code: string }
+  | { readonly kind: "end"; readonly end: End };
 
 type Asked<T> = { readonly pace: Pace; readonly end: End | null; readonly answer: T };
 
@@ -149,10 +151,11 @@ export function openWaiting(cliName: string, host: Surroundings, clock: Clock): 
         const { value: kept } = file;
         if (kept === null || kept.end !== null) return { ok: true, value: "over" };
         if (kept.code !== null) {
-          const isAgain = "code" in brought && brought.code === kept.code;
+          const isAgain = brought.kind === "code" && brought.code === kept.code;
           return { ok: true, value: isAgain ? "kept" : "over" };
         }
-        const written = await files.write(profile, { ...kept, ...brought });
+        const change = brought.kind === "code" ? { code: brought.code } : { end: brought.end };
+        const written = await files.write(profile, { ...kept, ...change });
         return written.ok ? { ok: true, value: "kept" } : written;
       },
       ask: async (id, request) => {

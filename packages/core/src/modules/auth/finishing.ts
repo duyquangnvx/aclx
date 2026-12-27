@@ -91,8 +91,7 @@ function told(
 }
 
 function broughtBy(answer: Answer): Brought {
-  if (typeof answer === "string") return { end: answer };
-  return "code" in answer ? answer : { end: "refused" };
+  return answer.kind === "code" ? answer : { kind: "end", end: answer.kind };
 }
 
 const NOT_WITH_THE_RUN = new AbortController().signal;
@@ -129,7 +128,7 @@ export function finishing({ cliName, held, clock }: Means): Finish {
       signal,
       goesOn: async () => mayStillCome(run, waiting),
       keep: async (answer) => {
-        if (typeof answer === "object" && "code" in answer) secrets.note(answer.code);
+        if (answer.kind === "code") secrets.note(answer.code);
         const taken = await held.turn(profile, NOT_WITH_THE_RUN);
         if (!taken.ok) return taken;
         using turn = taken.value;
