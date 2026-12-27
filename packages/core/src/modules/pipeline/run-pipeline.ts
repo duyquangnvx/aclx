@@ -15,6 +15,12 @@ import { createSecrets, type Secrets } from "../binding/secrets.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import { SELF, selfCommands } from "../command-tree/self.ts";
 import { type Cli, type LoadedCommand, loadedCommand } from "../definition/define.ts";
+import {
+  type FrameworkCommand,
+  frameworkCommand,
+  type ProfileUse,
+  withGiven,
+} from "../definition/framework-command.ts";
 import type { HostView } from "../definition/deps.ts";
 import { discover, findDiscoveryFlag } from "../discovery/discovery.ts";
 import { defaultMessageOf, deriveStrategy } from "../envelope/catalog.ts";
@@ -25,7 +31,7 @@ import type { Host } from "../host/host.ts";
 import { droppedSuggestion } from "./lib/suggest.ts";
 import { type CollectionSpec, collectionOf } from "../schema/collection.ts";
 import { resourceTypeOf } from "../schema/resource.ts";
-import type { Choice } from "../settings/profiles.ts";
+import { type Choice, chosenProfile } from "../settings/profiles.ts";
 import { refFile } from "../workspace/workspace.ts";
 import { appDirs } from "../workspace/dirs.ts";
 import { type Answering, confirmAnswer, type RunReport, writeAnswer } from "./lib/answer.ts";
@@ -102,10 +108,14 @@ async function execute(
   let bound: Bound;
   let spec: CollectionSpec | undefined;
   let choice: Choice = { kind: "none" };
+  let own: FrameworkCommand | null;
   try {
-    command = loadedCommand(path, (await cancellation.wait(resolution.load)).default);
+    const { default: exported } = await cancellation.wait(resolution.load);
+    own = framework ? frameworkCommand(path, exported) : null;
+    command = loadedCommand(path, exported);
     spec = collectionOf(command.output);
-    const offer = profileOffer(cli, framework, command);
+    const use = own === null ? null : own.profile;
+    const offer = profileOffer(cli, use);
     read = readArgv(command, resolution.rest, {
       dryRun: command.plan !== undefined,
       idempotencyKey: command.execution.idempotency === "keyed",
@@ -117,15 +127,14 @@ async function execute(
     });
     ({ debug } = read.framework);
     cancellation.replaceTimeout(read.framework.timeout);
-    const { refusal } = command;
-    if (framework && refusal !== undefined) {
-      const error = refused(started, "prepare", refusal);
+    if (own !== null && own.refusal !== null) {
+      const error = refused(started, "prepare", own.refusal);
       return { settled: { kind: "failure", error }, debug, profile: null };
     }
     bound = await cancellation.wait(async () => bindInput(read, host, secrets));
     if (bound.ok && offer === "taken") {
       const { profile } = read.framework;
-      choice = await cancellation.wait(async () => chooseProfile(cli, host, command, profile));
+      choice = await cancellation.wait(async () => chooseProfile(cli, host, use, profile));
     }
   } catch (thrown) {
     return { settled: fault(started, "prepare", thrown), debug, profile: null };
@@ -135,14 +144,15 @@ async function execute(
     return { settled: { kind: "failure", error }, debug, profile: null };
   }
   const { verbose, dryRun, yes, idempotencyKey } = read.framework;
-  const profile = choice.kind === "chosen" ? choice.name : null;
+  const profile = chosenProfile(choice);
+  const { outlast } = cancellation;
   const running: Running = {
     cli,
     commands,
     report,
     secrets,
     path,
-    command,
+    command: own === null ? command : withGiven(own, { profile: choice, report, secrets, outlast }),
     execution: command.execution,
     keyGiven: idempotencyKey !== undefined,
     idempotencyKey,
@@ -152,17 +162,22 @@ async function execute(
   };
   const { input, listing, mode } = bound;
   const handling: Handling = { cli, host, runId, running, dryRun, mode, spec, listing };
-  const settled = await runBound(handling, { framework, input, yes, choice });
+  const settled = await runBound(handling, {
+    use: own === null ? null : own.profile,
+    input,
+    yes,
+    choice,
+  });
   return { settled, debug, profile };
 }
 
-function profileOffer(cli: Cli, framework: boolean, command: LoadedCommand): ProfileOffer {
+function profileOffer(cli: Cli, use: ProfileUse | null): ProfileOffer {
   if (cli.settings === undefined) return "no-settings";
-  return framework && command.profile === "argument" ? "argument" : "taken";
+  return use === "argument" ? "argument" : "taken";
 }
 
 type BoundInput = {
-  readonly framework: boolean;
+  readonly use: ProfileUse | null;
   readonly input: HandlerArgs["input"];
   readonly yes: boolean;
   readonly choice: Choice;
@@ -170,13 +185,13 @@ type BoundInput = {
 
 async function runBound(
   handling: Handling,
-  { framework, input, yes, choice }: BoundInput,
+  { use, input, yes, choice }: BoundInput,
 ): Promise<Settled> {
   const { cli, host, running, dryRun, listing } = handling;
   const { path, command, cancellation, report } = running;
   const stop = stopped(running, { outcome: "not_started" });
   if (stop !== null) return stop;
-  if ("problem" in choice && (!framework || command.profile === "stored")) {
+  if ("problem" in choice && use !== "shown") {
     return { kind: "failure", error: refused(running, "prepare", choice.problem) };
   }
   if (!dryRun) {
@@ -193,9 +208,9 @@ async function runBound(
   const warn = (message: string): void => {
     report({ code: APP_WARNING, message });
   };
-  const { env, cwd, home, platform } = host;
+  const { env, cwd } = host;
   const { signal } = cancellation;
-  const dirs = appDirs({ cliName: cli.name, env, cwd, home, platform });
+  const dirs = appDirs({ ...host, cliName: cli.name });
   const base = {
     input,
     artifacts: { ref: async (file: string) => refFile(file, host.cwd) },
@@ -204,12 +219,7 @@ async function runBound(
     signal,
     ...(listing === undefined ? {} : { fields: listing.fields }),
   };
-  if (framework) {
-    const { secrets } = running;
-    const { outlast } = cancellation;
-    const own = { profile: choice, report, secrets, outlast };
-    return await soundResult(handling, { ...base, ...own });
-  }
+  if (use !== null) return await soundResult(handling, base);
   let configured: Configured;
   try {
     configured = await configure(running, host, choice);

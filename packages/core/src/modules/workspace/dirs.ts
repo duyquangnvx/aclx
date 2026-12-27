@@ -5,13 +5,15 @@ import { cliVariable, variableIn } from "./variable.ts";
 /** Where a CLI keeps its configuration and its cache; the framework computes them and never creates them. */
 export type Dirs = { readonly config: string; readonly cache: string };
 
-export type DirsOptions = {
-  readonly cliName: string;
+/** What of the machine and the call decides where the files of a CLI are. */
+export type Surroundings = {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
   readonly home: string;
   readonly platform: NodeJS.Platform;
 };
+
+type DirsOptions = Surroundings & { readonly cliName: string };
 
 type Env = DirsOptions["env"];
 

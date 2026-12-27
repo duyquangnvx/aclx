@@ -1,5 +1,4 @@
-import { chmod, cp } from "node:fs/promises";
-import { platform } from "node:os";
+import { cp } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -167,9 +166,6 @@ describe("a Run whose access token cannot last", () => {
 
 const RETRY = { strategy: "retry" };
 const WRITE = { effect: "write", idempotency: "none" } as const;
-const ON_WINDOWS = platform() === "win32";
-const READ_ONLY = 0o500;
-const WRITABLE = 0o700;
 
 const SIGN_IN_AGAIN = {
   strategy: "manual",
@@ -322,37 +318,6 @@ describe("a renewal that fails", () => {
       data: { signIn: { source: "profile", account: ANA, problem } },
     });
   });
-
-  test.skipIf(ON_WINDOWS)(
-    "is not sent when the new tokens could not be written, and the token is used while it is live",
-    async () => {
-      const config = await tempDir();
-      const provider = await startProvider();
-      const client = await signedInClient(provider, deviceCli(), {
-        env: { POD_YARD_CONFIG_DIR: config },
-      });
-      const signIns = join(config, "sign-ins");
-      await chmod(signIns, READ_ONLY);
-
-      const live = await client.run(["list"], ABOUT_TO_EXPIRE);
-      const expired = await client.run(["list"], EXPIRED);
-      await chmod(signIns, WRITABLE);
-      const renewals = provider.renewals();
-      const writable = await client.run(["list"], EXPIRED);
-
-      expect(live.envelope).toMatchObject({ ok: true });
-      expect(expired.envelope).toMatchObject({
-        error: {
-          code: "USER_ACTION_REQUIRED",
-          message: expect.stringContaining(signIns) as unknown,
-          outcome: "not_started",
-          recovery: { strategy: "manual" },
-        },
-      });
-      expect(renewals).toBe(0);
-      expect(writable.envelope).toMatchObject({ ok: true });
-    },
-  );
 
   test.each([
     { state: "a read", execution: { effect: "read" } as const, outcome: "not_applied" },

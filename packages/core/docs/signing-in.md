@@ -33,6 +33,8 @@ export default function createAuth({
 }
 ```
 
+The options are typed in [auth.d.ts](../dist/modules/definition/auth.d.ts), and the factory's parameter in [deps.d.ts](../dist/modules/definition/deps.d.ts).
+
 The declaration is `auth: { server: "url", methods: ["browser", "device", "token"], load: async () => import("./auth.js") }`, as in [the CLI of these examples](dependencies.md).
 
 - **`server`** is the key of the [Setting](settings.md) with the address of the service. A token goes only to [the server it was stored for](#the-token-goes-to-one-server). A key that is no Setting is a type error, and so is `auth` without `settings`.
@@ -156,6 +158,7 @@ $ shop self auth finish --profile live
 | The user denied, the time is over, or nothing was started | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command`            |
 | With `browser`: another program has the port of the link  | The same                                                                           |
 | With `browser`: the answer came from another server       | The same, and nothing was sent to any server                                       |
+| With `browser`: the server refused the link itself        | `USER_ACTION_REQUIRED` with the reason, and `AUTH_REQUIRED` from then on           |
 
 - **Give `finish` a `--timeout`** when whatever runs it stops commands after a while. A `finish` that was cut off is repeated without a new approval.
 - **`login` again returns the same link** while the user can still approve it, and a new one afterwards. A Profile has at most one sign-in that waits. Another method or a change of its server ends it.
@@ -190,14 +193,15 @@ An access token lives for minutes or hours, and a sign-in lives longer when the 
 
 One command at a time changes the sign-in of a Profile. Several that start with an expired token cause one renewal, and all of them use the result. `login`, `logout`, `finish` and `self profile delete` wait for a renewal under way too.
 
-| Why there is no new token                                                     | The command answers                                                     | The sign-in                  |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------- |
-| The server cannot be reached, or its answer was lost                          | `UNAVAILABLE` with `retry`                                              | Stays                        |
-| Another command has not finished its change within 30 seconds                 | `UNAVAILABLE` with `retry`                                              | Stays                        |
-| The sign-in cannot be written, as in a sandbox                                | `USER_ACTION_REQUIRED` with the path. The server was not asked          | Stays                        |
-| The server has ended the sign-in                                              | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command` | Its tokens are removed       |
-| The server does not take the `clientId` any more that was used for signing in | The same                                                                | Stays until the next `login` |
-| The server gave no refresh token                                              | The same                                                                | Stays until the next `login` |
+| Why there is no new token                                                     | The command answers                                                     | The sign-in                     |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------- |
+| The server cannot be reached, or its answer was lost                          | `UNAVAILABLE` with `retry`                                              | Stays                           |
+| Another command has not finished its change within 30 seconds                 | `UNAVAILABLE` with `retry`                                              | Stays                           |
+| The sign-in cannot be written, as in a sandbox                                | `USER_ACTION_REQUIRED` with the path. The server was not asked          | Stays                           |
+| The server has ended the sign-in                                              | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command` | Its tokens are removed          |
+| The same, and the file with the tokens cannot be removed                      | `USER_ACTION_REQUIRED` with the path                                    | Stays until the user removes it |
+| The server does not take the `clientId` any more that was used for signing in | The same                                                                | Stays until the next `login`    |
+| The server gave no refresh token                                              | The same                                                                | Stays until the next `login`    |
 
 - **A token that is still live is used** in all of these cases but the one where the server has ended the sign-in.
 - **The `outcome`** is `not_started` before the factory. When `token()` fails later and your code lets the error through, it is that of [the step the Run was in](#a-command-that-needs-no-account).
@@ -279,7 +283,7 @@ export default defineCommand({
 });
 ```
 
-The framework does not check the sign-in for it. The Settings are checked all the same, and the factory still gets `token()`, which gives the token when there is one. Without one it rejects, so let the client send this request without asking for it.
+The framework does not check the sign-in for it. So it talks to the server that `SHOP_URL` names, also when the Profile is signed in to another one, and `meta.profile` names the Profile that its other values came from. The Settings are checked all the same, and the factory still gets `token()`, which gives the token when there is one. Without one it rejects, so let the client send this request without asking for it.
 
 When `token()` rejects and your code lets the error through, the Run ends with `AUTH_REQUIRED`, or with the code of [a renewal that failed](#how-long-a-sign-in-lasts), and with the `outcome` of [the step it was in](runs.md#what-happens-in-a-run): `not_started` in the factory, `not_applied` in a `plan` or on a `read` command, and `unknown` in the `run` of a `write`. To keep it that way:
 

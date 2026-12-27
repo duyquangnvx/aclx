@@ -198,6 +198,46 @@ describe("self profile show", () => {
     });
   });
 
+  test("gives the defaults that a command gets, also behind a transform", async () => {
+    const shape = {
+      retries: z
+        .string()
+        .transform((text) => text.length)
+        .default(5),
+      region: z
+        .string()
+        .default("eu")
+        .transform((name) => `https://${name}.example`),
+      mode: z
+        .string()
+        .optional()
+        .transform((mode) => mode ?? "safe"),
+      since: z
+        .string()
+        .transform((text) => new Date(text))
+        .default(() => new Date(0)),
+      team: z.string().optional(),
+    };
+    const cli = cliWith({ cmd: { ...show, output: z.object({ retries: z.number() }) } }, shape);
+    const client = await clientWith({}, cli);
+
+    const run = await client.run(["cmd"]);
+    const shown = await client.run(["self", "profile", "show"]);
+
+    expect(run.envelope).toMatchObject({ ok: true, data: { retries: 5 } });
+    expect(shown.envelope).toMatchObject({
+      data: {
+        settings: {
+          retries: { value: 5, source: "default", problem: null },
+          region: { value: "eu", source: "default", problem: null },
+          mode: { value: "safe", source: "default", problem: null },
+          since: { value: null, source: "default", problem: null },
+          team: { value: null, source: null, problem: null },
+        },
+      },
+    });
+  });
+
   test("says why no Profile can be chosen, in the words of a Run", async () => {
     const client = await clientWith({ live: ["--url", LIVE], staging: ["--url", STAGING] });
 
@@ -297,18 +337,53 @@ describe("--profile", () => {
     });
   });
 
-  test.each([[["self", "skills", "status"]], [["self", "profile", "list"]]])(
-    "never fails %j, whatever Profiles there are",
-    async (argv) => {
-      const packageRoot = join(import.meta.dirname, "..", "discovery", "tests", "packages", "full");
-      const profiles = { live: ["--url", LIVE], staging: ["--url", STAGING] };
+  describe.each([
+    { argv: ["self", "skills", "status"] },
+    { argv: ["self", "skills", "install"] },
+    { argv: ["self", "profile", "list"] },
+    { argv: ["self", "profile", "unbind"] },
+  ])("on $argv, which uses no Profile", ({ argv }) => {
+    const packageRoot = join(import.meta.dirname, "..", "discovery", "tests", "packages", "full");
+    const live = { live: ["--url", LIVE] };
+    const both = { ...live, staging: ["--url", STAGING] };
+
+    test.each([
+      { exist: "one Profile exists", profiles: live, named: [], env: {} },
+      { exist: "several exist", profiles: both, named: [], env: {} },
+      { exist: "one is named", profiles: both, named: ["--profile", "live"], env: {} },
+      {
+        exist: "the variable names one that does not exist",
+        profiles: both,
+        named: [],
+        env: { POD_YARD_PROFILE: "prod" },
+      },
+    ])("reports none when $exist", async ({ profiles, named, env }) => {
       const client = await clientWith(profiles, cliWith({ cmd: show }), { packageRoot });
 
-      const unnamed = await client.run(argv);
-      const named = await client.run([...argv, "--profile", "live"]);
+      const result = await client.run([...argv, ...named], { env });
 
-      expect(unnamed).toMatchObject({ exitCode: 0, envelope: { meta: { profile: null } } });
-      expect(named).toMatchObject({ exitCode: 0, envelope: { meta: { profile: "live" } } });
-    },
-  );
+      expect(result).toMatchObject({ exitCode: 0, envelope: { meta: { profile: null } } });
+    });
+
+    test("fails for a name that does not exist, before anything changes", async () => {
+      const client = await clientWith(live, cliWith({ cmd: show }), { packageRoot });
+
+      const result = await client.run([...argv, "--profile", "prod"]);
+      const schema = await client.run([...argv, "--schema"]);
+
+      expect(result.envelope).toMatchObject({
+        error: {
+          code: "NOT_FOUND",
+          message: "No Profile is called 'prod', which --profile names. There are: live",
+          outcome: "not_started",
+        },
+        meta: { profile: null },
+      });
+      expect(schema.envelope).toMatchObject({
+        data: {
+          errors: expect.arrayContaining(["NOT_FOUND", "USER_ACTION_REQUIRED"]) as unknown,
+        },
+      });
+    });
+  });
 });

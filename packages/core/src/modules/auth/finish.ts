@@ -1,8 +1,10 @@
 import type { Secrets } from "../binding/secrets.ts";
-import type { LoadedCommand, Outlast } from "../definition/define.ts";
+import { waitingMethods } from "../definition/auth.ts";
+import type { FrameworkCommand } from "../definition/framework-command.ts";
+import { type Attempt, failed, failedBy } from "../envelope/attempt.ts";
 import { fail, type Failed } from "../envelope/fail.ts";
 import { suggestion } from "../envelope/suggestion.ts";
-import type { Attempt } from "../settings/store.ts";
+import { chosenProfile } from "../settings/profiles.ts";
 import { type Browser, redeemCode } from "./browser.ts";
 import { clockOf } from "./clock.ts";
 import { pollDevice } from "./device.ts";
@@ -17,10 +19,7 @@ import {
 import { openSignIns, type TurnProblem } from "./sign-ins.ts";
 import {
   type AuthScope,
-  failedBy,
   identified,
-  NO_PROFILE,
-  profileIn,
   type SignedIn,
   signedInSchema,
   targetOf,
@@ -30,13 +29,12 @@ import { type End, openWaiting, type Pace, secretsOf, type Waiting } from "./wai
 
 const LOGIN = "self auth login";
 
-const asItIs: Outlast = async (work) => work();
-
 const ENDED: Readonly<Record<End, string>> = {
   denied: "The user denied the sign-in",
   expired: "The time to approve the sign-in is over",
   unknown: "The server does not know the sign-in any more",
   failed: "The server could not complete the sign-in",
+  refused: "The server refused the link of the sign-in",
   otherServer:
     "The answer to the sign-in came from another server than the one that was asked, so nothing was sent to either",
   portTaken: "Another program has taken the port where the answer of the browser would arrive",
@@ -73,23 +71,25 @@ function told(answer: TokenAnswer, { provider, approval }: Waiting): Told {
   }
 }
 
-function signInAgain(problem: string): Failed {
-  const message = `${problem}. Start a new sign-in with the command in 'recovery', and show the user its link`;
-  return fail("AUTH_REQUIRED", { message, command: suggestion(LOGIN, {}) });
-}
-
 function stillWaits(): Failed {
   const message = "The sign-in still waits for the user, so run the same command again";
   return fail("UNAVAILABLE", { message, cause: "timeout" });
 }
 
 /** `self auth finish`: waits until the person has approved, and stores what the server gives. */
-export function finishCommand(scope: AuthScope): LoadedCommand {
+export function finishCommand(scope: AuthScope): FrameworkCommand {
   const { cli, host } = scope;
   const clock = clockOf(host);
   const signIns = openSignIns(cli, host);
   const waitingSignIns = openWaiting(cli.name, host, clock);
   const refusal = variableWins(scope);
+  const [byItself, ...others] = waitingMethods(cli.auth.methods);
+
+  const signInAgain = (problem: string, method = byItself): Failed => {
+    const message = `${problem}. Start a new sign-in with the command in 'recovery', and show the user its link`;
+    const input = others.some((other) => other === method) ? { method } : {};
+    return fail("AUTH_REQUIRED", { message, command: suggestion(LOGIN, input) });
+  };
 
   const mayStillCome = async (profile: string, { id }: Waiting): Promise<boolean> => {
     const found = await waitingSignIns.find(profile);
@@ -120,10 +120,12 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
       cliName: cli.name,
       signal,
       goesOn: async () => mayStillCome(profile, waiting),
-      keep: async (answer) =>
-        typeof answer === "object"
-          ? waitingSignIns.approve(waiting, answer.code)
-          : waitingSignIns.end(waiting, answer),
+      keep: async (answer) => {
+        if (typeof answer === "string") return waitingSignIns.end(waiting, answer);
+        if ("code" in answer) return waitingSignIns.approve(waiting, answer.code);
+        const ended = await waitingSignIns.end(waiting, "refused");
+        return ended.ok ? failed(answer.refused) : ended;
+      },
     });
   };
 
@@ -131,7 +133,7 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
     profile: string,
     waiting: Waiting,
     ask: () => Promise<TokenAnswer>,
-    secrets: Secrets | undefined,
+    secrets: Secrets,
     signal: AbortSignal,
   ): Promise<{ readonly pace: Pace; readonly answer: Attempt<Told["answer"], TurnProblem> }> => {
     const { id: from, provider, server } = waiting;
@@ -149,8 +151,8 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
     const { pace, answer } = told(given, waiting);
     if (given.kind !== "granted") return { pace, answer: { ok: true, value: answer } };
     const { access: token, refresh: refreshToken, lifetime } = given.tokens;
-    secrets?.note(token);
-    if (refreshToken !== null) secrets?.note(refreshToken);
+    secrets.note(token);
+    if (refreshToken !== null) secrets.note(refreshToken);
     const grant = { from, refreshToken, lifetime, provider };
     const kept = await turn.keep({ server, token, account: null, grant });
     return { pace, answer: kept.ok ? { ok: true, value: answer } : kept };
@@ -162,15 +164,15 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
     execution: { effect: "write", idempotency: "natural" },
     errors: ["AMBIGUOUS", "NOT_FOUND", "USER_ACTION_REQUIRED", "AUTH_REQUIRED", "UNAVAILABLE"],
     profile: "stored",
-    ...(refusal === null ? {} : { refusal }),
+    refusal,
     run: async (args): Promise<SignedIn | Failed> => {
-      const { profile: choice = NO_PROFILE, signal, report, secrets, outlast = asItIs } = args;
-      const profile = profileIn(choice);
+      const { profile: choice, signal, report, secrets, outlast } = args;
+      const profile = chosenProfile(choice);
       if (profile === null) return signInAgain("No sign-in was started, and there is no Profile");
       const target = await targetOf(scope, choice);
       if (!target.ok) return failedBy(target.problem);
       const { server, options } = target.value;
-      if (options.clientSecret !== undefined) secrets?.note(options.clientSecret);
+      if (options.clientSecret !== undefined) secrets.note(options.clientSecret);
 
       for (;;) {
         const found = await waitingSignIns.find(profile);
@@ -180,10 +182,10 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
         }
         const { waiting, code, end } = found.value;
         const { provider, approval } = waiting;
-        for (const secret of [...secretsOf(approval), code]) secrets?.note(secret);
+        for (const secret of [...secretsOf(approval), code]) secrets.note(secret);
         if (waiting.server !== server) {
           const problem = `The sign-in was started for ${String(waiting.server)}, and the Profile '${profile}' is for ${String(server)} since then`;
-          return signInAgain(problem);
+          return signInAgain(problem, approval.method);
         }
         const stored = await signIns.cameFrom(profile, waiting.id);
         if (!stored.ok) return failedBy(stored.problem);
@@ -192,7 +194,7 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
           const signIn = stored.value;
           return identified({ profile, signIn, signIns, identify, signal, report });
         }
-        if (end !== null) return signInAgain(ENDED[end]);
+        if (end !== null) return signInAgain(ENDED[end], approval.method);
         if (signal.aborted) return stillWaits();
 
         let ask: () => Promise<TokenAnswer>;
@@ -207,7 +209,7 @@ export function finishCommand(scope: AuthScope): LoadedCommand {
         }
 
         const asked = await outlast(async () =>
-          waitingSignIns.inTurn(waiting, signal, async () =>
+          waitingSignIns.askWhenDue(waiting, signal, async () =>
             askAndKeep(profile, waiting, ask, secrets, signal),
           ),
         );

@@ -6,18 +6,20 @@ import { bashLine, renderInput } from "../binding/binding.ts";
 import type { Secrets } from "../binding/secrets.ts";
 import {
   type Account,
+  accountSchema,
   type AuthDeclaration,
   type SIGN_IN_SOURCES,
   tokenVariable,
   waitsForPerson,
 } from "../definition/auth.ts";
-import type { Outlast } from "../definition/define.ts";
+import type { Outlast } from "../definition/framework-command.ts";
+import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
 import type { SuggestedCommand } from "../envelope/catalog.ts";
 import type { Warning } from "../envelope/envelope.ts";
 import type { Refusal } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
 import { type SourcedSetting, type Written, writtenSchema } from "../settings/settings.ts";
-import { type Attempt, failed, needsPerson, openStore, type Unusable } from "../settings/store.ts";
+import { openStore } from "../settings/store.ts";
 import { appDirs } from "../workspace/dirs.ts";
 import { variableIn } from "../workspace/variable.ts";
 import { type Clock, clockOf } from "./clock.ts";
@@ -37,8 +39,6 @@ import {
 import { accessTokenSchema, TOKEN_CHARACTERS, unencrypted } from "./tokens.ts";
 import { openTurns } from "./turns.ts";
 import { openWaiting } from "./waiting.ts";
-
-export const accountSchema: z.ZodType<Account> = z.object({ id: z.string(), name: z.string() });
 
 type SignInFacts = { readonly server: Written; readonly account: Account | null };
 
@@ -104,23 +104,18 @@ interface Turn extends Disposable {
 }
 
 /**
- * The Sign-ins of a CLI's Profiles, each in a file of its own beside the Profile's, so that a change of the one never
- * undoes a change of the other. Only `standing` and `access` give a token out, and only for a Run with the server it
- * was kept for, which is the value of the Setting `server` among the `sourced` ones; `profile` is null for a Run
- * without one, and `variable` is where a token comes first from. Its `source` is null when neither the variable nor the Profile
- * has one. `account` is null when nobody could tell whose it is. `access` gives the token too, and renews one that has
- * expired or is about to, once for all processes; a failure to do so counts only when the token has expired. `cameFrom`
- * gives the Sign-in that a waiting sign-in led to, its token included, which only `identify` may get. A problem with a
- * file names its path. The `grant` of a Sign-in is what a server gave with the token, or null for a token that a person
- * gave: `from` is the id of the waiting sign-in, and `provider` takes the renewal with `refreshToken` and the
- * revocation.
+ * The Sign-ins of a CLI's Profiles. A problem with a file names its path.
  *
- * Only the process whose turn it is may change the Sign-in of a Profile. `turn` waits until no other process does, or
- * until the signal is aborted. Whoever has a turn passes it on by disposing it and must not ask for another one before
- * that. In a turn, `keep` replaces a Sign-in, but not a file it cannot read, and `canKeep` finds out before a token is
- * asked for that would then be lost. `name` adds the account to the Sign-in it is given, unless another one has
- * replaced that. `forget` takes away the Sign-in, a file that cannot be read and a sign-in that waits. It asks the
- * server to end the tokens before that, and gives a warning when the server did not.
+ * - `standing` and `access`: a token goes only to the server it was kept for, which is the value of the Setting `server`
+ *   among the `sourced` ones. `access` also renews a token that has expired or is about to, once for all processes, and
+ *   a failure to do so counts only when it has expired.
+ * - `cameFrom`: the Sign-in that a waiting sign-in led to, with its token, which only `identify` may get.
+ * - `turn`: waits until no other process changes this Sign-in, or the signal is aborted. Whoever has a turn disposes it,
+ *   and asks for no other one before that.
+ * - `canKeep` of a turn: comes before a token is asked for, which would be lost if `keep` then failed.
+ * - `name` of a turn: does nothing when another Sign-in has replaced the given one.
+ * - `forget` of a turn: asks the server to end the tokens, and warns when it did not. It also takes away a sign-in that
+ *   waits and a file that cannot be read.
  */
 export interface SignIns {
   readonly variable: string;
@@ -143,10 +138,11 @@ const NOT_REVOKED: Warning = {
     "The sign-in is removed here, but the server did not confirm that it ended it, so its tokens may still work",
 };
 
+const ENDED_BY_SERVER = "The server has ended the sign-in of";
 const OTHER_CLIENT = "The server does not take the client any more that signed in";
 
 const WHY_SIGN_IN_AGAIN: Readonly<Partial<Record<OAuthError, string>>> = {
-  invalid_grant: "The server has ended the sign-in of",
+  invalid_grant: ENDED_BY_SERVER,
   invalid_client: OTHER_CLIENT,
   unauthorized_client: OTHER_CLIENT,
 };
@@ -156,6 +152,13 @@ export function serverIn(sourced: readonly SourcedSetting[], key: string): Sourc
   const server = sourced.find((setting) => setting.key === key);
   if (server === undefined) throw new TypeError(`Expected auth.server '${key}' to be a Setting`);
   return server;
+}
+
+/** Why a sign-in stops when the variable of its server names another one than the Profile. */
+export function otherServerInVariable({ variable, value }: SourcedSetting, but: string): Unusable {
+  return needsPerson(
+    `${variable} is ${String(value)}, but ${but}. Ask the user to unset ${variable}, or to sign in to that server with a Profile of its own`,
+  );
 }
 
 function refused(refusal: Refusal): Refused {
@@ -169,6 +172,10 @@ function unsafeServer({ value }: SourcedSetting): Refusal | null {
 function stillChanging(profile: string): TurnProblem {
   const message = `Another call still changes the sign-in of the Profile '${profile}'`;
   return { code: "UNAVAILABLE", message, details: { cause: "timeout" } };
+}
+
+function factsOf({ server, account }: SignIn): SignInFacts {
+  return { server, account };
 }
 
 function isSame(one: SignIn, other: SignIn): boolean {
@@ -206,8 +213,8 @@ export function openSignIns(
   host: Host,
   clock: Clock = clockOf(host),
 ): SignIns {
-  const { env, cwd, home, platform } = host;
-  const directory = appDirs({ cliName, env, cwd, home, platform }).config;
+  const { env } = host;
+  const directory = appDirs({ ...host, cliName }).config;
   const files = openStore(join(directory, "sign-ins"), "a Sign-in", fileSchema);
   const turns = openTurns(join(directory, "sign-in-turns"));
   const waiting = openWaiting(cliName, host);
@@ -233,9 +240,8 @@ export function openSignIns(
   const otherServer = (profile: string, kept: Written, server: SourcedSetting): Refusal => {
     const { value, withoutVariable } = server;
     if (server.source === "variable" && value !== withoutVariable.value) {
-      return needsPerson(
-        `${server.variable} is ${String(value)}, but the Profile '${profile}' is signed in to ${String(kept)}, and its token goes to no other server. Ask the user to unset ${server.variable}, or to sign in to that server with a Profile of its own`,
-      );
+      const but = `the Profile '${profile}' is signed in to ${String(kept)}, and its token goes to no other server`;
+      return otherServerInVariable(server, but);
     }
     const now = value === null ? "not set" : String(value);
     return authRequired(
@@ -330,7 +336,7 @@ export function openSignIns(
       const problem = `A sign-in is needed, and the Profile '${profile}' has none`;
       return { ...none, access: refused(authRequired(problem, profile)) };
     }
-    const { token: _token, grant: _grant, ...facts } = file.value;
+    const facts = factsOf(file.value);
     return { source: "profile", facts, access: inProfile(profile, file.value, server) };
   };
 
@@ -345,6 +351,15 @@ export function openSignIns(
         ? rejected(provider.token, answer)
         : authRequired(`${why} the Profile '${profile}'`, profile),
     );
+  };
+
+  const problemToRemove = async (profile: string, { grant }: Renewable) => {
+    const waits = await waiting.find(profile);
+    const isItsOwn = waits.ok && waits.value?.waiting.id === grant.from;
+    const forgotten = isItsOwn ? await waiting.forget(profile) : waits;
+    const removed = await files.remove(profile);
+    if (!removed.ok) return removed.problem;
+    return forgotten.ok ? null : forgotten.problem;
   };
 
   const whileLive = ({ token, grant: { lifetime } }: Renewable, refusal: Refused): Access =>
@@ -370,10 +385,9 @@ export function openSignIns(
     if (answer.error === "invalid_grant") {
       const { access: now } = await standing(profile, run.sourced, run.server);
       if (now.kind !== "due" || now.signIn.grant.refreshToken !== refreshToken) return now;
-      const led = await waiting.find(profile);
-      if (led.ok && led.value?.waiting.id === signIn.grant.from) await waiting.forget(profile);
-      await files.remove(profile);
-      return refusedBy(profile, provider, answer);
+      const left = await problemToRemove(profile, signIn);
+      if (left === null) return refusedBy(profile, provider, answer);
+      return refused(needsPerson(`${ENDED_BY_SERVER} the Profile '${profile}'. ${left.message}`));
     }
     return whileLive(signIn, refusedBy(profile, provider, answer));
   };
@@ -397,8 +411,7 @@ export function openSignIns(
     facts: async (profile) => {
       const file = await files.read(profile);
       if (!file.ok || file.value === null) return file;
-      const { token: _token, grant: _grant, ...facts } = file.value;
-      return { ok: true, value: facts };
+      return { ok: true, value: factsOf(file.value) };
     },
     cameFrom: async (profile, id) => {
       const file = await files.read(profile);

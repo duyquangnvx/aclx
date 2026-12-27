@@ -1,9 +1,10 @@
-import { rm, writeFile } from "node:fs/promises";
+import { chmod, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
 
 import type { Interrupt } from "../host/host.ts";
+import { browserCli } from "./tests/browser.ts";
 import { filesIn, tempDir } from "./tests/files.ts";
 import {
   type Answer,
@@ -190,6 +191,30 @@ describe("a sign-in that nobody can approve any more", () => {
     expect(started.envelope).toMatchObject({ data: { code: `${USER_CODE}-2` } });
   });
 
+  test.each([
+    { methods: ["browser", "device"], argv: ["--method", "device"] },
+    { methods: ["token", "device", "browser"], argv: [] },
+  ] as const)(
+    "names the method that login would not take by itself, for $methods",
+    async ({ methods, argv }) => {
+      const provider = await startProvider({ token: () => oauthError("access_denied") });
+      const client = await deviceClient(provider, browserCli(undefined, methods));
+      await client.run([...LOGIN, ...argv]);
+
+      const { envelope } = await client.run(FINISH);
+
+      expect(envelope).toMatchObject({
+        error: {
+          code: "AUTH_REQUIRED",
+          recovery: {
+            strategy: "manual",
+            argv: ["pod-yard", "self", "auth", "login", "--profile", "live", ...argv],
+          },
+        },
+      });
+    },
+  );
+
   test("is one whose time is over, without asking the server", async () => {
     const provider = await startProvider();
     const client = await deviceClient(provider);
@@ -306,6 +331,26 @@ test("finish asks for no token that it could not store", async () => {
     },
   });
   expect(finished.envelope).toMatchObject({ ok: true, data: { account: ANA } });
+});
+
+test("finish loses no approval when the file of the older Sign-in is read-only", async () => {
+  const provider = await startProvider();
+  const config = await tempDir();
+  const client = await deviceClient(provider, deviceCli(), {
+    env: { POD_YARD_CONFIG_DIR: config },
+  });
+  await client.run([...LOGIN, "--token-file", "-"], { stdin: "access-Given" });
+  const file = join(config, "sign-ins", "live.json");
+  await chmod(file, 0o400);
+  await client.run(LOGIN);
+  provider.approve();
+
+  await client.run(FINISH);
+  await chmod(file, 0o600);
+  const finished = await client.run(FINISH);
+
+  expect(finished.envelope).toMatchObject({ ok: true, data: { account: ANA } });
+  expect(provider.polls()).toBe(1);
 });
 
 describe("signing out", () => {

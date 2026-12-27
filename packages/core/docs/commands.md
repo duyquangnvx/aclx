@@ -134,6 +134,8 @@ The framework repeats the value in nothing it writes:
 - In the message of an issue, your schema's own checks and `fail("INVALID_INPUT")` included, and in an error that `--debug` prints, `***` stands in its place. The framework looks for the value as the caller gave it and as your schema returns it when that is text, and not for an encoded or cut form of it.
 - A command suggested with [`next()`](failures.md#recovery) is dropped with a `NEXT_FAILED` warning when it would need a value for a field of `cli.secret`, or when its input holds the value.
 
+**Keep the value out of the messages of its own schema**, and out of an error that the schema throws. Say what is expected, as in `{ error: "Expected 32 letters and digits" }`, and not what was given. When one step of the schema changes the value, such as a `.toLowerCase()`, and a later one refuses it, the framework never sees the text in between, so no `***` replaces it.
+
 **What your own code writes is not covered:** the `data` it returns, the message of any other `fail()`, a `warn()`, and what it prints or logs. Keep the secret out of those yourself.
 
 An Example gives such a field a made-up value. `--help` shows a file in its place, such as `--api-key-file api-key.txt`, and the leaf's `--schema` holds the Example's `input` as you wrote it.

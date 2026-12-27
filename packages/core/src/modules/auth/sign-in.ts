@@ -1,6 +1,6 @@
 import type { Secrets } from "../binding/secrets.ts";
 import type { AuthDeclaration } from "../definition/auth.ts";
-import type { Outlast } from "../definition/define.ts";
+import type { Outlast } from "../definition/framework-command.ts";
 import { type Refusal, Refused } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
 import type { SourcedSetting } from "../settings/settings.ts";

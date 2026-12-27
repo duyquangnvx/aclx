@@ -6,6 +6,12 @@ import { describeBinding } from "../../binding/binding.ts";
 import { SELF } from "../../command-tree/self.ts";
 import { waitsForPerson } from "../../definition/auth.ts";
 import type { Cli, Example, LoadedCommand } from "../../definition/define.ts";
+import { frameworkCommand } from "../../definition/framework-command.ts";
+import {
+  CONFIGURATION_CODES,
+  RENEWAL_CODES,
+  SIGN_IN_CODES,
+} from "../../definition/preparation-codes.ts";
 import {
   detailsSchemaOf,
   ERROR_CODES,
@@ -119,14 +125,17 @@ function frameworkCodes(command: LoadedCommand): readonly ErrorCode[] {
   ];
 }
 
-const CONFIGURATION_CODES = ["USER_ACTION_REQUIRED", "AMBIGUOUS", "NOT_FOUND"] as const;
+const NAMED_PROFILE_CODES = ["USER_ACTION_REQUIRED", "NOT_FOUND"] as const;
 
 function signInCodes({ methods }: NonNullable<Cli["auth"]>): readonly ErrorCode[] {
-  return ["AUTH_REQUIRED", ...(waitsForPerson(methods) ? (["UNAVAILABLE"] as const) : [])];
+  return [...SIGN_IN_CODES, ...(waitsForPerson(methods) ? RENEWAL_CODES : [])];
 }
 
-function preparationCodes(cli: Cli, path: string): readonly ErrorCode[] {
-  if (path.split(" ", 1)[0] === SELF) return [];
+function preparationCodes(cli: Cli, path: string, command: LoadedCommand): readonly ErrorCode[] {
+  if (path.split(" ", 1)[0] === SELF) {
+    const { profile } = frameworkCommand(path, command);
+    return cli.settings !== undefined && profile === "unused" ? NAMED_PROFILE_CODES : [];
+  }
   return [
     ...(cli.deps?.errors ?? []),
     ...(cli.settings === undefined ? [] : CONFIGURATION_CODES),
@@ -153,7 +162,11 @@ function collectionContract(command: LoadedCommand): CollectionContract | null {
 
 /** A leaf's `--schema` data: the Input document and `data` as JSON Schemas, its Execution, every code it may fail with and its Examples. Throws on a schema JSON Schema cannot represent. */
 export function leafContract(cli: Cli, path: string, command: LoadedCommand): LeafContract {
-  const codes = [...command.errors, ...preparationCodes(cli, path), ...frameworkCodes(command)];
+  const codes = [
+    ...command.errors,
+    ...preparationCodes(cli, path, command),
+    ...frameworkCodes(command),
+  ];
   return {
     command: path,
     description: command.description,

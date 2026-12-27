@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import type { Shape } from "../binding/binding.ts";
+import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
 import type { Refusal } from "../envelope/refusal.ts";
-import type { Host } from "../host/host.ts";
-import { appDirs } from "../workspace/dirs.ts";
+import { appDirs, type Surroundings } from "../workspace/dirs.ts";
 import { variableIn } from "../workspace/variable.ts";
 import { type Naming, openProjects, type ProjectProfile, type Unbound } from "./projects.ts";
 import {
@@ -16,9 +16,9 @@ import {
   type Written,
   writtenSchema,
 } from "./settings.ts";
-import { type Attempt, failed, needsPerson, openStore, type Unusable } from "./store.ts";
+import { openStore } from "./store.ts";
 
-type Missing = Extract<Refusal, { readonly code: "NOT_FOUND" }>;
+export type Missing = Extract<Refusal, { readonly code: "NOT_FOUND" }>;
 
 type ProfileProblem = Extract<Refusal, { readonly code: "AMBIGUOUS" }> | Missing | Unusable;
 
@@ -39,16 +39,21 @@ export type Choice =
   | { readonly kind: "none" }
   | { readonly kind: "undecided"; readonly problem: ProfileProblem };
 
+/** The name of the Profile that a Run uses, or null when it uses none. */
+export function chosenProfile(choice: Choice): string | null {
+  return choice.kind === "chosen" ? choice.name : null;
+}
+
 type Profile = { readonly name: string; readonly settings: StoredSettings };
 
 /**
- * A CLI's Profiles, kept in its configuration directory. A problem with a file is an `Attempt` that failed and names
- * the path. `choose` decides the Profile of a Run whose `--profile` is `named`, by the names alone, so it can choose
- * one whose file is broken. `token` names the variable whose token signs the Run in; such a Run uses no Profile.
- * `settingsWith` gives the Settings that a Run with this choice gets. `all` is sorted by name. `change`
- * creates the Profile or changes the values given, where null removes one, and never replaces a file it cannot read.
- * `remove` takes such a file away too, after `signOut`, and tells how many Project Profiles name the Profile. They
- * stay, and `choose` gives a problem in those projects and no other Profile. `bind` and `unbind` set and remove the Project Profile of the project that the working directory is in.
+ * A CLI's Profiles. A problem with a file names its path.
+ *
+ * - `choose`: decides by the names alone, so it can choose a Profile whose file is broken. `token` is the variable whose
+ *   token signs the Run in, and such a Run uses no Profile.
+ * - `change`: creates the Profile when there is none, and null removes a value.
+ * - `remove`: comes after `signOut`, and also takes away a file that cannot be read. The Project Profiles that name the
+ *   Profile stay, and `choose` gives a problem in those projects.
  */
 export interface Profiles {
   choose(named: string | undefined, token: string | null): Promise<Choice>;
@@ -67,8 +72,6 @@ export interface Profiles {
 }
 
 type Declared = { readonly name: string; readonly settings: Shape };
-
-type Surroundings = Pick<Host, "env" | "cwd" | "home" | "platform">;
 
 const DIRECTORY = "profiles";
 const NAME = /^[a-z0-9\-]+$/v;
@@ -98,8 +101,8 @@ function tokenAndProfile(token: string, { name, wording }: NamedBy): Unusable {
 /** Opens the Profiles of a CLI without touching the disk. */
 export function openProfiles(cli: Declared, host: Surroundings): Profiles {
   const { name: cliName } = cli;
-  const { env, cwd, home, platform } = host;
-  const directory = join(appDirs({ cliName, env, cwd, home, platform }).config, DIRECTORY);
+  const { env } = host;
+  const directory = join(appDirs({ ...host, cliName }).config, DIRECTORY);
   const files = openStore(directory, "a Profile", fileSchema);
   const projects = openProjects(cliName, host);
 

@@ -3,10 +3,10 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import type { Host } from "../host/host.ts";
-import { appDirs } from "../workspace/dirs.ts";
+import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
+import { appDirs, type Surroundings } from "../workspace/dirs.ts";
 import { projectRoot } from "../workspace/workspace.ts";
-import { type Attempt, because, failed, needsPerson, openStore, type Unusable } from "./store.ts";
+import { because, openStore } from "./store.ts";
 
 /** The root of a project and the name of the Profile a person chose for it. */
 export type ProjectProfile = { readonly root: string; readonly profile: string };
@@ -29,8 +29,6 @@ export interface Projects {
   naming(profile: string): Promise<Naming>;
 }
 
-type Surroundings = Pick<Host, "env" | "cwd" | "home" | "platform">;
-
 const DIRECTORY = "projects";
 
 const fileSchema = z.strictObject({ root: z.string(), profile: z.string() });
@@ -40,11 +38,9 @@ function nameOf(root: string): string {
 }
 
 /** Opens the Project Profiles of a CLI without touching the disk. */
-export function openProjects(
-  cliName: string,
-  { env, cwd, home, platform }: Surroundings,
-): Projects {
-  const directory = join(appDirs({ cliName, env, cwd, home, platform }).config, DIRECTORY);
+export function openProjects(cliName: string, host: Surroundings): Projects {
+  const { env, cwd } = host;
+  const directory = join(appDirs({ ...host, cliName }).config, DIRECTORY);
   const files = openStore(directory, "a Project Profile", fileSchema);
 
   const findRoot = async (): Promise<Attempt<string>> => {

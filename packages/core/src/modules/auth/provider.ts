@@ -3,9 +3,9 @@ import { Buffer } from "node:buffer";
 import { z } from "zod";
 
 import type { LoadedAuthOptions } from "../definition/auth.ts";
+import { type Attempt, failed, needsPerson } from "../envelope/attempt.ts";
 import type { Details } from "../envelope/catalog.ts";
 import type { Refusal } from "../envelope/refusal.ts";
-import { type Attempt, failed, needsPerson } from "../settings/store.ts";
 import { errorCode } from "../workspace/workspace.ts";
 import type { Clock } from "./clock.ts";
 import { accessTokenSchema, addressSchema, unencrypted } from "./tokens.ts";

@@ -1,13 +1,13 @@
 import { z } from "zod";
 
 import { waitingMethods } from "../definition/auth.ts";
-import type { LoadedCommand } from "../definition/define.ts";
+import type { FrameworkCommand } from "../definition/framework-command.ts";
+import { type Attempt, failedBy } from "../envelope/attempt.ts";
 import { type AnyInvalidInput, fail, type Failed } from "../envelope/fail.ts";
 import { pending, type Pending } from "../envelope/pending.ts";
 import { suggestion } from "../envelope/suggestion.ts";
-import { openProfiles } from "../settings/profiles.ts";
-import { type Written, writtenSchema } from "../settings/settings.ts";
-import type { Attempt } from "../settings/store.ts";
+import { chosenProfile, openProfiles } from "../settings/profiles.ts";
+import { writtenSchema } from "../settings/settings.ts";
 import { startBrowser } from "./browser.ts";
 import { clockOf } from "./clock.ts";
 import { startDevice } from "./device.ts";
@@ -15,12 +15,10 @@ import { offerOf } from "./provider.ts";
 import { openSignIns, type SignIn } from "./sign-ins.ts";
 import {
   type AuthScope,
-  failedBy,
   identified,
-  NO_PROFILE,
-  profileIn,
   type SignedIn,
   signedInSchema,
+  type Target,
   targetOf,
   variableWins,
 } from "./signing.ts";
@@ -74,7 +72,7 @@ function dataOf(
   return { profile, server, link, shortLink, code, expiresAt };
 }
 
-type Offered = Pick<LoadedCommand, "description" | "input" | "output" | "cli">;
+type Offered = Pick<FrameworkCommand, "description" | "input" | "output" | "cli">;
 
 const WITH_TOKEN: Offered = {
   description: "Sign in with an access token, which the Profile keeps for later commands",
@@ -113,7 +111,7 @@ function offered({ cli: { auth } }: AuthScope): Offered {
 }
 
 /** `self auth login`: stores the token it is given, or else starts the first method that waits for a person. */
-export function loginCommand(scope: AuthScope): LoadedCommand {
+export function loginCommand(scope: AuthScope): FrameworkCommand {
   const { cli, host } = scope;
   const { name, settings, auth } = cli;
   const clock = clockOf(host);
@@ -128,24 +126,23 @@ export function loginCommand(scope: AuthScope): LoadedCommand {
 
   const holdServer = async (
     profile: string,
-    server: Written,
-    held: boolean,
+    toStore: Target["toStore"],
   ): Promise<Attempt<unknown>> =>
-    held ? { ok: true, value: null } : profiles.change(profile, { [auth.server]: server });
+    toStore === null ? { ok: true, value: null } : profiles.change(profile, toStore);
 
   const storeToken = async (
     profile: string,
     signIn: SignIn,
-    held: boolean,
+    toStore: Target["toStore"],
     signal: AbortSignal,
   ): Promise<Failed | null> => {
     const taken = await signIns.turn(profile, signal);
     if (!taken.ok) return failedBy(taken.problem);
     using turn = taken.value;
-    const holds = await holdServer(profile, signIn.server, held);
+    const holds = await holdServer(profile, toStore);
     if (!holds.ok) return failedBy(holds.problem);
     const kept = await turn.keep(signIn);
-    if (!kept.ok) return failedBy(kept.problem, held ? "not_applied" : "partial");
+    if (!kept.ok) return failedBy(kept.problem, toStore === null ? "not_applied" : "partial");
     const stopped = await waitingSignIns.forget(profile);
     return stopped.ok ? null : failedBy(stopped.problem, "partial");
   };
@@ -155,9 +152,9 @@ export function loginCommand(scope: AuthScope): LoadedCommand {
     execution: { effect: "write", idempotency: "natural" },
     errors: ["AMBIGUOUS", "NOT_FOUND", "USER_ACTION_REQUIRED", "UNAVAILABLE"],
     profile: "stored",
-    ...(refusal === null ? {} : { refusal }),
+    refusal,
     run: async (args): Promise<SignedIn | WaitsForPerson | Failed | AnyInvalidInput> => {
-      const { input, profile: choice = NO_PROFILE, signal, report, secrets } = args;
+      const { input, profile: choice, signal, report, secrets } = args;
       const { token, method: chosen } = inputSchema.parse(input);
       if (token !== undefined && chosen !== undefined) {
         const message = "cannot be combined with --token-file, which signs in at once";
@@ -166,13 +163,13 @@ export function loginCommand(scope: AuthScope): LoadedCommand {
       const method = chosen ?? methods[0];
       const target = await targetOf(scope, choice);
       if (!target.ok) return failedBy(target.problem);
-      const { server, held, options } = target.value;
-      if (options.clientSecret !== undefined) secrets?.note(options.clientSecret);
-      const profile = profileIn(choice) ?? FIRST_PROFILE;
+      const { server, toStore, options } = target.value;
+      if (options.clientSecret !== undefined) secrets.note(options.clientSecret);
+      const profile = chosenProfile(choice) ?? FIRST_PROFILE;
 
       if (token !== undefined) {
         const signIn = { server, token, account: null, grant: null };
-        const failed = await storeToken(profile, signIn, held, signal);
+        const failed = await storeToken(profile, signIn, toStore, signal);
         if (failed !== null) return failed;
         const { identify } = options;
         return identified({ profile, signIn, signIns, identify, signal, report });
@@ -202,14 +199,14 @@ export function loginCommand(scope: AuthScope): LoadedCommand {
           ? await startBrowser(offer.value, clock)
           : await startDevice(offer.value, clock, signal);
       if (!started.ok) return failedBy(started.problem);
-      for (const secret of secretsOf(started.value)) secrets?.note(secret);
-      const holds = await holdServer(profile, server, held);
+      for (const secret of secretsOf(started.value)) secrets.note(secret);
+      const holds = await holdServer(profile, toStore);
       if (!holds.ok) return failedBy(holds.problem);
       const waiting = { server, provider: offer.value.provider, approval: started.value };
       const kept = await waitingSignIns.start(profile, waiting);
       return kept.ok
         ? shown(profile, waiting)
-        : failedBy(kept.problem, held ? "not_applied" : "partial");
+        : failedBy(kept.problem, toStore === null ? "not_applied" : "partial");
     },
   };
 }

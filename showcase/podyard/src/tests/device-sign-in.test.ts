@@ -117,7 +117,10 @@ describe("podyard with a device code", () => {
       error: {
         code: "AUTH_REQUIRED",
         message: expect.stringContaining("denied") as unknown,
-        recovery: { strategy: "manual", command: "podyard self auth login --profile live" },
+        recovery: {
+          strategy: "manual",
+          command: "podyard self auth login --profile live --method device",
+        },
       },
     });
     expect(linkIn(again)).not.toBe(linkIn(started));
