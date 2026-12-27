@@ -1,4 +1,4 @@
-import { rm, writeFile } from "node:fs/promises";
+import { chmod, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
@@ -306,6 +306,26 @@ test("finish asks for no token that it could not store", async () => {
     },
   });
   expect(finished.envelope).toMatchObject({ ok: true, data: { account: ANA } });
+});
+
+test("finish loses no approval when the file of the older Sign-in is read-only", async () => {
+  const provider = await startProvider();
+  const config = await tempDir();
+  const client = await deviceClient(provider, deviceCli(), {
+    env: { POD_YARD_CONFIG_DIR: config },
+  });
+  await client.run([...LOGIN, "--token-file", "-"], { stdin: "access-Given" });
+  const file = join(config, "sign-ins", "live.json");
+  await chmod(file, 0o400);
+  await client.run(LOGIN);
+  provider.approve();
+
+  await client.run(FINISH);
+  await chmod(file, 0o600);
+  const finished = await client.run(FINISH);
+
+  expect(finished.envelope).toMatchObject({ ok: true, data: { account: ANA } });
+  expect(provider.polls()).toBe(1);
 });
 
 describe("signing out", () => {

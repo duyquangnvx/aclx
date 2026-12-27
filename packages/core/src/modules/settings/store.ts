@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { z } from "zod";
@@ -20,6 +20,7 @@ export type Failed<P> = { readonly ok: false; readonly problem: P };
 export type Attempt<T, P = Unusable> = { readonly ok: true; readonly value: T } | Failed<P>;
 
 const EXTENSION = ".json";
+const ROOM_FOR_A_FILE = new TextEncoder().encode(" ".repeat(16 * 1024));
 
 export function failed<P>(problem: P): Failed<P> {
   return { ok: false, problem };
@@ -48,7 +49,16 @@ function parsed<T>(text: string, schema: z.ZodType<T>): T | null {
   return schema.safeParse(json).data ?? null;
 }
 
-/** JSON files of one kind in one directory, each under a name. A problem with a file is an `Attempt` that failed and names its path. `names` is sorted, and empty when there is no directory. `read` gives null when there is no such file. `write` replaces a file in one step and creates the directory, and `writable` finds out whether that would work. `remove` takes a file away whatever it holds, and says whether there was one. */
+async function contentOf(path: string): Promise<Uint8Array | null> {
+  try {
+    return await readFile(path);
+  } catch (cause) {
+    if (errorCode(cause) === "ENOENT") return null;
+    throw cause;
+  }
+}
+
+/** JSON files of one kind in one directory, each under a name. A problem with a file is an `Attempt` that failed and names its path. `names` is sorted, and empty when there is no directory. `read` gives null when there is no such file. `write` replaces a file in one step and creates the directory, and `writable` finds out whether that would work by doing it: it puts some bytes on the disk and replaces the file with what it holds, so only the one process that may change the file calls it. `remove` takes a file away whatever it holds, and says whether there was one. */
 export interface Store<T> {
   names(): Promise<Attempt<readonly string[]>>;
   read(name: string): Promise<Attempt<T | null>>;
@@ -61,9 +71,22 @@ export interface Store<T> {
 export function openStore<T>(directory: string, holds: string, schema: z.ZodType<T>): Store<T> {
   const pathOf = (name: string): string => join(directory, `${name}${EXTENSION}`);
 
-  const unwritable = (name: string, cause: unknown): Failed<Unusable> => {
-    const message = `${couldNotWrite(pathOf(name), cause)}. Ask the user to make it writable`;
-    return failed(needsPerson(message));
+  const temporaryPath = (): string => join(directory, `.${randomUUID()}.tmp`);
+
+  const replace = async (path: string, content: Uint8Array): Promise<void> => {
+    await mkdir(directory, { recursive: true, mode: DIRECTORY_MODE });
+    const written = await writeAtomically(temporaryPath(), path, content);
+    if (!written.ok) throw written.cause;
+  };
+
+  const writing = async (name: string, work: () => Promise<void>): Promise<Attempt<null>> => {
+    try {
+      await work();
+      return { ok: true, value: null };
+    } catch (cause) {
+      const message = `${couldNotWrite(pathOf(name), cause)}. Ask the user to make it writable`;
+      return failed(needsPerson(message));
+    }
   };
 
   return {
@@ -94,30 +117,18 @@ export function openStore<T>(directory: string, holds: string, schema: z.ZodType
       return failed(needsPerson(message));
     },
     write: async (name, value) => {
-      const path = pathOf(name);
-      const temporary = join(directory, `.${randomUUID()}.tmp`);
       const content = new TextEncoder().encode(`${JSON.stringify(value, null, 2)}\n`);
-      let cause: unknown;
-      try {
-        await mkdir(directory, { recursive: true, mode: DIRECTORY_MODE });
-        const written = await writeAtomically(temporary, path, content);
-        if (written.ok) return { ok: true, value: null };
-        ({ cause } = written);
-      } catch (thrown) {
-        cause = thrown;
-      }
-      return unwritable(name, cause);
+      return writing(name, async () => replace(pathOf(name), content));
     },
     writable: async (name) => {
-      const temporary = join(directory, `.${randomUUID()}.tmp`);
-      try {
-        await mkdir(directory, { recursive: true, mode: DIRECTORY_MODE });
-        await writeFile(temporary, "", { flag: "wx" });
-        await unlink(temporary);
-        return { ok: true, value: null };
-      } catch (cause) {
-        return unwritable(name, cause);
-      }
+      const path = pathOf(name);
+      const spare = temporaryPath();
+      return writing(name, async () => {
+        await replace(spare, ROOM_FOR_A_FILE);
+        await unlink(spare);
+        const held = await contentOf(path);
+        if (held !== null) await replace(path, held);
+      });
     },
     remove: async (name) => {
       const path = pathOf(name);
