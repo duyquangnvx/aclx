@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { z } from "zod";
 
 import {
   cliWith,
@@ -164,5 +165,28 @@ describe("a stored token", () => {
     expect(first.envelope).toMatchObject({ ok: true, data: { status: 401 } });
     expect(second.envelope).toMatchObject({ ok: true, data: { status: 401 } });
     expect(service.received.at(-1)).toEqual({ path: "/shows", authorization: `Bearer ${TOKEN}` });
+  });
+});
+
+describe("a sign-in to the server of a default that is given after a transform", () => {
+  test.each([
+    { how: "changes a written address", prefix: "http://", stores: () => ({}) },
+    { how: "leaves it as it is", prefix: "", stores: (url: string) => ({ url }) },
+  ])("holds for later calls when the transform $how", async ({ prefix, stores }) => {
+    const service = await startService();
+    const url = z
+      .string()
+      .transform((written) => `${prefix}${written}`)
+      .default(service.url);
+    const client = clientOf(cliWith({ settings: { url } }));
+
+    const signedIn = await login(client);
+    const result = await client.run(["list"]);
+    const profiles = await client.run(["self", "profile", "list"]);
+
+    expect(signedIn.envelope).toMatchObject({ ok: true, data: { server: service.url } });
+    expect(result.envelope).toMatchObject({ ok: true, meta: { profile: "default" } });
+    expect(service.received.at(-1)).toEqual({ path: "/shows", authorization: `Bearer ${TOKEN}` });
+    expect(profiles.envelope).toHaveProperty("data.0.settings", stores(service.url));
   });
 });

@@ -19,6 +19,7 @@ export type Written = z.output<typeof writtenSchema>;
 
 type Setting = {
   readonly key: string;
+  readonly schema: z.core.$ZodType;
   readonly scalar: Scalar;
   readonly required: boolean;
   readonly description: string | undefined;
@@ -67,18 +68,19 @@ export function checkSettings(shape: Shape): void {
 function settingsIn(shape: Shape): readonly Setting[] {
   const schema = z.toJSONSchema(z.object(shape), { io: "input", unrepresentable: "any" });
   const required = new Set(schema.required ?? []);
-  return Object.keys(shape).map((key) => {
+  return Object.entries(shape).map(([key, own]) => {
     const property = schema.properties?.[key] ?? {};
     const wire = wireOf(property);
     if (wire.kind !== "scalar") throw refused(key, NOT_SCALAR);
-    const { description, default: byDefault } =
+    const { description, default: given } =
       typeof property === "object" ? property : { description: undefined, default: undefined };
     return {
       key,
+      schema: own,
       scalar: wire.scalar,
       required: required.has(key),
       description,
-      default: writtenSchema.nullable().safeParse(byDefault).data,
+      default: writtenSchema.nullable().safeParse(given).data,
       property,
     };
   });
@@ -119,7 +121,7 @@ const WRITTEN: Readonly<Record<Scalar, () => z.ZodType<Written>>> = {
   boolean: () => z.boolean(),
 };
 
-function writtenField(schema: z.core.$ZodType, { scalar, property }: Setting): z.ZodType {
+function writtenField({ schema, scalar, property }: Setting): z.ZodType {
   const { default: _default, ...described } = typeof property === "object" ? property : {};
   const { description } = described;
   const field = WRITTEN[scalar]()
@@ -136,10 +138,7 @@ function writtenField(schema: z.core.$ZodType, { scalar, property }: Setting): z
 /** An input shape with a field for each Setting. It takes what the Setting takes, or `null`, and gives the value as it was written, without the Setting's default or transform. */
 export function writtenShape(shape: Shape): Readonly<Record<string, z.ZodType>> {
   return Object.fromEntries(
-    settingsIn(shape).flatMap((setting) => {
-      const schema = shape[setting.key];
-      return schema === undefined ? [] : [[setting.key, writtenField(schema, setting)]];
-    }),
+    settingsIn(shape).map((setting) => [setting.key, writtenField(setting)]),
   );
 }
 
@@ -158,7 +157,7 @@ const MISSING = "Required, but nothing gives it a value";
 
 type Sourced = { readonly value: Written | null; readonly source: SettingSource | null };
 
-/** One Setting as a Run gets it: the value as it is written at its source, null for both when nothing gives one, and what is wrong with it. `withoutVariable` is what it would be if no variable gave it. */
+/** One Setting as a Run gets it: the value as it is written at its source, null for both when nothing gives one, and what is wrong with it. A default that is given after a transform is not written anywhere, so it is the value that the app gets. `withoutVariable` is what it would be if no variable gave it. */
 export type SourcedSetting = Sourced & {
   readonly key: string;
   readonly variable: string;
@@ -186,11 +185,17 @@ type Found = Sourced & {
   readonly withoutVariable: Sourced;
 };
 
+function byDefault({ schema, default: written }: Setting): Sourced {
+  if (written !== undefined) return { value: written, source: "default" };
+  const { data } = z.safeParse(schema, undefined);
+  if (data === undefined) return { value: null, source: null };
+  return { value: writtenSchema.safeParse(data).data ?? null, source: "default" };
+}
+
 function findWithoutVariable(setting: Setting, profile: SettingSources["profile"]): Sourced {
   const stored = new Map(Object.entries(profile?.settings ?? {})).get(setting.key);
   if (stored !== undefined) return { value: stored, source: "profile" };
-  const { default: value } = setting;
-  return value === undefined ? { value: null, source: null } : { value, source: "default" };
+  return byDefault(setting);
 }
 
 function find(setting: Setting, { cliName, env, profile }: SettingSources): Found {

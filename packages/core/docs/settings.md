@@ -112,6 +112,8 @@ $ SHOP_TIMEOUT_MS=5000 shop self profile show --profile staging
 {"ok":true,"data":{"profile":"staging","chosenBy":"flag","problem":null,"settings":{"url":{"value":"https://staging.shop.example.com","source":"profile","variable":"SHOP_URL","problem":null},"timeoutMs":{"value":5000,"source":"variable","variable":"SHOP_TIMEOUT_MS","problem":null}},"signIn":{"source":"profile","variable":"SHOP_TOKEN","server":"https://staging.shop.example.com","account":{"id":"account_1","name":"Ana"},"problem":null}},"meta":{...,"profile":"staging"}}
 ```
 
+Each `value` is as it was written, before any `.transform()`. A `.default()` that comes after the transform was never written, so it is the value your factory gets, or `null` when that is no text, number or boolean.
+
 `chosenBy` is `flag`, `variable`, `project` or `only`. `signIn` is there when the CLI declares `auth`: its `source` is `profile`, `variable` for the token in `SHOP_TOKEN`, or `null`, and its `problem` says why a command would not be signed in. It is `null` as a whole while no Profile can be chosen. When no Profile can be chosen, or a value is missing or wrong, `show` still answers and says so under `problem`.
 
 ## When a Setting is missing or wrong

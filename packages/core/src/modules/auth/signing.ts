@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { z } from "zod";
 
 import type { Shape } from "../binding/binding.ts";
@@ -60,18 +62,26 @@ function serverFor(
   return unsafe === null ? { ok: true, value } : failed(unsafe);
 }
 
+function isWrittenFormOf(
+  schema: Shape[string] | undefined,
+  value: Written,
+  used: unknown,
+): boolean {
+  return schema !== undefined && isDeepStrictEqual(z.safeParse(schema, value).data, used);
+}
+
 type Problem = Extract<
   Refusal,
   { readonly code: "NOT_FOUND" | "USER_ACTION_REQUIRED" | "UNAVAILABLE" }
 >;
 
-type Target = {
+export type Target = {
   readonly server: Written;
-  readonly held: boolean;
+  readonly toStore: Readonly<Record<string, Written>> | null;
   readonly options: LoadedAuthOptions;
 };
 
-/** Decides the server that a sign-in is for, by the Profile and the variables of the Run. `held` says whether the Profile already names it, and `options` is what the app's module says about it. */
+/** Decides the server that a sign-in is for, by the Profile and the variables of the Run. `toStore` is what the Profile lacks so that the next Run has that server too, or null when the Profile names it. It is empty for a default that no written value gives. `options` is what the app's module says about it. */
 export async function targetOf(
   { cli: { name, settings, auth }, host }: AuthScope,
   choice: Choice,
@@ -86,7 +96,12 @@ export async function targetOf(
   if (!server.ok) return server;
   const { default: optionsOf } = await auth.load();
   const held = profile !== null && setting.withoutVariable.source === "profile";
-  return { ok: true, value: { server: server.value, held, options: optionsOf(read.settings) } };
+  const { [auth.server]: used } = read.settings;
+  const toStore = isWrittenFormOf(settings[auth.server], server.value, used)
+    ? { [auth.server]: server.value }
+    : {};
+  const options = optionsOf(read.settings);
+  return { ok: true, value: { server: server.value, toStore: held ? null : toStore, options } };
 }
 
 /** The failure of a handler that cannot go on for this reason. */

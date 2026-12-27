@@ -198,6 +198,46 @@ describe("self profile show", () => {
     });
   });
 
+  test("gives the defaults that a command gets, also behind a transform", async () => {
+    const shape = {
+      retries: z
+        .string()
+        .transform((text) => text.length)
+        .default(5),
+      region: z
+        .string()
+        .default("eu")
+        .transform((name) => `https://${name}.example`),
+      mode: z
+        .string()
+        .optional()
+        .transform((mode) => mode ?? "safe"),
+      since: z
+        .string()
+        .transform((text) => new Date(text))
+        .default(() => new Date(0)),
+      team: z.string().optional(),
+    };
+    const cli = cliWith({ cmd: { ...show, output: z.object({ retries: z.number() }) } }, shape);
+    const client = await clientWith({}, cli);
+
+    const run = await client.run(["cmd"]);
+    const shown = await client.run(["self", "profile", "show"]);
+
+    expect(run.envelope).toMatchObject({ ok: true, data: { retries: 5 } });
+    expect(shown.envelope).toMatchObject({
+      data: {
+        settings: {
+          retries: { value: 5, source: "default", problem: null },
+          region: { value: "eu", source: "default", problem: null },
+          mode: { value: "safe", source: "default", problem: null },
+          since: { value: null, source: "default", problem: null },
+          team: { value: null, source: null, problem: null },
+        },
+      },
+    });
+  });
+
   test("says why no Profile can be chosen, in the words of a Run", async () => {
     const client = await clientWith({ live: ["--url", LIVE], staging: ["--url", STAGING] });
 
