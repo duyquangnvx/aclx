@@ -25,7 +25,7 @@ async function help(argv: readonly string[]): Promise<string> {
 const FRAMEWORK_FLAGS = `Framework flags:
   --help, -h               Describe the CLI, a group or a command
   --schema                 Describe it as JSON Schemas in an Envelope
-  --context                Report the CLI's name, version, docs and changelog
+  --context                Report the CLI's version, docs, changelog and the variables it reads
   --version                Print the version
   --input <path|->         Read the Input document from a file or stdin
   --timeout <duration>     Stop the Run after a time such as 500ms, 30s, 2m or 1h

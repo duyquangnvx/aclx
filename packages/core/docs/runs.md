@@ -29,7 +29,7 @@ A **Run** is one invocation of a command. The framework goes through these steps
 - **Success:** one JSON line on stdout, exit code 0, nothing on stderr. The result is under `data`, or under `plan` with `--dry-run`. A result whose [work goes on](#when-the-work-goes-on-after-the-run) has `next` too.
 - **Failure:** one JSON line on stderr, a [non-zero exit code](failures.md#error-codes), nothing on stdout. This holds for a failed `--dry-run` too. With `--output -` a stream that fails, or a Run that is [stopped](#after-a-run-is-stopped), can leave a part of the file or list on stdout, so the caller has to look at the exit code.
 - **Nobody reads stdout any more:** exit code 141, see [below](#when-stdout-cannot-be-written).
-- **`--value <path>` and `--output -`:** the bare value or the file on stdout, with no Envelope.
+- **`--value <path>` and `--output -`:** the bare value or the file on stdout, with no Envelope. `--value` is for a single result: with [a Collection](collections.md) it is `INVALID_INPUT`, and the caller reads the Envelope or takes `--output -`.
 
 Your code writes to neither stream. To tell the caller something beside the result, call `warn(message)`, an argument of `plan`, `run` and the Dependencies factory. It adds to `meta.warnings` in the Envelope, of a failure too.
 
@@ -207,7 +207,7 @@ The same happens after the time is up, after Ctrl+C or SIGTERM, after [an error 
 - **A file is being written:** it may be finished in that time, and the Run is then a success. If it is not, [no file appears](files.md#when-a-run-is-stopped).
 - **Bytes, a file on disk or a complete list go to stdout, with `--output -`:** they may be sent in that time, and the Run is then a success. If stdout is read too slowly, the Run fails, and stdout holds only a part.
 - **A stream you returned is being sent to stdout, with `--output -`:** nothing more is sent. If something was left, the Run fails, and stdout holds only the part before that.
-- **Your code does not finish:** the framework reports the code of the cause without waiting any longer. The `outcome` is that of the step the Run was in, as in [the table](#what-happens-in-a-run): `not_started` up to the factory, `not_applied` in `plan`, in `run` as [after a throw](#when-your-code-throws), and after `run` as in steps 9 and 10. It does not dispose the Dependencies, since your handler or a stream it returned may still use them.
+- **Your code does not finish:** the framework reports the code of the cause without waiting any longer. The `outcome` is that of the step the Run was in, as in [the table](#what-happens-in-a-run): `not_started` up to the factory, `not_applied` in `plan`, in `run` as [after a throw](#when-your-code-throws), and after `run` as in steps 10 and 11. It does not dispose the Dependencies, since your handler or a stream it returned may still use them.
 - **Only the disposal does not finish:** the result stands, with a `DISPOSE_FAILED` warning.
 
 When the framework stopped waiting for something, or an error reached nobody, it ends the process as soon as the Envelope is written out, so whatever your code was still doing stops there. In every other Run the process ends by itself, once nothing keeps it alive. One thing is always finished first: a request for tokens that the framework has sent to the server of [the sign-in](signing-in.md#how-long-a-sign-in-lasts), and the storing of the answer. It takes 10 seconds at most, and Ctrl+C has no effect meanwhile.

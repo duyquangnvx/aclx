@@ -33,6 +33,8 @@ export default function createAuth({
 }
 ```
 
+The options are typed in [auth.d.ts](../dist/modules/definition/auth.d.ts), and the factory's parameter in [deps.d.ts](../dist/modules/definition/deps.d.ts).
+
 The declaration is `auth: { server: "url", methods: ["browser", "device", "token"], load: async () => import("./auth.js") }`, as in [the CLI of these examples](dependencies.md).
 
 - **`server`** is the key of the [Setting](settings.md) with the address of the service. A token goes only to [the server it was stored for](#the-token-goes-to-one-server). A key that is no Setting is a type error, and so is `auth` without `settings`.
@@ -281,7 +283,7 @@ export default defineCommand({
 });
 ```
 
-The framework does not check the sign-in for it. The Settings are checked all the same, and the factory still gets `token()`, which gives the token when there is one. Without one it rejects, so let the client send this request without asking for it.
+The framework does not check the sign-in for it. So it talks to the server that `SHOP_URL` names, also when the Profile is signed in to another one, and `meta.profile` names the Profile that its other values came from. The Settings are checked all the same, and the factory still gets `token()`, which gives the token when there is one. Without one it rejects, so let the client send this request without asking for it.
 
 When `token()` rejects and your code lets the error through, the Run ends with `AUTH_REQUIRED`, or with the code of [a renewal that failed](#how-long-a-sign-in-lasts), and with the `outcome` of [the step it was in](runs.md#what-happens-in-a-run): `not_started` in the factory, `not_applied` in a `plan` or on a `read` command, and `unknown` in the `run` of a `write`. To keep it that way:
 

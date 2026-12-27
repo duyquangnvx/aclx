@@ -59,7 +59,7 @@ Without `pagination`, `run` gets no `paging`, and `page(items)` holds the whole 
 
 ## Fields
 
-`--fields id,status` picks top-level fields of the item. `fields.default` lists those the caller gets without it, or all of them when you leave it out. Return whole items: the framework drops the rest, then checks what is left. `run` also receives `fields`, in case your source can send less.
+`--fields id,status` picks top-level fields of the item. `fields.default` lists those the caller gets without it, or all of them when you leave it out. `--value` does not work with a list, not even for one item. Return whole items: the framework drops the rest, then checks what is left. `run` also receives `fields`, in case your source can send less.
 
 A Collection must be the whole output, not a field in an object, and only a `read` command may have pages.
 
