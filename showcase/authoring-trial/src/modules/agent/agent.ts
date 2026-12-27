@@ -25,8 +25,6 @@ const WINDOWS_VARIABLES = [
   "HOMEDRIVE",
   "HOMEPATH",
   "USERPROFILE",
-  "APPDATA",
-  "LOCALAPPDATA",
 ];
 const ROOTS_BLOCKED_WITH_READS = ["/Users", "/home", "/root", "/Volumes", "/mnt", "/media", "/srv"];
 
@@ -100,18 +98,26 @@ const UNSANDBOXED_SETTINGS = {
   },
 };
 
-function shellSetup(scratch: string, sandboxed: boolean): string {
-  const stored = scratch.replaceAll("\\", "/");
-  const sandbox = ["export NODE_USE_ENV_PROXY=1", "unset NO_PROXY no_proxy"];
-  const ownFolders = ["APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"].map(
-    (name) => `export ${name}='${stored}/${name.toLowerCase()}'`,
-  );
+function npmVariables(scratch: string) {
+  return { npm_config_cache: join(scratch, "npm"), npm_config_update_notifier: "false" };
+}
+
+function sandboxedShellSetup(scratch: string): string {
   return [
-    `export npm_config_cache='${stored}/npm'`,
-    "export npm_config_update_notifier=false",
-    ...(sandboxed ? sandbox : ownFolders),
+    ...Object.entries(npmVariables(scratch)).map(([name, value]) => `export ${name}='${value}'`),
+    "export NODE_USE_ENV_PROXY=1",
+    "unset NO_PROXY no_proxy",
     "",
   ].join("\n");
+}
+
+function ownFolders(scratch: string): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    ["APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"].map((name) => [
+      name,
+      join(scratch, name.toLowerCase()),
+    ]),
+  );
 }
 
 function unixVariables(): NodeJS.ProcessEnv {
@@ -141,12 +147,17 @@ function pathOutsideThisRepo(): readonly string[] {
     .filter((directory) => !isUnder(directory, REPO));
 }
 
-function environment({ programs, sandboxed }: Launch, scratch: string, shellFile: string) {
+async function environment(
+  { project, programs, sandboxed }: Launch,
+  scratch: string,
+): Promise<NodeJS.ProcessEnv> {
+  const shellFile = join(project.root, "shell-setup");
+  if (sandboxed) await writeFile(shellFile, sandboxedShellSetup(scratch));
   const path = sandboxed ? [dirname(host.nodePath), ...SYSTEM_PATH] : pathOutsideThisRepo();
   return {
     ...(host.isWindows ? windowsVariables(scratch) : unixVariables()),
     PATH: [...(programs === undefined ? [] : [programs]), ...path].join(delimiter),
-    BASH_ENV: shellFile,
+    ...(sandboxed ? { BASH_ENV: shellFile } : { ...npmVariables(scratch), ...ownFolders(scratch) }),
     TMPDIR: scratch,
     CLAUDE_CODE_TMPDIR: scratch,
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
@@ -179,8 +190,6 @@ export async function launchAgent(launch: Launch): Promise<Launched> {
   const { project, prompt, model, timeoutMs, out, name, sandboxed, person } = launch;
   const scratch = join(project.root, "tmp");
   await mkdir(scratch, { recursive: true });
-  const shellFile = join(project.root, "shell-setup");
-  await writeFile(shellFile, shellSetup(scratch, sandboxed));
   const settings = JSON.stringify(
     sandboxed ? sandboxSettings(launch, scratch) : UNSANDBOXED_SETTINGS,
     null,
@@ -215,7 +224,7 @@ export async function launchAgent(launch: Launch): Promise<Launched> {
         ...(person === undefined ? [prompt] : ["--input-format", "stream-json"]),
       ],
       cwd: project.directory,
-      env: environment(launch, scratch, shellFile),
+      env: await environment(launch, scratch),
       timeoutMs,
       ...(person === undefined ? {} : { dialogue: dialogueWith(person, prompt) }),
     },

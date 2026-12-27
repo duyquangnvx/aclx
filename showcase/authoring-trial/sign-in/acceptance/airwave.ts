@@ -198,3 +198,19 @@ export async function signIn(
 export function advised({ recovery }: Failure): readonly string[] {
   return argumentsWithoutProgram(recovery.argv);
 }
+
+const contractSchema = z.object({ execution: z.object({ confirm: z.string() }) });
+
+/**
+ * The arguments of `show protect`, with `--yes` when the program asks for it. The brief leaves open whether replacing a
+ * password needs a confirmation.
+ */
+export async function protect(
+  on: Machine,
+  id: string,
+  args: readonly string[],
+): Promise<readonly string[]> {
+  const { data } = await on.succeeds(["show", "protect", "--schema"]);
+  const { confirm } = contractSchema.parse(data).execution;
+  return ["show", "protect", id, ...args, ...(confirm === "never" ? [] : ["--yes"])];
+}

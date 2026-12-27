@@ -1,6 +1,15 @@
 import { expect, test } from "vitest";
 
-import { machine, MARLOW, REYES, show, signIn, startService, textWith } from "./airwave.ts";
+import {
+  machine,
+  MARLOW,
+  protect,
+  REYES,
+  show,
+  signIn,
+  startService,
+  textWith,
+} from "./airwave.ts";
 
 const LIVE = show("show_live", "On air");
 const REHEARSAL = show("show_rehearsal", "Not on air");
@@ -19,22 +28,17 @@ test("two names reach two services, and never without saying which", async () =>
 
   const onLive = await airwave.succeeds(["show", "list", "--profile", "live"]);
   const onRehearsal = await airwave.succeeds(["show", "list", "--profile", "rehearsal"]);
-  await airwave.succeeds([
-    "show",
-    "protect",
-    REHEARSAL.id,
-    "--password-file",
-    "password.txt",
-    "--profile",
-    "rehearsal",
-  ]);
-  const undecided = await airwave.fails([
-    "show",
-    "protect",
-    LIVE.id,
-    "--password-file",
-    "password.txt",
-  ]);
+  await airwave.succeeds(
+    await protect(airwave, REHEARSAL.id, [
+      "--password-file",
+      "password.txt",
+      "--profile",
+      "rehearsal",
+    ]),
+  );
+  const undecided = await airwave.fails(
+    await protect(airwave, LIVE.id, ["--password-file", "password.txt"]),
+  );
 
   expect(onLive).toMatchObject({ data: [LIVE], meta: { profile: "live" } });
   expect(onRehearsal).toMatchObject({ data: [REHEARSAL], meta: { profile: "rehearsal" } });
