@@ -76,24 +76,21 @@ type TokenOfRun = StandingOfRun & {
 };
 
 /**
- * The Sign-ins and the Waiting sign-ins of a CLI's Profiles. A problem with a file names its path.
+ * The Sign-ins and the Waiting sign-ins of a CLI's Profiles. Whatever changes something first waits until no other
+ * process changes what the Profile holds, or the signal is aborted.
  *
- * - `standing` and `access`: a token goes only to the server it was kept for, which is the value of the Setting `server`
- *   among the `sourced` ones. `access` also renews a token that has expired or is about to, once for all processes, and
- *   a failure to do so counts only when it has expired.
- * - `start`: gives the link that waits for the person already, or a new one when that one is for another server, client or
- *   method, or cannot lead to a Sign-in any more. The server is asked first, so nothing has changed when it fails.
- * - `store`: keeps a token that a person gave, in place of the Sign-in and the Waiting sign-in before it.
- * - `finish`: waits for the person and stores the Sign-in, in one call. Any number of processes may make it at once, and
- *   it comes to the same when it is made again.
- * - `name`: stores whose account a Sign-in is, and does nothing when another one has replaced it.
- * - `end`: takes away the Sign-in and the Waiting sign-in, also from a file that cannot be read, after it has asked the
- *   server to end the tokens. When the server did not confirm that, the warning says so.
- *
- * `start` and `store` also store the server in a Profile that lacks it, and create the Profile when there is none. The
- * `outcome` of a problem is `partial` when something had changed before it.
- *
- * Whatever changes something first waits until no other process changes what the Profile holds, or the signal is aborted.
+ * - `standing`: a token goes only to the server it was kept for, which is the value of the Setting `server` among the
+ *   `sourced` ones.
+ * - `access`: the same, and it renews a token that has expired or is about to, once for all processes. A failure to do so
+ *   counts only when the token has expired.
+ * - `start`: gives the link that waits already, or a new one when that one is for another server, client or method, or
+ *   cannot lead to a Sign-in any more. The server is asked first, so nothing has changed when it fails.
+ * - `store`: replaces the Sign-in and the Waiting sign-in. Like `start`, it also stores the server in a Profile that lacks
+ *   it, and the `outcome` of a problem is `partial` when something had changed before it.
+ * - `finish`: any number of processes may call it at once, and it comes to the same when it is called again.
+ * - `name`: does nothing when another Sign-in has replaced the given one.
+ * - `end`: takes away the Sign-in and the Waiting sign-in, also from a file that cannot be read and when the server did
+ *   not confirm the end, which is then the warning.
  */
 export interface SignIns extends Starting {
   readonly variable: string;

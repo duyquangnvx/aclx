@@ -216,12 +216,7 @@ async function hear(server: Server, expected: Expected, listening: Listening): P
   }
 }
 
-/**
- * Waits at the redirect address for the answer to a sign-in, until `goesOn` says that nobody needs it any more or the
- * signal is aborted. `keep` stores the answer before the person sees a page about it, also when the signal is aborted
- * meanwhile, and says `over` when nobody waits for it any more. While another `finish` listens for the same sign-in,
- * this only waits for a moment, so that the caller can look at the files again.
- */
+/** Waits at the redirect address for the answer to a sign-in until `goesOn` is false or the signal is aborted, but only for a moment while another `finish` listens for the same one. `keep` stores the answer before the person sees a page about it, also when the signal is aborted meanwhile, and says `over` when nobody waits for it any more. */
 export async function hearAnswer(expected: Expected, listening: Listening): Promise<Heard> {
   const { signal, keep } = listening;
   const port = Number(new URL(expected.redirectUri).port);

@@ -44,11 +44,7 @@ type Finishing = {
 
 type FinishProblem = ProviderProblem | TurnProblem;
 
-/**
- * Carries the Waiting sign-in of a Profile to its end, whichever method it has and whatever takes its place meanwhile.
- * Then there is a Sign-in, which is stored, or it `ended` without one. It still `waits` when the signal was aborted
- * before that. After a problem with a file, the server or the turn, the next call goes on from where this one came to.
- */
+/** Carries the Waiting sign-in of a Profile to its end, and goes on with one for the same server that takes its place. It still `waits` when the signal was aborted before that, and after a problem the next call goes on from where this one came to. */
 export type Finish = (run: Finishing) => Promise<Attempt<Finished, FinishProblem>>;
 
 type Step = Attempt<null, FinishProblem>;

@@ -55,18 +55,7 @@ export type TurnProblem = Unusable | Extract<Refusal, { readonly code: "UNAVAILA
 /** What `forget` did: whether there was a Sign-in to remove, and the warning when its server did not confirm the end. */
 export type Forgotten = { readonly removed: boolean; readonly warning: Warning | null };
 
-/**
- * What may change in the turn of one Profile. Whoever has it asks for no other one.
- *
- * - `canKeep`: comes before a token is asked for, which would be lost if `keep` then failed.
- * - `keep`: notes the tokens of the Sign-in in `secrets`, the refresh token too, and then stores it. Whatever gets tokens
- *   passes them here first.
- * - `given`: the Sign-in when it is a token that a person gave.
- * - `name`: does nothing when another Sign-in has replaced the given one.
- * - `forget`: asks the server to end the tokens, and warns when it did not. It also takes away a Waiting sign-in and a
- *   file that cannot be read.
- * - `drop`: takes away a Sign-in that its server has ended, with the Waiting sign-in it came from.
- */
+/** What may change in the turn of one Profile, for work that takes no second turn, since that would wait for the first one. Whatever gets tokens calls `canKeep` before it asks for them, as they are given once, and passes them to `keep` first, which notes them in `secrets`. */
 export interface Turn {
   readonly waiting: WaitingInTurn;
   canKeep(): Promise<Attempt<null>>;
@@ -83,19 +72,12 @@ type Asking<N> = {
   readonly without: (problem: TurnProblem) => N;
 };
 
-/**
- * What each Profile holds about signing in: at most one Sign-in and one Waiting sign-in. A problem with a file names
- * its path. Whatever gives out a token, a code or what an approval keeps secret notes it in `secrets` first.
- *
- * - `cameFrom`: the Sign-in that the Waiting sign-in with this `id` led to.
- * - `inTurn`: does the work once no other process changes what this Profile holds, and passes the turn on after it.
- *   When the turn does not come, or the signal is aborted before that, the result is that of `without`.
- */
+/** What each Profile holds about signing in, where whatever gives out a secret notes it in `secrets` first. `inTurn` does the work once no other process changes what the Profile holds, and gives the result of `without` when the turn does not come or the signal is aborted before that. */
 export interface Held {
   facts(profile: string): Promise<Attempt<SignInFacts | null>>;
   signIn(profile: string, secrets: Secrets): Promise<Attempt<SignIn | null>>;
   waits(profile: string, secrets: Secrets): Promise<Attempt<Found | null>>;
-  cameFrom(profile: string, waiting: string, secrets: Secrets): Promise<Attempt<SignIn | null>>;
+  cameFrom(profile: string, id: string, secrets: Secrets): Promise<Attempt<SignIn | null>>;
   inTurn<R, N>(asking: Asking<N>, work: (turn: Turn) => Promise<R>): Promise<R | N>;
 }
 

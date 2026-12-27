@@ -72,7 +72,7 @@ const NEXT_INTERVAL: Readonly<Record<Pace, (intervalMs: number) => number>> = {
 
 const TIME_FOR_OTHER_TURNS_MS = 100;
 
-/** A Waiting sign-in and how far it is. `code` is what the browser brought, and stays null for a device code, where only the server knows. `end` is null while it may still lead to tokens, and `dueInMs` says when the server may be asked next. */
+/** A Waiting sign-in and how far it is: `code` is what the browser brought, and stays null for a device code, where only the server knows. `end` is null while it may still lead to tokens. */
 export type Found = {
   readonly waiting: Waiting;
   readonly code: string | null;
@@ -87,13 +87,7 @@ export type Brought =
 
 type Asked<T> = { readonly pace: Pace; readonly end: End | null; readonly answer: T };
 
-/**
- * The Waiting sign-in of one Profile, for whoever has the turn of that Profile. Each change reads the file again, and
- * leaves it alone when it no longer holds the Waiting sign-in with this `id`.
- *
- * - `answer`: keeps what the browser brought, and says `over` when nobody waits for that any more.
- * - `ask`: gives null without a request when the next one is not due.
- */
+/** The Waiting sign-in of one Profile, for whoever has the turn of that Profile. When the file does not hold the one with this `id` any more, `answer` is `over` and `ask` gives null without a request, as it does when the next one is not due. */
 export interface WaitingInTurn {
   start(waiting: Omit<Waiting, "id">): Promise<Attempt<null>>;
   answer(id: string, brought: Brought): Promise<Attempt<"kept" | "over">>;
