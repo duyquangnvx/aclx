@@ -7,6 +7,7 @@ import { z } from "zod";
 import { defineCommand } from "../../../../../index.ts";
 
 const REQUESTS = 10;
+const KEEP_ALIVE_MS = 1000;
 
 async function fetchOften(): Promise<void> {
   const server = createServer((_request, response) => response.end("a pod"));
@@ -29,7 +30,9 @@ const HANDLERS = {
     leaveAnError();
   },
   "when-stopped": async (signal: AbortSignal) => {
+    const alive = setInterval(() => {}, KEEP_ALIVE_MS);
     await once(signal, "abort");
+    clearInterval(alive);
     await fetchOften();
     leaveAnError();
     signal.throwIfAborted();
