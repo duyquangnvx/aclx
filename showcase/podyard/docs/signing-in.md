@@ -18,7 +18,7 @@ The result holds a `link`. Open it in a browser on the machine that runs `podyar
 podyard self auth finish --profile live --timeout 90s
 ```
 
-If the browser shows an error after the approval, such as "refused to connect", `finish` was not running yet. Reload that page while it runs. The approval is not lost.
+If the browser shows an error after the approval, such as "refused to connect", `finish` was not running yet. Reload that page while it runs. The approval is not lost. The same helps when the page says that your approval was not taken.
 
 If you are an agent, show the user the `link` and the `instructions` before you run `finish`. The user sees nothing of what a command returns until you say it. When `finish` ends with `DEADLINE_EXCEEDED` or `UNAVAILABLE`, run the same command again: the link stays good until `expiresAt`. When it ends with `AUTH_REQUIRED`, the user denied it or the time is over, so ask before you start again with `login`.
 
