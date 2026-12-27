@@ -16,10 +16,10 @@
     "showcase/authoring-trial": {
       "entry": [
         "src/modules/judge/check-cli-hook.ts",
-        "acceptance/*.test.ts",
-        "acceptance/vitest.config.ts"
+        "*/acceptance/*.test.ts",
+        "*/acceptance/vitest.config.ts"
       ],
-      "project": ["src/**/*.ts", "acceptance/**/*.ts"]
+      "project": ["src/**/*.ts", "*/acceptance/**/*.ts"]
     },
     "showcase/podcast-service": {
       "project": ["src/**/*.ts"]

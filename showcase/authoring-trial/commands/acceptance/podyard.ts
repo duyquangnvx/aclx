@@ -47,8 +47,8 @@ export const STRANGER = "token-stranger";
 export const NEWCOMER = "token-newcomer";
 
 const PROGRAM = z
-  .string({ error: "Expected PODYARD_PROGRAM, the path of the program" })
-  .parse(process.env["PODYARD_PROGRAM"]);
+  .string({ error: "Expected TRIAL_PROGRAM, the path of the program" })
+  .parse(process.env["TRIAL_PROGRAM"]);
 const SHOW_COUNT = 25;
 const TEN = 10;
 

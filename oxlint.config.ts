@@ -33,4 +33,8 @@ const base = oxlintConfig({
   ],
 });
 
-export default { ...base, jsPlugins: [...(base.jsPlugins ?? []), "./lint/index.js"] };
+export default {
+  ...base,
+  jsPlugins: [...(base.jsPlugins ?? []), "./lint/index.js"],
+  ignorePatterns: [...(base.ignorePatterns ?? []), "showcase/authoring-trial/*/project/**"],
+};

@@ -39,7 +39,11 @@ function lines(...events: readonly object[]): string {
 }
 
 function audited(events: readonly object[], forbidden: readonly string[] = []): Audit {
-  return audit(lines(START, ...events, END), { project: PROJECT, serviceUrl: SERVICE, forbidden });
+  return audit(lines(START, ...events, END), {
+    project: PROJECT,
+    serviceUrls: [SERVICE],
+    forbidden,
+  });
 }
 
 describe("audit", () => {
@@ -96,6 +100,27 @@ describe("audit", () => {
     ]);
   });
 
+  test("lists a path on Windows, however the shell spells it", () => {
+    const { outside } = audited([
+      called("Bash", { command: String.raw`cat C:\Users\ana\notes.md; ls /d/work/repo` }),
+      called("Read", { file_path: "D:/work/repo/AGENTS.md" }),
+    ]);
+
+    expect(outside.map(({ names }) => names)).toEqual([
+      [String.raw`C:\Users\ana\notes.md`, "/d/work/repo"],
+      ["D:/work/repo/AGENTS.md"],
+    ]);
+  });
+
+  test("counts the last ending of a conversation with several turns of the person", () => {
+    const { turns, ending } = audited([
+      { ...END, num_turns: 2 },
+      called("Bash", { command: "ls" }),
+    ]);
+
+    expect({ turns, ending }).toEqual({ turns: 4, ending: "success" });
+  });
+
   test("does not take the text of a written file for something the agent reached", () => {
     const { outside } = audited([
       called("Write", { file_path: `${PROJECT}/podyard/src/a.ts`, content: "/etc/hosts" }),
@@ -127,7 +152,7 @@ describe("audit", () => {
   test("says so when the agent was stopped", () => {
     const result = audit(lines(START, called("Bash", { command: "ls" })), {
       project: PROJECT,
-      serviceUrl: SERVICE,
+      serviceUrls: [SERVICE],
       forbidden: [],
     });
 

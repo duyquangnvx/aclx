@@ -1,0 +1,15 @@
+{
+  "name": "airwave",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Look after podcast Shows",
+  "bin": {
+    "airwave": "./dist/main.js"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc && node --test \"dist/**/*.test.js\""
+  }
+}
