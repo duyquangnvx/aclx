@@ -17,14 +17,13 @@ const PRIMARY_CODE = 0xff;
 
 const sqliteErrorSchema = z.object({ errcode: z.number() });
 
-/** That another process kept its turn for as long as the caller would wait. */
-export type Busy = "busy";
+type Busy = "busy";
 
 /**
- * Turns that the processes of one machine take under a name. `take` waits until no other process has the turn, but no
- * longer than until the signal is aborted, and disposing what it gives passes the turn on. The operating system holds
- * each turn as a lock on a file, so it ends with the process that has it, however that dies, and is never taken away
- * from one that is only slow. A problem with that file names its path.
+ * Turns that the processes of one machine take under a name. `take` waits until no other process has the turn, and
+ * disposing what it gives passes the turn on. The problem is `busy` when the signal is aborted or a long wait is over
+ * before that. The operating system holds each turn as a lock on a file, so it ends with the process that has it,
+ * however that dies, and is never taken away from one that is only slow. A problem with that file names its path.
  */
 export interface Turns {
   take(name: string, signal: AbortSignal): Promise<Attempt<Disposable, Unusable | Busy>>;

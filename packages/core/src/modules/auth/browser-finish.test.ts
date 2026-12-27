@@ -1,6 +1,7 @@
 import { rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { connect } from "node:net";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
@@ -40,6 +41,13 @@ const NOW = Date.UTC(2026, 0, 1);
 const LIFETIME_MS = 900_000;
 
 const SHORTLY = [...FINISH, "--timeout", "400ms"];
+
+function addressesOfTheMachine(): readonly string[] {
+  return Object.values(networkInterfaces())
+    .flatMap((addresses) => addresses ?? [])
+    .filter((address) => address.family === "IPv4" || address.scopeid === 0)
+    .map(({ family, address }) => (family === "IPv4" ? address : `[${address}]`));
+}
 
 describe("self auth finish in the browser", () => {
   test("takes the approval that comes while it waits, shows the way back, and stores the Sign-in", async () => {
@@ -171,13 +179,11 @@ describe("self auth finish in the browser", () => {
 
     const finishing = client.run(FINISH);
     await visit(redirectUriIn(link));
-    const elsewhere = [
-      await isOpen(`http://127.0.0.2:${port}/`),
-      await isOpen(`http://[::1]:${port}/`),
-    ];
+    const hosts = addressesOfTheMachine();
+    const open = await Promise.all(hosts.map(async (host) => isOpen(`http://${host}:${port}/`)));
     await visit(provider.allow(link));
 
-    expect(elsewhere).toEqual([false, false]);
+    expect(hosts.filter((_host, index) => open[index])).toEqual(["127.0.0.1"]);
     expect((await finishing).envelope).toMatchObject(SIGNED_IN);
   });
 

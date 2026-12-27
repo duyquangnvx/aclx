@@ -96,14 +96,7 @@ type TokenOfRun = {
 /** Why a process cannot change a Sign-in: the lock cannot be written, or another process has it for too long. */
 export type TurnProblem = Unusable | Extract<Refusal, { readonly code: "UNAVAILABLE" }>;
 
-/**
- * What changes the Sign-in of one Profile, which only the process whose turn it is may do. `keep` replaces a Sign-in,
- * but not a file it cannot read, and `canKeep` finds out before a token is asked for that would then be lost. `name`
- * adds the account to the Sign-in it is given, unless another one has replaced that. `forget` takes away the Sign-in, a
- * file that cannot be read and a sign-in that waits. It asks the server to end the tokens before that, and gives a
- * warning when the server did not.
- */
-export interface Turn extends Disposable {
+interface Turn extends Disposable {
   canKeep(): Promise<Attempt<null>>;
   keep(signIn: SignIn): Promise<Attempt<null>>;
   name(signIn: SignIn, account: Account): Promise<Attempt<null>>;
@@ -117,11 +110,17 @@ export interface Turn extends Disposable {
  * without one, and `variable` is where a token comes first from. Its `source` is null when neither the variable nor the Profile
  * has one. `account` is null when nobody could tell whose it is. `access` gives the token too, and renews one that has
  * expired or is about to, once for all processes; a failure to do so counts only when the token has expired. `cameFrom`
- * gives the Sign-in that a waiting sign-in led to, its token included, which only `identify` may get. `turn` waits
- * until no other process changes the Sign-in of the Profile, or until the signal is aborted. Whoever has a turn passes
- * it on by disposing it and must not ask for another one before that. A problem with a file names its path. The `grant`
- * of a Sign-in is what a server gave with the token, or null for a token that a person gave: `from` is the id of the
- * waiting sign-in, and `provider` takes the renewal with `refreshToken` and the revocation.
+ * gives the Sign-in that a waiting sign-in led to, its token included, which only `identify` may get. A problem with a
+ * file names its path. The `grant` of a Sign-in is what a server gave with the token, or null for a token that a person
+ * gave: `from` is the id of the waiting sign-in, and `provider` takes the renewal with `refreshToken` and the
+ * revocation.
+ *
+ * Only the process whose turn it is may change the Sign-in of a Profile. `turn` waits until no other process does, or
+ * until the signal is aborted. Whoever has a turn passes it on by disposing it and must not ask for another one before
+ * that. In a turn, `keep` replaces a Sign-in, but not a file it cannot read, and `canKeep` finds out before a token is
+ * asked for that would then be lost. `name` adds the account to the Sign-in it is given, unless another one has
+ * replaced that. `forget` takes away the Sign-in, a file that cannot be read and a sign-in that waits. It asks the
+ * server to end the tokens before that, and gives a warning when the server did not.
  */
 export interface SignIns {
   readonly variable: string;
