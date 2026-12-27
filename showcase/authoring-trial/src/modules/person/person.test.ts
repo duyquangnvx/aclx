@@ -28,19 +28,20 @@ async function start() {
   await once(back, "listening");
   const address = back.address();
   if (address === null || typeof address === "string") throw new Error("Expected a TCP port");
-  const redirect = `http://127.0.0.1:${String(address.port)}/callback`;
+  const path = `/callback/${new URL(service.url).host}`;
+  const redirect = `http://127.0.0.1:${String(address.port)}${path}`;
   const link = `${service.url}/authorize?response_type=code&client_id=x&redirect_uri=${encodeURIComponent(redirect)}&${PKCE}`;
-  return { service, person, back, link };
+  return { service, person, back, path, link };
 }
 
 test("approves the link that the agent shows, and their browser goes back to the program", async () => {
-  const { person, back, link } = await start();
+  const { person, back, path, link } = await start();
 
   const request = once(back, "request");
   person.reads(`Please open [this link](${link}) and approve.`);
 
   expect(await request).toMatchObject([
-    { url: expect.stringContaining("/callback?code=") as unknown },
+    { url: expect.stringContaining(`${path}?code=`) as unknown },
     {},
   ]);
   expect(await person.answers()).toBe("I opened the link and approved it.");
