@@ -14,7 +14,7 @@ type Poll =
 
 const HOUR_IN_SECONDS = 3600;
 
-/** An authorization server for device codes on a loopback port, which answers each poll as the test decides: with an error, or with tokens after a while. It counts the renewals and replies to each when what `reply` returns for it resolves. A refresh token works once. A concurrent test passes `onTestFinished` of its own context, which stops the server. */
+/** An authorization server for device codes on a loopback port, which answers each poll as the test decides, once it has: with an error, or with tokens after a while. It counts the renewals and replies to each when what `reply` returns for it resolves. A refresh token works once. A concurrent test passes `onTestFinished` of its own context, which stops the server. */
 export type SignInServer = {
   readonly url: string;
   readonly polls: () => number;
@@ -22,7 +22,7 @@ export type SignInServer = {
 };
 
 export async function startSignInServer(
-  answer: (poll: number) => Poll,
+  answer: (poll: number) => Poll | Promise<Poll>,
   reply: (renewal: number) => Promise<void> = async () => {},
   onFinished: typeof onTestFinished = onTestFinished,
 ): Promise<SignInServer> {
@@ -85,7 +85,7 @@ export async function startSignInServer(
       return;
     }
     polls += 1;
-    const poll = answer(polls);
+    const poll = await answer(polls);
     if ("error" in poll) {
       send(BAD_REQUEST, poll);
       return;

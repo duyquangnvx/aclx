@@ -1,7 +1,7 @@
 import { chmod, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Interrupt } from "../host/host.ts";
 import { browserCli } from "./tests/browser.ts";
@@ -34,6 +34,10 @@ const SIGN_IN_AGAIN = {
   command: "pod-yard self auth login --profile live",
   argv: ["pod-yard", "self", "auth", "login", "--profile", "live"],
 };
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("self auth finish", () => {
   test("waits for the approval, then stores the Sign-in for later commands", async () => {
@@ -100,10 +104,14 @@ describe("self auth finish", () => {
     await client.run(LOGIN);
     const interrupt = Promise.withResolvers<(signal: Interrupt) => void>();
 
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const finishing = client.run(FINISH, { interrupts: interrupt.resolve });
-    await until(() => provider.polls() > 0);
+    await vi.waitFor(() => {
+      expect(provider.polls()).toBeGreaterThan(0);
+    });
     (await interrupt.promise)("SIGINT");
     const stopped = await finishing;
+    vi.useRealTimers();
     provider.approve();
     const finished = await client.run(FINISH);
 
