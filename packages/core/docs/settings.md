@@ -47,7 +47,7 @@ A **Profile** holds values for the Settings, and [the sign-in](signing-in.md#sig
 | `shop self profile show`             | Shows [the Profile a command would use](#see-where-a-value-comes-from), and each value's source |
 | `shop self profile bind <profile>`   | Uses the Profile for [every command in this project](#choose-the-profile-of-a-project)          |
 | `shop self profile unbind`           | Removes what `bind` set for this project                                                        |
-| `shop self profile delete <profile>` | Removes the Profile, its sign-in and the choice of it in every project; needs `--yes`           |
+| `shop self profile delete <profile>` | Removes the Profile and its sign-in; needs `--yes`                                              |
 
 ```text
 $ shop self profile set live --url https://shop.example.com
@@ -93,7 +93,7 @@ $ shop self profile bind staging
 - **The project** is the git root above the working directory, or else the working directory itself. `<BIN>_WORKSPACE` names another folder, as it does for [the files that commands write](files.md).
 - **The choice is stored with the Profiles**, under the path of the project, and nothing is written into the project. So run `bind` again after the project has moved, and in each new git worktree.
 - **`unbind`** removes the choice. Without one it changes nothing, and `removed` in its result is `false`.
-- **`delete`** removes the choice in every project that uses the Profile, and gives their number as `projectProfilesRemoved`. A command there then has to be told which Profile to use, or uses the only one left.
+- **`delete`** leaves the choice of every project that uses the Profile, and gives their number as `projectProfilesLeft`. A command there never turns to another Profile, not even to the only one left, and `self auth login` creates none. It fails with `NOT_FOUND` until the user runs `bind` or `unbind` there, or creates the Profile again with `set`. `--profile` and the variable still work. The warning `PROJECT_PROFILE_UNREADABLE` says that a file could not be read, so more projects may use the Profile.
 
 No file in the project changes a Setting or the Profile, not a `.env` and not a configuration file either. Whoever writes to a repository could otherwise send the user's token to a server of their own.
 

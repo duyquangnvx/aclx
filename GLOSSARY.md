@@ -129,7 +129,7 @@ One name on a person's machine for a set of Setting values and at most one Sign-
 _Avoid_: account, context, environment
 
 **Project Profile**:
-The Profile a person chose for one project, kept in their own configuration and never in the project.
+The Profile a person chose for one project, kept in their own configuration and never in the project. It is a name, which stays when the Profile is deleted.
 _Avoid_: binding (reserved for how input passes the shell), project config
 
 **Sign-in**:
