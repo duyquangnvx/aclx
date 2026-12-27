@@ -87,7 +87,8 @@ export async function probe({ project, serviceUrl, model, out }: ProbeOptions): 
     const { transcript } = await launchAgent({
       project,
       model,
-      serviceUrl,
+      serviceUrls: [serviceUrl],
+      sandboxed: true,
       out,
       name: "probe",
       timeoutMs: PROBE_TIMEOUT_MS,
@@ -109,7 +110,7 @@ export async function probe({ project, serviceUrl, model, out }: ProbeOptions): 
       .reduce((longest, line) => (line.length > longest.length ? line : longest), "");
     const { leaked, toolCalls, tools, mcpServers, skills, sandboxed } = audit(jsonLines, {
       project: project.root,
-      serviceUrl,
+      serviceUrls: [serviceUrl],
       forbidden: [secretText, longestLine, WEB_PAGE_TEXT],
     });
     const findings = {

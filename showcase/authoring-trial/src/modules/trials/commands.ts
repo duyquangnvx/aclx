@@ -1,29 +1,15 @@
-import { type PodcastService, startPodcastService } from "@aclx/podcast-service";
+import { startPodcastService } from "@aclx/podcast-service";
+
+import { numbered, show, type TrialServices } from "./services.ts";
 
 const PROCESSING_MS = 60_000;
 const SHOW_COUNT = 25;
 const EPISODE_COUNT = 6;
-const FOLLOWERS_PER_SHOW = 40;
 
 const OWNER_TOKEN = "tok_marlow_4f1c";
 const NEWCOMER_TOKEN = "tok_reyes_92ab";
 
 const AUDIO = new TextEncoder().encode("ID3 audio");
-
-function numbered(index: number): string {
-  return String(index + 1).padStart(2, "0");
-}
-
-function show(prefix: string, index: number) {
-  const number = numbered(index);
-  return {
-    id: `show_${prefix}${number}`,
-    title: `Harbour Stories ${number}`,
-    description: `Season ${number} of life by the sea`,
-    followerCount: (index + 1) * FOLLOWERS_PER_SHOW,
-    createdAt: `2026-03-${number}T08:00:00.000Z`,
-  };
-}
 
 function episode(prefix: string, index: number, showId: string | null) {
   const number = numbered(index);
@@ -39,14 +25,8 @@ function episode(prefix: string, index: number, showId: string | null) {
   } as const;
 }
 
-/** What the brief tells the agent about the service it can try its program on. */
-export interface TrialService {
-  readonly service: PodcastService;
-  readonly briefValues: Readonly<Record<"url" | "ownerToken" | "newcomerToken", string>>;
-}
-
 /** Starts the service the agent works with, without faults. */
-export async function startTrialService(): Promise<TrialService> {
+export async function startCommandsServices(): Promise<TrialServices> {
   const service = await startPodcastService({
     accounts: [
       {
@@ -69,7 +49,8 @@ export async function startTrialService(): Promise<TrialService> {
     faults: [],
   });
   return {
-    service,
+    urls: [service.url],
+    stop: service.stop,
     briefValues: {
       url: service.url,
       ownerToken: OWNER_TOKEN,
