@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { Host } from "../host/host.ts";
 import { appDirs } from "../workspace/dirs.ts";
 import { projectRoot } from "../workspace/workspace.ts";
-import { type Attempt, because, failed, needsPerson, openStore } from "./store.ts";
+import { type Attempt, because, failed, needsPerson, openStore, type Unusable } from "./store.ts";
 
 /** The root of a project and the name of the Profile a person chose for it. */
 export type ProjectProfile = { readonly root: string; readonly profile: string };
@@ -14,17 +14,19 @@ export type ProjectProfile = { readonly root: string; readonly profile: string }
 /** The project that the working directory is in, and whether it had a Project Profile until now. */
 export type Unbound = { readonly root: string; readonly removed: boolean };
 
+/** How many Project Profiles name one Profile. With `unread`, the count left out what it could not read, and why. */
+export type Naming = { readonly count: number; readonly unread: Unusable | null };
+
 /**
  * The Project Profiles of a CLI, kept in its configuration directory. Whether a Profile exists is the caller's to
  * check. `current`, `bind` and `unbind` are about the project that the working directory is in. `bind` never replaces
- * a file it cannot read, and `unbind` takes such a file away too. `release` removes each one that names the Profile and
- * gives their number; it removes none when it cannot read them all.
+ * a file it cannot read, and `unbind` takes such a file away too. `naming` counts those that name the Profile.
  */
 export interface Projects {
   current(): Promise<Attempt<ProjectProfile | null>>;
   bind(profile: string): Promise<Attempt<ProjectProfile>>;
   unbind(): Promise<Attempt<Unbound>>;
-  release(profile: string): Promise<Attempt<number>>;
+  naming(profile: string): Promise<Naming>;
 }
 
 type Surroundings = Pick<Host, "env" | "cwd" | "home" | "platform">;
@@ -79,22 +81,14 @@ export function openProjects(
       if (!removed.ok) return removed;
       return { ok: true, value: { root: root.value, removed: removed.value } };
     },
-    release: async (profile) => {
+    naming: async (profile) => {
       const names = await files.names();
-      if (!names.ok) return names;
-      const naming: string[] = [];
-      for (const name of names.value) {
-        const file = await files.read(name);
-        if (!file.ok) return file;
-        if (file.value?.profile === profile) naming.push(name);
-      }
-      let count = 0;
-      for (const name of naming) {
-        const removed = await files.remove(name);
-        if (!removed.ok) return removed;
-        if (removed.value) count += 1;
-      }
-      return { ok: true, value: count };
+      if (!names.ok) return { count: 0, unread: names.problem };
+      const bound = await Promise.all(names.value.map(async (name) => files.read(name)));
+      return {
+        count: bound.filter((file) => file.ok && file.value?.profile === profile).length,
+        unread: bound.find((file) => !file.ok)?.problem ?? null,
+      };
     },
   };
 }

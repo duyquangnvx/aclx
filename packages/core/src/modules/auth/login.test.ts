@@ -145,6 +145,34 @@ describe("self auth login", () => {
     expect(service.received).toEqual([]);
   });
 
+  test.each([{ left: ["live"] }, { left: [] }])(
+    "signs in to no other Profile in a project whose Profile was deleted, with $left left",
+    async ({ left }) => {
+      const service = await startService();
+      const client = clientOf();
+      for (const name of [...left, "staging"]) await setProfile(client, name, service.url);
+      await client.run(["self", "profile", "bind", "staging"]);
+      await client.run(["self", "profile", "delete", "staging", "--yes"]);
+
+      const refused = await login(client, [], { env: { POD_YARD_URL: service.url } });
+      const listed = await client.run(["self", "profile", "list"]);
+      await setProfile(client, "staging", service.url);
+      const signedIn = await login(client);
+
+      expect(refused.envelope).toMatchObject({
+        error: {
+          code: "NOT_FOUND",
+          outcome: "not_started",
+          message: expect.stringContaining("self profile unbind") as unknown,
+        },
+      });
+      expect(listed.envelope).toMatchObject({
+        data: left.map((profile) => ({ profile, signIn: null })),
+      });
+      expect(signedIn.envelope).toMatchObject({ ok: true, data: { profile: "staging" } });
+    },
+  );
+
   test("refuses what no token can be, without repeating it", async () => {
     const service = await startService();
     const client = clientOf();
