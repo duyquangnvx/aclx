@@ -12,12 +12,13 @@ import {
   waitsForPerson,
 } from "../definition/auth.ts";
 import type { Outlast } from "../definition/framework-command.ts";
+import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
 import type { SuggestedCommand } from "../envelope/catalog.ts";
 import type { Warning } from "../envelope/envelope.ts";
 import type { Refusal } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
 import { type SourcedSetting, type Written, writtenSchema } from "../settings/settings.ts";
-import { type Attempt, failed, needsPerson, openStore, type Unusable } from "../settings/store.ts";
+import { openStore } from "../settings/store.ts";
 import { appDirs } from "../workspace/dirs.ts";
 import { variableIn } from "../workspace/variable.ts";
 import { type Clock, clockOf } from "./clock.ts";

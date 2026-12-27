@@ -3,10 +3,11 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
+import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
 import type { Host } from "../host/host.ts";
 import { appDirs } from "../workspace/dirs.ts";
 import { projectRoot } from "../workspace/workspace.ts";
-import { type Attempt, because, failed, needsPerson, openStore, type Unusable } from "./store.ts";
+import { because, openStore } from "./store.ts";
 
 /** The root of a project and the name of the Profile a person chose for it. */
 export type ProjectProfile = { readonly root: string; readonly profile: string };

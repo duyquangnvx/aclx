@@ -5,6 +5,7 @@ import type { Shape } from "../binding/binding.ts";
 import { SIGN_IN_SOURCES } from "../definition/auth.ts";
 import { defineCommand } from "../definition/define.ts";
 import { type FrameworkCommand, plainCommand } from "../definition/framework-command.ts";
+import type { Attempt, Unusable } from "../envelope/attempt.ts";
 import { fail, type Failed } from "../envelope/fail.ts";
 import type { Warning } from "../envelope/envelope.ts";
 import { collection, page } from "../schema/collection.ts";
@@ -16,7 +17,6 @@ import {
   writtenSchema,
   writtenShape,
 } from "./settings.ts";
-import type { Attempt, Unusable } from "./store.ts";
 
 export type ProfileCommandName = "set" | "list" | "show" | "bind" | "unbind" | "delete";
 

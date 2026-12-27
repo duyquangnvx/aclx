@@ -2,12 +2,12 @@ import { z } from "zod";
 
 import { waitingMethods } from "../definition/auth.ts";
 import type { FrameworkCommand } from "../definition/framework-command.ts";
+import type { Attempt } from "../envelope/attempt.ts";
 import { type AnyInvalidInput, fail, type Failed } from "../envelope/fail.ts";
 import { pending, type Pending } from "../envelope/pending.ts";
 import { suggestion } from "../envelope/suggestion.ts";
 import { chosenProfile, openProfiles } from "../settings/profiles.ts";
 import { writtenSchema } from "../settings/settings.ts";
-import type { Attempt } from "../settings/store.ts";
 import { startBrowser } from "./browser.ts";
 import { clockOf } from "./clock.ts";
 import { startDevice } from "./device.ts";

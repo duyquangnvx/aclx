@@ -1,7 +1,7 @@
 import { z } from "zod";
 
+import { needsPerson, type Unusable } from "../envelope/attempt.ts";
 import type { Written } from "../settings/settings.ts";
-import { needsPerson, type Unusable } from "../settings/store.ts";
 
 /** What an access token and a refresh token can hold: the characters of RFC 6749, appendices A.12 and A.17. */
 export const TOKEN_CHARACTERS: RegExp = /^[\u0020-\u007e]+$/v;

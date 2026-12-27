@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import type { z } from "zod";
 
-import type { Refusal } from "../envelope/refusal.ts";
+import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
 import {
   couldNotWrite,
   DIRECTORY_MODE,
@@ -12,23 +12,8 @@ import {
   writeAtomically,
 } from "../workspace/workspace.ts";
 
-/** Why a person has to look at a file of the configuration directory. */
-export type Unusable = Extract<Refusal, { readonly code: "USER_ACTION_REQUIRED" }>;
-
-export type Failed<P> = { readonly ok: false; readonly problem: P };
-
-export type Attempt<T, P = Unusable> = { readonly ok: true; readonly value: T } | Failed<P>;
-
 const EXTENSION = ".json";
 const ROOM_FOR_A_FILE = new TextEncoder().encode(" ".repeat(16 * 1024));
-
-export function failed<P>(problem: P): Failed<P> {
-  return { ok: false, problem };
-}
-
-export function needsPerson(message: string): Unusable {
-  return { code: "USER_ACTION_REQUIRED", message, details: null };
-}
 
 /** The error's code in parentheses, as a message about a path ends. */
 export function because(cause: unknown): string {

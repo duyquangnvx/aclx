@@ -9,13 +9,13 @@ import {
   type LoadedAuthOptions,
   tokenInUse,
 } from "../definition/auth.ts";
+import { type Attempt, failed, needsPerson } from "../envelope/attempt.ts";
 import type { Warning } from "../envelope/envelope.ts";
 import { fail, type Failed, type HandlerOutcome } from "../envelope/fail.ts";
 import type { Refusal } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
 import { type Choice, chosenProfile, openProfiles } from "../settings/profiles.ts";
 import { type SourcedSetting, type Written, writtenSchema } from "../settings/settings.ts";
-import { type Attempt, failed, needsPerson } from "../settings/store.ts";
 import { accountSchema, serverIn, type SignIn, type SignIns } from "./sign-ins.ts";
 import { unencrypted } from "./tokens.ts";
 

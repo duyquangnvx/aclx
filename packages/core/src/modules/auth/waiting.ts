@@ -3,9 +3,10 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
+import type { Attempt } from "../envelope/attempt.ts";
 import type { Host } from "../host/host.ts";
 import { type Written, writtenSchema } from "../settings/settings.ts";
-import { type Attempt, openStore } from "../settings/store.ts";
+import { openStore } from "../settings/store.ts";
 import { appDirs } from "../workspace/dirs.ts";
 import { type Clock, clockOf, pause } from "./clock.ts";
 import { type Browser, browserSchema } from "./browser.ts";

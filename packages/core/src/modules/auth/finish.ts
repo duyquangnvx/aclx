@@ -1,10 +1,10 @@
 import type { Secrets } from "../binding/secrets.ts";
 import { waitingMethods } from "../definition/auth.ts";
 import type { FrameworkCommand } from "../definition/framework-command.ts";
+import { type Attempt, failed } from "../envelope/attempt.ts";
 import { fail, type Failed } from "../envelope/fail.ts";
 import { suggestion } from "../envelope/suggestion.ts";
 import { chosenProfile } from "../settings/profiles.ts";
-import { type Attempt, failed } from "../settings/store.ts";
 import { type Browser, redeemCode } from "./browser.ts";
 import { clockOf } from "./clock.ts";
 import { pollDevice } from "./device.ts";

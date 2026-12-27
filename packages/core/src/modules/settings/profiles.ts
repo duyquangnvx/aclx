@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import type { Shape } from "../binding/binding.ts";
+import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
 import type { Refusal } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
 import { appDirs } from "../workspace/dirs.ts";
@@ -16,7 +17,7 @@ import {
   type Written,
   writtenSchema,
 } from "./settings.ts";
-import { type Attempt, failed, needsPerson, openStore, type Unusable } from "./store.ts";
+import { openStore } from "./store.ts";
 
 type Missing = Extract<Refusal, { readonly code: "NOT_FOUND" }>;
 

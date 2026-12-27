@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { z } from "zod";
 
-import { type Attempt, failed, needsPerson, type Unusable } from "../settings/store.ts";
+import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
 import { couldNotWrite, DIRECTORY_MODE } from "../workspace/workspace.ts";
 import { pause } from "./clock.ts";
 
