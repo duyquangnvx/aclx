@@ -6,6 +6,7 @@ import { bashLine, renderInput } from "../binding/binding.ts";
 import type { Secrets } from "../binding/secrets.ts";
 import {
   type Account,
+  accountSchema,
   type AuthDeclaration,
   type SIGN_IN_SOURCES,
   tokenVariable,
@@ -38,8 +39,6 @@ import {
 import { accessTokenSchema, TOKEN_CHARACTERS, unencrypted } from "./tokens.ts";
 import { openTurns } from "./turns.ts";
 import { openWaiting } from "./waiting.ts";
-
-export const accountSchema: z.ZodType<Account> = z.object({ id: z.string(), name: z.string() });
 
 type SignInFacts = { readonly server: Written; readonly account: Account | null };
 
@@ -160,6 +159,13 @@ export function serverIn(sourced: readonly SourcedSetting[], key: string): Sourc
   return server;
 }
 
+/** Why a sign-in stops when the variable of its server names another one than the Profile. */
+export function otherServerInVariable({ variable, value }: SourcedSetting, but: string): Unusable {
+  return needsPerson(
+    `${variable} is ${String(value)}, but ${but}. Ask the user to unset ${variable}, or to sign in to that server with a Profile of its own`,
+  );
+}
+
 function refused(refusal: Refusal): Refused {
   return { kind: "refused", refusal };
 }
@@ -171,6 +177,10 @@ function unsafeServer({ value }: SourcedSetting): Refusal | null {
 function stillChanging(profile: string): TurnProblem {
   const message = `Another call still changes the sign-in of the Profile '${profile}'`;
   return { code: "UNAVAILABLE", message, details: { cause: "timeout" } };
+}
+
+function factsOf({ server, account }: SignIn): SignInFacts {
+  return { server, account };
 }
 
 function isSame(one: SignIn, other: SignIn): boolean {
@@ -235,9 +245,8 @@ export function openSignIns(
   const otherServer = (profile: string, kept: Written, server: SourcedSetting): Refusal => {
     const { value, withoutVariable } = server;
     if (server.source === "variable" && value !== withoutVariable.value) {
-      return needsPerson(
-        `${server.variable} is ${String(value)}, but the Profile '${profile}' is signed in to ${String(kept)}, and its token goes to no other server. Ask the user to unset ${server.variable}, or to sign in to that server with a Profile of its own`,
-      );
+      const but = `the Profile '${profile}' is signed in to ${String(kept)}, and its token goes to no other server`;
+      return otherServerInVariable(server, but);
     }
     const now = value === null ? "not set" : String(value);
     return authRequired(
@@ -332,7 +341,7 @@ export function openSignIns(
       const problem = `A sign-in is needed, and the Profile '${profile}' has none`;
       return { ...none, access: refused(authRequired(problem, profile)) };
     }
-    const { token: _token, grant: _grant, ...facts } = file.value;
+    const facts = factsOf(file.value);
     return { source: "profile", facts, access: inProfile(profile, file.value, server) };
   };
 
@@ -407,8 +416,7 @@ export function openSignIns(
     facts: async (profile) => {
       const file = await files.read(profile);
       if (!file.ok || file.value === null) return file;
-      const { token: _token, grant: _grant, ...facts } = file.value;
-      return { ok: true, value: facts };
+      return { ok: true, value: factsOf(file.value) };
     },
     cameFrom: async (profile, id) => {
       const file = await files.read(profile);

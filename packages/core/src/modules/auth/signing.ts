@@ -5,18 +5,18 @@ import { z } from "zod";
 import type { Shape } from "../binding/binding.ts";
 import {
   type Account,
+  accountSchema,
   type AuthDeclaration,
   type LoadedAuthOptions,
   tokenInUse,
 } from "../definition/auth.ts";
-import { type Attempt, failed, needsPerson } from "../envelope/attempt.ts";
+import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
 import type { Warning } from "../envelope/envelope.ts";
-import { fail, type Failed, type HandlerOutcome } from "../envelope/fail.ts";
 import type { Refusal } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
-import { type Choice, chosenProfile, openProfiles } from "../settings/profiles.ts";
+import { type Choice, chosenProfile, type Missing, openProfiles } from "../settings/profiles.ts";
 import { type SourcedSetting, type Written, writtenSchema } from "../settings/settings.ts";
-import { accountSchema, serverIn, type SignIn, type SignIns } from "./sign-ins.ts";
+import { otherServerInVariable, serverIn, type SignIn, type SignIns } from "./sign-ins.ts";
 import { unencrypted } from "./tokens.ts";
 
 /** The CLI that the `self auth` commands sign in, and the Host they run on. */
@@ -39,18 +39,15 @@ export function variableWins({ cli, host }: AuthScope): Refusal | null {
   return needsPerson(message);
 }
 
-function serverFor(
-  profile: string | null,
-  { key, value, source, variable, withoutVariable }: SourcedSetting,
-): Attempt<Written> {
+function serverFor(profile: string | null, setting: SourcedSetting): Attempt<Written> {
+  const { key, value, source, withoutVariable } = setting;
   if (value === null) {
     const message = `A sign-in is for one server, and nothing gives '${key}'. Ask the user for it`;
     return failed(needsPerson(message));
   }
   const own = withoutVariable.value;
   if (profile !== null && source === "variable" && own !== null && own !== value) {
-    const message = `${variable} is ${String(value)}, but the Profile '${profile}' is for ${String(own)}. Ask the user to unset ${variable}, or to sign in to that server with a Profile of its own`;
-    return failed(needsPerson(message));
+    return failed(otherServerInVariable(setting, `the Profile '${profile}' is for ${String(own)}`));
   }
   const unsafe = unencrypted(value);
   return unsafe === null ? { ok: true, value } : failed(unsafe);
@@ -64,11 +61,6 @@ function isWrittenFormOf(
   return schema !== undefined && isDeepStrictEqual(z.safeParse(schema, value).data, used);
 }
 
-type Problem = Extract<
-  Refusal,
-  { readonly code: "NOT_FOUND" | "USER_ACTION_REQUIRED" | "UNAVAILABLE" }
->;
-
 export type Target = {
   readonly server: Written;
   readonly toStore: Readonly<Record<string, Written>> | null;
@@ -79,7 +71,7 @@ export type Target = {
 export async function targetOf(
   { cli: { name, settings, auth }, host }: AuthScope,
   choice: Choice,
-): Promise<Attempt<Target, Problem>> {
+): Promise<Attempt<Target, Missing | Unusable>> {
   const resolved = await openProfiles({ name, settings }, host).settingsWith(choice);
   if (!resolved.ok) return resolved;
   const { sourced, read } = resolved.value;
@@ -96,14 +88,6 @@ export async function targetOf(
     : {};
   const options = optionsOf(read.settings);
   return { ok: true, value: { server: server.value, toStore: held ? null : toStore, options } };
-}
-
-/** The failure of a handler that cannot go on for this reason. */
-export function failedBy(problem: Problem, outcome: HandlerOutcome = "not_applied"): Failed {
-  const { message } = problem;
-  return problem.code === "UNAVAILABLE"
-    ? fail(problem.code, { message, outcome, ...problem.details })
-    : fail(problem.code, { message, outcome });
 }
 
 export type SignedIn = {

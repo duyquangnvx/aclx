@@ -19,7 +19,7 @@ import {
 } from "./settings.ts";
 import { openStore } from "./store.ts";
 
-type Missing = Extract<Refusal, { readonly code: "NOT_FOUND" }>;
+export type Missing = Extract<Refusal, { readonly code: "NOT_FOUND" }>;
 
 type ProfileProblem = Extract<Refusal, { readonly code: "AMBIGUOUS" }> | Missing | Unusable;
 

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import type { Shape } from "../binding/binding.ts";
 import type { SettingsOf } from "../settings/settings.ts";
 import { cliVariable, variableIn } from "../workspace/variable.ts";
@@ -12,6 +14,8 @@ export const SIGN_IN_SOURCES = ["variable", "profile"] as const;
 
 /** Whose Sign-in it is, as the app's service tells it. */
 export type Account = { readonly id: string; readonly name: string };
+
+export const accountSchema: z.ZodType<Account> = z.object({ id: z.string(), name: z.string() });
 
 type Identify = {
   readonly identify?: (token: string, signal: AbortSignal) => Promise<Account> | Account;

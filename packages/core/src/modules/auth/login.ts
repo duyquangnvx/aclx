@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { waitingMethods } from "../definition/auth.ts";
 import type { FrameworkCommand } from "../definition/framework-command.ts";
-import type { Attempt } from "../envelope/attempt.ts";
+import { type Attempt, failedBy } from "../envelope/attempt.ts";
 import { type AnyInvalidInput, fail, type Failed } from "../envelope/fail.ts";
 import { pending, type Pending } from "../envelope/pending.ts";
 import { suggestion } from "../envelope/suggestion.ts";
@@ -15,7 +15,6 @@ import { offerOf } from "./provider.ts";
 import { openSignIns, type SignIn } from "./sign-ins.ts";
 import {
   type AuthScope,
-  failedBy,
   identified,
   type SignedIn,
   signedInSchema,

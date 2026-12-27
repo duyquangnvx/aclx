@@ -1,7 +1,7 @@
 import type { Secrets } from "../binding/secrets.ts";
 import { waitingMethods } from "../definition/auth.ts";
 import type { FrameworkCommand } from "../definition/framework-command.ts";
-import { type Attempt, failed } from "../envelope/attempt.ts";
+import { type Attempt, failed, failedBy } from "../envelope/attempt.ts";
 import { fail, type Failed } from "../envelope/fail.ts";
 import { suggestion } from "../envelope/suggestion.ts";
 import { chosenProfile } from "../settings/profiles.ts";
@@ -19,7 +19,6 @@ import {
 import { openSignIns, type TurnProblem } from "./sign-ins.ts";
 import {
   type AuthScope,
-  failedBy,
   identified,
   type SignedIn,
   signedInSchema,

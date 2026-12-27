@@ -2,11 +2,11 @@ import { z } from "zod";
 
 import type { SignIns, TurnProblem } from "../auth/sign-ins.ts";
 import type { Shape } from "../binding/binding.ts";
-import { SIGN_IN_SOURCES } from "../definition/auth.ts";
+import { accountSchema, SIGN_IN_SOURCES } from "../definition/auth.ts";
 import { defineCommand } from "../definition/define.ts";
 import { type FrameworkCommand, plainCommand } from "../definition/framework-command.ts";
-import type { Attempt, Unusable } from "../envelope/attempt.ts";
-import { fail, type Failed } from "../envelope/fail.ts";
+import { type Attempt, failedBy, type Unusable } from "../envelope/attempt.ts";
+import type { Failed } from "../envelope/fail.ts";
 import type { Warning } from "../envelope/envelope.ts";
 import { collection, page } from "../schema/collection.ts";
 import { CHOSEN_BY, type Choice, profileNameSchema, type Profiles } from "./profiles.ts";
@@ -50,7 +50,7 @@ function setCommand({ settings, profiles }: ProfileScope): FrameworkCommand {
       errors: ["USER_ACTION_REQUIRED"],
       run: async ({ input: { profile: name, ...values } }) => {
         const changed = await profiles.change(name, changes.parse(values));
-        if (!changed.ok) return fail(changed.problem.code, { message: changed.problem.message });
+        if (!changed.ok) return failedBy(changed.problem);
         const { profile, created } = changed.value;
         return { profile: profile.name, created, settings: { ...profile.settings } };
       },
@@ -58,8 +58,6 @@ function setCommand({ settings, profiles }: ProfileScope): FrameworkCommand {
     "argument",
   );
 }
-
-const accountSchema = z.object({ id: z.string(), name: z.string() });
 
 const storedSignIn = z.object({ server: writtenSchema, account: accountSchema.nullable() });
 
@@ -83,12 +81,12 @@ function listCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
       errors: ["USER_ACTION_REQUIRED"],
       run: async () => {
         const all = await profiles.all();
-        if (!all.ok) return fail(all.problem.code, { message: all.problem.message });
+        if (!all.ok) return failedBy(all.problem);
         const rows: Listed[] = [];
         for (const { name, settings } of all.value) {
           const facts = auth === null ? null : await auth.signIns.facts(name);
           if (facts?.ok === false) {
-            return fail(facts.problem.code, { message: facts.problem.message });
+            return failedBy(facts.problem);
           }
           const row = { profile: name, settings };
           rows.push(facts === null ? row : { ...row, signIn: facts.value });
@@ -161,10 +159,10 @@ function showCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
     refusal: null,
     run: async ({ profile: choice }): Promise<Shown | Failed> => {
       if (choice.kind === "undecided" && choice.problem.code === "USER_ACTION_REQUIRED") {
-        return fail(choice.problem.code, { message: choice.problem.message });
+        return failedBy(choice.problem);
       }
       const resolved = await profiles.settingsWith(choice);
-      if (!resolved.ok) return fail(resolved.problem.code, { message: resolved.problem.message });
+      if (!resolved.ok) return failedBy(resolved.problem);
       const { sourced } = resolved.value;
       return {
         profile: "name" in choice ? choice.name : null,
@@ -193,7 +191,7 @@ function bindCommand({ profiles }: ProfileScope): FrameworkCommand {
       errors: ["NOT_FOUND", "USER_ACTION_REQUIRED"],
       run: async ({ input: { profile } }) => {
         const bound = await profiles.bind(profile);
-        if (!bound.ok) return fail(bound.problem.code, { message: bound.problem.message });
+        if (!bound.ok) return failedBy(bound.problem);
         return { profile, project: bound.value.root };
       },
     }),
@@ -210,7 +208,7 @@ function unbindCommand({ profiles }: ProfileScope): FrameworkCommand {
       errors: ["USER_ACTION_REQUIRED"],
       run: async () => {
         const unbound = await profiles.unbind();
-        if (!unbound.ok) return fail(unbound.problem.code, { message: unbound.problem.message });
+        if (!unbound.ok) return failedBy(unbound.problem);
         return { project: unbound.value.root, removed: unbound.value.removed };
       },
     }),
@@ -266,11 +264,7 @@ function deleteCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
         if (unread !== null) report(uncounted(unread));
         return { profile, projectProfilesLeft: count };
       }
-      const { problem } = removed;
-      const { message } = problem;
-      return problem.code === "UNAVAILABLE"
-        ? fail(problem.code, { message, ...problem.details })
-        : fail(problem.code, { message, outcome: signedOut ? "partial" : "not_applied" });
+      return failedBy(removed.problem, signedOut ? "partial" : "not_applied");
     },
   };
 }
