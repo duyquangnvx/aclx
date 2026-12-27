@@ -7,7 +7,7 @@ import type { Attempt } from "../envelope/attempt.ts";
 import type { Host } from "../host/host.ts";
 import { type Written, writtenSchema } from "../settings/settings.ts";
 import { openStore } from "../settings/store.ts";
-import { appDirs } from "../workspace/dirs.ts";
+import { appDirs, type Surroundings } from "../workspace/dirs.ts";
 import { type Clock, clockOf, pause } from "./clock.ts";
 import { type Browser, browserSchema } from "./browser.ts";
 import { type Device, deviceSchema } from "./device.ts";
@@ -102,16 +102,13 @@ function intervalOf({ approval }: Pick<Waiting, "approval">): number {
   return approval.method === "device" ? approval.intervalMs : 0;
 }
 
-type Surroundings = Pick<Host, "env" | "cwd" | "home" | "platform" | "now">;
-
 /** Opens the waiting sign-ins of a CLI without touching the disk. */
 export function openWaiting(
   cliName: string,
-  host: Surroundings,
+  host: Surroundings & Pick<Host, "now">,
   clock: Clock = clockOf(host),
 ): WaitingSignIns {
-  const { env, cwd, home, platform } = host;
-  const directory = join(appDirs({ cliName, env, cwd, home, platform }).config, "waiting-sign-ins");
+  const directory = join(appDirs({ ...host, cliName }).config, "waiting-sign-ins");
   const files = openStore(directory, "a sign-in that waits", waitingSchema);
   const progress = openStore(join(directory, "progress"), "how far a sign-in is", progressSchema);
 

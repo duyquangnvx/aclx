@@ -218,8 +218,8 @@ export function openSignIns(
   host: Host,
   clock: Clock = clockOf(host),
 ): SignIns {
-  const { env, cwd, home, platform } = host;
-  const directory = appDirs({ cliName, env, cwd, home, platform }).config;
+  const { env } = host;
+  const directory = appDirs({ ...host, cliName }).config;
   const files = openStore(join(directory, "sign-ins"), "a Sign-in", fileSchema);
   const turns = openTurns(join(directory, "sign-in-turns"));
   const waiting = openWaiting(cliName, host);

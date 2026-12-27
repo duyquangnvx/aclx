@@ -5,8 +5,7 @@ import { z } from "zod";
 import type { Shape } from "../binding/binding.ts";
 import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
 import type { Refusal } from "../envelope/refusal.ts";
-import type { Host } from "../host/host.ts";
-import { appDirs } from "../workspace/dirs.ts";
+import { appDirs, type Surroundings } from "../workspace/dirs.ts";
 import { variableIn } from "../workspace/variable.ts";
 import { type Naming, openProjects, type ProjectProfile, type Unbound } from "./projects.ts";
 import {
@@ -74,8 +73,6 @@ export interface Profiles {
 
 type Declared = { readonly name: string; readonly settings: Shape };
 
-type Surroundings = Pick<Host, "env" | "cwd" | "home" | "platform">;
-
 const DIRECTORY = "profiles";
 const NAME = /^[a-z0-9\-]+$/v;
 
@@ -104,8 +101,8 @@ function tokenAndProfile(token: string, { name, wording }: NamedBy): Unusable {
 /** Opens the Profiles of a CLI without touching the disk. */
 export function openProfiles(cli: Declared, host: Surroundings): Profiles {
   const { name: cliName } = cli;
-  const { env, cwd, home, platform } = host;
-  const directory = join(appDirs({ cliName, env, cwd, home, platform }).config, DIRECTORY);
+  const { env } = host;
+  const directory = join(appDirs({ ...host, cliName }).config, DIRECTORY);
   const files = openStore(directory, "a Profile", fileSchema);
   const projects = openProjects(cliName, host);
 

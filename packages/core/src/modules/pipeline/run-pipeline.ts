@@ -208,9 +208,9 @@ async function runBound(
   const warn = (message: string): void => {
     report({ code: APP_WARNING, message });
   };
-  const { env, cwd, home, platform } = host;
+  const { env, cwd } = host;
   const { signal } = cancellation;
-  const dirs = appDirs({ cliName: cli.name, env, cwd, home, platform });
+  const dirs = appDirs({ ...host, cliName: cli.name });
   const base = {
     input,
     artifacts: { ref: async (file: string) => refFile(file, host.cwd) },
