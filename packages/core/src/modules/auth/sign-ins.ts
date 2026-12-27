@@ -38,7 +38,7 @@ import {
 } from "./provider.ts";
 import { accessTokenSchema, TOKEN_CHARACTERS, unencrypted } from "./tokens.ts";
 import { openTurns } from "./turns.ts";
-import { openWaiting } from "./waiting.ts";
+import { type Found, openWaiting, type WaitingInTurn } from "./waiting.ts";
 
 type SignInFacts = { readonly server: Written; readonly account: Account | null };
 
@@ -97,6 +97,7 @@ type TokenOfRun = {
 export type TurnProblem = Unusable | Extract<Refusal, { readonly code: "UNAVAILABLE" }>;
 
 interface Turn extends Disposable {
+  readonly waiting: WaitingInTurn;
   canKeep(): Promise<Attempt<null>>;
   keep(signIn: SignIn): Promise<Attempt<null>>;
   name(signIn: SignIn, account: Account): Promise<Attempt<null>>;
@@ -104,18 +105,19 @@ interface Turn extends Disposable {
 }
 
 /**
- * The Sign-ins of a CLI's Profiles. A problem with a file names its path.
+ * The Sign-ins and the Waiting sign-ins of a CLI's Profiles. A problem with a file names its path.
  *
  * - `standing` and `access`: a token goes only to the server it was kept for, which is the value of the Setting `server`
  *   among the `sourced` ones. `access` also renews a token that has expired or is about to, once for all processes, and
  *   a failure to do so counts only when it has expired.
- * - `cameFrom`: the Sign-in that a waiting sign-in led to, with its token, which only `identify` may get.
- * - `turn`: waits until no other process changes this Sign-in, or the signal is aborted. Whoever has a turn disposes it,
- *   and asks for no other one before that.
+ * - `waits`: the Waiting sign-in, which only a turn changes.
+ * - `cameFrom`: the Sign-in that a Waiting sign-in led to, with its token, which only `identify` may get.
+ * - `turn`: waits until no other process changes what this Profile holds about signing in, or the signal is aborted.
+ *   Whoever has a turn disposes it, and asks for no other one before that.
  * - `canKeep` of a turn: comes before a token is asked for, which would be lost if `keep` then failed.
  * - `name` of a turn: does nothing when another Sign-in has replaced the given one.
- * - `forget` of a turn: asks the server to end the tokens, and warns when it did not. It also takes away a sign-in that
- *   waits and a file that cannot be read.
+ * - `forget` of a turn: asks the server to end the tokens, and warns when it did not. It also takes away a Waiting
+ *   sign-in and a file that cannot be read.
  */
 export interface SignIns {
   readonly variable: string;
@@ -126,6 +128,7 @@ export interface SignIns {
   ): Promise<Standing>;
   access(run: TokenOfRun): Promise<Access>;
   facts(profile: string): Promise<Attempt<SignInFacts | null>>;
+  waits(profile: string): Promise<Attempt<Found | null>>;
   cameFrom(profile: string, waiting: string): Promise<Attempt<SignIn | null>>;
   turn(profile: string, signal: AbortSignal): Promise<Attempt<Turn, TurnProblem>>;
 }
@@ -217,7 +220,7 @@ export function openSignIns(
   const directory = appDirs({ ...host, cliName }).config;
   const files = openStore(join(directory, "sign-ins"), "a Sign-in", fileSchema);
   const turns = openTurns(join(directory, "sign-in-turns"));
-  const waiting = openWaiting(cliName, host);
+  const waitingSignIns = openWaiting(cliName, host, clock);
   const variable = tokenVariable(cliName);
 
   const howToSignIn = (command: string): string =>
@@ -251,6 +254,7 @@ export function openSignIns(
   };
 
   const turnOf = (profile: string, taken: Disposable): Turn => ({
+    waiting: waitingSignIns.inTurn(profile),
     [Symbol.dispose]: () => {
       taken[Symbol.dispose]();
     },
@@ -271,7 +275,7 @@ export function openSignIns(
         : { ok: true, value: null };
     },
     forget: async (signal) => {
-      const stopped = await waiting.forget(profile);
+      const stopped = await waitingSignIns.inTurn(profile).forget();
       if (!stopped.ok) return stopped;
       const before = await files.read(profile);
       const ended = before.ok ? await isEnded(before.value, signal) : false;
@@ -353,10 +357,10 @@ export function openSignIns(
     );
   };
 
-  const problemToRemove = async (profile: string, { grant }: Renewable) => {
-    const waits = await waiting.find(profile);
+  const problemToRemove = async (profile: string, { grant }: Renewable, turn: Turn) => {
+    const waits = await waitingSignIns.find(profile);
     const isItsOwn = waits.ok && waits.value?.waiting.id === grant.from;
-    const forgotten = isItsOwn ? await waiting.forget(profile) : waits;
+    const forgotten = isItsOwn ? await turn.waiting.forget() : waits;
     const removed = await files.remove(profile);
     if (!removed.ok) return removed.problem;
     return forgotten.ok ? null : forgotten.problem;
@@ -385,7 +389,7 @@ export function openSignIns(
     if (answer.error === "invalid_grant") {
       const { access: now } = await standing(profile, run.sourced, run.server);
       if (now.kind !== "due" || now.signIn.grant.refreshToken !== refreshToken) return now;
-      const left = await problemToRemove(profile, signIn);
+      const left = await problemToRemove(profile, signIn, turn);
       if (left === null) return refusedBy(profile, provider, answer);
       return refused(needsPerson(`${ENDED_BY_SERVER} the Profile '${profile}'. ${left.message}`));
     }
@@ -413,6 +417,7 @@ export function openSignIns(
       if (!file.ok || file.value === null) return file;
       return { ok: true, value: factsOf(file.value) };
     },
+    waits: async (profile) => waitingSignIns.find(profile),
     cameFrom: async (profile, id) => {
       const file = await files.read(profile);
       if (!file.ok) return file;

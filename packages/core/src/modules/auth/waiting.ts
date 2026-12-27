@@ -4,11 +4,10 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import type { Attempt } from "../envelope/attempt.ts";
-import type { Host } from "../host/host.ts";
 import { type Written, writtenSchema } from "../settings/settings.ts";
 import { openStore } from "../settings/store.ts";
 import { appDirs, type Surroundings } from "../workspace/dirs.ts";
-import { type Clock, clockOf, pause } from "./clock.ts";
+import type { Clock } from "./clock.ts";
 import { type Browser, browserSchema } from "./browser.ts";
 import { type Device, deviceSchema } from "./device.ts";
 import { ANSWER_TIMEOUT_MS, type Provider, providerSchema } from "./provider.ts";
@@ -41,22 +40,23 @@ export function secretsOf(approval: Waiting["approval"]): readonly string[] {
     : [approval.deviceCode];
 }
 
-const waitingSchema: z.ZodType<Waiting> = z.strictObject({
+type Kept = Waiting & {
+  readonly intervalMs: number;
+  readonly askAt: number;
+  readonly code: string | null;
+  readonly end: End | null;
+};
+
+const fileSchema: z.ZodType<Kept> = z.strictObject({
   id: z.string(),
   server: writtenSchema,
   provider: providerSchema,
   approval: z.union([browserSchema, deviceSchema]),
-});
-
-const progressSchema = z.strictObject({
   intervalMs: z.number(),
   askAt: z.number(),
-  taker: z.string().nullable(),
   code: z.string().nullable(),
   end: z.enum(ENDS).nullable(),
 });
-
-type Progress = z.output<typeof progressSchema>;
 
 /** How often to ask from now on: as before, less often because the server said so, or half as often because it did not answer in time. */
 export type Pace = "same" | "slower" | "backOff";
@@ -70,142 +70,123 @@ const NEXT_INTERVAL: Readonly<Record<Pace, (intervalMs: number) => number>> = {
   backOff: (intervalMs) => Math.max(intervalMs, LEAST_BACK_OFF_MS) * 2,
 };
 
-const UNASKED = { taker: null, code: null, end: null };
+const TIME_FOR_OTHER_TURNS_MS = 100;
 
-const LONGEST_PAUSE_MS = 1000;
-const TIME_FOR_RIVALS_MS = 100;
+/** A Waiting sign-in and how far it is. `code` is what the browser brought, and stays null for a device code, where only the server knows. `end` is null while it may still lead to tokens, and `dueInMs` says when the server may be asked next. */
+export type Found = {
+  readonly waiting: Waiting;
+  readonly code: string | null;
+  readonly end: End | null;
+  readonly dueInMs: number;
+};
 
-type Found = { readonly waiting: Waiting; readonly code: string | null; readonly end: End | null };
+type Asked<T> = { readonly pace: Pace; readonly end: End | null; readonly answer: T };
 
 /**
- * The sign-ins that wait, at most one for each Profile. A problem with a file names its path.
+ * The Waiting sign-in of one Profile, for whoever has the turn of that Profile. Each change reads the file again, and
+ * leaves it alone when it no longer holds the Waiting sign-in with this `id`.
  *
- * - `find`: `code` is what the browser brought, and stays null for a device code, where only the server knows. `end` is
- *   null while the sign-in may still lead to tokens.
- * - `askWhenDue`: gives null after a moment when the next request to the server is not due or is another process's, so
- *   that the caller can look at the files again. An aborted signal starts no `ask`, and does not cut one short.
+ * - `answer`: keeps what the browser brought, and says `over` when nobody waits for that any more.
+ * - `ask`: gives null without a request when the next one is not due.
  */
+export interface WaitingInTurn {
+  start(waiting: Omit<Waiting, "id">): Promise<Attempt<null>>;
+  answer(
+    id: string,
+    brought: { readonly code: string } | { readonly end: End },
+  ): Promise<Attempt<"kept" | "over">>;
+  ask<T>(id: string, request: () => Promise<Asked<T>>): Promise<Attempt<T | null>>;
+  forget(): Promise<Attempt<null>>;
+}
+
+/** The Waiting sign-ins, at most one for each Profile. A problem with a file names its path. */
 export interface WaitingSignIns {
   find(profile: string): Promise<Attempt<Found | null>>;
-  start(profile: string, waiting: Omit<Waiting, "id">): Promise<Attempt<null>>;
-  approve(waiting: Waiting, code: string): Promise<Attempt<null>>;
-  end(waiting: Waiting, how: End): Promise<Attempt<null>>;
-  forget(profile: string): Promise<Attempt<null>>;
-  askWhenDue<T>(
-    waiting: Waiting,
-    signal: AbortSignal,
-    ask: () => Promise<{ readonly pace: Pace; readonly answer: T }>,
-  ): Promise<Attempt<T | null>>;
+  inTurn(profile: string): WaitingInTurn;
 }
 
-function intervalOf({ approval }: Pick<Waiting, "approval">): number {
-  return approval.method === "device" ? approval.intervalMs : 0;
-}
-
-/** Opens the waiting sign-ins of a CLI without touching the disk. */
-export function openWaiting(
-  cliName: string,
-  host: Surroundings & Pick<Host, "now">,
-  clock: Clock = clockOf(host),
-): WaitingSignIns {
+/** Opens the Waiting sign-ins of a CLI without touching the disk. */
+export function openWaiting(cliName: string, host: Surroundings, clock: Clock): WaitingSignIns {
   const directory = join(appDirs({ ...host, cliName }).config, "waiting-sign-ins");
-  const files = openStore(directory, "a sign-in that waits", waitingSchema);
-  const progress = openStore(join(directory, "progress"), "how far a sign-in is", progressSchema);
+  const files = openStore(directory, "a sign-in that waits", fileSchema);
 
   let seen = { askAt: Number.NaN, due: 0 };
 
-  const progressOf = async (waiting: Waiting): Promise<Attempt<Progress>> => {
-    const kept = await progress.read(waiting.id);
-    if (!kept.ok) return kept;
-    const intervalMs = intervalOf(waiting);
-    return { ok: true, value: kept.value ?? { ...UNASKED, intervalMs, askAt: 0 } };
-  };
-
-  const untilDue = ({ askAt, intervalMs, taker }: Progress): number => {
+  const untilDue = ({ askAt, intervalMs }: Kept): number => {
     if (seen.askAt !== askAt) {
-      const longest = intervalMs + (taker === null ? 0 : ANSWER_TIMEOUT_MS);
+      const longest = intervalMs + ANSWER_TIMEOUT_MS;
       seen = { askAt, due: Math.min(askAt, clock() + longest) };
     }
     return seen.due - clock();
   };
 
-  const isTaken = async ({ id }: Waiting, held: Progress, signal: AbortSignal) => {
-    const taker = randomUUID();
-    const askAt = clock() + ANSWER_TIMEOUT_MS + held.intervalMs;
-    const written = await progress.write(id, { ...held, askAt, taker });
-    if (!written.ok) return written;
-    await pause(TIME_FOR_RIVALS_MS, signal);
-    const after = await progress.read(id);
-    return after.ok ? ({ ok: true, value: after.value?.taker === taker } as const) : after;
+  const foundIn = (kept: Kept): Found => {
+    const { id, server, provider, approval, code, end } = kept;
+    const late = code === null && clock() >= approval.expiresAt;
+    return {
+      waiting: { id, server, provider, approval },
+      code,
+      end: end ?? (late ? "expired" : null),
+      dueInMs: untilDue(kept),
+    };
   };
 
-  const forget = async (profile: string): Promise<Attempt<null>> => {
-    const before = await files.read(profile);
-    const id = before.ok ? before.value?.id : undefined;
-    const removed = id === undefined ? null : await progress.remove(id);
-    if (removed?.ok === false) return removed;
-    const forgotten = await files.remove(profile);
-    return forgotten.ok ? { ok: true, value: null } : forgotten;
+  const inTurn = (profile: string): WaitingInTurn => {
+    const still = async (id: string): Promise<Attempt<Kept | null>> => {
+      const file = await files.read(profile);
+      return file.ok && file.value?.id !== id ? { ok: true, value: null } : file;
+    };
+    return {
+      start: async (waiting) => {
+        const intervalMs = waiting.approval.method === "device" ? waiting.approval.intervalMs : 0;
+        const askAt = clock() + intervalMs;
+        const id = randomUUID();
+        return files.write(profile, { id, ...waiting, intervalMs, askAt, code: null, end: null });
+      },
+      answer: async (id, brought) => {
+        const file = await still(id);
+        if (!file.ok) return file;
+        const { value: kept } = file;
+        if (kept === null || kept.end !== null) return { ok: true, value: "over" };
+        if (kept.code !== null) {
+          const isAgain = "code" in brought && brought.code === kept.code;
+          return { ok: true, value: isAgain ? "kept" : "over" };
+        }
+        const written = await files.write(profile, { ...kept, ...brought });
+        return written.ok ? { ok: true, value: "kept" } : written;
+      },
+      ask: async (id, request) => {
+        const file = await still(id);
+        if (!file.ok) return file;
+        const { value: kept } = file;
+        if (kept === null) return { ok: true, value: null };
+        const { end: ended, dueInMs } = foundIn(kept);
+        if (ended !== null || dueInMs > 0) return { ok: true, value: null };
+        const { intervalMs: before } = kept;
+        const claimed = await files.write(profile, {
+          ...kept,
+          askAt: clock() + ANSWER_TIMEOUT_MS + before,
+        });
+        if (!claimed.ok) return claimed;
+        const { pace, end, answer } = await request();
+        const intervalMs = NEXT_INTERVAL[pace](before);
+        const askAt = clock() + Math.max(intervalMs, TIME_FOR_OTHER_TURNS_MS);
+        const passedOn = await files.write(profile, { ...kept, intervalMs, askAt, end });
+        return passedOn.ok ? { ok: true, value: answer } : passedOn;
+      },
+      forget: async () => {
+        const removed = await files.remove(profile);
+        return removed.ok ? { ok: true, value: null } : removed;
+      },
+    };
   };
 
   return {
     find: async (profile) => {
       const file = await files.read(profile);
       if (!file.ok) return file;
-      const { value: waiting } = file;
-      if (waiting === null) return { ok: true, value: null };
-      const held = await progressOf(waiting);
-      if (!held.ok) return held;
-      const { code, end } = held.value;
-      const late = code === null && clock() >= waiting.approval.expiresAt;
-      return { ok: true, value: { waiting, code, end: end ?? (late ? "expired" : null) } };
+      return { ok: true, value: file.value === null ? null : foundIn(file.value) };
     },
-    start: async (profile, signIn) => {
-      const id = randomUUID();
-      const intervalMs = intervalOf(signIn);
-      const askAt = clock() + intervalMs;
-      const forgotten = await forget(profile);
-      if (!forgotten.ok) return forgotten;
-      const written = await progress.write(id, { ...UNASKED, intervalMs, askAt });
-      return written.ok ? files.write(profile, { id, ...signIn }) : written;
-    },
-    approve: async (waiting, code) => {
-      const held = await progressOf(waiting);
-      if (!held.ok) return held;
-      if (held.value.code !== null) return { ok: true, value: null };
-      return progress.write(waiting.id, { ...held.value, code });
-    },
-    end: async (waiting, how) => {
-      const held = await progressOf(waiting);
-      return held.ok ? progress.write(waiting.id, { ...held.value, end: how }) : held;
-    },
-    forget,
-    askWhenDue: async (waiting, signal, ask) => {
-      const held = await progressOf(waiting);
-      if (!held.ok) return held;
-      const left = untilDue(held.value);
-      if (left > 0) {
-        await pause(Math.min(left, LONGEST_PAUSE_MS), signal);
-        return { ok: true, value: null };
-      }
-      if (signal.aborted) return { ok: true, value: null };
-      const taken = await isTaken(waiting, held.value, signal);
-      if (!taken.ok) return taken;
-      if (!taken.value) return { ok: true, value: null };
-      if (signal.aborted) {
-        const released = await progress.write(waiting.id, held.value);
-        return released.ok ? { ok: true, value: null } : released;
-      }
-      const { pace, answer } = await ask();
-      const intervalMs = NEXT_INTERVAL[pace](held.value.intervalMs);
-      const askAt = clock() + intervalMs;
-      const passedOn = await progress.write(waiting.id, {
-        ...held.value,
-        intervalMs,
-        askAt,
-        taker: null,
-      });
-      return passedOn.ok ? { ok: true, value: answer } : passedOn;
-    },
+    inTurn,
   };
 }
