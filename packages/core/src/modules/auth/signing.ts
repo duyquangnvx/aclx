@@ -87,7 +87,8 @@ export async function targetOf(
     ? { [auth.server]: server.value }
     : {};
   const options = optionsOf(read.settings);
-  return { ok: true, value: { server: server.value, toStore: held ? null : toStore, options } };
+  const target = { server: server.value, toStore: held ? null : toStore, options };
+  return { ok: true, value: { ...target, isForNewProfile: profile === null } };
 }
 
 export type SignedIn = {

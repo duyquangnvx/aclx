@@ -8,7 +8,7 @@ With the method `browser`, a person signs in through a link that they open on th
 
 With the method `token`, a person stores a token that they already have through `self auth login --token-file <path|->`.
 
-`self auth logout` and `self profile delete` end the Sign-in at the server, when it has an endpoint for that, and always remove it here. The warning `REVOKE_FAILED` says that the server did not confirm it. The Sign-in is kept in a file that only the user can read. `self profile list` and `show` say which account each Profile is signed in to, and no command prints a token. Without any Profile, `login` creates `default`.
+`self auth logout` and `self profile delete` end the Sign-in at the server, when it has an endpoint for that, and always remove it here. A `login` whose Profile is deleted meanwhile fails with `NOT_FOUND`. The warning `REVOKE_FAILED` says that the server did not confirm it. The Sign-in is kept in a file that only the user can read. `self profile list` and `show` say which account each Profile is signed in to, and no command prints a token. Without any Profile, `login` creates `default`.
 
 A stored token goes only to the server it was stored for. When a variable names another server the Run ends in `USER_ACTION_REQUIRED`, and when the Profile's value was changed in `AUTH_REQUIRED`, both before the factory is called. No token goes to an `http:` address, except on the same machine.
 

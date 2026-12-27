@@ -195,7 +195,7 @@ The sign-in is kept in the folder `sign-ins` in the CLI's configuration folder, 
 
 An access token lives for minutes or hours, and a sign-in lives longer when the server gives a refresh token with it. The framework then renews the access token when it has expired or is about to, before it calls the factory, and again inside `token()` when a Run lasts longer than the token. You write nothing for it. A token that a person gave is never renewed, and neither is one from `SHOP_TOKEN`, or one for which the server named no lifetime.
 
-One command at a time changes the sign-in of a Profile. Several that start with an expired token cause one renewal, and all of them use the result. `login`, `logout`, `finish` and `self profile delete` wait for a renewal under way too.
+One command at a time changes the sign-in of a Profile. Several that start with an expired token cause one renewal, and all of them use the result. `login`, `logout`, `finish` and `self profile delete` wait for a renewal under way too. A `login` whose Profile is deleted while it waits fails with `NOT_FOUND` and stores nothing.
 
 | Why there is no new token                                                     | The command answers                                                     | The sign-in                     |
 | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------- |
