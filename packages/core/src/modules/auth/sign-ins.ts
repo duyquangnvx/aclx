@@ -14,6 +14,7 @@ import type { Host } from "../host/host.ts";
 import type { SourcedSetting, Written } from "../settings/settings.ts";
 import { variableIn } from "../workspace/variable.ts";
 import { type Clock, clockOf } from "./clock.ts";
+import { type Finish, finishing } from "./finishing.ts";
 import {
   type Grant,
   type Held,
@@ -34,7 +35,9 @@ import {
 } from "./provider.ts";
 import { TOKEN_CHARACTERS, unencrypted } from "./tokens.ts";
 
+export type { Ended } from "./finishing.ts";
 export type { SignIn, TurnProblem } from "./held.ts";
+export type { End } from "./waiting.ts";
 
 type Renewable = SignIn & {
   readonly grant: Grant & { readonly refreshToken: string; readonly lifetime: Lifetime };
@@ -70,6 +73,8 @@ type TokenOfRun = {
  * - `standing` and `access`: a token goes only to the server it was kept for, which is the value of the Setting `server`
  *   among the `sourced` ones. `access` also renews a token that has expired or is about to, once for all processes, and
  *   a failure to do so counts only when it has expired.
+ * - `finish`: waits for the person and stores the Sign-in, in one call. Any number of processes may make it at once, and
+ *   it comes to the same when it is made again.
  * - `waits`: the Waiting sign-in, which only a turn changes.
  * - `cameFrom`: the Sign-in that a Waiting sign-in led to, with its token, which only `identify` may get.
  * - `turn`: waits until no other process changes what this Profile holds about signing in, or the signal is aborted.
@@ -82,6 +87,7 @@ export interface SignIns extends Pick<Held, "waits" | "cameFrom" | "turn"> {
     server: string,
   ): Promise<Standing>;
   access(run: TokenOfRun): Promise<Access>;
+  readonly finish: Finish;
   facts(profile: string): Promise<Attempt<SignInFacts | null>>;
 }
 
@@ -297,6 +303,7 @@ export function openSignIns(
       if (!file.ok || file.value === null) return file;
       return { ok: true, value: factsOf(file.value) };
     },
+    finish: finishing({ cliName, held, clock }),
     waits: async (profile) => held.waits(profile),
     cameFrom: async (profile, id) => held.cameFrom(profile, id),
     turn: async (profile, signal) => held.turn(profile, signal),
