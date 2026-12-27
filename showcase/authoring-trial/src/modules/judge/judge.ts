@@ -10,9 +10,9 @@ import { textIfThere } from "../files/files.ts";
 import { host } from "../host/host.ts";
 import { runToFiles } from "../processes/processes.ts";
 import { REPO, restoreGivenFiles } from "../project/project.ts";
+import type { Trial } from "../trials/trials.ts";
 
 const HOOK = join(import.meta.dirname, "check-cli-hook.ts");
-const ACCEPTANCE = join(import.meta.dirname, "..", "..", "..", "acceptance", "vitest.config.ts");
 const VITEST = join(
   dirname(createRequire(join(REPO, "package.json")).resolve("vitest/package.json")),
   "vitest.mjs",
@@ -45,12 +45,16 @@ interface Acceptance {
   readonly failure: string | null;
 }
 
-/** The result of judging one project. `checkCli` holds what it found, or null when the program never started a CLI for it to check. */
+/**
+ * The result of judging one project. `checkCli` holds what it found, or null when the program never started a CLI for it
+ * to check. `ownTests` is null when the trial does not ask for tests.
+ */
 export interface Verdict {
   readonly passed: boolean;
   readonly changedFiles: readonly string[];
   readonly typecheck: boolean;
   readonly build: boolean;
+  readonly ownTests: boolean | null;
   readonly checkCli: z.infer<typeof problemsSchema> | null;
   readonly acceptance: readonly Acceptance[];
 }
@@ -61,6 +65,20 @@ async function tsc(directory: string, out: string, name: string, args: readonly 
     { command: host.nodePath, args: [compiler, ...args], cwd: directory, env: host.inherited },
     join(out, `${name}.log`),
     join(out, `${name}.err.log`),
+  );
+  return exitCode === 0;
+}
+
+async function ownTests(directory: string, out: string): Promise<boolean> {
+  const { exitCode } = await runToFiles(
+    {
+      command: host.nodePath,
+      args: ["--test", "dist/**/*.test.js"],
+      cwd: directory,
+      env: host.inherited,
+    },
+    join(out, "own-tests.log"),
+    join(out, "own-tests.err.log"),
   );
   return exitCode === 0;
 }
@@ -82,7 +100,11 @@ async function checkCli(directory: string, out: string): Promise<Verdict["checkC
   return text === null ? null : problemsSchema.parse(JSON.parse(text));
 }
 
-async function acceptance(directory: string, out: string): Promise<Verdict["acceptance"]> {
+async function acceptance(
+  trial: Trial,
+  directory: string,
+  out: string,
+): Promise<Verdict["acceptance"]> {
   const report = join(out, "acceptance.json");
   await rm(report, { force: true });
   await runToFiles(
@@ -92,13 +114,13 @@ async function acceptance(directory: string, out: string): Promise<Verdict["acce
         VITEST,
         "run",
         "--config",
-        ACCEPTANCE,
+        join(trial.directory, "acceptance", "vitest.config.ts"),
         "--reporter=verbose",
         "--reporter=json",
         `--outputFile=${report}`,
       ],
       cwd: REPO,
-      env: { ...host.inherited, PODYARD_PROGRAM: join(directory, PROGRAM) },
+      env: { ...host.inherited, TRIAL_PROGRAM: join(directory, PROGRAM) },
     },
     join(out, "acceptance.log"),
     join(out, "acceptance.err.log"),
@@ -121,7 +143,12 @@ async function acceptance(directory: string, out: string): Promise<Verdict["acce
  * Judges a copy of the project, so that the project stays as the agent left it. `given` holds the
  * files the brief told the agent to leave alone; the copy is judged with those.
  */
-export async function judge(project: string, given: string, out: string): Promise<Verdict> {
+export async function judge(
+  trial: Trial,
+  project: string,
+  given: string,
+  out: string,
+): Promise<Verdict> {
   const root = await realpath(await mkdtemp(join(tmpdir(), "judge-")));
   const directory = join(root, "project");
   try {
@@ -131,13 +158,19 @@ export async function judge(project: string, given: string, out: string): Promis
     const typecheck = await tsc(directory, out, "typecheck", ["--noEmit"]);
     const build = await tsc(directory, out, "build", []);
     const problems = await checkCli(directory, out);
-    const tests = await acceptance(directory, out);
+    const own = trial.ownTests ? await ownTests(directory, out) : null;
+    const tests = await acceptance(trial, directory, out);
     const verdict: Verdict = {
       passed:
-        typecheck && build && problems?.length === 0 && tests.every((result) => result.passed),
+        typecheck &&
+        build &&
+        problems?.length === 0 &&
+        own !== false &&
+        tests.every((result) => result.passed),
       changedFiles,
       typecheck,
       build,
+      ownTests: own,
       checkCli: problems,
       acceptance: tests,
     };
@@ -160,6 +193,7 @@ export function describeVerdict(verdict: Verdict): readonly string[] {
     `typecheck: ${word(verdict.typecheck)}`,
     `build: ${word(verdict.build)}`,
     `checkCli: ${verdict.checkCli === null ? "FAIL (no CLI was started)" : word(verdict.checkCli.length === 0)}`,
+    ...(verdict.ownTests === null ? [] : [`its own tests: ${word(verdict.ownTests)}`]),
     ...(verdict.checkCli ?? []).map(({ path, message }) => `  ${path || "(the CLI)"}: ${message}`),
     `acceptance tests: ${String(passed)} of ${String(verdict.acceptance.length)}`,
     ...verdict.acceptance

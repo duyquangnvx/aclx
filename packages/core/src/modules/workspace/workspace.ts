@@ -1,4 +1,4 @@
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, realpath, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { findGitRoot } from "../host/package-root.ts";
@@ -13,7 +13,9 @@ import {
   writeAtomically,
 } from "./lib/atomic-write.ts";
 import { mediaTypeOf } from "./media-types.ts";
-import { cliVariable } from "./lib/variable.ts";
+import { cliVariable, variableIn } from "./variable.ts";
+
+const DIRECTORY_MODE = 0o700;
 
 declare const absolutePathBrand: unique symbol;
 
@@ -26,7 +28,7 @@ export type FileRef = {
   readonly size: number;
 };
 
-export { couldNotWrite, errorCode, removed, renameWithRetry };
+export { couldNotWrite, DIRECTORY_MODE, errorCode, removed, renameWithRetry, writeAtomically };
 export type { WritableContent };
 
 type WriteResult =
@@ -56,7 +58,6 @@ export type WorkspaceOptions = {
   readonly runId: string;
 };
 
-const DIRECTORY_MODE = 0o700;
 const GITIGNORE = "*\n";
 
 export function isAbsolutePath(path: string): path is AbsolutePath {
@@ -69,10 +70,36 @@ function absolute(path: string): AbsolutePath {
   return resolved;
 }
 
+type RootOptions = Omit<WorkspaceOptions, "runId">;
+
+function namedRoot({ cliName, env, cwd }: RootOptions): string | undefined {
+  const override = variableIn(env, cliVariable(cliName, "WORKSPACE"));
+  return override === undefined ? undefined : resolve(cwd, override);
+}
+
 /** The directory that holds `.<bin>/`: `<BIN>_WORKSPACE` against `cwd`, else the git root, else `cwd`. */
-export function workspaceRoot({ cliName, env, cwd }: Omit<WorkspaceOptions, "runId">): string {
-  const override = env[cliVariable(cliName, "WORKSPACE")];
-  if (override !== undefined && override !== "") return resolve(cwd, override);
+export function workspaceRoot(options: RootOptions): string {
+  const { cwd } = options;
+  return namedRoot(options) ?? findGitRoot(cwd) ?? cwd;
+}
+
+const NOTHING_THERE: ReadonlySet<string | undefined> = new Set(["ENOENT", "ENOTDIR"]);
+
+async function realPath(path: string): Promise<string> {
+  try {
+    return await realpath(path);
+  } catch (error) {
+    if (!NOTHING_THERE.has(errorCode(error))) throw error;
+    const parent = dirname(path);
+    return parent === path ? path : join(await realPath(parent), basename(path));
+  }
+}
+
+/** The root by the rule of `workspaceRoot`, as one path however `cwd` or `<BIN>_WORKSPACE` writes it: through links, and in the case the file system has. It need not exist; the call fails when the file system does not tell. */
+export async function projectRoot(options: RootOptions): Promise<string> {
+  const named = namedRoot(options);
+  if (named !== undefined) return realPath(named);
+  const cwd = await realPath(options.cwd);
   return findGitRoot(cwd) ?? cwd;
 }
 

@@ -1,5 +1,7 @@
 import type { Cli, LoadedCommand } from "../../definition/define.ts";
 import { type IdempotencyKey, judgedIssues } from "../../binding/binding.ts";
+import type { Secrets } from "../../binding/secrets.ts";
+import type { Commands } from "../../command-tree/tree.ts";
 import {
   type CatalogError,
   type DeclaredEffect,
@@ -20,6 +22,7 @@ import {
   type Warning,
 } from "../../envelope/envelope.ts";
 import type { AnyInvalidInput, JudgedFlag, ReturnedFailure } from "../../envelope/fail.ts";
+import { type Refusal, refusalIn } from "../../envelope/refusal.ts";
 import type { Suggestion } from "../../envelope/suggestion.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
 import { Abandoned, type Cancellation } from "./cancellation.ts";
@@ -70,12 +73,16 @@ export type Started = {
   readonly cancellation: Cancellation;
 };
 
+/** `commands` is the tree that holds the command: the app's or the framework's own. */
 export type Running = Started & {
   readonly cli: Cli;
+  readonly commands: Commands;
   readonly report: (warning: Warning) => void;
+  readonly secrets: Secrets;
   readonly command: LoadedCommand;
   readonly idempotencyKey: IdempotencyKey | undefined;
   readonly verbose: boolean;
+  readonly profile: string | null;
 };
 
 export function standingIn(running: Running, stage: Stage): Standing {
@@ -97,6 +104,15 @@ function internal(started: Started, outcome: Outcome, thrown: unknown): Settled 
 
 export function strategyOf(started: Started, code: ErrorCode, outcome: Outcome): RecoveryStrategy {
   return deriveStrategy(code, outcome, started.execution, started.keyGiven);
+}
+
+/** The error of a Run that ends in this stage because the framework cannot give it what it needs. */
+export function refused(started: Started, stage: Stage, refusal: Refusal): CatalogError {
+  const outcome = outcomeOf(stage, started.execution);
+  const strategy = strategyOf(started, refusal.code, outcome);
+  const { command, ...parts } = refusal;
+  const error = catalogError({ ...parts, outcome, strategy });
+  return command === undefined || strategy !== "manual" ? error : suggesting(error, command);
 }
 
 type Known = {
@@ -132,13 +148,15 @@ export function voided(started: Started, stage: Stage): Stopped | null {
   return started.cancellation.cause()?.voidsSuccess === true ? stoppedIn(started, stage) : null;
 }
 
-/** Settles a Run whose stage ended without a result: it threw, or the framework stopped waiting for it. */
+/** Settles a Run whose stage ended without a result: it threw, or the framework stopped waiting for it. A Refusal that the app let through keeps its own Error code. */
 export function fault(started: Started, stage: Stage, thrown: unknown): Settled {
   const stop = stoppedIn(started, stage);
   if (stop !== null) {
     if (thrown instanceof Abandoned) return { ...stop, handlerMayStillRun: true };
     return { kind: "fault", error: stop.error, cause: stop.cause, thrown };
   }
+  const refusal = refusalIn(thrown);
+  if (refusal !== null) return { kind: "fault", error: refused(started, stage, refusal), thrown };
   return internal(started, outcomeOf(stage, started.execution), thrown);
 }
 
@@ -152,7 +170,7 @@ function inputRefused(
   failed: AnyInvalidInput,
   flags: readonly JudgedFlag[],
 ): Settled {
-  const judged = judgedIssues(running.command, failed.issues, flags);
+  const judged = judgedIssues(running.command, failed.issues, flags, running.secrets);
   if (judged.ok) {
     const message = judged.issues.map((issue) => issue.message).join("; ");
     return (
@@ -170,7 +188,7 @@ async function rendered(
   running: Running,
   suggestion: Suggestion,
 ): Promise<SuggestedCommand | undefined> {
-  const suggested = await renderSuggestion(running.cli, suggestion, running.cancellation);
+  const suggested = await renderSuggestion(running, suggestion);
   if (suggested.ok) return suggested.command;
   running.report(suggested.warning);
   return undefined;

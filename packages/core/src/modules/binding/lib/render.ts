@@ -1,6 +1,6 @@
 import type { BindingPlan, Field } from "./plan.ts";
 import { type FlagForm, INPUT_FLAG, RENDERED_FLAGS } from "./framework.ts";
-import type { Scalar } from "./wire.ts";
+import type { Scalar } from "../../schema/wire.ts";
 import { END_OF_FLAGS } from "../reserved.ts";
 
 export type RenderedCall = {
@@ -52,7 +52,8 @@ function valuedWords(flag: string, text: string): string[] {
 }
 
 function flagWords(field: Field, value: unknown): string[] | null {
-  const { wire, flag } = field;
+  const { wire, flag, secret } = field;
+  if (secret) return null;
   const valued = (text: string): string[] => valuedWords(flag, text);
   if (wire.kind === "json") return value === null ? null : valued(JSON.stringify(value));
   if (wire.kind === "scalar" && wire.scalar === "boolean") {

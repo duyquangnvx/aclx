@@ -2,7 +2,7 @@ import {
   bashLine,
   describeBinding,
   type FieldBinding,
-  renderInput,
+  renderExample,
 } from "../../binding/binding.ts";
 import type { LoadedCommand } from "../../definition/define.ts";
 import { inputJsonSchema, type JsonSchema, VENDOR_PREFIX } from "../../schema/json-schema.ts";
@@ -17,13 +17,18 @@ const NOT_PRINTABLE = "not for --value";
 const PATH_PLACEHOLDER = "path|-";
 const TYPE_VENDOR_NAME = `${VENDOR_PREFIX}type`;
 
-const FRAMEWORK_FLAGS: readonly (readonly [string, string])[] = [
+type FlagRow = readonly [form: string, description: string];
+
+const FLAGS_BEFORE_PROFILE: readonly FlagRow[] = [
   ["--help, -h", "Describe the CLI, a group or a command"],
   ["--schema", "Describe it as JSON Schemas in an Envelope"],
-  ["--context", "Report the CLI's name, version, docs and changelog"],
+  ["--context", "Report the CLI's version, docs, changelog and the variables it reads"],
   ["--version", "Print the version"],
   ["--input <path|->", "Read the Input document from a file or stdin"],
   ["--timeout <duration>", "Stop the Run after a time such as 500ms, 30s, 2m or 1h"],
+];
+
+const FLAGS_AFTER_PROFILE: readonly FlagRow[] = [
   ["--yes", "Confirm a command that asks for it"],
   ["--dry-run", "Preview what a command with a plan would do"],
   ["--idempotency-key <key>", "Give a keyed command its Idempotency key"],
@@ -37,6 +42,16 @@ const FRAMEWORK_FLAGS: readonly (readonly [string, string])[] = [
   ["--verbose", "Print warnings on stderr when no Envelope is printed"],
   ["--debug", "Add an unexpected error's stack on stderr"],
 ];
+
+const PROFILE_FLAG: FlagRow = [
+  "--profile <name>",
+  "Use the settings of the Profile with this name",
+];
+
+function frameworkFlags(hasProfiles: boolean): readonly FlagRow[] {
+  const profile = hasProfiles ? [PROFILE_FLAG] : [];
+  return [...FLAGS_BEFORE_PROFILE, ...profile, ...FLAGS_AFTER_PROFILE];
+}
 
 function columns(rows: readonly (readonly string[])[]): string {
   const widths = rows.reduce<readonly number[]>(
@@ -70,18 +85,19 @@ function forDetails(bin: string, path: string): string {
   return `Run ${[bin, path, "<command>"].filter((word) => word !== "").join(" ")} --help for details.\n`;
 }
 
-/** The root's `--help`: its description, its commands with Effect tags, and the Framework flags. */
+/** The root's `--help`: its description, its commands with Effect tags, and the Framework flags, `--profile` only when the CLI has Profiles. */
 export function rootHelp(
   bin: string,
   description: string | null,
   entries: readonly Entry[],
+  hasProfiles: boolean,
 ): string {
   const title = description === null ? bin : `${bin}: ${description}`;
   return [
     `${title}\n`,
     commandsSection(entries),
     forDetails(bin, ""),
-    section("Framework flags:", columns(FRAMEWORK_FLAGS)),
+    section("Framework flags:", columns(frameworkFlags(hasProfiles))),
   ].join("\n");
 }
 
@@ -144,7 +160,7 @@ function details(field: FieldBinding, schema: Property): string {
       ? `${field.flag.replace("--", "--no-")} to turn off`
       : null,
     field.flag !== null && isArray ? "repeat for more" : null,
-    field.fileFlag === null ? null : `or ${field.fileFlag} <${PATH_PLACEHOLDER}>`,
+    field.fileFlag === null || field.secret ? null : `or ${field.fileFlag} <${PATH_PLACEHOLDER}>`,
     field.flag !== null && typeName(schema) === "json" ? "JSON text" : null,
   ];
   return parts.filter((part) => part !== null).join(DETAIL_SEPARATOR);
@@ -152,6 +168,7 @@ function details(field: FieldBinding, schema: Property): string {
 
 function optionForm(field: FieldBinding, schema: Property): string {
   const { wire } = field;
+  if (field.secret) return `${field.fileFlag} <${PATH_PLACEHOLDER}>`;
   const alias = field.alias === null ? "" : `${field.alias}, `;
   if (wire.kind === "scalar" && wire.scalar === "boolean") return `${alias}${field.flag}`;
   const placeholder =
@@ -184,7 +201,7 @@ function examplesSection(bin: string, path: string, command: LoadedCommand): str
   if (examples.length === 0) return null;
   const words = [bin, ...path.split(" ")];
   const blocks = examples.map((example) => {
-    const rendered = renderInput(command.input ?? {}, command.cli, words, example.input);
+    const rendered = renderExample(command.input ?? {}, command.cli, words, example.input);
     return `${INDENT}# ${example.description}\n${INDENT}${bashLine(rendered)}`;
   });
   return section("Examples:", blocks.join("\n\n"));

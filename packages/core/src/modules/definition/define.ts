@@ -25,6 +25,7 @@ import {
   type DepsDeclaration,
   type DepsModule,
   type FactoryCode,
+  type ViewOf,
   type WithDeps,
 } from "./deps.ts";
 import type { FileRef } from "../workspace/workspace.ts";
@@ -41,6 +42,9 @@ import {
   type GroupNameChecks,
 } from "../command-tree/names.ts";
 import { type Commands, GROUP, type Group } from "../command-tree/tree.ts";
+import type { SettingsChecks } from "../settings/checks.ts";
+import { checkSettings } from "../settings/settings.ts";
+import { type AuthChecks, type AuthDeclaration, checkAuth } from "./auth.ts";
 import type { InputExportChecks } from "./input-export.ts";
 
 /** The most a command may do to business state, whatever its input; `confirm` defaults to true for `destructive`, false for `write`. */
@@ -179,6 +183,7 @@ export interface Command<
   readonly input?: I;
   readonly output: O;
   readonly execution: X;
+  readonly auth?: false;
   readonly errors: readonly E[];
   readonly cli?: BindingOptions;
   readonly examples?: readonly ExampleOf<I>[];
@@ -210,14 +215,18 @@ type CommandDefinition<
   PO extends z.core.$ZodType,
   P extends readonly string[],
   F extends readonly string[],
+  S extends readonly string[],
   Hint,
 > = Omit<Command<I, O, X, E, PO>, "errors" | "cli" | "examples" | "planOutput" | "plan" | "run"> & {
   readonly errors?: readonly E[];
   readonly examples?: readonly ExampleOf<NoInfer<I>>[];
   readonly cli?: {
     readonly positional?: P;
-    readonly alias?: { readonly [K in Exclude<keyof I & string, P[number]>]?: AliasLetter };
+    readonly alias?: {
+      readonly [K in Exclude<keyof I & string, P[number] | S[number]>]?: AliasLetter;
+    };
     readonly file?: F;
+    readonly secret?: S;
   };
   readonly planOutput?: PO;
   readonly plan?: (
@@ -246,6 +255,7 @@ export type LoadedCommand = {
   readonly input?: Shape;
   readonly output: z.core.$ZodType;
   readonly execution: LoadedExecution;
+  readonly auth?: false;
   readonly errors: readonly DeclarableCode[];
   readonly cli?: BindingOptions;
   readonly examples?: readonly Example[];
@@ -283,18 +293,30 @@ function isLoadedCommand(value: unknown): value is LoadedCommand {
 /** A path relative to the package root, or `false` to turn the Shipped resource off. */
 export type ShippedPath = `./${string}` | false;
 
+type ReservedContextKey = {
+  readonly environment?: "aclx: 'environment' is a key of the CLI context that the framework fills in; use another key";
+};
+
+type AppContext =
+  | Exclude<Json, { readonly [key: string]: Json }>
+  | ({ readonly [key: string]: Json } & ReservedContextKey);
+
 export interface Cli<
   N extends string = string,
   C extends Commands = Commands,
   E extends DeclarableCode = DeclarableCode,
+  S extends Shape = Shape,
+  A extends AuthDeclaration = AuthDeclaration,
 > {
   readonly name: N;
+  readonly settings?: S;
+  readonly auth?: A;
   readonly commands: C;
   readonly deps?: DepsDeclaration<E>;
   readonly docs?: ShippedPath;
   readonly changelog?: ShippedPath;
   readonly skills?: ShippedPath;
-  readonly context?: () => Json;
+  readonly context?: () => AppContext;
   readonly outputBudget?: number;
 }
 
@@ -310,11 +332,12 @@ export function defineCommand<
   const I extends Shape = Record<never, never>,
   const P extends readonly (keyof I & string)[] = [],
   const F extends readonly (keyof I & string)[] = [],
+  const S extends readonly (keyof I & string)[] = [],
   PO extends z.core.$ZodType = never,
   Hint extends LiteralHint = never,
 >(
-  definition: CommandDefinition<I, O, X, E, PO, P, F, Hint> &
-    BindingChecks<I, P, F> &
+  definition: CommandDefinition<I, O, X, E, PO, P, F, S, Hint> &
+    BindingChecks<I, P, F, S> &
     DirectionChecks<I, O> &
     CollectionChecks<O, X>,
 ): Command<I, O, X, E, NoInfer<PO>> {
@@ -345,20 +368,28 @@ export function defineGroup<const C extends Commands>(
   return { [GROUP]: true, description: definition.description, commands: definition.commands };
 }
 
-/** Declares a CLI: its commands and groups, and the Dependencies its handlers receive (`docs/dependencies.md` of this package). */
+/** Declares a CLI: its commands and groups, its Settings (`docs/settings.md` of this package), whether they need a sign-in (`docs/signing-in.md`) and the Dependencies its handlers receive (`docs/dependencies.md`). */
 export function defineCli<
   const N extends string,
   const C extends Commands,
   const E extends DeclarableCode = never,
   M extends DepsModule = never,
+  const S extends Shape = never,
+  const A extends AuthDeclaration = never,
 >(
-  definition: Omit<Cli<N, C, E>, "deps"> & {
+  definition: Omit<Cli<N, C, E>, "deps" | "settings" | "auth"> & {
+    readonly settings?: S;
+    readonly auth?: A;
     readonly deps?: DepsDeclaration<E, M>;
   } & CommandNameChecks<C> &
     InputExportChecks<C> &
-    DepsChecks<E, M>,
-): Cli<N, C, E> {
+    SettingsChecks<S> &
+    AuthChecks<S, A> &
+    DepsChecks<E, M, ViewOf<S, A>>,
+): Cli<N, C, E, S, A> {
   checkCommandNames(definition.commands, "defineCli");
+  if (definition.settings !== undefined) checkSettings(definition.settings);
+  checkAuth(definition);
   checkDeps(definition.deps);
   const { outputBudget } = definition;
   if (outputBudget !== undefined && !(Number.isSafeInteger(outputBudget) && outputBudget > 0)) {

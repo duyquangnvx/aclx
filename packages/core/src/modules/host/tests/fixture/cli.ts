@@ -1,10 +1,15 @@
-import { type Cli, defineCli } from "../../../../index.ts";
+import process from "node:process";
+
+import { z } from "zod";
+
+import { type AuthOptions, type Cli, defineCli, type SettingsOf } from "../../../../index.ts";
 
 const commands = defineCli({
   name: "fixture",
   commands: {
     drops: async () => import("./commands/drops.ts"),
     echo: async () => import("./commands/echo.ts"),
+    fetches: async () => import("./commands/fetches.ts"),
     floods: async () => import("./commands/floods.ts"),
     follows: async () => import("./commands/follows.ts"),
     forgets: async () => import("./commands/forgets.ts"),
@@ -15,6 +20,7 @@ const commands = defineCli({
     lingers: async () => import("./commands/lingers.ts"),
     mishandles: async () => import("./commands/mishandles.ts"),
     noisy: async () => import("./commands/noisy.ts"),
+    renews: async () => import("./commands/renews.ts"),
     streams: async () => import("./commands/streams.ts"),
     tails: async () => import("./commands/tails.ts"),
     throws: async () => import("./commands/throws.ts"),
@@ -23,4 +29,23 @@ const commands = defineCli({
   },
 });
 
-export const cli: Cli = { ...commands, deps: { load: async () => import("./deps.ts") } };
+const settings = { url: z.url().default("https://pods.example") };
+
+function optionsOf({ url }: SettingsOf<typeof settings>): AuthOptions<"device" | "token"> {
+  return { issuer: url, clientId: "fixture", scopes: [] };
+}
+
+const signingIn: Pick<Cli, "settings" | "auth"> = {
+  settings,
+  auth: {
+    server: "url",
+    methods: ["device", "token"],
+    load: async () => ({ default: optionsOf }),
+  },
+};
+
+export const cli: Cli = {
+  ...commands,
+  ...(process.env["FIXTURE_AUTH"] === "is declared" ? signingIn : {}),
+  deps: { load: async () => import("./deps.ts") },
+};

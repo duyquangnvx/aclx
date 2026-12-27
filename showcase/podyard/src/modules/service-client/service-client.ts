@@ -81,11 +81,15 @@ type PathSegment =
   | "audio"
   | "cover"
   | "transcript"
+  | "listener-password"
+  | "status"
+  | "account"
   | ResourceId;
 
 interface ReadRequest<T, R extends Refusal> {
   readonly path: readonly PathSegment[];
   readonly query?: Readonly<Record<string, string>>;
+  readonly anonymous?: boolean;
   readonly reply: (body: Uint8Array) => T;
   readonly refusals?: readonly R[];
 }
@@ -98,7 +102,7 @@ interface WriteRequest<T, R extends Refusal> extends ReadRequest<T, R> {
 
 /**
  * Sends each request to the Podcast service once and says what came of it; a `read` changes nothing, so its failures are
- * always `not_applied`. A request's `path` is encoded here, its `reply` throws on a body it cannot read, and its
+ * always `not_applied`. It asks for a token for each request that is not `anonymous`. A request's `path` is encoded here, its `reply` throws on a body it cannot read, and its
  * `refusals` are the statuses, or the names in the types of problem documents, that only this request can get.
  */
 export interface ServiceClient {
@@ -112,7 +116,7 @@ export interface ServiceClient {
 
 interface Connection {
   readonly url: string;
-  readonly token: string;
+  readonly token: () => Promise<string>;
   readonly timeoutMs: number;
   readonly signal: AbortSignal;
 }
@@ -232,7 +236,9 @@ export function createServiceClient({ url, token, ...limits }: Connection): Serv
   ): Promise<Result<T, O, R>> => {
     const target = new URL(`${url}/${request.path.map(encodeURIComponent).join("/")}`);
     target.search = new URLSearchParams(request.query).toString();
-    const headers = { ...init.headers, authorization: `Bearer ${token}` };
+    const authorization =
+      request.anonymous === true ? {} : { authorization: `Bearer ${await token()}` };
+    const headers = { ...init.headers, ...authorization };
     const answer = await exchange(target, { ...init, headers }, limits);
     const sent = `${init.method} ${target.href}`;
     if (answer.kind !== "reply") return notAnswered(answer, sent, ifSent);

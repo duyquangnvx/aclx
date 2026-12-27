@@ -1,5 +1,4 @@
-import { inspect } from "node:util";
-
+import type { Secrets } from "../../binding/secrets.ts";
 import type { Cli } from "../../definition/define.ts";
 import type { CatalogError } from "../../envelope/catalog.ts";
 import {
@@ -28,18 +27,21 @@ export type Answering = {
   readonly runId: string;
   readonly startedAt: number;
   readonly debug: boolean;
+  readonly profile: string | null;
   readonly warnings: readonly Warning[];
+  readonly secrets: Secrets;
   readonly report: (warning: Warning) => void;
 };
 
-async function printErrors(settled: Settled, host: Host): Promise<void> {
+async function printErrors(settled: Settled, { host, secrets }: Answering): Promise<void> {
   const errors = new Set(await host.uncaught.raised());
   if (settled.kind === "fault") errors.add(settled.thrown);
-  for (const error of errors) host.stderr.write(`${inspect(error)}\n`);
+  for (const error of errors) host.stderr.write(`${secrets.inspect(error)}\n`);
 }
 
-function metaOf({ host, runId, startedAt, warnings }: Answering): RunMeta {
-  return { runId, durationMs: host.now() - startedAt, warnings: [...warnings] };
+function metaOf({ cli, host, runId, startedAt, warnings, profile }: Answering): RunMeta {
+  const meta = { runId, durationMs: host.now() - startedAt, warnings: [...warnings] };
+  return cli.settings === undefined ? meta : { ...meta, profile };
 }
 
 function writeFailure(error: CatalogError, answering: Answering): Envelope {
@@ -50,7 +52,7 @@ function writeFailure(error: CatalogError, answering: Answering): Envelope {
 
 export async function writeAnswer(settled: Settled, answering: Answering): Promise<RunReport> {
   const { cli, host, runId, debug, warnings, report } = answering;
-  if (debug) await printErrors(settled, host);
+  if (debug) await printErrors(settled, answering);
   const artifacts = settled.artifacts ?? [];
   switch (settled.kind) {
     case "printed": {

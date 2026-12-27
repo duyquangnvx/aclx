@@ -1,16 +1,38 @@
 # Podcast service: HTTP
 
-What every operation shares. Each other page in this folder describes the operations of one resource, such as [Shows](shows.md), [Episodes](episodes.md) and [Announcements](announcements.md).
+What every operation shares. Each other page in this folder describes the operations of one resource, such as [Shows](shows.md), [Episodes](episodes.md) and [Announcements](announcements.md). [Signing in](signing-in.md) has its own form of requests and errors, and [Account](#account) and [Status](#status) are the operations without a resource.
 
 ## Requests
 
-Send the account's token with every request. Everything a request reads or changes belongs to that account.
+Send a token with every request except the one for the [status](#status): the account's fixed one, or one that a person gave the program by [signing in](signing-in.md). Everything a request reads or changes belongs to that account.
 
 ```http
 Authorization: Bearer <token>
 ```
 
 A request body is JSON unless its operation says otherwise. A field or query parameter that an operation does not list is refused with 400.
+
+## Account
+
+`GET /account`
+
+Says whose account the token is for. Answers 200:
+
+```json
+{ "id": "account_ana", "name": "Ana" }
+```
+
+An account keeps its `id`. Its owner may change the `name`.
+
+## Status
+
+`GET /status`
+
+Says that the service answers, and needs no token. Answers 200:
+
+```json
+{ "status": "ok" }
+```
 
 ## Lists
 
@@ -45,6 +67,6 @@ Any operation can answer:
 | Status | When                                                                                            |
 | ------ | ----------------------------------------------------------------------------------------------- |
 | 400    | The body or a query parameter is not valid; `detail` names it                                   |
-| 401    | The token is missing or unknown                                                                 |
+| 401    | The token is missing or unknown, or it has expired or been revoked                              |
 | 429    | Too many requests; `Retry-After` holds the seconds to wait, and the request was not carried out |
 | 503    | The service cannot answer now, and the request was not carried out                              |

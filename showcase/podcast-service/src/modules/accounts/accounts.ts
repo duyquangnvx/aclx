@@ -18,7 +18,10 @@ export interface StartingEpisode {
   readonly createdAt: string;
 }
 
+/** One account. Without an `id` or a `name` it gets one from its place in the list, such as `account_1` and `Account 1`. */
 export interface StartingAccount {
+  readonly id?: string;
+  readonly name?: string;
   readonly token: string;
   readonly senderEmailVerified: boolean;
   readonly shows: readonly StartingShow[];

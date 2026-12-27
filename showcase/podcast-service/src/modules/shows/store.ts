@@ -17,11 +17,16 @@ export interface ShowStore {
   readonly create: (token: string, show: NewShow) => Show;
   readonly list: (token: string) => readonly Show[];
   readonly find: (token: string, id: string) => Checked<Show>;
+  readonly setListenerPassword: (token: string, id: string, password: string) => Checked<Show>;
 }
 
 export function createShowStore(accounts: readonly StartingAccount[]): ShowStore {
   const showsByToken = new Map(accounts.map(({ token, shows }) => [token, oldestFirst(shows)]));
+  const listenerPasswords = new Map<string, string>();
   const showsOf = (token: string): readonly Show[] => showsByToken.get(token) ?? [];
+
+  const find = (token: string, id: string): Checked<Show> =>
+    findOwn(showsByToken, token, id, "Show");
 
   return {
     create: (token, { title, description }) => {
@@ -36,6 +41,11 @@ export function createShowStore(accounts: readonly StartingAccount[]): ShowStore
       return show;
     },
     list: showsOf,
-    find: (token, id) => findOwn(showsByToken, token, id, "Show"),
+    find,
+    setListenerPassword: (token, id, password) => {
+      const show = find(token, id);
+      if (show.ok) listenerPasswords.set(id, password);
+      return show;
+    },
   };
 }

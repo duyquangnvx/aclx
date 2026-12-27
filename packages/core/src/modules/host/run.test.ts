@@ -43,6 +43,11 @@ function skillModules(urls: readonly string[]): string[] {
   return urls.filter((url) => url.startsWith(`${skills.href}/`));
 }
 
+function authModules(urls: readonly string[]): string[] {
+  const auth = pathToFileURL(join(realpathSync(built), "modules", "auth"));
+  return urls.filter((url) => url.startsWith(`${auth.href}/`));
+}
+
 function isYaml(url: string): boolean {
   return url.includes("/node_modules/yaml/");
 }
@@ -59,12 +64,15 @@ function runBuilt(argv: string[]): SpawnSyncReturns<string> {
   return spawnSync(process.execPath, [fixtureBin(), ...argv], { encoding: "utf8" });
 }
 
-function loadedModules(argv: string[]): { result: SpawnSyncReturns<string>; urls: string[] } {
+function loadedModules(
+  argv: string[],
+  variables: Readonly<Record<string, string>> = {},
+): { result: SpawnSyncReturns<string>; urls: string[] } {
   const record = join(built, "loaded-modules.json");
   const hook = `data:text/javascript,${encodeURIComponent(RECORD_MODULES)}`;
   const result = spawnSync(process.execPath, ["--import", hook, fixtureBin(), ...argv], {
     encoding: "utf8",
-    env: { ...process.env, ACLX_LOADED_MODULES: record },
+    env: { ...process.env, ...variables, ACLX_LOADED_MODULES: record },
   });
   const urls: unknown = JSON.parse(readFileSync(record, "utf8"));
   if (!Array.isArray(urls) || !urls.every((url) => typeof url === "string")) {
@@ -298,6 +306,39 @@ describe("--context on a real process", () => {
 
     expect(commandModules(urls)).toHaveLength(1);
     expect(fixtureModule(urls, "deps.js")).toHaveLength(1);
+  });
+
+  test.each([[["greet"]], [["--help"]], [["--context"]]])(
+    "loads no auth Module for %j when the CLI declares no auth",
+    (argv) => {
+      const { result, urls } = loadedModules(argv);
+
+      expect(result.status).toBe(0);
+      expect(authModules(urls)).toEqual([]);
+    },
+  );
+
+  test.each([
+    [["--help"]],
+    [["greet", "--help"]],
+    [["greet", "--schema"]],
+    [["--context"]],
+    [["--version"]],
+  ])("loads no auth Module for the Discovery flag in %j when the CLI declares auth", (argv) => {
+    const { result, urls } = loadedModules(argv, { FIXTURE_AUTH: "is declared" });
+
+    expect(result.status).toBe(0);
+    expect(authModules(urls)).toEqual([]);
+  });
+
+  test("the module record sees the auth Module when a command of a CLI with auth runs", () => {
+    const { result, urls } = loadedModules(["greet"], {
+      FIXTURE_AUTH: "is declared",
+      FIXTURE_TOKEN: "token-ana",
+    });
+
+    expect(result.status).toBe(0);
+    expect(authModules(urls)).not.toEqual([]);
   });
 
   test("prints the version as text", () => {

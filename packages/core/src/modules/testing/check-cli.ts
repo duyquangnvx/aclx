@@ -61,6 +61,7 @@ const NO_OFFERS: Offers = {
   value: false,
   fields: false,
   paging: false,
+  profile: "no-settings",
 };
 
 const CHECK_PREFIX = "aclx-check-";

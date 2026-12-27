@@ -2,7 +2,6 @@ import { EventEmitter, on } from "node:events";
 import { readFile } from "node:fs/promises";
 import { setImmediate as turn } from "node:timers/promises";
 
-import type { HostView } from "@aclx/core";
 import type { TestClient } from "@aclx/core/testing";
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
@@ -40,10 +39,8 @@ function startWaiting(
       {
         interrupts,
         flags: timeout === undefined ? {} : { timeout },
-        deps: (host: HostView) => {
-          const built = createDeps(host);
-          if (!("service" in built)) return built;
-          const { service } = built;
+        deps: (view) => {
+          const { service } = createDeps(view);
           return {
             service: {
               ...service,

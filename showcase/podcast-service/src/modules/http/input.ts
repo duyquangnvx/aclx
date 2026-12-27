@@ -29,7 +29,7 @@ function parseJson(text: string, source: string): Checked<unknown> {
   }
 }
 
-function mediaTypeOf(contentType: string | undefined): string | null {
+export function mediaTypeOf(contentType: string | undefined): string | null {
   try {
     return new MIMEType(contentType ?? "").essence;
   } catch (error) {

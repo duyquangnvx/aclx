@@ -18,6 +18,8 @@ import { assertFail, assertOk, testCli } from "@aclx/core/testing";
 import { cli } from "./cli.js";
 import type { Refund, Shop } from "./shop.js";
 
+const env = { SHOP_URL: "https://shop.example.com", SHOP_TOKEN: "test-token" };
+
 const shopThatAnswers = (refund: Refund): Shop => ({
   order: async () => null,
   orders: async () => null,
@@ -30,10 +32,12 @@ const shopThatAnswers = (refund: Refund): Shop => ({
   removeCoupons: async () => {},
   startExport: async () => ({ id: "export_1", state: "running" }),
   exportStatus: async () => null,
+  isOpen: async () => true,
 });
 
 test("pays an order back", async () => {
   await using shop = testCli(cli, {
+    env,
     deps: () => ({ shop: shopThatAnswers({ ok: true, value: "refund_1" }) }),
   });
 
@@ -49,6 +53,7 @@ test("pays an order back", async () => {
 
 test("tells the caller to look at the order when no reply came", async () => {
   await using shop = testCli(cli, {
+    env,
     deps: () => ({ shop: shopThatAnswers({ ok: false, reason: "no-reply" }) }),
   });
 
@@ -62,6 +67,7 @@ test("tells the caller to look at the order when no reply came", async () => {
 
 test("tells the caller to look at the order when the time ran out", async () => {
   await using shop = testCli(cli, {
+    env,
     deps: ({ signal }) => ({
       shop: {
         ...shopThatAnswers({ ok: true, value: "refund_1" }),
@@ -88,6 +94,7 @@ test("tells the caller to look at the order after Ctrl+C", async () => {
   const { promise: interrupt, resolve: interrupts } =
     Promise.withResolvers<(signal: "SIGINT" | "SIGTERM") => void>();
   await using shop = testCli(cli, {
+    env,
     deps: () => ({
       shop: {
         ...shopThatAnswers({ ok: true, value: "refund_1" }),
@@ -113,7 +120,7 @@ test("tells the caller to look at the order after Ctrl+C", async () => {
 
 ## Two ways to call `run`
 
-- **`run("order refund", input, options)`** takes the input as the command declares it, and types the input and the result. Flags such as `--yes`, `--dry-run` and `--timeout` go in `options.flags`, as `yes`, `dryRun` and `timeout`.
+- **`run("order refund", input, options)`** takes the input as the command declares it, and types the input and the result. Flags such as `--yes`, `--dry-run` and `--timeout` go in `options.flags`, as `yes`, `dryRun` and `timeout`. A CLI with Settings takes `profile` there too.
 - **`run(["order", "refund", ...], options)`** takes the arguments as a shell passes them. Use it to test wrong input.
 
 Both return `envelope`, `exitCode`, `stdout`, `stderr` and `artifacts`. In a typed run, `envelope.next` is the command that [`pending`](runs.md#when-the-work-goes-on-after-the-run) named. When your code threw, `thrown` holds the error.
@@ -134,7 +141,7 @@ A handler that prints to stdout, with `console.log` for example, fails here with
 
 ## Replace the Dependencies
 
-`deps` takes the place of [the factory](dependencies.md) and has its type. Leave it out and pass `env` to test the factory itself, or the CLI against a real service.
+`deps` takes the place of [the factory](dependencies.md) and has its type. The [Settings](settings.md) and [the sign-in](signing-in.md#test-with-a-token) are checked all the same, so give `env` a variable for each required one, as the tests above do. No [Profile](settings.md#keep-values-in-a-profile) exists in a test until one of its Runs creates it with `self profile set`, and the Runs of one client share it. Leave `deps` out and pass `env` to test the factory itself, or the CLI against a real service.
 
 ## Check the whole CLI
 

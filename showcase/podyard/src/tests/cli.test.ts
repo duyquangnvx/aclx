@@ -14,6 +14,7 @@ const RUN_META = {
   runId: expect.any(String) as unknown,
   durationMs: expect.any(Number) as unknown,
   warnings: [],
+  profile: null,
 };
 
 describe("podyard", () => {
@@ -30,14 +31,26 @@ describe("podyard", () => {
       ok: true,
       data: {
         name: "podyard",
-        app: {
-          environment: {
-            PODYARD_URL: "The Podcast service's URL. Required",
-            PODYARD_TOKEN: "The account's token. Required",
-            PODYARD_TIMEOUT_MS:
+        environment: {
+          PODYARD_URL: {
+            description: "The Podcast service's URL, such as https://podcasts.example.com",
+            required: true,
+          },
+          PODYARD_TIMEOUT_MS: {
+            description:
               "How long to wait for a reply, in milliseconds from 1 to 120000; 25000 when unset",
+            required: false,
+          },
+          PODYARD_PROFILE: {
+            description: "The Profile to use when --profile names none",
+            required: false,
+          },
+          PODYARD_TOKEN: {
+            description: "An access token that signs one call in, without a Profile",
+            required: false,
           },
         },
+        app: null,
       },
     });
   });

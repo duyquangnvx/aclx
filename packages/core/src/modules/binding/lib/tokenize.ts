@@ -12,8 +12,8 @@ import {
   parseIdempotencyKey,
 } from "./framework.ts";
 import { parseTimeout, TIMEOUT_RULE } from "./timeout.ts";
-import { type BindingPlan, displayName, type Field, FILE_SUFFIX } from "./plan.ts";
-import { convert, type Converted } from "./wire.ts";
+import { type BindingPlan, displayName, type Field, fileFlagOf } from "./plan.ts";
+import { convert, type Converted } from "../../schema/wire.ts";
 
 export type Read =
   | { readonly kind: "document"; readonly from: string }
@@ -31,6 +31,8 @@ export type Tokens = {
 };
 
 export const STDIN = "-";
+
+const ALIAS_LENGTH = "-x".length;
 
 type State = {
   readonly document: Record<string, unknown>;
@@ -90,8 +92,12 @@ function bindPositionals(state: State, plan: BindingPlan, tokens: readonly strin
   });
   const last = plan.positionals.at(-1);
   const used = last?.wire.kind === "array" ? tokens.length : plan.positionals.length;
-  for (const extra of tokens.slice(used)) {
-    state.issues.push({ path: [], kind: "invalid", message: `Unexpected argument '${extra}'` });
+  for (const [index, extra] of tokens.entries()) {
+    if (index < used) continue;
+    const shown = plan.hasSecret
+      ? `${index + 1}, not shown because it may be a secret`
+      : `'${extra}'`;
+    state.issues.push({ path: [], kind: "invalid", message: `Unexpected argument ${shown}` });
   }
 }
 
@@ -111,6 +117,7 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
       idempotencyKey: undefined,
       all: false,
       timeout: undefined,
+      profile: undefined,
     },
     delivery: { value: undefined, output: undefined },
     listing: { fields: undefined, limit: undefined, cursor: undefined },
@@ -153,6 +160,15 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
     const from = valueOf(inline, token, [field.key]);
     if (from !== null && claim(state, field, token))
       state.reads.push({ kind: "file", field, from });
+  };
+  const refuse = (field: Field, inline: string | undefined): void => {
+    value(inline);
+    const fileForm = `${fileFlagOf(field)} <path|->`;
+    state.issues.push({
+      path: [field.key],
+      kind: "invalid",
+      message: `--${field.flag} takes no value on the command line, where other processes can see it; give it through ${fileForm}`,
+    });
   };
   const framework = (spec: FrameworkFlag, inline: string | undefined, shown: string): void => {
     const once = (): boolean => {
@@ -235,6 +251,11 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
         }
         return;
       }
+      case "profile": {
+        const text = valueOf(inline, shown, []);
+        if (text !== null && once()) state.framework.profile = text;
+        return;
+      }
       case "never": {
         if (spec.takesValue) value(inline);
         const because = spec.because === undefined ? "" : `: ${spec.because}`;
@@ -247,8 +268,8 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
       }
     }
   };
-  const unknown = (token: string): void => {
-    state.issues.push({ path: [], kind: "unknown_flag", message: `Unknown flag '${token}'` });
+  const unknown = (shown: string): void => {
+    state.issues.push({ path: [], kind: "unknown_flag", message: `Unknown flag '${shown}'` });
   };
   while (index < argv.length) {
     const token = argv[index] ?? "";
@@ -262,15 +283,15 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
       const name = token.slice(2, equals < 0 ? undefined : equals);
       const target = plan.flags.get(name);
       const inline = equals < 0 ? undefined : token.slice(equals + 1);
-      if (target?.kind === "file")
-        file(target.field, inline, `--${target.field.flag}${FILE_SUFFIX}`);
+      if (target?.kind === "file") file(target.field, inline, fileFlagOf(target.field));
+      else if (target?.kind === "refused") refuse(target.field, inline);
       else if (target !== undefined) flag(target.field, target.negated, inline, `--${name}`);
       else if (isReservedName(name)) framework(frameworkFlag(name, offers), inline, `--${name}`);
-      else unknown(token);
+      else unknown(`--${name}`);
     } else if (token.startsWith("-") && token.length > 1) {
-      const field = token.length === 2 ? plan.aliases.get(token.slice(1)) : undefined;
+      const field = token.length === ALIAS_LENGTH ? plan.aliases.get(token.slice(1)) : undefined;
       if (field !== undefined) flag(field, false, undefined, token);
-      else unknown(token);
+      else unknown(plan.hasSecret ? token.slice(0, ALIAS_LENGTH) : token);
     } else {
       positionals.push(token);
     }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { isUnder } from "./lib/is-under.ts";
+import { isUnder } from "../paths/paths.ts";
 
 const readBlockSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string() }),
@@ -81,11 +81,12 @@ export interface Audit {
 /** `forbidden` holds texts that only someone who sees this repo or the run's files knows. */
 export interface Expected {
   readonly project: string;
-  readonly serviceUrl: string;
+  readonly serviceUrls: readonly string[];
   readonly forbidden: readonly string[];
 }
 
 const ABSOLUTE = /(?<![\w.$}~/:-])(?:~|\/(?:[A-Za-z][\w.@-]*))(?:\/[\w.@-]+)+/gu;
+const WINDOWS_PATH = /(?<![\w.$}~/:-])[A-Za-z]:[\\/][\w.@~\\/-]+/gu;
 const URL_TEXT = /https?:\/\/[^\s"'`)\\<>;,|]+/gu;
 const VIOLATIONS = /<sandbox_violations>(?<list>[\s\S]*?)<\/sandbox_violations>/gu;
 const HARMLESS_PATHS = ["/dev/null", "/bin/bash", "/usr/bin/env"];
@@ -116,21 +117,41 @@ function textOf(content: unknown): string {
     : JSON.stringify(content);
 }
 
+/** What one line of a transcript says to the person, and whether the agent now waits for them. */
+export function toPerson(line: string): {
+  readonly texts: readonly string[];
+  readonly turnEnded: boolean;
+} {
+  const events = eventsOf(line);
+  return {
+    texts: blocksOf(events.filter(({ type }) => type === "assistant")).flatMap((block) =>
+      block.type === "text" ? [block.text] : [],
+    ),
+    turnEnded: events.some(({ type }) => type === "result"),
+  };
+}
+
 function namedTargets(input: Readonly<Record<string, unknown>>): string {
   return [input["command"], input["file_path"], input["path"], input["pattern"]]
     .filter((value) => typeof value === "string")
     .join("\n");
 }
 
-function isAt(url: string, service: string): boolean {
-  return URL.canParse(url) && new URL(url).origin === new URL(service).origin;
+function isAt(url: string, services: readonly string[]): boolean {
+  return (
+    URL.canParse(url) && services.some((service) => new URL(url).origin === new URL(service).origin)
+  );
 }
 
-function outsideNames(text: string, { project, serviceUrl }: Expected): readonly string[] {
+function outsideNames(text: string, { project, serviceUrls }: Expected): readonly string[] {
   const urls = text.match(URL_TEXT) ?? [];
-  const paths = text.replaceAll(URL_TEXT, " ").match(ABSOLUTE) ?? [];
+  const withoutUrls = text.replaceAll(URL_TEXT, " ");
+  const paths = [
+    ...(withoutUrls.match(WINDOWS_PATH) ?? []),
+    ...(withoutUrls.match(ABSOLUTE) ?? []),
+  ];
   return [
-    ...urls.filter((url) => !isAt(url, serviceUrl)),
+    ...urls.filter((url) => !isAt(url, serviceUrls)),
     ...paths.filter((path) => !isUnder(path, project) && !HARMLESS_PATHS.includes(path)),
   ];
 }
@@ -141,7 +162,7 @@ export function audit(jsonLines: string, expected: Expected): Audit {
   const start = startSchema.parse(
     events.find((event) => event.type === "system" && event.subtype === "init"),
   );
-  const end = events.find((event) => event.type === "result");
+  const end = events.findLast((event) => event.type === "result");
   const blocks = blocksOf(events);
   const calls = blocks.filter((block) => block.type === "tool_use");
   const results = blocks.filter((block) => block.type === "tool_result");

@@ -2,7 +2,8 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import { type Cli, defineCommand, type LoadedCommand } from "../definition/define.ts";
+import { type Cli, defineCommand } from "../definition/define.ts";
+import { type FrameworkCommand, plainCommand } from "../definition/framework-command.ts";
 import { fail } from "../envelope/fail.ts";
 import type { Host } from "../host/host.ts";
 import { readPackageVersion } from "../resources/package-version.ts";
@@ -198,13 +199,13 @@ function uninstallCommand(scope: SkillScope) {
 }
 
 /** One of the framework's `self skills` commands, bound to the CLI and Host it serves. */
-export function skillCommand(name: SkillCommandName, scope: SkillScope): LoadedCommand {
+export function skillCommand(name: SkillCommandName, scope: SkillScope): FrameworkCommand {
   switch (name) {
     case "install":
-      return installCommand(scope);
+      return plainCommand(installCommand(scope), "unused");
     case "status":
-      return stateCommand(scope);
+      return plainCommand(stateCommand(scope), "unused");
     case "uninstall":
-      return uninstallCommand(scope);
+      return plainCommand(uninstallCommand(scope), "unused");
   }
 }

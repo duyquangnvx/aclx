@@ -19,6 +19,11 @@ test.each([
     args: ["--out", "/dev/null/run", "--minutes", "abc"],
     says: "Expected --minutes <n>, a number above 0",
   },
+  {
+    given: "a trial it does not have",
+    args: ["--out", "/dev/null/run", "--trial", "abc"],
+    says: "Expected --trial commands or --trial sign-in",
+  },
   { given: "an option it does not have", args: ["--modle", "x"], says: "Unknown option '--modle'" },
 ])("the kit names a wrong option without a stack trace: $given", async ({ args, says }) => {
   const { stderr, exitCode } = await trial(...args);

@@ -15,10 +15,15 @@ async function started(
 ): Promise<ChildProcess> {
   const manifest = await readFile(join(packageRoot, "package.json"), "utf8");
   const { bin } = manifestSchema.parse(JSON.parse(manifest));
-  return fork(join(packageRoot, bin.podyard), args, { env, execArgv: [], silent: true });
+  const configuration = { PODYARD_CONFIG_DIR: join(packageRoot, "no-configuration") };
+  return fork(join(packageRoot, bin.podyard), args, {
+    env: { ...configuration, ...env },
+    execArgv: [],
+    silent: true,
+  });
 }
 
-/** Runs the binary that the `package.json` in `packageRoot` declares, as a process that gets only `env`. */
+/** Runs the binary that the `package.json` in `packageRoot` declares, as a process that gets only `env` and has no Profiles. */
 export async function runBinary(
   packageRoot: string,
   args: readonly string[],

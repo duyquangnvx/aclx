@@ -3,7 +3,15 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 
 import { describeBinding } from "../../binding/binding.ts";
+import { SELF } from "../../command-tree/self.ts";
+import { waitsForPerson } from "../../definition/auth.ts";
 import type { Cli, Example, LoadedCommand } from "../../definition/define.ts";
+import { frameworkCommand } from "../../definition/framework-command.ts";
+import {
+  CONFIGURATION_CODES,
+  RENEWAL_CODES,
+  SIGN_IN_CODES,
+} from "../../definition/preparation-codes.ts";
 import {
   detailsSchemaOf,
   ERROR_CODES,
@@ -94,6 +102,7 @@ function withBinding(command: LoadedCommand, schema: JsonSchema): JsonSchema {
         ...(field.flag === null ? {} : { [vendor("flag")]: field.flag }),
         ...(field.positional === null ? {} : { [vendor("positional")]: field.positional }),
         ...(field.alias === null ? {} : { [vendor("alias")]: field.alias }),
+        ...(field.secret ? { writeOnly: true } : {}),
         ...(field.fileFlag === null ? {} : { [vendor("file-flag")]: field.fileFlag }),
       };
       return [field.key, { ...(typeof property === "object" ? property : {}), ...annotations }];
@@ -116,6 +125,24 @@ function frameworkCodes(command: LoadedCommand): readonly ErrorCode[] {
   ];
 }
 
+const NAMED_PROFILE_CODES = ["USER_ACTION_REQUIRED", "NOT_FOUND"] as const;
+
+function signInCodes({ methods }: NonNullable<Cli["auth"]>): readonly ErrorCode[] {
+  return [...SIGN_IN_CODES, ...(waitsForPerson(methods) ? RENEWAL_CODES : [])];
+}
+
+function preparationCodes(cli: Cli, path: string, command: LoadedCommand): readonly ErrorCode[] {
+  if (path.split(" ", 1)[0] === SELF) {
+    const { profile } = frameworkCommand(path, command);
+    return cli.settings !== undefined && profile === "unused" ? NAMED_PROFILE_CODES : [];
+  }
+  return [
+    ...(cli.deps?.errors ?? []),
+    ...(cli.settings === undefined ? [] : CONFIGURATION_CODES),
+    ...(cli.auth === undefined ? [] : signInCodes(cli.auth)),
+  ];
+}
+
 function executionOf(command: LoadedCommand): ExecutionContract {
   const { execution } = command;
   return {
@@ -135,7 +162,11 @@ function collectionContract(command: LoadedCommand): CollectionContract | null {
 
 /** A leaf's `--schema` data: the Input document and `data` as JSON Schemas, its Execution, every code it may fail with and its Examples. Throws on a schema JSON Schema cannot represent. */
 export function leafContract(cli: Cli, path: string, command: LoadedCommand): LeafContract {
-  const codes = [...command.errors, ...(cli.deps?.errors ?? []), ...frameworkCodes(command)];
+  const codes = [
+    ...command.errors,
+    ...preparationCodes(cli, path, command),
+    ...frameworkCodes(command),
+  ];
   return {
     command: path,
     description: command.description,

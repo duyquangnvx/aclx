@@ -44,6 +44,10 @@ _Avoid_: binary source, blob, output data
 How a caller passes a command's input through the shell (positionals, flags, file flags, an Input document), as opposed to the input schema, which says what the handler receives.
 _Avoid_: argument mapping, CLI options
 
+**Secret field**:
+An input field whose value never stands on the command line, only in a file, on stdin or in the Input document, and which the framework repeats in nothing it writes.
+_Avoid_: password field, sensitive input, masked field
+
 **Input document**:
 A JSON document holding a command's input under the same keys as its input schema, passed through `--input` from a file or stdin.
 _Avoid_: input file, JSON input, payload
@@ -113,8 +117,24 @@ Everything a Run reads from or writes to outside the CLI's own code: its argumen
 _Avoid_: harness (reserved for the agent harness that runs the CLI), environment, runtime
 
 **Dependencies**:
-The app's own objects a handler works through, such as an API client, a database or the app's configuration, built for each Run that reaches its handler and replaced by a test with its own.
+The app's own objects a handler works through, such as an API client or a database, built from its Settings and Sign-in for each Run that reaches its handler and replaced by a test with its own.
 _Avoid_: context (reserved for the CLI context), ctx, services, container
+
+**Setting**:
+A value an app declares that says where and how its CLI works, such as a service's URL; it comes from an environment variable, a Profile or its default, and never fills an input field.
+_Avoid_: option, preference, config value
+
+**Profile**:
+One name on a person's machine for a set of Setting values and at most one Sign-in. A Run uses at most one Profile, which its caller can name.
+_Avoid_: account, context, environment
+
+**Project Profile**:
+The Profile a person chose for one project, kept in their own configuration and never in the project. It is a name, which stays when the Profile is deleted.
+_Avoid_: binding (reserved for how input passes the shell), project config
+
+**Sign-in**:
+What a Profile holds after a person approved the CLI at a server or gave it an access token: the token, what the server gave to renew and end it, the server it is for and the account. It outlives its access token, which the framework renews. A token in the environment takes its place for one Run.
+_Avoid_: session, login (the command)
 
 **Stray output**:
 Anything a command writes to the process's standard output other than through the framework, such as a `console.log` in a handler or in a library it calls; it breaks the promise that standard output carries only the Envelope.
@@ -141,7 +161,7 @@ A Framework flag that describes the CLI instead of running a command: `--help`, 
 _Avoid_: meta command, introspection command
 
 **CLI context**:
-What `--context` reports about the installed CLI: its name and version, the absolute paths of the documentation and changelog it ships, and the fields its developer adds. It describes the executable, never the project the caller is working in.
+What `--context` reports about the installed CLI: its name and version, the absolute paths of the documentation and changelog it ships, the environment variables it reads, and the fields its developer adds. It describes the executable, never the project the caller is working in.
 _Avoid_: environment, status, manifest
 
 **Shipped resource**:

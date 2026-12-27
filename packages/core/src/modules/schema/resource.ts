@@ -67,6 +67,9 @@ type HidesSource<T, L extends Levels = SearchDepth> =
               : false
             : false;
 
+/** Whether a schema is a Resource type or holds one. */
+export type HoldsResource<F extends z.core.$ZodType> = HidesSource<z.output<F>>;
+
 interface UnsupportedOutput {
   readonly "aclx: a Resource type in output may sit only in z.object, z.array, z.union, .optional() or .nullable()": never;
 }

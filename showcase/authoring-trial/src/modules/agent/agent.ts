@@ -3,22 +3,43 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
 import { host } from "../host/host.ts";
-import { type Finished, runToFiles } from "../processes/processes.ts";
-import type { Project } from "../project/project.ts";
-import { isUnder } from "./lib/is-under.ts";
+import type { Person } from "../person/person.ts";
+import { type Dialogue, type Finished, runToFiles } from "../processes/processes.ts";
+import { type Project, REPO } from "../project/project.ts";
+import { isUnder } from "../paths/paths.ts";
+import { toPerson } from "./transcript.ts";
 
 const TOOLS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep"] as const;
 const SYSTEM_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 const TEMPORARY_ROOTS = ["/tmp", "/private/tmp", "/private/var/folders"];
 const PERSONAL_FILES = ["~/.gitconfig", "~/.config/git", "~/.claude"];
+const SECRET_FILES = ["Read(//**/.env)", "Read(//**/.env.*)"];
+const WINDOWS_VARIABLES = [
+  "SystemRoot",
+  "windir",
+  "ComSpec",
+  "PATHEXT",
+  "SystemDrive",
+  "ProgramFiles",
+  "ProgramData",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "USERPROFILE",
+];
 const ROOTS_BLOCKED_WITH_READS = ["/Users", "/home", "/root", "/Volumes", "/mnt", "/media", "/srv"];
 
-/** One agent to run. `hidden` names directories it must not read, and `out` is where its settings and transcript go. */
+/**
+ * One agent to run. `hidden` names directories it must not read, `out` is where its settings and transcript go, and
+ * `person` answers when it ends a turn; without one it has a single turn. `programs` is a directory of programs it finds.
+ */
 export interface Launch {
   readonly project: Project;
   readonly prompt: string;
   readonly model: string;
-  readonly serviceUrl: string;
+  readonly serviceUrls: readonly string[];
+  readonly sandboxed: boolean;
+  readonly person?: Person;
+  readonly programs?: string;
   readonly timeoutMs: number;
   readonly hidden: readonly string[];
   readonly out: string;
@@ -38,7 +59,7 @@ function deniedWithoutNamingCoveredPaths(hidden: readonly string[]): readonly st
   ];
 }
 
-function settingsFor({ project, serviceUrl, hidden }: Launch, scratch: string) {
+function sandboxSettings({ project, serviceUrls, hidden }: Launch, scratch: string) {
   const nodeDirectory = dirname(host.nodePath);
   return {
     permissions: {
@@ -61,7 +82,7 @@ function settingsFor({ project, serviceUrl, hidden }: Launch, scratch: string) {
         allowWrite: [scratch],
       },
       network: {
-        allowedDomains: [new URL(serviceUrl).host],
+        allowedDomains: serviceUrls.map((url) => new URL(url).host),
         strictAllowlist: true,
         allowLocalBinding: false,
       },
@@ -69,30 +90,113 @@ function settingsFor({ project, serviceUrl, hidden }: Launch, scratch: string) {
   };
 }
 
-function shellSetup(scratch: string): string {
+const UNSANDBOXED_SETTINGS = {
+  permissions: {
+    deny: [...SECRET_FILES, "Bash(git *)"],
+    blockReadsOutsideWorkingDirectories: true,
+    blockWritesOutsideWorkingDirectories: true,
+  },
+};
+
+function npmVariables(scratch: string) {
+  return { npm_config_cache: join(scratch, "npm"), npm_config_update_notifier: "false" };
+}
+
+function sandboxedShellSetup(scratch: string): string {
   return [
-    `export npm_config_cache='${join(scratch, "npm")}'`,
-    "export npm_config_update_notifier=false",
+    ...Object.entries(npmVariables(scratch)).map(([name, value]) => `export ${name}='${value}'`),
     "export NODE_USE_ENV_PROXY=1",
     "unset NO_PROXY no_proxy",
     "",
   ].join("\n");
 }
 
+function ownFolders(scratch: string): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    ["APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"].map((name) => [
+      name,
+      join(scratch, name.toLowerCase()),
+    ]),
+  );
+}
+
+function unixVariables(): NodeJS.ProcessEnv {
+  const user = host.variable("USER");
+  return {
+    HOME: homedir(),
+    USER: user,
+    LOGNAME: user,
+    LANG: "en_US.UTF-8",
+    TERM: "dumb",
+    SHELL: "/bin/bash",
+  };
+}
+
+function windowsVariables(scratch: string): NodeJS.ProcessEnv {
+  return {
+    ...Object.fromEntries(WINDOWS_VARIABLES.map((name) => [name, host.variable(name)])),
+    TEMP: scratch,
+    TMP: scratch,
+  };
+}
+
+function pathOutsideThisRepo(): readonly string[] {
+  return host
+    .variable("PATH")
+    .split(delimiter)
+    .filter((directory) => !isUnder(directory, REPO));
+}
+
+async function environment(
+  { project, programs, sandboxed }: Launch,
+  scratch: string,
+): Promise<NodeJS.ProcessEnv> {
+  const shellFile = join(project.root, "shell-setup");
+  if (sandboxed) await writeFile(shellFile, sandboxedShellSetup(scratch));
+  const path = sandboxed ? [dirname(host.nodePath), ...SYSTEM_PATH] : pathOutsideThisRepo();
+  return {
+    ...(host.isWindows ? windowsVariables(scratch) : unixVariables()),
+    PATH: [...(programs === undefined ? [] : [programs]), ...path].join(delimiter),
+    ...(sandboxed ? { BASH_ENV: shellFile } : { ...npmVariables(scratch), ...ownFolders(scratch) }),
+    TMPDIR: scratch,
+    CLAUDE_CODE_TMPDIR: scratch,
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+  };
+}
+
+function message(content: string): string {
+  return JSON.stringify({ type: "user", message: { role: "user", content } });
+}
+
+function dialogueWith(person: Person, prompt: string): Dialogue {
+  return {
+    opening: message(prompt),
+    hears: async (line) => {
+      const { texts, turnEnded } = toPerson(line);
+      for (const text of texts) person.reads(text);
+      if (!turnEnded) return undefined;
+      const answer = await person.answers();
+      return { says: answer === null ? null : message(answer) };
+    },
+  };
+}
+
 /**
- * Runs a new Claude Code process in the project, signed in as the user is, that loads nothing of the user's and reaches
- * only the project and the service. The README describes this isolation.
+ * Runs a new Claude Code process in the project, signed in as the user is, that loads nothing of the user's. In the
+ * sandbox it reaches only the project and the services. The README describes this isolation and what is missing without it.
  */
 export async function launchAgent(launch: Launch): Promise<Launched> {
-  const { project, prompt, model, timeoutMs, out, name } = launch;
+  const { project, prompt, model, timeoutMs, out, name, sandboxed, person } = launch;
   const scratch = join(project.root, "tmp");
   await mkdir(scratch, { recursive: true });
-  const shellFile = join(project.root, "shell-setup");
-  await writeFile(shellFile, shellSetup(scratch));
-  const settings = JSON.stringify(settingsFor(launch, scratch), null, 2);
+  const settings = JSON.stringify(
+    sandboxed ? sandboxSettings(launch, scratch) : UNSANDBOXED_SETTINGS,
+    null,
+    2,
+  );
   await writeFile(join(out, `${name}-settings.json`), `${settings}\n`);
   const transcript = join(out, `${name}.jsonl`);
-  const user = host.variable("USER");
   const finished = await runToFiles(
     {
       command: host.program("claude"),
@@ -109,7 +213,7 @@ export async function launchAgent(launch: Launch): Promise<Launched> {
         "--no-chrome",
         "--no-session-persistence",
         "--permission-mode",
-        "dontAsk",
+        ...(sandboxed ? ["dontAsk"] : ["auto", "--permission-prompts", "none"]),
         "--tools",
         TOOLS.join(","),
         "--settings",
@@ -117,24 +221,12 @@ export async function launchAgent(launch: Launch): Promise<Launched> {
         "--output-format",
         "stream-json",
         "--verbose",
-        prompt,
+        ...(person === undefined ? [prompt] : ["--input-format", "stream-json"]),
       ],
       cwd: project.directory,
-      env: {
-        HOME: homedir(),
-        USER: user,
-        LOGNAME: user,
-        LANG: "en_US.UTF-8",
-        TERM: "dumb",
-        SHELL: "/bin/bash",
-        PATH: [dirname(host.nodePath), ...SYSTEM_PATH].join(delimiter),
-        BASH_ENV: shellFile,
-        TMPDIR: scratch,
-        CLAUDE_CODE_TMPDIR: scratch,
-        CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
-        GIT_CONFIG_GLOBAL: "/dev/null",
-      },
+      env: await environment(launch, scratch),
       timeoutMs,
+      ...(person === undefined ? {} : { dialogue: dialogueWith(person, prompt) }),
     },
     transcript,
     join(out, `${name}.err.log`),

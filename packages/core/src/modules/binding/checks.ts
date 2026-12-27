@@ -28,20 +28,27 @@ type IsBadKey<K extends string> = K extends `${string}${"_" | "-"}${string}`
 
 type StartsWithCapital<K extends string> = K extends `${infer C}${string}` ? IsCapital<C> : false;
 
-type FlagOf<K extends string> = K extends `${infer C}${infer R}`
+export type FlagOf<K extends string> = K extends `${infer C}${infer R}`
   ? `${IsCapital<C> extends true ? `-${Lowercase<C>}` : C}${FlagOf<R>}`
   : "";
 
-type KeyProblem<K extends string, P extends readonly unknown[]> =
+/** The type-level `keyFault`: `never` for a sound key. */
+export type KeyFaultOf<K extends string> =
   StartsWithCapital<K> extends true
-    ? `Input key '${K}' must not start with a capital; each capital binds to '-' plus its lower case`
+    ? "leading-capital"
     : IsBadKey<K> extends true
-      ? `Input key '${K}' must not have two capitals in a row, '_' or '-'; each capital binds to '-' plus its lower case`
-      : K extends P[number]
-        ? never
-        : FlagOf<K> extends ReservedFlag
-          ? `Input key '${K}' binds to --${FlagOf<K>}, a Reserved name`
-          : never;
+      ? "unsplittable"
+      : never;
+
+type KeyProblem<K extends string, P extends readonly unknown[]> = [KeyFaultOf<K>] extends [never]
+  ? K extends P[number]
+    ? never
+    : FlagOf<K> extends ReservedFlag
+      ? `Input key '${K}' binds to --${FlagOf<K>}, a Reserved name`
+      : never
+  : KeyFaultOf<K> extends "leading-capital"
+    ? `Input key '${K}' must not start with a capital; each capital binds to '-' plus its lower case`
+    : `Input key '${K}' must not have two capitals in a row, '_' or '-'; each capital binds to '-' plus its lower case`;
 
 type KeyErrors<I extends Shape, P extends readonly unknown[]> = {
   readonly [K in keyof I & string as [KeyProblem<K, P>] extends [never] ? never : K]: KeyProblem<
@@ -50,9 +57,9 @@ type KeyErrors<I extends Shape, P extends readonly unknown[]> = {
   >;
 };
 
-type ScalarWire = string | number | boolean;
+export type ScalarWire = string | number | boolean;
 
-type Wire<I extends Shape, K extends keyof I> = Exclude<z.input<I[K]>, null | undefined>;
+export type Wire<I extends Shape, K extends keyof I> = Exclude<z.input<I[K]>, null | undefined>;
 
 type IsOptional<I extends Shape, K extends keyof I> =
   undefined extends z.input<I[K]> ? true : false;
@@ -95,6 +102,25 @@ type FileProblem<
     : never
   : never;
 
+type SecretProblem<
+  I extends Shape,
+  S extends readonly unknown[],
+  P extends readonly unknown[],
+  F extends readonly unknown[],
+> = S[number] extends infer K
+  ? K extends keyof I & string
+    ? string extends K
+      ? never
+      : K extends P[number]
+        ? `cli.secret '${K}' names a positional, whose value is on the command line`
+        : K extends F[number]
+          ? `cli.secret '${K}' is also in cli.file; list it only in cli.secret`
+          : [Wire<I, K>] extends [string]
+            ? never
+            : `cli.secret '${K}' must name a string field`
+    : never
+  : never;
+
 type BindingError<Problem extends string> = { readonly "Binding error": Problem };
 
 /** Rejects the Binding mistakes that are cheap to type with a message on the offending property. */
@@ -102,6 +128,7 @@ export type BindingChecks<
   I extends Shape,
   P extends readonly unknown[],
   F extends readonly unknown[],
+  S extends readonly unknown[],
 > = {
   readonly input?: KeyErrors<I, P>;
   readonly cli?: {
@@ -111,5 +138,8 @@ export type BindingChecks<
     readonly file?: [FileProblem<I, F, P>] extends [never]
       ? unknown
       : BindingError<FileProblem<I, F, P>>;
+    readonly secret?: [SecretProblem<I, S, P, F>] extends [never]
+      ? unknown
+      : BindingError<SecretProblem<I, S, P, F>>;
   };
 };

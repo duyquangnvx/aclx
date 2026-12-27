@@ -12,6 +12,10 @@ _Avoid_: podcast host (Host is an aclx term), backend
 A named series that Episodes are published to; titles may repeat. The word is always the noun, never the act of displaying something.
 _Avoid_: podcast, channel, series
 
+**Listener password**:
+What a listener has to give to hear a Show that is protected. The account's owner sets it, and nobody can read it back.
+_Avoid_: Show password, access code
+
 **Episode**:
 One recording with a title, which exists from the moment its audio is uploaded and belongs to at most one Show.
 _Avoid_: track, item

@@ -2,6 +2,7 @@ import { beforeEndOfFlags } from "../binding/reserved.ts";
 import { locateCommand } from "../command-tree/resolve.ts";
 import { selfCommands } from "../command-tree/self.ts";
 import type { Commands } from "../command-tree/tree.ts";
+import { tokenVariable } from "../definition/auth.ts";
 import { type Cli, loadedCommand } from "../definition/define.ts";
 import {
   type CatalogError,
@@ -19,12 +20,16 @@ import { lostAnswer } from "../envelope/lost-answer.ts";
 import type { Host } from "../host/host.ts";
 import { readPackageDescription, readPackageVersion } from "../resources/package-version.ts";
 import { resolveShippedResources } from "../resources/shipped-resources.ts";
+import { type Variable, variablesOf } from "../settings/settings.ts";
 import { entriesOf } from "./lib/described.ts";
 import { groupContract, leafContract, rootContract } from "./lib/contract.ts";
 import { groupHelp, leafHelp, rootHelp } from "./lib/help.ts";
 
 const DISCOVERY_FLAGS = ["--help", "-h", "--schema", "--context", "--version"] as const;
 const SUCCESS_EXIT_CODE = 0;
+
+const ENVIRONMENT_KEY = "environment";
+const RESERVED_KEY = `The context extension returned '${ENVIRONMENT_KEY}', a key the framework keeps for the variables of the CLI`;
 
 type DiscoveryFlag = (typeof DISCOVERY_FLAGS)[number];
 
@@ -114,8 +119,10 @@ async function answerFor(flag: "--help" | "--schema", cli: Cli, host: Host): Pro
           : { kind: "data", data: groupContract(located.path, located.description, entries) };
       }
       const description = readPackageDescription(host.packageRoot());
-      if (flag === "--help")
-        return { kind: "text", text: rootHelp(cli.name, description, entries) };
+      if (flag === "--help") {
+        const hasProfiles = cli.settings !== undefined;
+        return { kind: "text", text: rootHelp(cli.name, description, entries, hasProfiles) };
+      }
       const version = readPackageVersion(host.packageRoot());
       return {
         kind: "data",
@@ -166,21 +173,41 @@ export type CliContext = {
   readonly version: string | null;
   readonly docs: string | null;
   readonly changelog: string | null;
+  readonly environment: Readonly<Record<string, Variable>>;
   readonly app: Json;
 };
 
 type AppContext = { readonly app: Json; readonly warning?: Warning };
 
+function noAppContext(message: string): AppContext {
+  return { app: null, warning: { code: "CONTEXT_FAILED", message } };
+}
+
+function takesReservedKey(app: Json): boolean {
+  return typeof app === "object" && app !== null && Object.hasOwn(app, ENVIRONMENT_KEY);
+}
+
 function appContext(extension: Cli["context"]): AppContext {
   if (extension === undefined) return { app: null };
+  let app: Json;
   try {
-    return { app: extension() };
+    app = extension();
   } catch {
-    return {
-      app: null,
-      warning: { code: "CONTEXT_FAILED", message: "The context extension threw" },
-    };
+    return noAppContext("The context extension threw");
   }
+  return takesReservedKey(app) ? noAppContext(RESERVED_KEY) : { app };
+}
+
+const TOKEN: Variable = {
+  description: "An access token that signs one call in, without a Profile",
+  required: false,
+};
+
+function environmentOf({ name, settings, auth }: Cli): CliContext["environment"] {
+  return {
+    ...(settings === undefined ? {} : variablesOf(settings, name)),
+    ...(auth === undefined ? {} : { [tokenVariable(name)]: TOKEN }),
+  };
 }
 
 function reportContext(cli: Cli, host: Host, startedAt: number): DiscoveryReport {
@@ -198,6 +225,7 @@ function reportContext(cli: Cli, host: Host, startedAt: number): DiscoveryReport
     version: version.ok ? version.version : null,
     docs: resources.docs,
     changelog: resources.changelog,
+    environment: environmentOf(cli),
     app: app.app,
   };
   const envelope: DiscoveryEnvelope = {

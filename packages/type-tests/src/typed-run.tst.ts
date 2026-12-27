@@ -236,6 +236,10 @@ describe("a typed run's flags", () => {
     );
   });
 
+  test("take no profile on a CLI without Settings", () => {
+    expect(client.run).type.not.toBeCallableWith("summary", {}, { flags: { profile: "live" } });
+  });
+
   test("take timeout on every command", () => {
     expect(client.run).type.toBeCallableWith("summary", {}, { flags: { timeout: "30s" } });
     expect(client.run).type.not.toBeCallableWith("summary", {}, { flags: { timeout: 30 } });
@@ -278,6 +282,7 @@ describe("a typed run's flags", () => {
     expect<RunFlags<"clean">>().type.toBe<{
       readonly yes?: boolean;
       readonly timeout?: string;
+      readonly profile?: never;
       readonly dryRun?: boolean;
       readonly idempotencyKey?: never;
       readonly output?: never;

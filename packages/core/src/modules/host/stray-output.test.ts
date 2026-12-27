@@ -1,7 +1,7 @@
 import process from "node:process";
 
 import { z } from "zod";
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 
 import { defineCli, defineCommand } from "../../index.ts";
 import { testCli } from "../../testing.ts";
@@ -38,6 +38,9 @@ const module = <C extends { readonly input?: unknown }>(
   default: built,
 });
 
+const handlerStarted = Promise.withResolvers<void>();
+const outsideHasWritten = Promise.withResolvers<void>();
+
 const cli = defineCli({
   name: "fixture",
   commands: {
@@ -46,6 +49,13 @@ const cli = defineCli({
     "late-write": async () => module(command(writers["late-write"], "write")),
     "never-ends": async () =>
       module(command(async () => new Promise<never>(() => undefined), "read")),
+    slow: async () =>
+      module(
+        command(async () => {
+          handlerStarted.resolve();
+          await outsideHasWritten.promise;
+        }, "read"),
+      ),
     quiet: async () => module(command(() => undefined, "read")),
   },
 });
@@ -77,6 +87,20 @@ describe("Stray output", () => {
     const result = await testCli(cli).run(["quiet"]);
 
     expect(result).toMatchObject({ exitCode: 0, envelope: { ok: true } });
+  });
+
+  test("is not what other code writes while the handler works, such as a test runner's report", async () => {
+    const real = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    onTestFinished(() => real.mockRestore());
+
+    const running = testCli(cli).run(["slow"]);
+    await handlerStarted.promise;
+    process.stdout.write("test:start");
+    outsideHasWritten.resolve();
+    const result = await running;
+
+    expect(result).toMatchObject({ exitCode: 0, envelope: { ok: true } });
+    expect(real.mock.calls).toEqual([["test:start"]]);
   });
 
   test("restores the console and stdout after the Run", async () => {
