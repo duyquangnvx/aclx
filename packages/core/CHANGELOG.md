@@ -1,5 +1,110 @@
 # @aclx/core
 
+## 0.3.0
+
+### Minor Changes
+
+- 8e0b6eb: `checkCli` now checks the skills the package ships. It reports every directory in `skills/` that `self skills install` cannot install, and a skills directory that holds no skill, such as one with `skills/SKILL.md` in place of `skills/<name>/SKILL.md`.
+  
+  The `name` and `description` of a skill must now follow the [Agent Skills specification](https://agentskills.io/specification): a `name` of 1 to 64 lowercase letters, digits and single hyphens between them, and a `description` of 1 to 1024 characters that is not only spaces. `self skills install`, `status` and `uninstall` fail with `INTERNAL` on a skill that breaks these rules, as they already did when `name` was not the name of the folder.
+  
+  To upgrade: run `checkCli` and correct each `name`, with its folder, and each `description` it reports.
+- c02f8f2: Three kinds of output no longer make a correct handler a type error:
+  
+  - A handler, a `plan` and `page()` may write a literal or a tuple in place: `run: () => ({ state: "open" })` fits `z.object({ state: z.enum(["open", "closed"]) })` without `as const`. Only an `async` handler whose whole output is a literal still needs it.
+  - `z.any()` in an output takes any value, as `z.unknown()` does.
+  - A schema that refers to itself, and `z.json()`, work in `input` and `output`. Before, a schema that refers to itself also overflowed the stack in `defineCommand`. One that holds a Resource type is rejected with a message.
+  
+  `--help` now names the kinds of value a `z.lazy()` or `z.json()` field takes, and `--value` reaches fields inside a `z.lazy()`.
+  
+  To upgrade: `page()` now keeps literal types, so `page([1])` is a `Page<1>` and no longer a `Page<number>`. Write `page<number>([1])` where the wider type is needed. The types now look for a Resource type at most 8 levels deep: move a `t.file()` or `t.image()` that sits deeper in an output further up.
+- b9f7bc7: A command whose work goes on elsewhere, such as a job that a service has only accepted, can now say how to ask about it. Return `pending(data, next("job get", { id }))` from `run`, and the Envelope of the success holds that command under `next`: the Bash line, the `argv` and, when needed, the `stdin`. Every other success has no `next`.
+  
+  `pending` takes the data of any output except a Collection. The type `Pending` names what it returns, and a typed run of `testCli` can read `next`.
+  
+  A suggested command whose input schema throws while the framework checks it is now dropped with a `NEXT_FAILED` warning that says so, in a failure too. Before, the Run ended without an Envelope.
+- 14e2d6e: A failure of a `natural` command that may have changed something now advises what its Error code calls for, and no longer `retry` for every code: `AUTH_REQUIRED`, `PERMISSION_DENIED` and `USER_ACTION_REQUIRED` give `manual`, `NOT_FOUND` gives `none`, `CONFLICT` gives `reconcile` and `AMBIGUOUS` gives `correct_input`. `RATE_LIMITED` and `UNAVAILABLE` still give `retry`. `INTERNAL` and `ARTIFACT_WRITE_FAILED` give `reconcile`, because a command whose result breaks its schema fails on every repeat. The advice of a `keyed` command and of one whose Idempotency is `none` stays the same.
+  
+  To upgrade: change the tests that expect `retry` for these codes. Where a repeat does help, pass `strategy: "retry"` to `fail()`.
+- 65c65b1: Add `cli.secret`, which keeps a text field of a command's input off the command line. `cli: { secret: ["password"] }` gives the field the flag `--password-file <path|->` and no flag that takes the value; the Input document takes it under its key. One line ending at the end of the file is removed. `--password <value>` is `INVALID_INPUT` and names the flag to use. `--help` and `--schema` show only the file form, and `--schema` marks the field `writeOnly`.
+  
+  The framework repeats such a value in nothing it writes. The messages of issues and the errors that `--debug` prints have `***` in its place, and a suggested command that would need or hold it is dropped with a `NEXT_FAILED` warning. What the app returns or prints itself is not covered. `docs/commands.md` describes it.
+  
+  The issue for an unknown flag with a value, such as `--pasword=x`, now names only the flag, on every command.
+- 13b3afc: An app can declare its **Settings**, such as the address of a service: `defineCli({ settings: { url: z.url(), timeoutMs: z.number().default(10_000) } })`. The framework takes each one from an environment variable named after the CLI and the key, such as `SHOP_TIMEOUT_MS`, or from a Profile, converts and checks it, and gives the typed values to the Dependencies factory as `settings`. Type the factory's parameter as `HostView<typeof settings>`. The new page `docs/settings.md` describes it.
+  
+  A Setting that is missing or wrong ends the Run in `USER_ACTION_REQUIRED` with the `outcome` `not_started`, before the factory is called. The message names every such Setting, where a wrong value came from, and what it should hold.
+  
+  A **Profile** keeps values for the Settings under a name on the user's machine, so that one CLI can work with several servers. Every CLI with Settings has `self profile set`, `list`, `show`, `bind`, `unbind` and `delete`. A Run uses the Profile that `--profile` names, else the one of `<BIN>_PROFILE`, else the one of the project, else the only one there is. With several and no choice it fails with `AMBIGUOUS`, and with a name that does not exist with `NOT_FOUND`, both before anything starts. There is no current Profile to switch.
+  
+  `self profile bind <profile>` sets the Profile of the project that the working directory is in, and `self profile unbind` removes it. The choice is kept in the user's configuration under the path of the project, so a project that moved and a new worktree need `bind` again. `self profile delete` leaves the choice, and gives the number of such projects as `projectProfilesLeft`. A Run there fails with `NOT_FOUND` until `bind` or `unbind`, and never uses another Profile. No file in a project is read for a Setting or a Profile.
+  
+  On a CLI with Settings, `meta.profile` in every Envelope names the Profile that was used, or is `null`. `CONFIRMATION_REQUIRED` names it in its message, and a suggested command carries `--profile`. In `testCli`, a typed run takes `profile` in `flags`.
+  
+  `--schema` lists `USER_ACTION_REQUIRED`, `AMBIGUOUS` and `NOT_FOUND` for every command of a CLI with Settings, and so does a typed run of `testCli`.
+  
+  `--context` lists the variables under `environment`, `<BIN>_PROFILE` among them, each with its description and whether it is required. It is `{}` for a CLI without Settings.
+  
+  `--schema` of a command under `self` no longer lists the codes of the Dependencies factory, which never runs for it.
+  
+  This breaks two things:
+  
+  - `environment` is a reserved key of the CLI context. A `context` function that returns it is a type error, and at runtime `app` is `null` with a `CONTEXT_FAILED` warning.
+  - `profile` is a Reserved name on every CLI, with or without Settings. An input field that binds to `--profile` is a type error, and `defineCommand` throws.
+  
+  To upgrade: declare the variables your `context` function listed under `environment` as Settings, or return them under another key. Rename an input field called `profile`, for example to `userProfile`, or make it a positional.
+- fab681b: An app can require a sign-in: `defineCli({ settings, auth: { server: "url", methods: ["browser", "device", "token"], load: () => import("./auth.js") } })`. Every command then needs an access token, and the framework gives the Dependencies factory `token()`, which returns it. Type the factory's parameter as `SignedInView<typeof settings>`. `server` is the key of the Setting with the address of the service, and the module of `load` default-exports a function from the Settings (`SettingsOf<typeof settings>`) to `AuthOptions<"browser" | "device" | "token">`, whose parameter is the same methods. For `browser` and `device` it gives `issuer`, or `endpoints` for a server without metadata, with `clientId`, `scopes` and an optional `clientSecret`. An optional `identify` asks the service whose token it is. The new page `docs/signing-in.md` describes all of it.
+  
+  With the method `browser`, a person signs in through a link that they open on the machine that runs the CLI, with PKCE and a redirect to `127.0.0.1` ([RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html)). Register the redirect address `http://127.0.0.1/callback/<host of the issuer>` at your server. An approval that comes before the CLI listens is not lost: the person reloads the page. With the method `device`, they open a link on any device and compare a code ([RFC 8628](https://www.rfc-editor.org/rfc/rfc8628.html)). `self auth login` uses the first of the `methods`, or the one that `--method` names, and returns the link at once, and `self auth finish`, which it gives under `next`, waits for the approval and stores the Sign-in with the Profile. A `finish` that was stopped or timed out is repeated without a new approval. One that is waiting goes on when another `login` replaces the link with one for the same server, and succeeds when a person gives a token for the same server instead. After a `logout` it ends in `AUTH_REQUIRED`. An approval that arrives in the browser is stored before the page says so, also when the Run is stopped meanwhile. No output holds the device code or the PKCE verifier.
+  
+  With the method `token`, a person stores a token that they already have through `self auth login --token-file <path|->`.
+  
+  `self auth logout` and `self profile delete` end the Sign-in at the server, when it has an endpoint for that, and always remove it here. A `login` whose Profile is deleted meanwhile fails with `NOT_FOUND`. The warning `REVOKE_FAILED` says that the server did not confirm it. The Sign-in is kept in a file that only the user can read. `self profile list` and `show` say which account each Profile is signed in to, and no command prints a token. Without any Profile, `login` creates `default`.
+  
+  A stored token goes only to the server it was stored for. When a variable names another server the Run ends in `USER_ACTION_REQUIRED`, and when the Profile's value was changed in `AUTH_REQUIRED`, both before the factory is called. No token goes to an `http:` address, except on the same machine.
+  
+  The environment variable `<NAME>_TOKEN`, such as `SHOP_TOKEN`, signs in one Run. That Run uses no Profile, and fails with `USER_ACTION_REQUIRED` when `--profile` or `<NAME>_PROFILE` names one as well. `--context` lists the variable under `environment`.
+  
+  The framework renews an access token that has expired or is about to, before the factory is called and inside `token()`, once for all processes that need it. A renewal that has started is finished and stored before the process ends, also when the Run is stopped meanwhile, which takes 10 seconds at most. When the server cannot be reached the Run ends in `UNAVAILABLE`, when the Sign-in cannot be written in `USER_ACTION_REQUIRED`, and when the server has ended the Sign-in in `AUTH_REQUIRED`. A token from `<NAME>_TOKEN` is never renewed.
+  
+  Without a sign-in a command ends in `AUTH_REQUIRED` with the `outcome` `not_started`, before the factory is called, and suggests `self auth login`. `--schema` lists the code for every command of such a CLI, and `UNAVAILABLE` too with the method `browser` or `device`. A typed run of `testCli` has them too.
+  
+  A command that needs no account declares `auth: false`. It runs without a sign-in and gets the token when there is one. When it calls `token()` without a sign-in and lets the error through, the Run ends in `AUTH_REQUIRED` and not in `INTERNAL`, also when a client wrapped the error and kept it as the `cause`.
+  
+  What `--debug` prints of an error has `***` in place of the token, and of a refresh token that the framework got in that Run.
+- 880a08c: Every command accepts `--timeout`, such as `--timeout 30s`, which limits how long the Run may take. Ctrl+C (SIGINT) and SIGTERM stop a Run in the same way, where they used to end the process without an Envelope. `run`, `plan` and the Dependencies factory receive `signal`, an `AbortSignal` that is aborted in all these cases. Pass it to whatever they wait for.
+  
+  A Run that is stopped fails with one of two new Error codes. `DEADLINE_EXCEEDED` has exit code 4 and `details: { timeoutMs }`. `CANCELLED` has `details: { signal }` and exit code 130 after SIGINT or 143 after SIGTERM, and it never advises `retry`. The framework puts the code in place of the one the handler returned or of a thrown error, and keeps the handler's `outcome`, message and suggested command. A handler that succeeds after that keeps its success. In `testCli`, a typed run takes `timeout` in `flags`, and the run option `interrupts` lets a test send SIGINT or SIGTERM to one Run.
+  
+  A Run that ignores `signal` is answered too. 500 ms later the framework stops waiting, reports the same code with the `outcome` of the stage the Run was in, and ends the process once the Envelope is written out. It does not dispose the Dependencies then. When only their disposal takes longer, the result stands with a `DISPOSE_FAILED` warning. The process of a Run that finished by itself still ends by itself.
+  
+  This also covers what comes after the handler. `--all` asks for no further page once the Run is stopped. A file for `--output <path>` or an Artifact is finished within those 500 ms, or does not appear at all. With `--output -`, bytes, files on disk and complete lists are sent within the 500 ms too. Of a stream that the handler returned nothing more is sent, and the failure goes to stderr. Make a stream you return fail when `signal` is aborted: one that just ends looks complete.
+  
+  Once a Run is stopped, an error that nobody handles, such as the rejection of a second request that follows `signal`, costs neither the Envelope nor the exit code. `--debug` prints it when it comes before the Envelope.
+  
+  `--output -` now sends no faster than the caller reads stdout, so a returned stream no longer has to fit in memory.
+  
+  Temporary pages of `--all --output -` that cannot be removed no longer fail a Run that has sent every item. They give the `CLEANUP_FAILED` warning, as other temporary files do.
+  
+  This breaks three things:
+  
+  - `timeout` is a Reserved name. An input field that binds to `--timeout` is a type error, and `defineCommand` throws.
+  - `DEADLINE_EXCEEDED` and `CANCELLED` join the Error codes of every command in `--schema`, and `ErrorCode` and the failures of a typed run.
+  - The root `--schema` gives each Error code `exitCodes`, a list, in place of `exitCode`, because `CANCELLED` has two.
+  
+  To upgrade: rename an input field called `timeout`, for example to `requestTimeout`, or make it a positional. Add `DEADLINE_EXCEEDED` and `CANCELLED` where you handle every Error code, such as a `switch` that must be exhaustive. Read `exitCodes` where you read `exitCode` from the root `--schema`.
+- f9b3b9b: An error that nobody handles no longer costs the caller the Envelope. It is a promise that rejects while nothing awaits it, an `error` event without a listener, or a throw in a timer callback. Node ended the process for it, with a raw stack and exit code 1. The framework now treats it as a throw: it stops the Run through `signal` and reports `INTERNAL` with exit code 5 and the `outcome`. A success that the handler returns after it is `INTERNAL` too, while a `fail()` keeps its `outcome`, message and suggested command. While the Dependencies are disposed the result stands, with the new `UNCAUGHT_ERROR` warning. After the Envelope the error ends the process with the exit code it has.
+  
+  When nobody reads stdout any more, as in `… | head -1`, the exit code is 141, where the caller got an `EPIPE` stack and exit code 1. stderr stays empty when nothing changed. When something may have changed, it holds the new Error code `STDOUT_CLOSED`, with `outcome: "applied"`, so that the caller does not repeat a write whose answer was lost. A stream for `--output -` is stopped through `signal`. Any other error of stdout, such as a full disk, is `ARTIFACT_WRITE_FAILED`. A file that took only a part of the answer used to give exit code 0. When stderr cannot be written, the exit code stays that of the answer.
+  
+  This breaks one thing: `STDOUT_CLOSED` joins `ErrorCode`, the failures of a typed run, the root `--schema`, and the `--schema` of each command that can change something.
+  
+  To upgrade: add `STDOUT_CLOSED` where you handle every Error code, such as a `switch` that must be exhaustive. Remove a listener of your own for `uncaughtException`, `unhandledRejection` or the `error` event of stdout that was there to keep the Envelope.
+
+### Patch Changes
+
+- 8d3ec8d: `testCli` fails a Run only for what the handler and the code it calls print. It also took the output of the test runner for that, when it was written while a handler worked. With `node --test`, whose report goes to stdout, a Run then failed with `INTERNAL` and `Stray output`, and other tests were missing from the report.
+
 ## 0.2.0
 
 ### Minor Changes
