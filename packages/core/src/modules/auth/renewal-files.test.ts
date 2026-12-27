@@ -74,7 +74,7 @@ describe("a renewal whose result cannot be stored", () => {
   );
 
   test("costs no Sign-in when its file is read-only", async () => {
-    const { provider, client, file } = await signedInWithFile();
+    const { client, file } = await signedInWithFile();
     await chmod(file, READ_ONLY_FILE);
 
     const live = await client.run(["list"], ABOUT_TO_EXPIRE);
@@ -84,8 +84,22 @@ describe("a renewal whose result cannot be stored", () => {
 
     expect(live.envelope).toMatchObject({ ok: true });
     expect(later.envelope).toMatchObject({ ok: true });
-    expect(provider.renewals()).toBe(1);
   });
+
+  test.skipIf(ON_WINDOWS)(
+    "is sent and stored when the system replaces the read-only file of the Sign-in",
+    async () => {
+      const { provider, client, file } = await signedInWithFile();
+      await chmod(file, READ_ONLY_FILE);
+
+      const renewed = await client.run(["list"], EXPIRED);
+      const after = await client.run(["list"], EXPIRED);
+
+      expect(renewed.envelope).toMatchObject({ ok: true });
+      expect(after.envelope).toMatchObject({ ok: true });
+      expect(provider.renewals()).toBe(1);
+    },
+  );
 
   test.runIf(ON_WINDOWS)(
     "is not sent when the system does not replace the read-only file of the Sign-in",
