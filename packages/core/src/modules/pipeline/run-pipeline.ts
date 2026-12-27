@@ -14,7 +14,12 @@ import { beforeEndOfFlags } from "../binding/reserved.ts";
 import { createSecrets, type Secrets } from "../binding/secrets.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import { SELF, selfCommands } from "../command-tree/self.ts";
-import { type Cli, type LoadedCommand, loadedCommand } from "../definition/define.ts";
+import {
+  type Cli,
+  type LoadedCommand,
+  loadedCommand,
+  type ProfileUse,
+} from "../definition/define.ts";
 import type { HostView } from "../definition/deps.ts";
 import { discover, findDiscoveryFlag } from "../discovery/discovery.ts";
 import { defaultMessageOf, deriveStrategy } from "../envelope/catalog.ts";
@@ -102,10 +107,12 @@ async function execute(
   let bound: Bound;
   let spec: CollectionSpec | undefined;
   let choice: Choice = { kind: "none" };
+  let use: ProfileUse | undefined;
   try {
     command = loadedCommand(path, (await cancellation.wait(resolution.load)).default);
     spec = collectionOf(command.output);
-    const offer = profileOffer(cli, framework, command);
+    use = framework ? (command.profile ?? "unused") : undefined;
+    const offer = profileOffer(cli, use);
     read = readArgv(command, resolution.rest, {
       dryRun: command.plan !== undefined,
       idempotencyKey: command.execution.idempotency === "keyed",
@@ -125,7 +132,7 @@ async function execute(
     bound = await cancellation.wait(async () => bindInput(read, host, secrets));
     if (bound.ok && offer === "taken") {
       const { profile } = read.framework;
-      choice = await cancellation.wait(async () => chooseProfile(cli, host, command, profile));
+      choice = await cancellation.wait(async () => chooseProfile(cli, host, use, profile));
     }
   } catch (thrown) {
     return { settled: fault(started, "prepare", thrown), debug, profile: null };
@@ -152,17 +159,18 @@ async function execute(
   };
   const { input, listing, mode } = bound;
   const handling: Handling = { cli, host, runId, running, dryRun, mode, spec, listing };
-  const settled = await runBound(handling, { framework, input, yes, choice });
+  const settled = await runBound(handling, { framework, use, input, yes, choice });
   return { settled, debug, profile };
 }
 
-function profileOffer(cli: Cli, framework: boolean, command: LoadedCommand): ProfileOffer {
+function profileOffer(cli: Cli, use: ProfileUse | undefined): ProfileOffer {
   if (cli.settings === undefined) return "no-settings";
-  return framework && command.profile === "argument" ? "argument" : "taken";
+  return use === "argument" ? "argument" : "taken";
 }
 
 type BoundInput = {
   readonly framework: boolean;
+  readonly use: ProfileUse | undefined;
   readonly input: HandlerArgs["input"];
   readonly yes: boolean;
   readonly choice: Choice;
@@ -170,13 +178,13 @@ type BoundInput = {
 
 async function runBound(
   handling: Handling,
-  { framework, input, yes, choice }: BoundInput,
+  { framework, use, input, yes, choice }: BoundInput,
 ): Promise<Settled> {
   const { cli, host, running, dryRun, listing } = handling;
   const { path, command, cancellation, report } = running;
   const stop = stopped(running, { outcome: "not_started" });
   if (stop !== null) return stop;
-  if ("problem" in choice && (!framework || command.profile === "stored")) {
+  if ("problem" in choice && use !== "shown") {
     return { kind: "failure", error: refused(running, "prepare", choice.problem) };
   }
   if (!dryRun) {

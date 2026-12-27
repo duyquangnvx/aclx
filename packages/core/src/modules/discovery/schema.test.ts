@@ -171,7 +171,7 @@ describe("leaf --schema", () => {
     expect(loaded).toEqual(["close"]);
   });
 
-  test("lists the codes of its Settings and Profiles for every command of a CLI with Settings, but not for the framework's own", async () => {
+  test("lists the codes of its Settings and Profiles for every command of a CLI with Settings, and those of --profile for the framework's own", async () => {
     const configured = { ...withDeps, settings: { url: z.string() } };
     const client = testCli(configured, { packageRoot: FULL });
 
@@ -191,6 +191,8 @@ describe("leaf --schema", () => {
       "ARTIFACT_WRITE_FAILED",
     ]);
     expect(own.envelope).toHaveProperty("data.errors", [
+      "USER_ACTION_REQUIRED",
+      "NOT_FOUND",
       "INVALID_INPUT",
       "OUTPUT_LIMIT_EXCEEDED",
       "DEADLINE_EXCEEDED",

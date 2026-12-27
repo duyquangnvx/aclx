@@ -155,6 +155,7 @@ function showCommand({ profiles, auth }: ProfileScope): LoadedCommand {
     output: auth === null ? shown.omit({ signIn: true }) : shown,
     execution: { effect: "read" },
     errors: ["NOT_FOUND", "USER_ACTION_REQUIRED"],
+    profile: "shown",
     run: async ({ profile: choice = NO_PROFILE }): Promise<Shown | Failed> => {
       if (choice.kind === "undecided" && choice.problem.code === "USER_ACTION_REQUIRED") {
         return fail(choice.problem.code, { message: choice.problem.message });

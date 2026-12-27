@@ -1,5 +1,5 @@
 import { tokenInUse } from "../../definition/auth.ts";
-import type { Cli, LoadedCommand } from "../../definition/define.ts";
+import type { Cli, ProfileUse } from "../../definition/define.ts";
 import type { CatalogError } from "../../envelope/catalog.ts";
 import type { Refusal } from "../../envelope/refusal.ts";
 import type { Host } from "../../host/host.ts";
@@ -13,17 +13,23 @@ export type Configured =
   | { readonly ok: true; readonly given: Given }
   | { readonly ok: false; readonly error: CatalogError };
 
-/** Decides the Profile of a Run whose `--profile` is `named`; a CLI without Settings has none. */
+const NO_PROFILE: Choice = { kind: "none" };
+
+/** Decides the Profile of a Run whose `--profile` is `named`; a CLI without Settings has none. A command of the framework that uses no Profile gets none, and only a name that the caller gave is looked up for it. */
 export async function chooseProfile(
   cli: Cli,
   host: Host,
-  command: LoadedCommand,
+  use: ProfileUse | undefined,
   named: string | undefined,
 ): Promise<Choice> {
   const { name, settings } = cli;
-  if (settings === undefined) return { kind: "none" };
-  const token = command.profile === "stored" ? null : tokenInUse(cli, host.env);
-  return openProfiles({ name, settings }, host).choose(named, token);
+  if (settings === undefined) return NO_PROFILE;
+  const profiles = openProfiles({ name, settings }, host);
+  if (use === "unused") {
+    const choice = named === undefined ? NO_PROFILE : await profiles.choose(named, null);
+    return choice.kind === "undecided" ? choice : NO_PROFILE;
+  }
+  return profiles.choose(named, use === "stored" ? null : tokenInUse(cli, host.env));
 }
 
 /** What the CLI's declaration adds to the Dependencies factory's view of the Host, or why this Run cannot have it. */

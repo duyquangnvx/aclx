@@ -258,12 +258,17 @@ type LoadedArgs = FrameworkArgs & {
 };
 
 /**
+ * What a command under `self` does with the Profile of the Run: it takes the name of one as its `argument`, acts on what
+ * that Profile has `stored`, whatever token is in the environment, has it `shown`, also when nothing decides it, or
+ * leaves it `unused`.
+ */
+export type ProfileUse = "argument" | "stored" | "shown" | "unused";
+
+/**
  * Any command as the pipeline loads it, whatever its input, output, Execution, errors and plan. Its `confirm`,
  * `plan` and `run` are method types, whose parameters TypeScript compares bivariantly, so every command fits.
  * Only a command under `self` has `profile` and `refusal`, and gets the Profile of the Run, a way to report a warning
- * of the framework, the Secrets of the Run and `outlast` as arguments of its handler. `profile` is `argument` when the command takes the name of a Profile as
- * its argument, and `stored` when it acts on what the Profile of the Run stores: it then fails when nothing decides that
- * Profile, and a token in the environment does not matter. `refusal` ends the Run before the input is read.
+ * of the framework, the Secrets of the Run and `outlast` as arguments of its handler. `profile` is `unused` when left out. `refusal` ends the Run before the input is read.
  */
 export type LoadedCommand = {
   readonly description: string;
@@ -275,7 +280,7 @@ export type LoadedCommand = {
   readonly cli?: BindingOptions;
   readonly examples?: readonly Example[];
   readonly planOutput?: z.core.$ZodType;
-  readonly profile?: "argument" | "stored";
+  readonly profile?: ProfileUse;
   readonly refusal?: Refusal;
   plan?(args: LoadedArgs): unknown;
   run(args: LoadedArgs): unknown;
