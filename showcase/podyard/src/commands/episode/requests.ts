@@ -60,13 +60,13 @@ export async function changeEpisode(
 }
 
 export async function deleteEpisode(
-  writer: ServiceWriter,
+  service: HttpClient,
   id: ResourceId,
-): Promise<Result<Episode, "unknown", 403 | 404 | 410>> {
-  return writer.write({
+): Promise<HttpResult<Episode, 403 | 404 | 410, "unknown">> {
+  return service.write({
     method: "DELETE",
     path: ["episodes", id],
-    reply: jsonReply(episodeSchema),
+    reply: episodeSchema,
     refusals: [403, 404, 410],
   });
 }

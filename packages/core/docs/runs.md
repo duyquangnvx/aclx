@@ -251,7 +251,7 @@ A handler that blocks the event loop, with a long computation or a synchronous c
 
 Make `confirm` a function of the input only when some inputs need `--yes` and others do not, such as `(input) => input.amount > 100`. `--help` then says "requires --yes for some inputs" and `--schema` says `conditional`, so a function that always returns `true` misleads the caller.
 
-A `keyed` command takes `--idempotency-key <key>`. `plan` and `run` receive it as `idempotencyKey`, which is `undefined` when the caller gave none. A key is 1 to 255 visible ASCII characters; anything else fails with `INVALID_INPUT` before `plan`. The framework neither requires nor remembers keys: pass it to a service that does.
+A `keyed` command takes `--idempotency-key <key>`. `plan` and `run` receive it as `idempotencyKey`, which is `undefined` when the caller gave none. A key is 1 to 255 visible ASCII characters; anything else fails with `INVALID_INPUT` before `plan`. The framework neither requires nor remembers keys: pass it to a service that does, such as with [`write`](http.md#a-request-that-changes-something).
 
 The types are `Execution` and `Command` in [define.d.ts](../dist/modules/definition/define.d.ts).
 

@@ -9,5 +9,9 @@ interface Connection {
 
 /** Makes the client of the Podcast service, without sending anything. */
 export function createService(connection: Connection): HttpClient {
-  return createHttpClient({ service: "the Podcast service", ...connection });
+  return createHttpClient({
+    service: "the Podcast service",
+    notAppliedStatuses: [503],
+    ...connection,
+  });
 }

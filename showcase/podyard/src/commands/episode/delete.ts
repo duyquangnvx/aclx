@@ -4,7 +4,6 @@ import { z } from "zod";
 
 import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
 import { lookupFailure } from "../lookup-failure.ts";
-import { resourceFailure } from "../service-failure.ts";
 import { episodeSchema } from "./episode.ts";
 import { deleteEpisode, getEpisode } from "./requests.ts";
 
@@ -35,13 +34,13 @@ export default defineCommand({
     }
     return lookupFailure(found);
   },
-  run: async ({ input: { episode }, plan, deps: { writer } }) => {
+  run: async ({ input: { episode }, plan, deps: { service } }) => {
     if (plan.alreadyDeleted) return { id: episode, alreadyDeleted: true };
-    const deleted = await deleteEpisode(writer, episode);
+    const deleted = await deleteEpisode(service, episode);
     if (deleted.ok) return { id: episode, alreadyDeleted: false };
     if (deleted.reason === "refused" && deleted.refusal === 410) {
       return { id: episode, alreadyDeleted: true };
     }
-    return resourceFailure(deleted);
+    return lookupFailure(deleted);
   },
 });
