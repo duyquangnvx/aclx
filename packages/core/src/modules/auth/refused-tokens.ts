@@ -1,6 +1,6 @@
-import type { Obstacle } from "../envelope/obstacle.ts";
+import type { SignInObstacle } from "../envelope/obstacle.ts";
 
-type CausedRenewal = { readonly token: string; readonly failure: Obstacle | null };
+type CausedRenewal = { readonly token: string; readonly failure: SignInObstacle | null };
 
 /** The tokens that the service has refused in one Run. They may cause one renewal at most: `renewal` is null until that one is `sent`, and holds the token it was for and why it `failed`, if it did. */
 export interface RefusedTokens {
@@ -8,7 +8,7 @@ export interface RefusedTokens {
   add(token: string): void;
   has(token: string): boolean;
   sent(token: string): void;
-  failed(token: string, failure: Obstacle): void;
+  failed(token: string, failure: SignInObstacle): void;
 }
 
 export function noRefusedTokens(): RefusedTokens {

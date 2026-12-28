@@ -9,7 +9,7 @@ import {
 } from "../definition/auth.ts";
 import type { Outlast } from "../definition/framework-command.ts";
 import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
-import type { Obstacle } from "../envelope/obstacle.ts";
+import type { SignInObstacle } from "../envelope/obstacle.ts";
 import type { Host } from "../host/host.ts";
 import { openProfiles } from "../settings/profiles.ts";
 import type { SourcedSetting, Written } from "../settings/settings.ts";
@@ -50,7 +50,7 @@ type Renewable = SignIn & {
 
 type Due = { readonly kind: "due"; readonly profile: string; readonly signIn: Renewable };
 
-type Obstructed = { readonly kind: "obstructed"; readonly obstacle: Obstacle };
+type Obstructed = { readonly kind: "obstructed"; readonly obstacle: SignInObstacle };
 
 /** The token that a Run may send, until it is better renewed at `renewAt`, or why there is none. */
 export type Access =
@@ -138,11 +138,11 @@ export function otherServerInVariable({ variable, value }: SourcedSetting, but: 
   );
 }
 
-function obstructed(obstacle: Obstacle): Obstructed {
+function obstructed(obstacle: SignInObstacle): Obstructed {
   return { kind: "obstructed", obstacle };
 }
 
-function unsafeServer({ value }: SourcedSetting): Obstacle | null {
+function unsafeServer({ value }: SourcedSetting): SignInObstacle | null {
   return value === null ? null : unencrypted(value);
 }
 
@@ -174,7 +174,7 @@ export function openSignIns(
   const held = openHeld(cliName, host, clock);
   const variable = tokenVariable(cliName);
 
-  const authRequired = (problem: string, profile: string | null): Obstacle => {
+  const authRequired = (problem: string, profile: string | null): SignInObstacle => {
     const command = loginCommand(cliName, profile);
     const orVariable =
       profile !== null
@@ -183,10 +183,10 @@ export function openSignIns(
           ? `, or ask them to set ${variable} for one call`
           : `, or to set ${variable} for one call`;
     const message = `${problem}. ${howToSignIn(auth, command)}${orVariable}`;
-    return { code: "AUTH_REQUIRED", message, details: null, command };
+    return { code: "AUTH_REQUIRED", problem, message, details: null, command };
   };
 
-  const otherServer = (profile: string, kept: Written, server: SourcedSetting): Obstacle => {
+  const otherServer = (profile: string, kept: Written, server: SourcedSetting): SignInObstacle => {
     const { value, withoutVariable } = server;
     if (server.source === "variable" && value !== withoutVariable.value) {
       const but = `the Profile '${profile}' is signed in to ${String(kept)}, and its token goes to no other server`;
@@ -205,14 +205,16 @@ export function openSignIns(
     refusedTokens: RefusedTokens | undefined,
   ): Access => {
     if (!TOKEN_CHARACTERS.test(token)) {
-      const message = `A sign-in is needed, and ${variable} holds a character that no access token has, such as a line break. Ask the user to set it to an access token`;
-      return obstructed({ code: "AUTH_REQUIRED", message, details: null });
+      const problem = `A sign-in is needed, and ${variable} holds a character that no access token has, such as a line break`;
+      const message = `${problem}. Ask the user to set it to an access token`;
+      return obstructed({ code: "AUTH_REQUIRED", problem, message, details: null });
     }
     const unsafe = unsafeServer(server);
     if (unsafe !== null) return obstructed(unsafe);
     if (refusedTokens?.has(token) === true) {
-      const message = `The service has refused the token. ${howToReplace(variable)}`;
-      return obstructed({ code: "AUTH_REQUIRED", message, details: null });
+      const problem = "The service has refused the token";
+      const message = `${problem}. ${howToReplace(variable)}`;
+      return obstructed({ code: "AUTH_REQUIRED", problem, message, details: null });
     }
     return { kind: "live", token, renewAt: null };
   };

@@ -2,7 +2,7 @@ import type { Shape } from "../binding/binding.ts";
 import type { Secrets } from "../binding/secrets.ts";
 import type { AuthDeclaration, GiveToken } from "../definition/auth.ts";
 import type { Outlast } from "../definition/framework-command.ts";
-import { type Obstacle, Obstructed } from "../envelope/obstacle.ts";
+import { Obstructed, type SignInObstacle } from "../envelope/obstacle.ts";
 import type { Host } from "../host/host.ts";
 import type { SourcedSetting } from "../settings/settings.ts";
 import { clockOf } from "./clock.ts";
@@ -11,7 +11,7 @@ import { type Access, openSignIns } from "./sign-ins.ts";
 
 /** The sign-in of one Run. `check` says why there is none, and `token`, for the app, then rejects with it. Both renew a token that has expired or is about to, and calls at the same time renew it once. A token that the app names as refused is given to nobody any more. */
 export type RunSignIn = {
-  readonly check: () => Promise<Obstacle | null>;
+  readonly check: () => Promise<SignInObstacle | null>;
   readonly token: GiveToken;
 };
 

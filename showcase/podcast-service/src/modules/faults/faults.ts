@@ -27,32 +27,41 @@ type SignInFault =
     }
   | { readonly operation: "getMetadata"; readonly kind: "send-wrong-issuer" };
 
-/** What only a sign-in can meet, so its operation acts it out itself. */
-export type SignInFaultKind = SignInFault["kind"];
+type TokenFault<Name extends string> = {
+  readonly operation: Name;
+  readonly kind: "refuse-token";
+};
 
-/** What goes wrong with one call of one operation; `call` counts from 1, over all accounts. */
-export type Fault<Name extends string> = { readonly call: number } & (
-  | (FaultKind & { readonly operation: Name })
-  | SignInFault
-);
+type OwnFault<Name extends string> = SignInFault | TokenFault<Name>;
 
-const SIGN_IN_FAULT_KINDS: Readonly<Record<SignInFaultKind, true>> = {
+/** What the operation acts out itself. */
+export type OwnFaultKind = OwnFault<string>["kind"];
+
+/** What goes wrong with one call of one operation; `call` counts from 1, over all accounts. Only the operations `NeedsToken` have a token to refuse. */
+export type Fault<Name extends string, NeedsToken extends Name = Name> = {
+  readonly call: number;
+} & ((FaultKind & { readonly operation: Name }) | OwnFault<NeedsToken>);
+
+const OWN_FAULT_KINDS: Readonly<Record<OwnFaultKind, true>> = {
   "deny-sign-in": true,
   "expire-sign-in": true,
   "slow-down": true,
   "send-wrong-iss": true,
   "omit-iss": true,
   "send-wrong-issuer": true,
+  "refuse-token": true,
 };
 
-function isSignInFault(fault: { readonly kind: string }): fault is SignInFault {
-  return Object.hasOwn(SIGN_IN_FAULT_KINDS, fault.kind);
+function isOwnFault<Name extends string>(
+  fault: Fault<Name>,
+): fault is Extract<Fault<Name>, { readonly kind: OwnFaultKind }> {
+  return Object.hasOwn(OWN_FAULT_KINDS, fault.kind);
 }
 
 /** Runs a write at the moment the fault allows it, and returns once processing may go on. */
 export type Apply = <T>(write: () => T) => Promise<T>;
 
-type Answer = (apply: Apply, fault: SignInFaultKind | null) => Promise<Reply>;
+type Answer = (apply: Apply, fault: OwnFaultKind | null) => Promise<Reply>;
 
 const applyNow: Apply = async (write) => write();
 
@@ -62,7 +71,7 @@ const applyNow: Apply = async (write) => write();
  */
 export interface Faults<Name extends string> {
   readonly answer: (operation: Name, answer: Answer) => Promise<Reply | null>;
-  readonly callOf: (operation: "answerBrowserSignIn") => SignInFaultKind | null;
+  readonly callOf: (operation: "answerBrowserSignIn") => OwnFaultKind | null;
 }
 
 export function createFaults<Name extends string>(
@@ -100,12 +109,12 @@ export function createFaults<Name extends string>(
   return {
     callOf: (operation) => {
       const fault = nextFault(operation);
-      return fault !== undefined && isSignInFault(fault) ? fault.kind : null;
+      return fault !== undefined && isOwnFault(fault) ? fault.kind : null;
     },
     answer: async (operation, answer) => {
       const fault = nextFault(operation);
       if (fault === undefined) return answer(applyNow, null);
-      if (isSignInFault(fault)) return answer(applyNow, fault.kind);
+      if (isOwnFault(fault)) return answer(applyNow, fault.kind);
       switch (fault.kind) {
         case "drop-reply":
           await answer(applyNow, null);

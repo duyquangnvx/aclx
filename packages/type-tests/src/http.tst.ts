@@ -1,4 +1,4 @@
-import { defineCommand, fail, type Suggestion } from "@aclx/core";
+import { defineCommand, fail, type SignedInView, type Suggestion } from "@aclx/core";
 import {
   createHttpClient,
   HTTP_ERRORS,
@@ -77,6 +77,15 @@ describe("createHttpClient", () => {
       url: "",
       timeoutMs: 1,
     });
+  });
+
+  test("takes the token of the factory, and calls it with a refused one or with nothing", () => {
+    type OfFactory = SignedInView<{ readonly url: z.ZodURL }>["token"];
+    type Token = NonNullable<Parameters<typeof createHttpClient>[0]["token"]>;
+    expect<OfFactory>().type.toBeAssignableTo<Token>();
+    expect<Token>().type.not.toBeAssignableFrom<
+      (options: { readonly refused: string }) => Promise<string>
+    >();
   });
 });
 

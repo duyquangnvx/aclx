@@ -1,3 +1,4 @@
+import type { GiveToken } from "../definition/auth.ts";
 import type { HttpResult, Refusal, RequestOutcome } from "./failure.ts";
 import { baseAddress, type Query, requestAddress } from "./lib/address.ts";
 import { type EncodedBody, encodedBody, type RequestBody } from "./lib/body.ts";
@@ -31,7 +32,7 @@ type ServerErrorStatus = 500 | 501 | 502 | 503 | 504 | 505 | 506 | 507 | 508 | 5
 type HttpClientOptions = {
   readonly service: string;
   readonly url: string;
-  readonly token?: () => Promise<string>;
+  readonly token?: GiveToken;
   readonly headers?: Readonly<Record<string, string>>;
   readonly timeoutMs: number;
   readonly signal: AbortSignal;
@@ -58,7 +59,7 @@ type WriteRequest<T, R extends Refusal, B extends object> = Request<T, R> & {
   readonly idempotencyKey?: string | undefined;
 };
 
-/** Sends requests to one service: `read` for one that changes nothing, whatever its method, and `write` for one that does, and sends one again after a short outage when that cannot make a change twice. A failure that is no bug is returned, and everything else is thrown, such as a reply that cannot be read or a client error that the request does not list in `refusals`. */
+/** Sends requests to one service: `read` for one that changes nothing, whatever its method, and `write` for one that does, and sends one again after a short outage when that cannot make a change twice, and with a newer token when the service refuses the first one. A failure that is no bug is returned, and everything else is thrown, such as a reply that cannot be read or a client error that the request does not list in `refusals`. */
 export interface HttpClient {
   readonly read: <T, const R extends Refusal = never, B extends object = object>(
     request: ReadRequest<T, R, B>,
@@ -111,24 +112,19 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
     notAppliedStatuses: options.notAppliedStatuses ?? [],
   };
 
-  const headersOf = async (
-    { token: withToken, idempotencyKey }: Sending,
+  const headersOf = (
+    { idempotencyKey }: Sending,
     body: EncodedBody | undefined,
-  ): Promise<Headers> => {
+    bearer: string | undefined,
+  ): Headers => {
     const headers = new Headers({ "accept-encoding": "identity" });
     if (body?.usualType !== undefined) headers.set("content-type", body.usualType);
     for (const [name, value] of Object.entries(fixed)) setHeader(headers, name, value);
     if (body?.ownType !== undefined) headers.set("content-type", body.ownType);
     if (idempotencyKey !== undefined)
       headers.set("idempotency-key", structuredFieldString(idempotencyKey));
-    if (token === undefined || withToken === false) return headers;
-    try {
-      setHeader(headers, "authorization", `Bearer ${await token()}`);
-      return headers;
-    } catch (error) {
-      if (signal.aborted) return headers;
-      throw error;
-    }
+    if (bearer !== undefined) setHeader(headers, "authorization", `Bearer ${bearer}`);
+    return headers;
   };
 
   const send = async <T, R extends Refusal, O extends RequestOutcome>(
@@ -138,9 +134,8 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
     const { method, path, query = {} } = sending;
     const asked = { method, address: requestAddress(url, path, query) };
     const body = sending.body === undefined ? undefined : encodedBody(sending.body);
-    const headers = await headersOf(sending, body);
-    const request = { ...asked, headers, body };
-    const sendOnce = async (msLeft: number): Promise<Verdict<T, R>> => {
+    const sendOnce = async (msLeft: number, bearer: string | undefined): Promise<Verdict<T, R>> => {
+      const request = { ...asked, headers: headersOf(sending, body, bearer), body };
       const answer = await exchange(request, { timeoutMs: msLeft, signal });
       return answer.kind === "reply"
         ? meaningOf(answer, request, sending, told)
@@ -149,7 +144,8 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
     const isIdempotent =
       sending.idempotent ??
       (IDEMPOTENT_METHODS.includes(method) || sending.idempotencyKey !== undefined);
-    const answered = await withResends(sendOnce, { isIdempotent, timeoutMs, signal });
+    const giveToken = sending.token === false ? undefined : token;
+    const answered = await withResends(sendOnce, { giveToken, isIdempotent, timeoutMs, signal });
     return answered.ok ? answered : failureOf(answered, ifCarriedOut);
   };
 

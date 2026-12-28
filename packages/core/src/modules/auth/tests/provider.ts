@@ -45,7 +45,14 @@ export type Script = {
   readonly token?: (poll: number) => Answer | undefined;
   readonly renewal?: (renewal: number) => Answer | undefined | Promise<Answer | undefined>;
   readonly revocation?: Answer;
+  readonly shows?: (authorization: string | null, body: string) => Answer | undefined;
 };
+
+function accountOf(authorization: string | null): Answer {
+  return authorization?.startsWith(`Bearer ${ACCESS_TOKEN}`) === true
+    ? { status: 200, body: ANA }
+    : { status: 401, body: {} };
+}
 
 type Parameters = Readonly<Record<string, string | undefined>>;
 
@@ -214,7 +221,10 @@ export async function startProvider(script: Script = {}): Promise<Provider> {
     return grant === "authorization_code" ? redeem(form) : oauthError("unsupported_grant_type");
   };
 
-  const answerTo = async ({ path, form, authorization }: Received): Promise<Answer> => {
+  const answerTo = async (
+    { path, form, authorization }: Received,
+    body: string,
+  ): Promise<Answer> => {
     switch (path) {
       case "/.well-known/oauth-authorization-server":
         return metadata();
@@ -224,10 +234,10 @@ export async function startProvider(script: Script = {}): Promise<Provider> {
         return tokenFor(form);
       case "/revoke":
         return script.revocation ?? { status: 200, body: {} };
+      case "/shows":
+        return script.shows?.(authorization, body) ?? accountOf(authorization);
       default:
-        return authorization?.startsWith(`Bearer ${ACCESS_TOKEN}`) === true
-          ? { status: 200, body: ANA }
-          : { status: 401, body: {} };
+        return accountOf(authorization);
     }
   };
 
@@ -238,7 +248,7 @@ export async function startProvider(script: Script = {}): Promise<Provider> {
       const form = Object.fromEntries(new URLSearchParams(isForm ? body : ""));
       const asked = { path, form, authorization: headers.authorization ?? null };
       received.push(asked);
-      send(response, await answerTo(asked), headers["accept-encoding"] !== "identity");
+      send(response, await answerTo(asked, body), headers["accept-encoding"] !== "identity");
     });
   });
   server.listen(0, LOOPBACK);

@@ -1,8 +1,11 @@
+import type { SignedInView } from "@aclx/core";
 import { createHttpClient, type HttpClient } from "@aclx/core/http";
+
+import type { settings } from "./settings.ts";
 
 interface Connection {
   readonly url: string;
-  readonly token: () => Promise<string>;
+  readonly token: SignedInView<typeof settings>["token"];
   readonly timeoutMs: number;
   readonly signal: AbortSignal;
 }

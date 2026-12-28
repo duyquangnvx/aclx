@@ -231,7 +231,7 @@ $ shop order get order_7 --profile live
 With `token` alone, the message asks for a file with the token instead.
 
 - **When:** after the input, `--yes` and the Settings, just before the factory. So wrong input is reported first, and nothing has started when the sign-in is missing.
-- **The framework does not ask the service** whether the token is still good. It knows only when the token expires. When the service refuses it, [your handler says so](#when-the-service-refuses-the-token).
+- **The framework does not ask the service** whether the token is still good. It knows only when the token expires. When the service refuses it, [the client asks for another one](#when-the-service-refuses-the-token).
 - `--help`, `--schema`, `--context`, `--version` and the commands under `self` need no sign-in.
 
 You do not declare the codes: `--schema` lists `AUTH_REQUIRED` for every command, and `UNAVAILABLE` too with `browser` or `device`.
@@ -260,7 +260,7 @@ The variable `<NAME>_TOKEN`, which is `SHOP_TOKEN` for the CLI `shop`, signs in 
 
 ## Use the token
 
-Type the factory's parameter as `SignedInView<typeof settings>`, which is `HostView<typeof settings>` with `token()` added. `token()` returns a promise of the access token. After a 401, [`token({ refused })`](#when-the-service-refuses-the-token) returns a promise of a newer one. Hand the function to your client, as [`createDeps`](dependencies.md) does, and let the client call it for each request. A factory that asks for `token()` on a CLI without `auth` is a type error.
+Type the factory's parameter as `SignedInView<typeof settings>`, which is `HostView<typeof settings>` with `token()` added. `token()` returns a promise of the access token. After a 401, [`token({ refused })`](#when-the-service-refuses-the-token) returns a promise of a newer one. Hand the function itself to [the HTTP client](http.md) or to a client of your own, as [`createDeps`](dependencies.md) does, and let the client call it for each request. A factory that asks for `token()` on a CLI without `auth` is a type error.
 
 Do not read the variable from `env` yourself.
 
@@ -289,7 +289,7 @@ export default defineCommand({
 
 The framework does not check the sign-in for it. So it talks to the server that `SHOP_URL` names, also when the Profile is signed in to another one, and `meta.profile` names the Profile that its other values came from. The Settings are checked all the same, and the factory still gets `token()`, which gives the token when there is one. Without one it rejects, so let the client send this request without asking for it.
 
-When `token()` rejects and your code lets the error through, the Run ends with `AUTH_REQUIRED`, or with the code of [a renewal that failed](#how-long-a-sign-in-lasts), and with the `outcome` of [the step it was in](runs.md#what-happens-in-a-run): `not_started` in the factory, `not_applied` in a `plan` or on a `read` command, and `unknown` in the `run` of a `write`. To keep it that way:
+When `token()` rejects, the HTTP client returns [a failure](http.md#failures) with the `outcome` `not_applied`. When it rejects in code of your own that lets the error through, the Run ends with `AUTH_REQUIRED`, or with the code of [a renewal that failed](#how-long-a-sign-in-lasts), and with the `outcome` of [the step it was in](runs.md#what-happens-in-a-run): `not_started` in the factory, `not_applied` in a `plan` or on a `read` command, and `unknown` in the `run` of a `write`. To keep it that way:
 
 - **Call `token()` before the `try`** that turns a failed request into a lost reply, as [`post`](dependencies.md#stop-requests-with-signal) does. Otherwise your client reports a network failure.
 - **Keep the error as the `cause`** when you wrap it: `throw new Error("...", { cause: error })`. The framework finds it there, however deep, and in the `errors` of an `AggregateError`. An error that hides it is `INTERNAL`.
@@ -298,31 +298,17 @@ When your code catches the error and returns a `fail()` of its own, that counts.
 
 ## When the service refuses the token
 
-A service can answer with 401 although the token looks live, because it was revoked or the clock is wrong. Ask for another token then, and send the request once more:
+A service can answer with 401 although the token looks live, because it was revoked or the clock is wrong. [The HTTP client](http.md#after-a-401) then gets another token by itself and sends the request once more, and `httpFail` says what is left to do when that does not help. You write nothing for it.
 
-```ts
-// src/authorized.ts
-import type { SignedInView } from "@aclx/core";
+With an SDK, or a request that the client does not send, do the same in your own code:
 
-import type { settings } from "./settings.js";
+1. When the answer is a 401, call `token({ refused })` with the token that the request was sent with.
+2. Send the request once more with the token that you get. A 401 [changed nothing](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.2), so this is safe for a write too.
+3. When that is a 401 as well, return a `fail()` as below. When `token({ refused })` rejects, let the error through, so that the Run ends with the code in the table. On a `write` its `outcome` is `unknown`, although nothing was changed. A `fail()` in its place can say `not_applied`, but your code cannot tell which code is right. When the command has already changed something, catch the error all the same and return a `fail()` that is `partial` and names it. The caller would not learn what was made otherwise, and could make it twice.
 
-type Token = SignedInView<typeof settings>["token"];
+An SDK that calls a function of yours after a 401 can do the first two by itself, when that function calls `token({ refused })`.
 
-const UNAUTHORIZED = 401;
-
-export async function authorized(
-  token: Token,
-  send: (bearer: string) => Promise<Response>,
-): Promise<Response> {
-  const refused = await token();
-  const response = await send(refused);
-  return response.status === UNAUTHORIZED ? send(await token({ refused })) : response;
-}
-```
-
-A 401 [changed nothing](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.2), so this is safe for a write too. `token({ refused })` gives the token that another command has stored meanwhile, or renews it. From then on `token()` gives the new one too, and the refused one never again in that Run. Pass the token that the request was sent with. When the Run already holds another one, you get that.
-
-At most one renewal in a Run comes from a refused token, and requests that are refused at the same time share it. When there is no other token, `token({ refused })` rejects as [`token()` does without a sign-in](#a-command-that-needs-no-account). An error that your code lets through has the `outcome` `unknown` on a `write`. The 401 changed nothing, so catch it and return a `fail()` to report `not_applied`.
+`token({ refused })` gives the token that another command has stored meanwhile, or renews it. From then on `token()` gives the new one too, and the refused one never again in that Run. When the Run already holds another one than you name, you get that. At most one renewal in a Run comes from a refused token, and requests that are refused at the same time share it. When there is no other token, it rejects as [`token()` does without a sign-in](#a-command-that-needs-no-account):
 
 | Why there is no other token                                             | Code                                 |
 | ----------------------------------------------------------------------- | ------------------------------------ |
@@ -333,7 +319,7 @@ At most one renewal in a Run comes from a refused token, and requests that are r
 
 The framework keeps a refused sign-in, since the refusal may have another reason, unless the server that renews it says that it has ended. A new `login` replaces it.
 
-When the second answer is a 401 too, or your client asks for no other token, return `fail("AUTH_REQUIRED", { message })` and list the code in the command's `errors`. `--schema` lists it either way, but the type of `fail()` follows what the command declares.
+In code of your own, return `fail("AUTH_REQUIRED", { message })` when the second token is refused too, and list the code in the command's `errors`. `--schema` lists it either way, but the type of `fail()` follows what the command declares.
 
 Say only what happened in `message`. The framework adds how to sign in again, for a handler, a `plan` and the factory:
 
