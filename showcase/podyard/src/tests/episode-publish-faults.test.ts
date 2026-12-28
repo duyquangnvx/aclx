@@ -5,16 +5,7 @@ import type { PodcastService } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS, jpegCover, recording, request, TIDE_TABLES } from "./episodes.ts";
-import {
-  HOLD_MS,
-  LOST,
-  MAYBE,
-  WRITER_REFUSED,
-  REFUSED,
-  SLOW_TEST_MS,
-  WRITER_STOPPED,
-  TIMEOUT_ENV,
-} from "./faults.ts";
+import { HOLD_MS, LOST, MAYBE, REFUSED, SLOW_TEST_MS, STOPPED, TIMEOUT_ENV } from "./faults.ts";
 import { startStandIn } from "./stand-in.ts";
 import { META, start } from "./start.ts";
 
@@ -154,7 +145,7 @@ describe("episode publish when the upload goes wrong", () => {
     SLOW_TEST_MS,
   );
 
-  test.each(WRITER_REFUSED)(
+  test.each(REFUSED)(
     "applies nothing and advises a retry after $fault.kind",
     async ({ fault, ...failure }) => {
       const { service, podyard } = await start({
@@ -210,31 +201,28 @@ describe.each(LATER_STEPS)(
       SLOW_TEST_MS,
     );
 
-    test.each(WRITER_REFUSED)(
-      "is partial after $fault.kind",
-      async ({ fault, message, ...failure }) => {
-        const { service, podyard } = await start({
-          accounts: ACCOUNTS,
-          faults: [{ operation, call: 1, ...fault }],
-        });
+    test.each(REFUSED)("is partial after $fault.kind", async ({ fault, message, ...failure }) => {
+      const { service, podyard } = await start({
+        accounts: ACCOUNTS,
+        faults: [{ operation, call: 1, ...fault }],
+      });
 
-        const { envelope, exitCode } = await podyard.run("episode publish", await publishInput());
+      const { envelope, exitCode } = await podyard.run("episode publish", await publishInput());
 
-        const id = service.writes()[0]?.id;
-        expect(envelope).toEqual({
-          ok: false,
-          error: {
-            ...failure,
-            message: `${told(id)} ${message}`,
-            outcome: "partial",
-            recovery: lookAt(id),
-          },
-          meta: META,
-        });
-        expect(exitCode).toBe(4);
-        expect(service.writes()).toHaveLength(writesBefore);
-      },
-    );
+      const id = service.writes()[0]?.id;
+      expect(envelope).toEqual({
+        ok: false,
+        error: {
+          ...failure,
+          message: `${told(id)} ${message}`,
+          outcome: "partial",
+          recovery: lookAt(id),
+        },
+        meta: META,
+      });
+      expect(exitCode).toBe(4);
+      expect(service.writes()).toHaveLength(writesBefore);
+    });
   },
 );
 
@@ -260,7 +248,7 @@ describe("episode publish when --timeout runs out", () => {
         ok: false,
         error: {
           ...OUT_OF_TIME,
-          message: `The limit of --timeout 5s ran out. The Draft "Night crossing" may or may not have been created, and no later step was tried. Look for it among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one. If it is not there, ${WAIT_FIRST}. If it is there, finish it with episode update: set the cover, add the Episode to the Show. ${WRITER_STOPPED}${MAYBE}`,
+          message: `The limit of --timeout 5s ran out. The Draft "Night crossing" may or may not have been created, and no later step was tried. Look for it among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one. If it is not there, ${WAIT_FIRST}. If it is there, finish it with episode update: set the cover, add the Episode to the Show. ${STOPPED}${MAYBE}`,
           outcome: "unknown",
           recovery: LOOK_AMONG_DRAFTS,
         },
@@ -289,7 +277,7 @@ describe("episode publish when --timeout runs out", () => {
         ok: false,
         error: {
           ...OUT_OF_TIME,
-          message: `The limit of --timeout 5s ran out. Created the Draft ${id}. Not known to be done: ${left}. ${FINISH} ${WRITER_STOPPED}${MAYBE}`,
+          message: `The limit of --timeout 5s ran out. Created the Draft ${id}. Not known to be done: ${left}. ${FINISH} ${STOPPED}${MAYBE}`,
           outcome: "partial",
           recovery: lookAt(id),
         },
@@ -390,7 +378,7 @@ describe("episode publish when something else changes while it runs", () => {
       ok: false,
       error: {
         code: "AUTH_REQUIRED",
-        message: `Created the Draft episode_new. Not known to be done: set the cover, add the Episode to the Show. ${FINISH} The Podcast service does not accept the account's token`,
+        message: `Created the Draft episode_new. Not known to be done: set the cover, add the Episode to the Show. ${FINISH} The Podcast service does not accept the credentials of this request (status 401)`,
         outcome: "partial",
         recovery: lookAt("episode_new"),
       },

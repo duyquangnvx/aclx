@@ -2,8 +2,8 @@ import { defineCommand } from "@aclx/core";
 import { HTTP_ERRORS } from "@aclx/core/http";
 import { z } from "zod";
 
-import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { lookupFailure } from "../lookup-failure.ts";
+import { resourceIdSchema } from "../resource-id.ts";
+import { resourceFailure } from "../resource-failure.ts";
 import { showSchema } from "./show.ts";
 
 const SHORTEST_PASSWORD = 8;
@@ -39,6 +39,6 @@ export default defineCommand({
       reply: showSchema,
       refusals: [403, 404],
     });
-    return protectedShow.ok ? protectedShow.value : lookupFailure(protectedShow);
+    return protectedShow.ok ? protectedShow.value : resourceFailure(protectedShow);
   },
 });

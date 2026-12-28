@@ -2,7 +2,7 @@ import { defineCommand, next } from "@aclx/core";
 import { HTTP_ERRORS, httpFail } from "@aclx/core/http";
 import { z } from "zod";
 
-import { ifNotThere } from "../service-failure.ts";
+import { ifNotThere } from "../if-not-there.ts";
 import { showSchema } from "./show.ts";
 
 export const input = {

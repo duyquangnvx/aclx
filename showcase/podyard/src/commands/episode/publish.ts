@@ -1,11 +1,9 @@
 import { defineCommand, fail, next, pending, t } from "@aclx/core";
-import { HTTP_ERRORS } from "@aclx/core/http";
+import { HTTP_ERRORS, type HttpFailure, httpFail } from "@aclx/core/http";
 import { z } from "zod";
 
-import { type ResourceId, resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import type { Failure } from "../../modules/service-client/service-client.ts";
-import { lookupFailure } from "../lookup-failure.ts";
-import { resourceFailure, serviceFailure } from "../service-failure.ts";
+import { type ResourceId, resourceIdSchema } from "../resource-id.ts";
+import { resourceFailure, resourceFailureAfter } from "../resource-failure.ts";
 import { getShow } from "../show/requests.ts";
 import { showSchema } from "../show/show.ts";
 import { mp3 } from "./audio.ts";
@@ -24,15 +22,20 @@ const stepSchema = z.enum([UPLOAD, SET_COVER, ADD_TO_SHOW]);
 
 type Step = z.infer<typeof stepSchema>;
 
-function uploadFailure(failure: Failure, title: string, left: readonly Step[]) {
-  if (failure.outcome === "not_applied") return serviceFailure(failure);
+function uploadFailure(
+  failure: HttpFailure<never, "unknown">,
+  title: string,
+  left: readonly Step[],
+) {
+  if (failure.outcome === "not_applied") return httpFail(failure);
   const { check, advice } = lookForDraft(failure, { draft: "it", again: "publish again" });
   const message = [
     `The Draft ${JSON.stringify(title)} may or may not have been created, and no later step was tried.`,
     advice,
     `If it is there, finish it with episode update: ${left.join(", ")}.`,
+    failure.message,
   ].join(" ");
-  return serviceFailure(failure, { check, progress: { message } });
+  return httpFail(failure, { message, command: check });
 }
 
 function draftWithout(id: ResourceId, left: readonly Step[]): string {
@@ -40,13 +43,13 @@ function draftWithout(id: ResourceId, left: readonly Step[]): string {
 }
 
 function stoppedAfterUpload(
-  failure: Failure<"unknown", 403 | 404 | 410>,
+  failure: HttpFailure<403 | 404 | 410, "unknown">,
   id: ResourceId,
   left: readonly Step[],
 ) {
   if (failure.reason === "refused" && failure.refusal === 410) {
-    const message = `Created the Draft ${id}, but it is gone now, and publishing again creates no second Episode.`;
-    return resourceFailure(failure, { progress: { message, outcome: "partial" } });
+    const partial = `Created the Draft ${id}, but it is gone now, and publishing again creates no second Episode.`;
+    return resourceFailureAfter(partial, failure);
   }
   const advice =
     failure.reason === "refused"
@@ -55,10 +58,8 @@ function stoppedAfterUpload(
           "Look at the Episode and finish it with episode update, which may be repeated.",
           "Do not publish again, which would create another Episode.",
         ];
-  return resourceFailure(failure, {
-    check: next("episode get", { episode: id }),
-    progress: { message: [draftWithout(id, left), ...advice].join(" "), outcome: "partial" },
-  });
+  const partial = [draftWithout(id, left), ...advice].join(" ");
+  return resourceFailureAfter(partial, failure, next("episode get", { episode: id }));
 }
 
 export const input = {
@@ -97,7 +98,7 @@ export default defineCommand({
   errors: [...HTTP_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "CONFLICT"],
   plan: async ({ input: { cover, show }, deps: { service }, warn }) => {
     const target = await getShow(service, show);
-    if (!target.ok) return lookupFailure(target);
+    if (!target.ok) return resourceFailure(target);
     if (cover !== undefined && Math.min(cover.width, cover.height) < RECOMMENDED_COVER_PIXELS) {
       warn(
         `The cover is ${cover.width} x ${cover.height} pixels, smaller than the recommended ${RECOMMENDED_COVER}`,
@@ -109,20 +110,20 @@ export default defineCommand({
       steps: cover === undefined ? [UPLOAD, ADD_TO_SHOW] : [UPLOAD, SET_COVER, ADD_TO_SHOW],
     };
   },
-  run: async ({ input: { title, description, audio, cover, show }, plan, deps: { writer } }) => {
+  run: async ({ input: { title, description, audio, cover, show }, plan, deps: { service } }) => {
     const image =
-      cover === undefined ? undefined : { type: cover.mimeType, content: await cover.bytes() };
+      cover === undefined ? undefined : new Blob([await cover.bytes()], { type: cover.mimeType });
     const left = plan.steps.filter((step) => step !== UPLOAD);
 
-    const uploaded = await uploadEpisode(writer, { title, description, audio });
+    const uploaded = await uploadEpisode(service, { title, description, audio });
     if (!uploaded.ok) return uploadFailure(uploaded, title, left);
     const { id } = uploaded.value;
 
     if (image !== undefined) {
-      const covered = await setCover(writer, id, image);
+      const covered = await setCover(service, id, image);
       if (!covered.ok) return stoppedAfterUpload(covered, id, left);
     }
-    const published = await changeEpisode(writer, id, { showId: show });
+    const published = await changeEpisode(service, id, { showId: show });
     if (published.ok) {
       const episode = published.value;
       return episode.audioStatus === "processing"

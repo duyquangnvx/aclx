@@ -1,9 +1,7 @@
 import { defineCommand } from "@aclx/core";
-import { HTTP_ERRORS } from "@aclx/core/http";
+import { HTTP_ERRORS, type HttpFailure, httpFail } from "@aclx/core/http";
 import { z } from "zod";
 
-import type { Failure } from "../../modules/service-client/service-client.ts";
-import { serviceFailure } from "../service-failure.ts";
 import { mp3 } from "./audio.ts";
 import { type Episode, episodeSchema } from "./episode.ts";
 import { lookForDraft, uploadEpisode } from "./upload.ts";
@@ -31,7 +29,7 @@ type Stopped = {
   readonly episodes: readonly Recording[];
   readonly created: readonly Episode[];
   readonly failed: Recording;
-  readonly failure: Failure;
+  readonly failure: HttpFailure<never, "unknown">;
 };
 
 function stoppedAt({ episodes, created, failed, failure }: Stopped) {
@@ -39,10 +37,10 @@ function stoppedAt({ episodes, created, failed, failure }: Stopped) {
   const ids = created.map(({ id }, index) => `${inputPathOf(index)} as ${id}`);
   const notTried = episodes.map((_, index) => inputPathOf(index)).slice(created.length + 1);
   const uncertain = failure.outcome === "unknown";
-  const { check, advice } = uncertain
+  const { check: command, advice } = uncertain
     ? lookForDraft(failure, { draft: name, again: "import it again" })
     : { check: undefined, advice: undefined };
-  const message = [
+  const progress = [
     ids.length === 0 ? undefined : `Created: ${ids.join(", ")}.`,
     `${name} (${JSON.stringify(failed.title)}) ${uncertain ? "may or may not have been" : "was not"} created.`,
     notTried.length === 0 ? undefined : `Not tried: ${notTried.join(", ")}.`,
@@ -51,10 +49,9 @@ function stoppedAt({ episodes, created, failed, failure }: Stopped) {
   ]
     .filter((sentence) => sentence !== undefined)
     .join(" ");
-  return serviceFailure(failure, {
-    check,
-    progress: { message, outcome: created.length > 0 ? "partial" : undefined },
-  });
+  return created.length === 0
+    ? httpFail(failure, { message: `${progress} ${failure.message}`, command })
+    : httpFail(failure, { partial: progress, command });
 }
 
 export default defineCommand({
@@ -74,10 +71,10 @@ export default defineCommand({
     },
   ],
   errors: [...HTTP_ERRORS],
-  run: async ({ input: { episodes }, deps: { writer } }) => {
+  run: async ({ input: { episodes }, deps: { service } }) => {
     const created: Episode[] = [];
     for (const recording of episodes) {
-      const uploaded = await uploadEpisode(writer, recording);
+      const uploaded = await uploadEpisode(service, recording);
       if (!uploaded.ok) {
         return stoppedAt({ episodes, created, failed: recording, failure: uploaded });
       }

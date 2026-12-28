@@ -6,7 +6,7 @@ import { assertFail } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
 
 import { temporaryFolder } from "./episodes.ts";
-import { LOST, MAYBE, WRITER_REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import { LOST, MAYBE, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
 import { FERRY_AUDIO } from "./ferry.ts";
 import { META, start, TOKEN } from "./start.ts";
 import { startStandIn } from "./stand-in.ts";
@@ -261,7 +261,7 @@ describe("episode import when its first item fails", () => {
     },
   );
 
-  test.for(WRITER_REFUSED)(
+  test.for(REFUSED)(
     "fails as not applied after $fault, and may be repeated as it is",
     async ({ fault, code, message, details }) => {
       const { service, podyard, cwd } = await startWithFerry({
@@ -297,7 +297,7 @@ test("episode import fails as not applied when the service refuses the connectio
     ok: false,
     error: {
       code: "UNAVAILABLE",
-      message: `episodes.0 ("The last ferry") was not created. Not tried: episodes.1, episodes.2. Cannot connect to the Podcast service at ${service.url} (ECONNREFUSED)`,
+      message: `episodes.0 ("The last ferry") was not created. Not tried: episodes.1, episodes.2. Cannot connect to the Podcast service at ${service.url} (ECONNREFUSED at ${new URL(service.url).host})`,
       outcome: "not_applied",
       recovery: { strategy: "retry" },
       details: { cause: "network" },
@@ -335,7 +335,7 @@ describe("episode import when a later item fails", () => {
     },
   );
 
-  test.for(WRITER_REFUSED)(
+  test.for(REFUSED)(
     "fails as partial and says that the item was not created after $fault",
     async ({ fault, code, message, details }) => {
       const { service, podyard, cwd } = await startWithFerry({
@@ -380,7 +380,7 @@ describe("episode import when a later item fails", () => {
       error: {
         code: "AUTH_REQUIRED",
         message:
-          'Created: episodes.0 as episode_ferry. episodes.1 ("Slack water") was not created. Not tried: episodes.2. Import again only what was not created. The Podcast service does not accept the account\'s token',
+          'Created: episodes.0 as episode_ferry. episodes.1 ("Slack water") was not created. Not tried: episodes.2. Import again only what was not created. The Podcast service does not accept the credentials of this request (status 401)',
         outcome: "partial",
         recovery: { strategy: "reconcile" },
       },
