@@ -108,12 +108,17 @@ function npmVariables(scratch: string) {
   return { npm_config_cache: join(scratch, "npm"), npm_config_update_notifier: "false" };
 }
 
-function sandboxedShellSetup(scratch: string): string {
-  return [
-    ...Object.entries(npmVariables(scratch)).map(([name, value]) => `export ${name}='${value}'`),
-    "export NODE_USE_ENV_PROXY=1",
-    "",
-  ].join("\n");
+function sandboxedShellSetup(scratch: string, certificateFile: string): string {
+  const variables = {
+    ...npmVariables(scratch),
+    NODE_USE_ENV_PROXY: "1",
+    NODE_EXTRA_CA_CERTS: certificateFile,
+    CURL_CA_BUNDLE: certificateFile,
+    SSL_CERT_FILE: certificateFile,
+  };
+  return Object.entries(variables)
+    .map(([name, value]) => `export ${name}='${value}'\n`)
+    .join("");
 }
 
 function ownFolders(scratch: string): NodeJS.ProcessEnv {
@@ -153,16 +158,22 @@ function pathOutsideThisRepo(): readonly string[] {
 }
 
 async function environment(
-  { project, programs, shell: { sandboxed } }: Launch,
+  { project, programs, shell }: Launch,
   scratch: string,
 ): Promise<NodeJS.ProcessEnv> {
   const shellFile = join(project.root, "shell-setup");
-  if (sandboxed) await writeFile(shellFile, sandboxedShellSetup(scratch));
-  const path = sandboxed ? [dirname(host.nodePath), ...SYSTEM_PATH] : pathOutsideThisRepo();
+  if (shell.sandboxed) {
+    const certificateFile = join(project.root, "certificate.pem");
+    await writeFile(certificateFile, shell.certificate);
+    await writeFile(shellFile, sandboxedShellSetup(scratch, certificateFile));
+  }
+  const path = shell.sandboxed ? [dirname(host.nodePath), ...SYSTEM_PATH] : pathOutsideThisRepo();
   return {
     ...(host.isWindows ? windowsVariables(scratch) : unixVariables()),
     PATH: [...(programs === undefined ? [] : [programs]), ...path].join(delimiter),
-    ...(sandboxed ? { BASH_ENV: shellFile } : { ...npmVariables(scratch), ...ownFolders(scratch) }),
+    ...(shell.sandboxed
+      ? { BASH_ENV: shellFile }
+      : { ...npmVariables(scratch), ...ownFolders(scratch) }),
     TMPDIR: scratch,
     CLAUDE_CODE_TMPDIR: scratch,
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",

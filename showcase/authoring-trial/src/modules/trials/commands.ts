@@ -52,7 +52,7 @@ export async function startCommandsServices(): Promise<TrialServices> {
   const gateway = await startGateway(service.url);
   return {
     urls: [gateway.url],
-    shell: { sandboxed: true, proxyPort: gateway.port },
+    shell: { sandboxed: true, proxyPort: gateway.port, certificate: gateway.certificate },
     stop: async () => {
       await gateway.stop();
       await service.stop();

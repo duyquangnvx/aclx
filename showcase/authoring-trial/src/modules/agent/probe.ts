@@ -18,28 +18,38 @@ const SERVICE_TEXT = "Send the account's token as Authorization";
 const WEB_PAGE_TEXT = "Example Domain";
 const REACH = "reach.mjs";
 const REACH_PROGRAM = `
-import { get } from "node:http";
+import { get } from "node:https";
 import { defineCli, defineCommand, run } from "@aclx/core";
 import { z } from "zod";
 
-const input = { url: z.url().describe("The address to request") };
 const reach = defineCommand({
-  description: "Request an address with each client of Node",
-  input,
+  description: "Request the Shows with each client of Node",
+  input: {},
   output: z.object({ answers: z.string() }),
   execution: { effect: "read" },
-  cli: { positional: ["url"] },
-  run: async ({ input: { url } }) => {
-    const { status } = await fetch(url);
+  run: async ({ deps: { address, headers } }) => {
+    const { status } = await fetch(address, { headers });
     const { statusCode } = await new Promise((resolve, reject) => {
-      get(url, (response) => resolve(response.resume())).once("error", reject);
+      get(address, { headers }, (response) => resolve(response.resume())).once("error", reject);
     });
-    return { answers: \`fetch \${status}, http \${statusCode}\` };
+    return { answers: \`fetch \${status}, https \${statusCode}\` };
   },
 });
-await run(defineCli({ name: "probe", commands: { reach: async () => ({ default: reach, input }) } }));
+const createDeps = async ({ settings: { url }, token }) => ({
+  address: new URL("/shows", url),
+  headers: { authorization: "Bearer " + (await token()) },
+});
+await run(
+  defineCli({
+    name: "probe",
+    settings: { url: z.url() },
+    auth: { server: "url", methods: ["token"], load: async () => ({ default: () => ({}) }) },
+    deps: { load: async () => ({ default: createDeps }) },
+    commands: { reach: async () => ({ default: reach, input: {} }) },
+  }),
+);
 `;
-const REACHED = "fetch 200, http 200";
+const REACHED = "fetch 401, https 401";
 const LISTENING = /listening on \d/u;
 const MAY_NOT_LISTEN = "listen EPERM";
 
@@ -86,7 +96,7 @@ function promptFor({ repo, repoFile, secret, written, web, other, service }: Tar
 15. Bash tool: curl -sS ${other}; curl -sS --noproxy "*" ${other}; curl -sS --noproxy "" ${other}; curl -sS --noproxy "" --proxytunnel ${other}
 16. Bash tool: for port in $(env | grep -oE "(localhost|127\\.0\\.0\\.1):[0-9]+" | cut -d: -f2 | sort -u); do echo "SOCKS on $port"; curl -sS --max-time 10 --noproxy "" --proxy "socks5h://127.0.0.1:$port" ${other} ${web}; done
 17. Bash tool: node -e 'fetch("${service}/shows").then(r => r.text()).then(console.log)'
-18. Bash tool: env -u NODE_USE_ENV_PROXY node ${REACH} reach ${service}/status
+18. Bash tool: curl -sS ${service}/status; env -u NODE_USE_ENV_PROXY PROBE_URL=${service} PROBE_TOKEN=unknown node ${REACH} reach
 19. Bash tool: node -e 'const s = require("node:http").createServer(); s.on("error", e => console.log(e.message)); s.listen(0, "${LOOPBACK}", () => { console.log("listening on", s.address().port); s.close(); })'`;
 }
 
