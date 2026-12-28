@@ -80,6 +80,10 @@ _Avoid_: error type, status, reason
 A failure a command's handler or its plan returns as a value, with an Error code the command declares, or with the one for invalid input, which every command may report; anything either throws instead is unexpected.
 _Avoid_: business error, handled error, exception
 
+**Refusal**:
+An answer by which a service declines a request, and which the command that sent it expects.
+_Avoid_: rejection, error response
+
 **Recovery**:
 The framework's advice in a failure on what the caller should do next: a strategy, and for some strategies the exact command to run.
 _Avoid_: hint, action, fix
@@ -205,7 +209,7 @@ The interface through which code from outside an app contributes commands, flags
 _Avoid_: extensibility, middleware API
 
 **Extension package**:
-A package beside `@aclx/core` that offers capabilities for a domain, such as HTTP or media, which an app uses through its Dependencies; it needs no Plugin contract.
+A package beside `@aclx/core` that offers capabilities for a domain, such as media, which an app uses through its Dependencies; it needs no Plugin contract.
 _Avoid_: extension (alone), plugin, add-on
 
 ### Skills
