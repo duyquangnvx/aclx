@@ -1,10 +1,10 @@
 import { cp } from "node:fs/promises";
-import http from "node:http";
 import { connect } from "node:net";
 
-import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { TestClient } from "../../testing.ts";
+import { connectWith } from "../../tests/connections.ts";
 import type { Interrupt } from "../host/host.ts";
 import { tempDir } from "./tests/files.ts";
 import {
@@ -56,27 +56,20 @@ const pending = (): Answer => oauthError("authorization_pending");
 const slowTwice = (poll: number): Answer => (poll <= 2 ? oauthError("slow_down") : pending());
 
 function timeOutEachConnection(): () => void {
-  const usual = http.globalAgent;
   const timedOut = Object.assign(new Error("connect ETIMEDOUT"), {
     code: "ETIMEDOUT",
     address: "192.0.2.1",
     port: 443,
   });
-  const agent = new http.Agent();
-  agent.createConnection = () =>
+  return connectWith(() =>
     connect({
       host: "sign-in.example",
       port: 443,
       lookup: (_host, _options, found) => {
         found(timedOut, "");
       },
-    });
-  http.globalAgent = agent;
-  const restore = (): void => {
-    http.globalAgent = usual;
-  };
-  onTestFinished(restore);
-  return restore;
+    }),
+  );
 }
 
 describe("how often finish asks", () => {

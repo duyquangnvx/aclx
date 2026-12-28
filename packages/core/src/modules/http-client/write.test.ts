@@ -1,7 +1,10 @@
+import { Duplex } from "node:stream";
+
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { type HttpClient, httpFail } from "../../http.ts";
+import { connectWith } from "../../tests/connections.ts";
 import { hurryTheClock, runRead, runWrite, startAnswering } from "./tests/service.ts";
 
 const NIGHT_TRAINS = { title: "Night Trains", description: 'Sleeper cars,\n"night" & jour férié' };
@@ -20,7 +23,44 @@ function writing(request: WriteRequest = {}) {
   };
 }
 
+const OF_A_SOCKET = ["setTimeout", "setKeepAlive", "setNoDelay", "ref", "unref"];
+
+function ignored(): void {}
+
+function oneByOne(): Duplex {
+  let read = "";
+  const socket = new Duplex({
+    read: () => {},
+    write: (chunk: Uint8Array, _encoding, written) => {
+      read += new TextDecoder().decode(chunk);
+      written();
+      if (!read.endsWith('"Tides"}')) return;
+      read = "";
+      socket.push("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}");
+    },
+  });
+  return Object.assign(socket, Object.fromEntries(OF_A_SOCKET.map((name) => [name, ignored])));
+}
+
 describe("write", () => {
+  test("sends one body after the other over a connection that takes one piece at a time", async () => {
+    let opened = 0;
+    connectWith(() => {
+      opened += 1;
+      return oneByOne();
+    });
+    const send = writing({ body: { title: "Tides" } });
+
+    const { envelope } = await runWrite(
+      "http://podcasts.example.com",
+      async (service) => [await send(service), await send(service)],
+      { client: { timeoutMs: 1000 } },
+    );
+
+    expect(envelope).toMatchObject({ ok: true, data: [{}, {}] });
+    expect(opened).toBe(1);
+  });
+
   test("sends its body as JSON and returns what the reply holds", async () => {
     const { url, received } = await startAnswering(201, '{"id":"show_new"}');
 
