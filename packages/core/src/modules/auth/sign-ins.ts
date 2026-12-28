@@ -1,4 +1,4 @@
-import { bashLine, renderInput, type Shape } from "../binding/binding.ts";
+import type { Shape } from "../binding/binding.ts";
 import type { Secrets } from "../binding/secrets.ts";
 import {
   type Account,
@@ -9,7 +9,6 @@ import {
 } from "../definition/auth.ts";
 import type { Outlast } from "../definition/framework-command.ts";
 import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
-import type { SuggestedCommand } from "../envelope/catalog.ts";
 import type { Refusal } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
 import { openProfiles } from "../settings/profiles.ts";
@@ -36,6 +35,7 @@ import {
   type Tokens,
   unavailable,
 } from "./provider.ts";
+import { howToGiveToken, loginCommand } from "./remedy.ts";
 import { type Starting, starting } from "./starting.ts";
 import { TOKEN_CHARACTERS, unencrypted } from "./tokens.ts";
 
@@ -143,12 +143,6 @@ function unsafeServer({ value }: SourcedSetting): Refusal | null {
   return value === null ? null : unencrypted(value);
 }
 
-function loginCommand(cliName: string, profile: string | null): SuggestedCommand {
-  const words = [cliName, "self", "auth", "login"];
-  const rendered = renderInput({}, undefined, words, {}, profile === null ? {} : { profile });
-  return { command: bashLine(rendered), argv: rendered.argv };
-}
-
 async function keepRenewed(
   { grant, ...signIn }: Renewable,
   turn: Turn,
@@ -177,20 +171,18 @@ export function openSignIns(
   const held = openHeld(cliName, host, clock);
   const variable = tokenVariable(cliName);
 
-  const howToSignIn = (command: string): string =>
-    waitsForPerson(auth.methods)
-      ? `Run '${command}' and show the user the link that it returns`
-      : `Ask the user to put an access token in a file and give its path to '${command} --token-file <path>'`;
-
   const authRequired = (problem: string, profile: string | null): Refusal => {
     const command = loginCommand(cliName, profile);
+    const howToSignIn = waitsForPerson(auth.methods)
+      ? `Run '${command.command}' and show the user the link that it returns`
+      : howToGiveToken(command);
     const orVariable =
       profile !== null
         ? ""
         : waitsForPerson(auth.methods)
           ? `, or ask them to set ${variable} for one call`
           : `, or to set ${variable} for one call`;
-    const message = `${problem}. ${howToSignIn(command.command)}${orVariable}`;
+    const message = `${problem}. ${howToSignIn}${orVariable}`;
     return { code: "AUTH_REQUIRED", message, details: null, command };
   };
 

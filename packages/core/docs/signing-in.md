@@ -300,6 +300,16 @@ When your code catches the error and returns a `fail()` of its own, that counts.
 
 A token may have been revoked, or one that cannot be [renewed](#how-long-a-sign-in-lasts) may have expired. The framework keeps a stored one, since the refusal may have another reason, and a new `login` replaces it. Return `fail("AUTH_REQUIRED", { message })` when the service answers with 401, and list the code in the command's `errors`. `--schema` lists it either way, but the type of `fail()` follows what the command declares.
 
+Say only what happened in `message`. The framework adds how to sign in again, for a handler, a `plan` and the factory:
+
+```text
+{"ok":false,"error":{"code":"AUTH_REQUIRED","message":"The shop does not accept the token","outcome":"not_applied","recovery":{"strategy":"manual","command":"shop self auth login --profile live","argv":["shop","self","auth","login","--profile","live"]}},"meta":{...,"profile":"live"}}
+```
+
+- **With `SHOP_TOKEN`** there is no command, since a sign-in would not change the variable. The message ends with "The token came from SHOP_TOKEN, so ask the user to set that variable to another one".
+- **On a CLI with `token` alone** the message also asks for a file with the token.
+- **A `command` of your own stays**, and so does a failure whose [strategy](failures.md) is not `manual`, such as `reconcile` after a `partial` change.
+
 ## Test with a token
 
 `testCli` checks the sign-in as the real CLI does, also when `deps` replaces the factory. Set the variable in `env`, for the client or for one Run. Any text will do, unless your client talks to a real service.

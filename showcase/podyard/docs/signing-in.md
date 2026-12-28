@@ -74,7 +74,7 @@ PODYARD_URL=https://podcasts.example.com PODYARD_TOKEN="$TOKEN" podyard show lis
 - **`AUTH_REQUIRED` with the outcome `not_started`:** nobody is signed in, the service has ended the sign-in, or the Profile's address was changed after it. `error.recovery.command` is the `login` to run.
 - **`UNAVAILABLE` with the outcome `not_started`:** the service could not renew the sign-in now. Run the same command again.
 - **`AUTH_REQUIRED` from `finish`:** the message says why this sign-in is over: denied, too late, another program took the port that the browser goes back to, or the answer came from another service. Run `login` again. If it is the last one twice, do not go on, and report it to whoever runs the service.
-- **`AUTH_REQUIRED` with another outcome:** the service does not accept the token any more. Run `login` again. The old sign-in stays until then.
+- **`AUTH_REQUIRED` with another outcome:** the service does not accept the token any more. Run the `login` under `error.recovery.command`. The old sign-in stays until then. When the token came from `PODYARD_TOKEN`, there is no command: the user has to set that variable to another token.
 - **`USER_ACTION_REQUIRED`:** the message names what is in the way.
   - `PODYARD_URL` names another service than the one the Profile is signed in to. The token is not sent there. Unset the variable, or make a Profile for that service.
   - `PODYARD_TOKEN` is set beside a Profile that was named, or during `login` or `finish`. Use one of the two.

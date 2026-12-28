@@ -14,6 +14,7 @@ import { beforeEndOfFlags } from "../binding/reserved.ts";
 import { createSecrets, type Secrets } from "../binding/secrets.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import { SELF, selfCommands } from "../command-tree/self.ts";
+import { tokenInUse } from "../definition/auth.ts";
 import { type Cli, type LoadedCommand, loadedCommand } from "../definition/define.ts";
 import {
   type FrameworkCommand,
@@ -48,6 +49,7 @@ import {
   strategyOf,
   voided,
   withNext,
+  withRemedy,
 } from "./lib/settled.ts";
 import { callApp } from "./lib/app-code.ts";
 import { type Cancellation, cancellationSince } from "./lib/cancellation.ts";
@@ -159,6 +161,7 @@ async function execute(
     verbose,
     cancellation,
     profile,
+    tokenVariable: tokenInUse(cli, host.env),
   };
   const { input, listing, mode } = bound;
   const handling: Handling = { cli, host, runId, running, dryRun, mode, spec, listing };
@@ -230,7 +233,7 @@ async function runBound(
   if (cli.deps === undefined) return await soundResult(handling, base);
   const view: HostView = { env, cwd, dirs, warn, signal, ...configured.given };
   const built = await buildDeps(cli.deps, host, view, cancellation);
-  if (built.kind !== "built") return buildFailure(built, running);
+  if (built.kind !== "built") return await buildFailure(built, running);
   let handlerMayStillRun = false;
   try {
     const settled = await soundResult(handling, { ...base, deps: built.deps });
@@ -244,10 +247,10 @@ async function runBound(
 
 const FACTORY_SUGGESTS = "only a handler may suggest a command, not the Dependencies factory";
 
-function buildFailure(
+async function buildFailure(
   built: Exclude<Built, { readonly kind: "built" }>,
   running: Running,
-): Settled {
+): Promise<Settled> {
   if (built.kind === "thrown") return fault(running, "prepare", built.thrown);
   const { code, details, message, strategy, command } = built.failed;
   if (command !== undefined) running.report(droppedSuggestion(command.path, FACTORY_SUGGESTS));
@@ -260,7 +263,7 @@ function buildFailure(
     strategy: strategy ?? strategyOf(running, code, "not_started"),
     details,
   });
-  return { kind: "failure", error };
+  return { kind: "failure", error: await withRemedy(running, error, built.failed) };
 }
 
 type Handling = {
