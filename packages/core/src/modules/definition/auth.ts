@@ -17,6 +17,9 @@ export type Account = { readonly id: string; readonly name: string };
 
 export const accountSchema: z.ZodType<Account> = z.object({ id: z.string(), name: z.string() });
 
+/** Gives the access token of a Run, and another one than `refused` when the service has refused that. */
+export type GiveToken = (options?: { readonly refused: string }) => Promise<string>;
+
 type Identify = {
   readonly identify?: (token: string, signal: AbortSignal) => Promise<Account> | Account;
 };

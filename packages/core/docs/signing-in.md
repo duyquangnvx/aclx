@@ -193,7 +193,7 @@ The sign-in is kept in the folder `sign-ins` in the CLI's configuration folder, 
 
 ## How long a sign-in lasts
 
-An access token lives for minutes or hours, and a sign-in lives longer when the server gives a refresh token with it. The framework then renews the access token when it has expired or is about to, before it calls the factory, and again inside `token()` when a Run lasts longer than the token. You write nothing for it. A token that a person gave is never renewed, and neither is one from `SHOP_TOKEN`, or one for which the server named no lifetime.
+An access token lives for minutes or hours, and a sign-in lives longer when the server gives a refresh token with it. The framework then renews the access token when it has expired or is about to, before it calls the factory, and again inside `token()` when a Run lasts longer than the token. You write nothing for it. A token that a person gave is never renewed, and neither is one from `SHOP_TOKEN`. One for which the server named no lifetime is renewed only [when the service refuses it](#when-the-service-refuses-the-token).
 
 One command at a time changes the sign-in of a Profile. Several that start with an expired token cause one renewal, and all of them use the result. `login`, `logout`, `finish` and `self profile delete` wait for a renewal under way too. A `login` whose Profile is deleted while it waits fails with `NOT_FOUND` and stores nothing.
 
@@ -207,8 +207,8 @@ One command at a time changes the sign-in of a Profile. Several that start with 
 | The server does not take the `clientId` any more that was used for signing in | The same                                                                | Stays until the next `login`    |
 | The server gave no refresh token                                              | The same                                                                | Stays until the next `login`    |
 
-- **A token that is still live is used** in all of these cases but the one where the server has ended the sign-in.
-- **The `outcome`** is `not_started` before the factory. When `token()` fails later and your code lets the error through, it is that of [the step the Run was in](#a-command-that-needs-no-account).
+- **A token that is still live is used** in all of these cases but the one where the server has ended the sign-in. [One that the service refused](#when-the-service-refuses-the-token) is not used again.
+- **The `outcome`** is `not_started` before the factory. When `token()` fails later and your code lets the error through, it is that of [the step the Run was in](#a-command-that-needs-no-account). When that is `unknown` and the command is not `natural`, the [strategy](failures.md) is not `manual`, and the failure names no `login`.
 - **A renewal that was sent is finished.** A command that is stopped meanwhile, by `--timeout`, Ctrl+C or SIGTERM, answers as fast as always, but its process ends only when the new token is stored, after 10 seconds at most. Ctrl+C has no effect until then.
 
 ### When a process is killed
@@ -260,7 +260,7 @@ The variable `<NAME>_TOKEN`, which is `SHOP_TOKEN` for the CLI `shop`, signs in 
 
 ## Use the token
 
-Type the factory's parameter as `SignedInView<typeof settings>`, which is `HostView<typeof settings>` with `token()` added. `token()` returns a promise of the access token. Hand the function to your client, as [`createDeps`](dependencies.md) does, and let the client call it for each request. A factory that asks for `token()` on a CLI without `auth` is a type error.
+Type the factory's parameter as `SignedInView<typeof settings>`, which is `HostView<typeof settings>` with `token()` added. `token()` returns a promise of the access token. After a 401, [`token({ refused })`](#when-the-service-refuses-the-token) returns a promise of a newer one. Hand the function to your client, as [`createDeps`](dependencies.md) does, and let the client call it for each request. A factory that asks for `token()` on a CLI without `auth` is a type error.
 
 Do not read the variable from `env` yourself.
 
@@ -298,7 +298,52 @@ When your code catches the error and returns a `fail()` of its own, that counts.
 
 ## When the service refuses the token
 
-A token may have been revoked, or one that cannot be [renewed](#how-long-a-sign-in-lasts) may have expired. The framework keeps a stored one, since the refusal may have another reason, and a new `login` replaces it. Return `fail("AUTH_REQUIRED", { message })` when the service answers with 401, and list the code in the command's `errors`. `--schema` lists it either way, but the type of `fail()` follows what the command declares.
+A service can answer with 401 although the token looks live, because it was revoked or the clock is wrong. Ask for another token then, and send the request once more:
+
+```ts
+// src/authorized.ts
+import type { SignedInView } from "@aclx/core";
+
+import type { settings } from "./settings.js";
+
+type Token = SignedInView<typeof settings>["token"];
+
+const UNAUTHORIZED = 401;
+
+export async function authorized(
+  token: Token,
+  send: (bearer: string) => Promise<Response>,
+): Promise<Response> {
+  const refused = await token();
+  const response = await send(refused);
+  return response.status === UNAUTHORIZED ? send(await token({ refused })) : response;
+}
+```
+
+A 401 [changed nothing](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.2), so this is safe for a write too. `token({ refused })` gives the token that another command has stored meanwhile, or renews it. From then on `token()` gives the new one too, and the refused one never again in that Run. Pass the token that the request was sent with. When the Run already holds another one, you get that.
+
+At most one renewal in a Run comes from a refused token, and requests that are refused at the same time share it. When there is no other token, `token({ refused })` rejects as [`token()` does without a sign-in](#a-command-that-needs-no-account). An error that your code lets through has the `outcome` `unknown` on a `write`. The 401 changed nothing, so catch it and return a `fail()` to report `not_applied`.
+
+| Why there is no other token                                             | Code                                 |
+| ----------------------------------------------------------------------- | ------------------------------------ |
+| The renewed token was refused too                                       | `AUTH_REQUIRED`                      |
+| It came from `SHOP_TOKEN`, a person gave it, or it has no refresh token | `AUTH_REQUIRED`, and nothing is sent |
+| The server that renews it did not answer                                | `UNAVAILABLE`                        |
+| Any other reason [why a renewal fails](#how-long-a-sign-in-lasts)       | The one in that table                |
+
+The framework keeps a refused sign-in, since the refusal may have another reason, unless the server that renews it says that it has ended. A new `login` replaces it.
+
+When the second answer is a 401 too, or your client asks for no other token, return `fail("AUTH_REQUIRED", { message })` and list the code in the command's `errors`. `--schema` lists it either way, but the type of `fail()` follows what the command declares.
+
+Say only what happened in `message`. The framework adds how to sign in again, for a handler, a `plan` and the factory:
+
+```text
+{"ok":false,"error":{"code":"AUTH_REQUIRED","message":"The shop does not accept the token","outcome":"not_applied","recovery":{"strategy":"manual","command":"shop self auth login --profile live","argv":["shop","self","auth","login","--profile","live"]}},"meta":{...,"profile":"live"}}
+```
+
+- **With `SHOP_TOKEN`** there is no command, since a sign-in would not change the variable. The message ends with "The token came from SHOP_TOKEN, so ask the user to set that variable to another one".
+- **On a CLI with `token` alone** the message also asks for a file with the token.
+- **A `command` of your own stays**, and so does a failure whose [strategy](failures.md) is not `manual`, such as `reconcile` after a `partial` change. Say in `message` what was changed and that a sign-in comes first.
 
 ## Test with a token
 
