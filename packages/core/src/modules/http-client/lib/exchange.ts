@@ -82,7 +82,7 @@ function connectionOf(request: ClientRequest): () => boolean {
   let ready = false;
   request.once("socket", (socket) => {
     if (!socket.connecting) {
-      ready = true;
+      ready = !socket.destroyed;
       return;
     }
     socket.once(socket instanceof TLSSocket ? "secureConnect" : "connect", () => {

@@ -8,6 +8,7 @@ import {
   hurryTheClock,
   type Interrupt,
   runRead,
+  runWrite,
   startAnswering,
   startService,
   startTcp,
@@ -46,6 +47,37 @@ describe("without a connection", () => {
     );
     expect(exitCode).toBe(4);
   });
+
+  test.each(["http", "https"])(
+    "is one that was not made when the system refuses at once to open it for %s",
+    async (scheme) => {
+      hurryTheClock();
+      const url = `${scheme}://255.255.255.255`;
+
+      const { envelope } = await runWrite(url, async (service) => {
+        const written = await service.write({ method: "POST", path: ["shows"], reply: z.json() });
+        return written.ok ? written.value : httpFail(written);
+      });
+
+      expect(envelope).toMatchObject({
+        error: {
+          code: "UNAVAILABLE",
+          outcome: "not_applied",
+          recovery: { strategy: "retry" },
+          details: { cause: "network" },
+        },
+      });
+      expect(envelope).toHaveProperty(
+        "error.message",
+        expect.stringMatching(
+          new RegExp(
+            `^Cannot connect to the Podcast service at ${url} \\(E[A-Z]+ at 255\\.255\\.255\\.255:\\d+\\)\\. ${TRIED}$`,
+            "u",
+          ),
+        ),
+      );
+    },
+  );
 
   test("is one that was not made when it closes during the handshake", async () => {
     hurryTheClock();
