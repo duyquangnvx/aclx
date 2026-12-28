@@ -90,7 +90,7 @@ Chrome [tries again](https://github.com/chromium/chromium/blob/main/components/e
 
 ### A token that the service refused
 
-A token can end before its time: it was revoked, the clock is wrong, or the server named no lifetime. Only the service knows, so the app tells the framework, with `token({ refused })`.
+A token can end before its time: it was revoked, the clock is wrong, or the server named no lifetime. Only the service knows, so the app tells the framework, with `token({ refused })`. The framework's HTTP client does it by itself ([ADR 0023](0023-the-http-client-is-a-subpath-that-returns-failures-as-values.md#a-refused-token)).
 
 - **The argument names the token, and is part of the public `token()`.** _aclx choice_: the name tells a refusal of the token that the Run holds from a late answer about an older one, which gets the token held now. A connection between the framework and its own HTTP client would need no argument, but would be lost without a sign when an app wraps `token` in a function of its own, and an app with an SDK could not use it.
 - **The Profile is read first, and another token in it is used**, since another process may have renewed it or a person signed in again. Otherwise the token is renewed as an expired one is, in turn, and also when the server named no lifetime for it.

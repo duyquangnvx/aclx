@@ -59,7 +59,7 @@ type WriteRequest<T, R extends Refusal, B extends object> = Request<T, R> & {
   readonly idempotencyKey?: string | undefined;
 };
 
-/** Sends requests to one service: `read` for one that changes nothing, whatever its method, and `write` for one that does, and sends one again after a short outage when that cannot make a change twice. A failure that is no bug is returned, and everything else is thrown, such as a reply that cannot be read or a client error that the request does not list in `refusals`. */
+/** Sends requests to one service: `read` for one that changes nothing, whatever its method, and `write` for one that does, and sends one again after a short outage when that cannot make a change twice, and with a newer token when the service refuses the first one. A failure that is no bug is returned, and everything else is thrown, such as a reply that cannot be read or a client error that the request does not list in `refusals`. */
 export interface HttpClient {
   readonly read: <T, const R extends Refusal = never, B extends object = object>(
     request: ReadRequest<T, R, B>,
