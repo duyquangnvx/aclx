@@ -411,7 +411,7 @@ describe("group and root --schema", () => {
       RATE_LIMITED: {
         exitCodes: [4],
         details: expect.objectContaining({
-          properties: { retryAfterMs: { type: "number" } },
+          properties: { retryAfterMs: { type: ["number", "null"] } },
         }) as unknown,
       },
       UNAVAILABLE: {

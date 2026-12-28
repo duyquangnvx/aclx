@@ -7,6 +7,7 @@ import { type AuthOptions, type Cli, defineCli, type SettingsOf } from "../../..
 const commands = defineCli({
   name: "fixture",
   commands: {
+    asks: async () => import("./commands/asks.ts"),
     drops: async () => import("./commands/drops.ts"),
     echo: async () => import("./commands/echo.ts"),
     fetches: async () => import("./commands/fetches.ts"),
