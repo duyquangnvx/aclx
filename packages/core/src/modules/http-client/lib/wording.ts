@@ -9,7 +9,7 @@ function triesOf({ tries }: Failed<Refusal>): string {
 }
 
 function messageOf(failed: Failed<Refusal>, last: NoAnswer, isUnknown: boolean): string {
-  const isFirst = failed.tries === 1;
+  const isFirst = failed.tries <= 1;
   const lastTry = isFirst
     ? ", so the request may or may not have been carried out"
     : ", and may or may not have been carried out";

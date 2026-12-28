@@ -183,7 +183,7 @@ export function openSignIns(
           ? `, or ask them to set ${variable} for one call`
           : `, or to set ${variable} for one call`;
     const message = `${problem}. ${howToSignIn(auth, command)}${orVariable}`;
-    return { code: "AUTH_REQUIRED", message, details: null, command };
+    return { code: "AUTH_REQUIRED", problem, message, details: null, command };
   };
 
   const otherServer = (profile: string, kept: Written, server: SourcedSetting): Obstacle => {
@@ -205,14 +205,16 @@ export function openSignIns(
     refusedTokens: RefusedTokens | undefined,
   ): Access => {
     if (!TOKEN_CHARACTERS.test(token)) {
-      const message = `A sign-in is needed, and ${variable} holds a character that no access token has, such as a line break. Ask the user to set it to an access token`;
-      return obstructed({ code: "AUTH_REQUIRED", message, details: null });
+      const problem = `A sign-in is needed, and ${variable} holds a character that no access token has, such as a line break`;
+      const message = `${problem}. Ask the user to set it to an access token`;
+      return obstructed({ code: "AUTH_REQUIRED", problem, message, details: null });
     }
     const unsafe = unsafeServer(server);
     if (unsafe !== null) return obstructed(unsafe);
     if (refusedTokens?.has(token) === true) {
-      const message = `The service has refused the token. ${howToReplace(variable)}`;
-      return obstructed({ code: "AUTH_REQUIRED", message, details: null });
+      const problem = "The service has refused the token";
+      const message = `${problem}. ${howToReplace(variable)}`;
+      return obstructed({ code: "AUTH_REQUIRED", problem, message, details: null });
     }
     return { kind: "live", token, renewAt: null };
   };
