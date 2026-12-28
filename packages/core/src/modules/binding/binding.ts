@@ -201,7 +201,7 @@ type Parsed =
       readonly parsed: Readonly<Record<string, unknown>>;
       readonly mode: DeliveryMode;
       readonly listing: Listing | undefined;
-      readonly stdin: () => Promise<Uint8Array>;
+      readonly stdin: () => Promise<Uint8Array<ArrayBuffer>>;
     }
   | { readonly ok: false; readonly issues: readonly InputIssue[] };
 

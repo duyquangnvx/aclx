@@ -22,7 +22,6 @@ import {
   type HeaderSource,
   readImageHeader,
 } from "./image-header.ts";
-import { openBytes } from "./open.ts";
 
 /** What a handler receives for a `t.image()` input: a PNG, JPEG, GIF or WebP file, its media type, width and height read from its header. */
 export interface ImageSource<M extends string = MediaTypeOf<ImageFormat>> extends FileSource {
@@ -121,7 +120,7 @@ function imageType<M extends string>(formats: readonly FormatInfo<M>[]): ImageTy
         }
         const bytes = await bytesOf(content);
         const accepted = await ensure(
-          openBytes(null, async () => bytes),
+          { read: async (position, length) => bytes.subarray(position, position + length) },
           "in the returned Content",
         );
         const ref = await io.write(bytes, {

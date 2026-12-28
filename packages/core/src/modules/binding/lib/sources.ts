@@ -10,7 +10,7 @@ import { type Read, STDIN, type Tokens } from "./tokenize.ts";
 
 export type InputIo = {
   readonly cwd: string;
-  readonly stdin: { bytes(): Promise<Uint8Array> };
+  readonly stdin: { bytes(): Promise<Uint8Array<ArrayBuffer>> };
 };
 
 export type Sourced =
