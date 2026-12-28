@@ -45,7 +45,10 @@ const codedErrorSchema = z.object({ code: z.string() });
 function connectionOf(sent: ClientRequest, secure: boolean): () => boolean {
   let ready = false;
   sent.once("socket", (socket) => {
-    ready = !socket.connecting;
+    if (!socket.connecting) {
+      ready = true;
+      return;
+    }
     socket.once(secure ? "secureConnect" : "connect", () => {
       ready = true;
     });

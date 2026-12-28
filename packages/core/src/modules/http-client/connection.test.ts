@@ -123,6 +123,26 @@ function startsAReply(
   response.writeHead(200).write("[");
 }
 
+test("many requests over one connection make Node write no warning", async () => {
+  const warnings: Error[] = [];
+  const collect = (warning: Error) => warnings.push(warning);
+  // oxlint-disable-next-line local/no-process -- Node reports its warnings on `process` alone.
+  const node = process;
+  node.on("warning", collect);
+  onTestFinished(() => void node.off("warning", collect));
+  const { url, received } = await startAnswering(200, "[]");
+
+  await runRead(url, async (service) => {
+    for (let sent = 0; sent < 15; sent += 1) {
+      await readShows(service);
+    }
+    return null;
+  });
+
+  expect(received).toHaveLength(15);
+  expect(warnings).toEqual([]);
+});
+
 describe("a reply that does not come", () => {
   test("is lost when the connection closes before it", async () => {
     const { url } = await startService((request) => request.socket.destroy());
