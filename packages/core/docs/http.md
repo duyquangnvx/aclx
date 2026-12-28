@@ -136,6 +136,8 @@ On a CLI with `auth` the framework [adds to `AUTH_REQUIRED` how to sign in again
 
 After `--timeout` or Ctrl+C the framework [puts its own code](failures.md#a-write-that-was-cut-off) in the place of `UNAVAILABLE`, and keeps the message.
 
+Behind [a proxy](runs.md#behind-a-proxy), no connection can also mean that the proxy did not answer or did not let the request through. `ERR_PROXY_TUNNEL` in the message says the latter.
+
 A redirect is not followed, since that could carry the token to another server. The message names the new address without its query, so that a person can correct the URL.
 
 What nobody expects throws, and the Run ends in `INTERNAL`: a reply that cannot be read, and a refusal that the request does not list. So a wrong URL is not reported as a product that does not exist. `--debug` prints what was thrown.

@@ -6,6 +6,7 @@ An app that calls a service gets its client from `@aclx/core/http`. `createHttpC
 
 - **It is a subpath and no package.** _aclx choice_: it has no dependency of its own, so the test of [ADR 0012](0012-one-package-one-entry-and-a-dependency-test-for-splitting.md) keeps it in core. Only an app that imports it loads it: neither the root entry nor the fast path of the Discovery flags ([ADR 0004](0004-discovery-runs-before-the-app-and-context-never-fails.md)) does.
 - **It uses `node:http` and `node:https`, not `fetch`.** `fetch` follows redirects and [repeats a request that was answered with 421](https://fetch.spec.whatwg.org/#http-network-or-cache-fetch), so nobody could say how often a request was sent. It also hides at which point a connection failed, which decides whether the service can have seen the request.
+- **It uses Node's global agents and has none of its own**, so its requests take the proxy that the framework reads from the environment ([ADR 0024](0024-a-cli-uses-the-proxy-that-its-environment-names.md)).
 - **It does one request**: the address, the token, the time limit, the reply and what a failure means. Paging, cookies, a cache and typed paths stay out, since the apps we know differ in them.
 - **It asks for a reply without compression**, with `Accept-Encoding: identity`. _Normative_: without the header a server may choose any coding ([RFC 9110 §12.5.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-12.5.3)), and `node:http` decodes none.
 
