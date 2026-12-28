@@ -5,8 +5,7 @@ import { shownAddress } from "./address.ts";
 import type { HttpReply, HttpRequest, NoReply } from "./exchange.ts";
 import { retryAfterMsOf } from "./retry-after.ts";
 
-/** Reads a successful reply: with a schema for JSON, or with a function of the bytes and the headers. */
-export type ReplyReader<T> = z.core.$ZodType<T> | ((body: Uint8Array, headers: Headers) => T);
+type ReplyReader<T> = z.core.$ZodType<T> | ((body: Uint8Array, headers: Headers) => T);
 
 /** Reads the name and the message of a Refusal, or throws when it cannot. */
 export type ErrorReader = (
