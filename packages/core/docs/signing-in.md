@@ -208,7 +208,7 @@ One command at a time changes the sign-in of a Profile. Several that start with 
 | The server gave no refresh token                                              | The same                                                                | Stays until the next `login`    |
 
 - **A token that is still live is used** in all of these cases but the one where the server has ended the sign-in. [One that the service refused](#when-the-service-refuses-the-token) is not used again.
-- **The `outcome`** is `not_started` before the factory. When `token()` fails later and your code lets the error through, it is that of [the step the Run was in](#a-command-that-needs-no-account).
+- **The `outcome`** is `not_started` before the factory. When `token()` fails later and your code lets the error through, it is that of [the step the Run was in](#a-command-that-needs-no-account). When that is `unknown` and the command is not `natural`, the [strategy](failures.md) is not `manual`, and the failure names no `login`.
 - **A renewal that was sent is finished.** A command that is stopped meanwhile, by `--timeout`, Ctrl+C or SIGTERM, answers as fast as always, but its process ends only when the new token is stored, after 10 seconds at most. Ctrl+C has no effect until then.
 
 ### When a process is killed
@@ -343,7 +343,7 @@ Say only what happened in `message`. The framework adds how to sign in again, fo
 
 - **With `SHOP_TOKEN`** there is no command, since a sign-in would not change the variable. The message ends with "The token came from SHOP_TOKEN, so ask the user to set that variable to another one".
 - **On a CLI with `token` alone** the message also asks for a file with the token.
-- **A `command` of your own stays**, and so does a failure whose [strategy](failures.md) is not `manual`, such as `reconcile` after a `partial` change.
+- **A `command` of your own stays**, and so does a failure whose [strategy](failures.md) is not `manual`, such as `reconcile` after a `partial` change. Say in `message` what was changed and that a sign-in comes first.
 
 ## Test with a token
 
