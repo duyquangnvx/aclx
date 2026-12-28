@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { type HttpClient, httpFail } from "../../http.ts";
 import {
+  hurryTheClock,
   type Interrupt,
   runRead,
   startAnswering,
@@ -12,6 +13,8 @@ import {
   startTcp,
   useProxy,
 } from "./tests/service.ts";
+
+const TRIED = "The request was tried 3 times";
 
 async function readShows(service: HttpClient) {
   const found = await service.read({ path: ["shows"], reply: z.json() });
@@ -33,23 +36,25 @@ function unavailable(message: string, strategy = "retry", cause = "network") {
 
 describe("without a connection", () => {
   test("is UNAVAILABLE and names the address", async () => {
+    hurryTheClock();
     const { envelope, exitCode } = await runRead("http://127.0.0.1:1/api", readShows);
 
     expect(envelope).toMatchObject(
       unavailable(
-        "Cannot connect to the Podcast service at http://127.0.0.1:1/api (ECONNREFUSED at 127.0.0.1:1)",
+        `Cannot connect to the Podcast service at http://127.0.0.1:1/api (ECONNREFUSED at 127.0.0.1:1). ${TRIED}`,
       ),
     );
     expect(exitCode).toBe(4);
   });
 
   test("is one that was not made when it closes during the handshake", async () => {
+    hurryTheClock();
     const url = `https://${await startTcp((socket) => socket.once("data", () => socket.destroy()))}`;
 
     const { envelope } = await runRead(url, readShows);
 
     expect(envelope).toMatchObject(
-      unavailable(`Cannot connect to the Podcast service at ${url} (ECONNRESET)`),
+      unavailable(`Cannot connect to the Podcast service at ${url} (ECONNRESET). ${TRIED}`),
     );
   });
 
@@ -104,13 +109,14 @@ describe("behind a proxy", () => {
   });
 
   test("is not connected when the proxy opens no tunnel", async () => {
+    hurryTheClock();
     await useProxy((socket) => socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n"));
 
     const { envelope } = await runRead("https://podcasts.example.com", readShows);
 
     expect(envelope).toMatchObject(
       unavailable(
-        "Cannot connect to the Podcast service at https://podcasts.example.com (ERR_PROXY_TUNNEL)",
+        `Cannot connect to the Podcast service at https://podcasts.example.com (ERR_PROXY_TUNNEL). ${TRIED}`,
       ),
     );
   });
@@ -144,14 +150,15 @@ test("many requests over one connection make Node write no warning", async () =>
 });
 
 test("a status below those of HTTP is UNAVAILABLE", async () => {
+  hurryTheClock();
   const url = `http://${await startTcp((socket) =>
-    socket.write("HTTP/1.1 099 Odd\r\nContent-Length: 2\r\n\r\n[]"),
+    socket.on("data", () => socket.write("HTTP/1.1 099 Odd\r\nContent-Length: 2\r\n\r\n[]")),
   )}`;
 
   const { envelope } = await runRead(url, readShows);
 
   expect(envelope).toMatchObject(
-    unavailable("The Podcast service cannot answer now (status 99)", "retry", "upstream"),
+    unavailable(`The Podcast service cannot answer now (status 99). ${TRIED}`, "retry", "upstream"),
   );
 });
 
@@ -195,18 +202,20 @@ describe("a reply that does not come", () => {
   });
 
   test("is lost when the connection closes before it", async () => {
+    hurryTheClock();
     const { url } = await startService((request) => request.socket.destroy());
 
     const { envelope } = await runRead(url, readShows);
 
     expect(envelope).toMatchObject(
       unavailable(
-        "The connection to the Podcast service closed before its reply arrived (ECONNRESET)",
+        `The connection to the Podcast service closed before its reply arrived (ECONNRESET). ${TRIED}`,
       ),
     );
   });
 
   test("is lost when the connection closes in the middle of it", async () => {
+    hurryTheClock();
     const { url } = await startService((request, response) => {
       response.writeHead(200, { "content-length": "100" });
       response.write("[", () => request.socket.destroy());
@@ -216,7 +225,7 @@ describe("a reply that does not come", () => {
 
     expect(envelope).toMatchObject(
       unavailable(
-        "The connection to the Podcast service closed before its reply arrived (ECONNRESET)",
+        `The connection to the Podcast service closed before its reply arrived (ECONNRESET). ${TRIED}`,
       ),
     );
   });

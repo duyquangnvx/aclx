@@ -1,9 +1,13 @@
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { z } from "zod";
 
 import { type HttpClient, httpFail } from "../../http.ts";
 import { next } from "../../index.ts";
-import { runWrite, startService } from "./tests/service.ts";
+import { hurryTheClock, runWrite, startService } from "./tests/service.ts";
+
+beforeEach(() => {
+  hurryTheClock();
+});
 
 const CREATED = "Created the Draft episode_new. Not known to be done: set the cover.";
 const LOOK = next("status", {});
@@ -32,14 +36,15 @@ test.each([
     status: 0,
     code: "UNAVAILABLE",
     message:
-      "The connection to the Podcast service closed before its reply arrived (ECONNRESET), so the request may or may not have been carried out",
+      "The connection to the Podcast service closed before its reply arrived (ECONNRESET). The request was tried 3 times, and may or may not have been carried out",
     strategy: "reconcile",
   },
   {
     after: "a 429",
     status: 429,
     code: "RATE_LIMITED",
-    message: "The Podcast service is limiting requests and did not carry this one out",
+    message:
+      "The Podcast service is limiting requests and did not carry this one out. The request was tried 3 times",
     strategy: "reconcile",
   },
   {
@@ -142,7 +147,7 @@ test("a write that fails after the change itself was made leaves the change appl
   expect(envelope).toMatchObject({
     error: {
       code: "RATE_LIMITED",
-      message: `${PLACED} The Podcast service is limiting requests and did not carry this one out`,
+      message: `${PLACED} The Podcast service is limiting requests and did not carry this one out. The request was tried 3 times`,
       outcome: "applied",
       recovery: { strategy: "reconcile", ...CHECK },
     },

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { type HttpClient, httpFail } from "../../http.ts";
-import { runRead, runWrite, startAnswering } from "./tests/service.ts";
+import { hurryTheClock, runRead, runWrite, startAnswering } from "./tests/service.ts";
 
 const NIGHT_TRAINS = { title: "Night Trains", description: 'Sleeper cars,\n"night" & jour férié' };
 
@@ -111,6 +111,7 @@ describe("an Idempotency key", () => {
 });
 
 test("a search that is sent with POST is a read, so its failure changed nothing", async () => {
+  hurryTheClock();
   const { url, received } = await startAnswering(502);
 
   const { envelope } = await runRead(url, async (service) => {
@@ -123,11 +124,11 @@ test("a search that is sent with POST is a read, so its failure changed nothing"
     return found.ok ? found.value : httpFail(found);
   });
 
-  expect(received).toMatchObject([{ method: "POST", body: '{"title":"Tide"}' }]);
+  expect(received[0]).toMatchObject({ method: "POST", body: '{"title":"Tide"}' });
   expect(envelope).toMatchObject({
     error: {
       code: "UNAVAILABLE",
-      message: "The Podcast service cannot answer now (status 502)",
+      message: "The Podcast service cannot answer now (status 502). The request was tried 3 times",
       outcome: "not_applied",
     },
   });

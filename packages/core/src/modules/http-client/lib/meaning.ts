@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { HttpFailure, Reason, Refusal, RequestOutcome } from "../failure.ts";
+import type { Reason, Refusal } from "../failure.ts";
 import { shownAddress } from "./address.ts";
 import type { HttpReply, HttpRequest, NoReply } from "./exchange.ts";
 import { retryAfterMsOf } from "./retry-after.ts";
@@ -27,29 +27,18 @@ export type Told = {
   readonly notAppliedStatuses: readonly number[];
 };
 
-type NoResult<R extends Refusal = never> = {
+/** What a request that was sent once came to without a result. `mayHaveChanged` says whether the service can have carried it out when it changes something, `advice` is a sentence for a person, and `retryAfterMs` is the wait that the service asks for. */
+export type NoResult<R extends Refusal = never> = {
   readonly ok: false;
   readonly reason: Reason<R>;
   readonly mayHaveChanged: boolean;
   readonly what: string;
   readonly advice?: string;
+  readonly retryAfterMs?: number | null;
 };
 
-/** What sending a request once came to. Without a result, `mayHaveChanged` says whether the service can have carried out a request that changes something, and `advice` is a sentence for a person. */
+/** What sending a request once came to. */
 export type Verdict<T, R extends Refusal> = { readonly ok: true; readonly value: T } | NoResult<R>;
-
-const DOUBT = ", so the request may or may not have been carried out";
-
-/** Says what a request without a result means to its caller. `ifCarriedOut` is the outcome when the service can have carried it out, which changes nothing for a `read`. */
-export function failureOf<R extends Refusal, O extends RequestOutcome>(
-  { reason, mayHaveChanged, what, advice }: NoResult<R>,
-  ifCarriedOut: O,
-): HttpFailure<R, O> {
-  const outcome = mayHaveChanged ? ifCarriedOut : "not_applied";
-  const said = outcome === "unknown" ? `${what}${DOUBT}` : what;
-  const message = advice === undefined ? said : `${said}. ${advice}`;
-  return { ...reason, ok: false, outcome, message };
-}
 
 const UNAUTHORIZED = 401;
 const PROXY_AUTHENTICATION_REQUIRED = 407;
@@ -256,7 +245,7 @@ export function meaningOf<T, R extends Refusal>(
   told: Told,
 ): Verdict<T, R> {
   const noResult = meaningOfStatus(answer, request, told);
-  if (noResult !== null) return noResult;
+  if (noResult !== null) return { ...noResult, retryAfterMs: retryAfterMsOf(answer.headers) };
   const { status, headers, body } = answer;
   if (!(body instanceof Uint8Array)) {
     return { ...meaningOfNoReply(body, request, told), mayHaveChanged: true };

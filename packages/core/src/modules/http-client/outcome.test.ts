@@ -4,6 +4,7 @@ import { z } from "zod";
 import { type HttpClient, httpFail } from "../../http.ts";
 import { fail, next } from "../../index.ts";
 import {
+  hurryTheClock,
   type Interrupt,
   runWrite,
   SECURE_URL,
@@ -86,6 +87,7 @@ describe("a write that the service answered without a result", () => {
     { status: 307, code: "UNAVAILABLE" },
     { status: 308, code: "UNAVAILABLE" },
   ])("is not applied after $status, and suggests no check", async ({ status, code }) => {
+    hurryTheClock();
     const { url } = await startAnswering(status, "{}", { location: "/v2/shows" });
 
     const { envelope } = await runWrite(url, createShow);
@@ -113,6 +115,7 @@ describe("a write that the service answered without a result", () => {
   );
 
   test("goes by what the client declares about a status, and only for that one", async () => {
+    hurryTheClock();
     const client = { notAppliedStatuses: [503] } as const;
     const busy = await startAnswering(503);
     const broken = await startAnswering(502);
@@ -123,7 +126,8 @@ describe("a write that the service answered without a result", () => {
     expect(declared.envelope).toMatchObject({
       error: {
         code: "UNAVAILABLE",
-        message: "The Podcast service cannot answer now (status 503)",
+        message:
+          "The Podcast service cannot answer now (status 503). The request was tried 3 times",
         outcome: "not_applied",
       },
     });
@@ -255,6 +259,7 @@ describe("a write that the limit of the client ends", () => {
 
 describe("a write that made no connection is not applied", () => {
   test("when the service refuses it", async () => {
+    hurryTheClock();
     const { envelope } = await runWrite("http://127.0.0.1:1", createShow);
 
     expect(envelope).toMatchObject({
@@ -263,6 +268,7 @@ describe("a write that made no connection is not applied", () => {
   });
 
   test.each([403, 407, 502])("when a proxy answers %i for the tunnel", async (status) => {
+    hurryTheClock();
     await useProxy((socket) => socket.end(`HTTP/1.1 ${String(status)} No\r\n\r\n`));
 
     const { envelope } = await runWrite(SECURE_URL, createShow);

@@ -5,12 +5,13 @@ import { exchange } from "./lib/exchange.ts";
 import {
   type ErrorReader,
   type Expected,
-  failureOf,
   meaningOf,
   meaningOfNoReply,
   readProblem,
   type Verdict,
 } from "./lib/meaning.ts";
+import { withResends } from "./lib/resends.ts";
+import { failureOf } from "./lib/wording.ts";
 
 function setHeader(headers: Headers, name: string, value: string): void {
   try {
@@ -42,6 +43,7 @@ type Request<T, R extends Refusal> = Expected<T, R> & {
   readonly path: readonly string[];
   readonly query?: Query;
   readonly token?: false;
+  readonly idempotent?: boolean;
 };
 
 type ReadRequest<T, R extends Refusal, B extends object> = Request<T, R> &
@@ -71,9 +73,12 @@ type Sending = {
   readonly path: readonly string[];
   readonly query?: Query;
   readonly token?: false;
+  readonly idempotent?: boolean;
   readonly body?: object | undefined;
   readonly idempotencyKey?: string | undefined;
 };
+
+const IDEMPOTENT_METHODS: readonly string[] = ["PUT", "DELETE"];
 
 const PRINTABLE_ASCII = /^[ -~]+$/u;
 
@@ -109,7 +114,7 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
   const headersOf = async (
     { token: withToken, idempotencyKey }: Sending,
     body: EncodedBody | undefined,
-  ): Promise<Headers | null> => {
+  ): Promise<Headers> => {
     const headers = new Headers({ "accept-encoding": "identity" });
     if (body?.usualType !== undefined) headers.set("content-type", body.usualType);
     for (const [name, value] of Object.entries(fixed)) setHeader(headers, name, value);
@@ -121,39 +126,35 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
       setHeader(headers, "authorization", `Bearer ${await token()}`);
       return headers;
     } catch (error) {
-      if (signal.aborted) return null;
+      if (signal.aborted) return headers;
       throw error;
     }
   };
 
-  const sendOnce = async <T, R extends Refusal>(
-    sending: Sending,
-    expected: Expected<T, R>,
-  ): Promise<Verdict<T, R>> => {
+  const send = async <T, R extends Refusal, O extends RequestOutcome>(
+    sending: Sending & Expected<T, R>,
+    ifCarriedOut: O,
+  ): Promise<HttpResult<T, R, O>> => {
     const { method, path, query = {} } = sending;
     const asked = { method, address: requestAddress(url, path, query) };
     const body = sending.body === undefined ? undefined : encodedBody(sending.body);
     const headers = await headersOf(sending, body);
-    if (headers === null) {
-      return meaningOfNoReply({ kind: "stopped", reached: false }, asked, told);
-    }
     const request = { ...asked, headers, body };
-    const answer = await exchange(request, { timeoutMs, signal });
-    return answer.kind === "reply"
-      ? meaningOf(answer, request, expected, told)
-      : meaningOfNoReply(answer, asked, told);
-  };
-
-  const send = async <T, R extends Refusal, O extends RequestOutcome>(
-    request: Sending & Expected<T, R>,
-    ifCarriedOut: O,
-  ): Promise<HttpResult<T, R, O>> => {
-    const verdict = await sendOnce(request, request);
-    return verdict.ok ? verdict : failureOf(verdict, ifCarriedOut);
+    const sendOnce = async (msLeft: number): Promise<Verdict<T, R>> => {
+      const answer = await exchange(request, { timeoutMs: msLeft, signal });
+      return answer.kind === "reply"
+        ? meaningOf(answer, request, sending, told)
+        : meaningOfNoReply(answer, asked, told);
+    };
+    const isIdempotent =
+      sending.idempotent ??
+      (IDEMPOTENT_METHODS.includes(method) || sending.idempotencyKey !== undefined);
+    const answered = await withResends(sendOnce, { isIdempotent, timeoutMs, signal });
+    return answered.ok ? answered : failureOf(answered, ifCarriedOut);
   };
 
   return {
-    read: async (request) => send({ method: "GET", ...request }, "not_applied"),
+    read: async (request) => send({ method: "GET", idempotent: true, ...request }, "not_applied"),
     write: async (request) => send(request, "unknown"),
   };
 }
