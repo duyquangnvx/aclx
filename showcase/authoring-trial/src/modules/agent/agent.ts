@@ -7,6 +7,7 @@ import type { Person } from "../person/person.ts";
 import { type Dialogue, type Finished, runToFiles } from "../processes/processes.ts";
 import { type Project, REPO } from "../project/project.ts";
 import { isUnder } from "../paths/paths.ts";
+import type { Shell } from "../trials/services.ts";
 import { toPerson } from "./transcript.ts";
 
 const TOOLS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep"] as const;
@@ -37,7 +38,7 @@ export interface Launch {
   readonly prompt: string;
   readonly model: string;
   readonly serviceUrls: readonly string[];
-  readonly sandboxed: boolean;
+  readonly shell: Shell;
   readonly person?: Person;
   readonly programs?: string;
   readonly timeoutMs: number;
@@ -59,7 +60,11 @@ function deniedWithoutNamingCoveredPaths(hidden: readonly string[]): readonly st
   ];
 }
 
-function sandboxSettings({ project, serviceUrls, hidden }: Launch, scratch: string) {
+function sandboxSettings(
+  { project, serviceUrls, hidden }: Launch,
+  scratch: string,
+  proxyPort: number,
+) {
   const nodeDirectory = dirname(host.nodePath);
   return {
     permissions: {
@@ -85,6 +90,7 @@ function sandboxSettings({ project, serviceUrls, hidden }: Launch, scratch: stri
         allowedDomains: serviceUrls.map((url) => new URL(url).host),
         strictAllowlist: true,
         allowLocalBinding: false,
+        httpProxyPort: proxyPort,
       },
     },
   };
@@ -106,7 +112,6 @@ function sandboxedShellSetup(scratch: string): string {
   return [
     ...Object.entries(npmVariables(scratch)).map(([name, value]) => `export ${name}='${value}'`),
     "export NODE_USE_ENV_PROXY=1",
-    "unset NO_PROXY no_proxy",
     "",
   ].join("\n");
 }
@@ -148,7 +153,7 @@ function pathOutsideThisRepo(): readonly string[] {
 }
 
 async function environment(
-  { project, programs, sandboxed }: Launch,
+  { project, programs, shell: { sandboxed } }: Launch,
   scratch: string,
 ): Promise<NodeJS.ProcessEnv> {
   const shellFile = join(project.root, "shell-setup");
@@ -187,11 +192,11 @@ function dialogueWith(person: Person, prompt: string): Dialogue {
  * sandbox it reaches only the project and the services. The README describes this isolation and what is missing without it.
  */
 export async function launchAgent(launch: Launch): Promise<Launched> {
-  const { project, prompt, model, timeoutMs, out, name, sandboxed, person } = launch;
+  const { project, prompt, model, timeoutMs, out, name, shell, person } = launch;
   const scratch = join(project.root, "tmp");
   await mkdir(scratch, { recursive: true });
   const settings = JSON.stringify(
-    sandboxed ? sandboxSettings(launch, scratch) : UNSANDBOXED_SETTINGS,
+    shell.sandboxed ? sandboxSettings(launch, scratch, shell.proxyPort) : UNSANDBOXED_SETTINGS,
     null,
     2,
   );
@@ -213,7 +218,7 @@ export async function launchAgent(launch: Launch): Promise<Launched> {
         "--no-chrome",
         "--no-session-persistence",
         "--permission-mode",
-        ...(sandboxed ? ["dontAsk"] : ["auto", "--permission-prompts", "none"]),
+        ...(shell.sandboxed ? ["dontAsk"] : ["auto", "--permission-prompts", "none"]),
         "--tools",
         TOOLS.join(","),
         "--settings",

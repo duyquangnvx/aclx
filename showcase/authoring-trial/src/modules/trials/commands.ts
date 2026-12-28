@@ -1,5 +1,6 @@
 import { startPodcastService } from "@aclx/podcast-service";
 
+import { startGateway } from "../gateway/gateway.ts";
 import { numbered, show, type TrialServices } from "./services.ts";
 
 const PROCESSING_MS = 60_000;
@@ -25,7 +26,7 @@ function episode(prefix: string, index: number, showId: string | null) {
   } as const;
 }
 
-/** Starts the service the agent works with, without faults. */
+/** Starts the service the agent works with, without faults, and the proxy that is the only way to it. */
 export async function startCommandsServices(): Promise<TrialServices> {
   const service = await startPodcastService({
     accounts: [
@@ -48,11 +49,16 @@ export async function startCommandsServices(): Promise<TrialServices> {
     processingMs: PROCESSING_MS,
     faults: [],
   });
+  const gateway = await startGateway(service.url);
   return {
-    urls: [service.url],
-    stop: service.stop,
+    urls: [gateway.url],
+    shell: { sandboxed: true, proxyPort: gateway.port },
+    stop: async () => {
+      await gateway.stop();
+      await service.stop();
+    },
     briefValues: {
-      url: service.url,
+      url: gateway.url,
       ownerToken: OWNER_TOKEN,
       newcomerToken: NEWCOMER_TOKEN,
     },
