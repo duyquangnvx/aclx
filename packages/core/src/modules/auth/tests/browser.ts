@@ -62,6 +62,7 @@ export type Page = {
   readonly headers: Readonly<Record<string, string>>;
 };
 
+const LONGEST_ANSWER_MS = 2000;
 const TRY_AGAIN_MS = 20;
 
 /** Loads an address as a browser does that a person reloads until something answers. */
@@ -79,9 +80,10 @@ export async function visit(address: string | URL, init: RequestInit = {}): Prom
   }
 }
 
+/** Whether something answers at an address soon; one that never does, as behind a tunnel, counts as closed. */
 export async function isOpen(address: string | URL): Promise<boolean> {
   try {
-    await fetch(address);
+    await fetch(address, { signal: AbortSignal.timeout(LONGEST_ANSWER_MS) });
     return true;
   } catch {
     return false;

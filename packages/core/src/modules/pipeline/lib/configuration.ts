@@ -1,4 +1,4 @@
-import { tokenInUse } from "../../definition/auth.ts";
+import { type GiveToken, tokenInUse } from "../../definition/auth.ts";
 import type { Cli } from "../../definition/define.ts";
 import type { ProfileUse } from "../../definition/framework-command.ts";
 import type { CatalogError } from "../../envelope/catalog.ts";
@@ -9,7 +9,7 @@ import { type Choice, chosenProfile, openProfiles } from "../../settings/profile
 import type { SettingValues } from "../../settings/settings.ts";
 import { refused, type Running } from "./settled.ts";
 
-type Given = { readonly settings?: SettingValues; readonly token?: () => Promise<string> };
+type Given = { readonly settings?: SettingValues; readonly token?: GiveToken };
 
 export type Configured =
   | { readonly ok: true; readonly given: Given }
