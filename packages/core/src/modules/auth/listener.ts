@@ -7,6 +7,7 @@ import { because } from "../settings/store.ts";
 import { pause } from "./clock.ts";
 import { approved, DENIED, NOT_STORED, NOT_TAKEN, NOTHING_HERE, type Page, show } from "./pages.ts";
 import type { Issuer, ProviderProblem } from "./provider.ts";
+import { send } from "./send.ts";
 
 const LOOPBACK = "127.0.0.1";
 const ANY_PORT = 0;
@@ -127,13 +128,11 @@ function proofOf({ verifier }: Expected, nonce: string): string {
 async function isAnotherFinish(expected: Expected, signal: AbortSignal): Promise<boolean> {
   const nonce = randomUUID();
   try {
-    const { headers, body } = await fetch(new URL("/", expected.redirectUri), {
-      headers: { [NONCE_HEADER]: nonce },
-      redirect: "manual",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(TIME_TO_PROVE_MS)]),
-    });
-    await body?.cancel();
-    return headers.get(PROOF_HEADER) === proofOf(expected, nonce);
+    const { origin } = new URL(expected.redirectUri);
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(TIME_TO_PROVE_MS)]);
+    const response = await send(`${origin}/`, { headers: { [NONCE_HEADER]: nonce } }, limit);
+    response.destroy();
+    return response.headers[PROOF_HEADER] === proofOf(expected, nonce);
   } catch {
     return false;
   }

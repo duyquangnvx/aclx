@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
+import { gzipSync } from "node:zlib";
 
 import { onTestFinished } from "vitest";
 import { z } from "zod";
@@ -20,6 +21,7 @@ export const CLIENT_SECRET = "client-S3cr:et/7";
 const SECRETS = [ACCESS_TOKEN, REFRESH_TOKEN, DEVICE_CODE, AUTHORIZATION_CODE, CLIENT_SECRET];
 
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+const FORM = "application/x-www-form-urlencoded";
 const LOOPBACK = "127.0.0.1";
 const SOON_MS = 5;
 
@@ -77,7 +79,7 @@ function isAnswer(value: Json | Answer): value is Answer {
   return typeof value === "string" || "status" in value;
 }
 
-function send(response: ServerResponse, answer: Answer): void {
+function send(response: ServerResponse, answer: Answer, isCompressed: boolean): void {
   if (answer === "hang") return;
   if (answer === "drop") {
     response.destroy();
@@ -85,8 +87,10 @@ function send(response: ServerResponse, answer: Answer): void {
   }
   const { status, body, afterMs = 0 } = answer;
   const reply = (): void => {
-    response.writeHead(status, { "content-type": "application/json" });
-    response.end(typeof body === "string" ? body : JSON.stringify(body));
+    const written = typeof body === "string" ? body : JSON.stringify(body);
+    response.setHeader("content-type", "application/json");
+    if (isCompressed) response.setHeader("content-encoding", "gzip");
+    response.writeHead(status).end(isCompressed ? gzipSync(written) : written);
   };
   if (afterMs === 0) reply();
   else setTimeout(reply, afterMs);
@@ -108,7 +112,7 @@ function matches({ redirectUri, clientId, challenge }: Allowed, form: Received["
   );
 }
 
-/** Starts a provider that keeps to RFC 8628 and RFC 7636, except where the script says otherwise: it answers a poll as pending until `approve`, and gives the tokens once, for a device code or for the code of `allow`. It renews them with the latest refresh token only, for new ones that end in the number of the renewal. */
+/** Starts a provider that keeps to RFC 8628 and RFC 7636, except where the script says otherwise: it answers a poll as pending until `approve`, and gives the tokens once, for a device code or for the code of `allow`. It takes a form only as one, and compresses each answer unless it is asked not to. It renews them with the latest refresh token only, for new ones that end in the number of the renewal. */
 export async function startProvider(script: Script = {}): Promise<Provider> {
   const received: Received[] = [];
   let approved = false;
@@ -230,10 +234,11 @@ export async function startProvider(script: Script = {}): Promise<Provider> {
   const server = createServer((request, response) => {
     void text(request).then(async (body) => {
       const { url: path = "/", headers } = request;
-      const form = Object.fromEntries(new URLSearchParams(body));
+      const isForm = headers["content-type"]?.startsWith(FORM) === true;
+      const form = Object.fromEntries(new URLSearchParams(isForm ? body : ""));
       const asked = { path, form, authorization: headers.authorization ?? null };
       received.push(asked);
-      send(response, await answerTo(asked));
+      send(response, await answerTo(asked), headers["accept-encoding"] !== "identity");
     });
   });
   server.listen(0, LOOPBACK);
