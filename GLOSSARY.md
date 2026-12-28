@@ -84,6 +84,10 @@ _Avoid_: business error, handled error, exception
 An answer by which a service declines a request, and which the command that sent it expects.
 _Avoid_: rejection, error response
 
+**Obstacle**:
+What keeps the framework from giving a Run something that it needs, such as a Setting without a value, a missing Sign-in, or a proxy address that cannot be used. The framework finds it and says in the failure what to do about it.
+_Avoid_: blocker, precondition, refusal (an answer of a service)
+
 **Resend**:
 A request that the framework's HTTP client sends again within one Run.
 _Avoid_: retry, which is the caller's repeat of a command, as in the recovery strategy
