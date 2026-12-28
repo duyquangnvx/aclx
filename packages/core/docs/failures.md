@@ -81,7 +81,7 @@ The framework reports five of these too: `USER_ACTION_REQUIRED` for [a Setting t
 
 `UNAVAILABLE` with the cause `timeout` and `DEADLINE_EXCEEDED` are about different limits. Return the first when the service did not answer within the limit of your client. The framework reports the second when the caller's [`--timeout`](runs.md#limit-a-run-with---timeout) ran out.
 
-For a request to an HTTP service, [`httpFail`](http.md#failures) chooses the code, the details, the message and [the `outcome`](http.md#what-a-failure-says-about-the-change).
+For a request to an HTTP service, [`httpFail`](http.md#failures) chooses the code, the details, the message and the `outcome`.
 
 Each code has a default message. Pass a `message` that names the thing and says what to do, since the caller reads it to decide.
 
@@ -96,7 +96,7 @@ Each code has a default message. Pass a `message` that names the thing and says 
 | `partial`     | Some of several changes were made; say in the message which                       |
 | `applied`     | The change was made and something after it failed                                 |
 
-The default is wrong for a write whose reply was lost, because it tells the caller that a repeat is safe. [The HTTP client](http.md#what-a-failure-says-about-the-change) decides it for its requests. In a client of your own, decide where you catch the network error, which is where you still know whether the request was sent.
+The default is wrong for a write whose reply was lost, because it tells the caller that a repeat is safe. [The HTTP client](http.md#failures) decides it for its requests. In a client of your own, decide where you catch the network error, which is where you still know whether the request was sent.
 
 On a `read` command and in a `plan`, `not_applied` is the only one there is.
 

@@ -17,9 +17,8 @@ const OUT_OF_TIME = {
   details: { timeoutMs: 5000 },
 };
 
-const PUBLISH_AGAIN = "publish again";
 const WAIT_FIRST =
-  "wait and look again, since a slow request can still arrive, before you publish again";
+  "wait and look again, since the request may still be carried out, before you publish again";
 
 const LOOK_AMONG_DRAFTS = {
   strategy: "reconcile",
@@ -132,7 +131,7 @@ describe("episode publish when the upload goes wrong", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `The Draft "Night crossing" may or may not have been created, and no later step was tried. Look for it among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one. If it is not there, ${cause === "timeout" ? WAIT_FIRST : PUBLISH_AGAIN}. If it is there, finish it with episode update: set the cover, add the Episode to the Show. ${message}${MAYBE}`,
+          message: `The Draft "Night crossing" may or may not have been created, and no later step was tried. Look for it among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one. If it is not there, ${WAIT_FIRST}. If it is there, finish it with episode update: set the cover, add the Episode to the Show. ${message}${MAYBE}`,
           outcome: "unknown",
           recovery: LOOK_AMONG_DRAFTS,
           details: { cause },

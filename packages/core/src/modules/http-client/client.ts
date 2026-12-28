@@ -44,25 +44,25 @@ type Request<T, R extends Refusal> = Expected<T, R> & {
   readonly token?: false;
 };
 
-type ReadRequest<T, R extends Refusal> = Request<T, R> &
+type ReadRequest<T, R extends Refusal, B extends object> = Request<T, R> &
   (
     | { readonly method?: "GET"; readonly body?: undefined }
-    | { readonly method: "POST"; readonly body?: RequestBody }
+    | { readonly method: "POST"; readonly body?: RequestBody<B> }
   );
 
-type WriteRequest<T, R extends Refusal> = Request<T, R> & {
+type WriteRequest<T, R extends Refusal, B extends object> = Request<T, R> & {
   readonly method: "POST" | "PUT" | "PATCH" | "DELETE";
-  readonly body?: RequestBody;
+  readonly body?: RequestBody<B>;
   readonly idempotencyKey?: string | undefined;
 };
 
-/** Sends requests to one service, each of them once. A `read` changes nothing, whatever its method, and the `outcome` of a failed `write` says whether the change was made. What nobody expects is thrown: a reply that cannot be read, a client error that the request does not list in `refusals`, and a path that cannot be sent. */
+/** Sends requests to one service, each of them once: `read` for one that changes nothing, whatever its method, and `write` for one that does. A failure that is no bug is returned, and everything else is thrown, such as a reply that cannot be read or a client error that the request does not list in `refusals`. */
 export interface HttpClient {
-  readonly read: <T, const R extends Refusal = never>(
-    request: ReadRequest<T, R>,
+  readonly read: <T, const R extends Refusal = never, B extends object = object>(
+    request: ReadRequest<T, R, B>,
   ) => Promise<HttpResult<T, R>>;
-  readonly write: <T, const R extends Refusal = never>(
-    request: WriteRequest<T, R>,
+  readonly write: <T, const R extends Refusal = never, B extends object = object>(
+    request: WriteRequest<T, R, B>,
   ) => Promise<HttpResult<T, R, "unknown">>;
 }
 
@@ -71,7 +71,7 @@ type Sending = {
   readonly path: readonly string[];
   readonly query?: Query;
   readonly token?: false;
-  readonly body?: RequestBody | undefined;
+  readonly body?: object | undefined;
   readonly idempotencyKey?: string | undefined;
 };
 
@@ -93,7 +93,7 @@ function checkTimeout(timeoutMs: number): void {
   );
 }
 
-/** Makes an HTTP client for the Dependencies of an app, as `docs/http.md` of this package shows, and sends nothing yet. `service` is a name as it reads inside a sentence, such as `the Podcast service`, and `timeoutMs` limits one request, from its connection to the last byte of the reply. `notAppliedStatuses` are those after which the service promises that it changed nothing. */
+/** Makes an HTTP client for the Dependencies of an app, and sends nothing yet. What each option means is in `docs/http.md` of this package. */
 export function createHttpClient(options: HttpClientOptions): HttpClient {
   const { service, token, headers: fixed = {}, timeoutMs, signal } = options;
   const url = baseAddress(options.url);

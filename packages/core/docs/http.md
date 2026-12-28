@@ -77,14 +77,14 @@ The client sends each request once, reads the reply whole and follows no redirec
 - **`timeoutMs`** is how long one request may take, from opening its connection to the last byte of its reply, in whole milliseconds from 1. An upload counts too, so leave room for the largest file. The time that `token` takes does not count.
 - **`signal`** is that of the factory. It ends the request when [the Run is stopped](runs.md#after-a-run-is-stopped).
 - **`readError`** is for a service whose [errors have a form of their own](#errors-of-another-form).
-- **`notAppliedStatuses`** lists the server errors, such as `[503]`, after which the service promises that it [changed nothing](#what-a-failure-says-about-the-change). Leave it out when its documentation says nothing of the kind.
+- **`notAppliedStatuses`** lists the server errors, such as `[503]`, after which the service promises that it [changed nothing](#failures). Leave it out when its documentation says nothing of the kind.
 
 ## A request
 
 - **`path`** has one text for each segment, and each is encoded: `["products", "a/b"]` is `/products/a%2Fb`. An empty segment, `.` and `..` throw before anything is sent, because they would lead to another address. Give an ID its form in the input schema, as above. A bad one is then `INVALID_INPUT`, which the caller can correct, and not `INTERNAL`.
 - **`query`** takes texts and numbers, and leaves out what is `undefined`. Pass an optional `cursor` as it is.
 - **`token: false`** sends the request without the token. Use it in a command with [`auth: false`](signing-in.md).
-- **`reply`** is a zod schema for JSON, or a function of the bytes and the headers for everything else. A reply that does not fit the schema, or a function that throws, ends the Run in `INTERNAL`.
+- **`reply`** is a zod schema for JSON, or a function of the bytes and the headers for everything else. A reply that does not fit the schema, or a function that throws, [ends in `INTERNAL`](#failures).
 - **`refusals`** lists [the refusals the command expects](#refusals).
 - **`method: "POST"`** makes `read` send a `body`, for a service that searches that way. It stays a request that changes nothing.
 
@@ -117,7 +117,7 @@ export async function productNames(
 }
 ```
 
-`HttpResult<T, 403 | 404>` is the type of a result whose request lists these refusals, and `HttpFailure<403 | 404>` that of its failures. For a `write` they are `HttpResult<T, 403 | 404, "unknown">` and `HttpFailure<403 | 404, "unknown">`.
+`HttpResult<T, 403 | 404>` is the type of a result whose request lists these refusals, and `HttpFailure<403 | 404>` that of its failures. For a `write` they are `HttpResult<T, 403 | 404, "unknown">` and `HttpFailure<403 | 404, "unknown">`. A helper for both takes `HttpFailure<403 | 404, O>`, where `O` extends `RequestOutcome`.
 
 ## A request that changes something
 
@@ -177,10 +177,83 @@ When the connection closes before the reply, stderr holds:
 `httpFail` takes these options:
 
 - **`command`** is the check to suggest. It is left out when the `outcome` is `not_applied`, so you need no branch for it.
-- **`message`** takes the place of the client's, for a command that knows more. Put `created.message` into it, which says what went wrong.
-- **`partial`** says what [an earlier request](#several-changes-in-one-command) of the command has changed.
+- **`applied`** or **`partial`** says what [an earlier request](#after-a-change) of the command has changed.
+- **`message`** takes the place of the client's, for a command that knows more and has changed nothing before. Put `created.message` into it, which says what went wrong.
 
 In a command with the effect `read`, a failure of `write` is a type error.
+
+### After a change
+
+Once a request of your command has changed something, tell `httpFail` so for every later one, a `read` included. Otherwise a failure after the change can say `not_applied`, and the caller makes the change a second time.
+
+- **`applied`** when the whole change was made, and only something after it failed.
+- **`partial`** when a part of the change was made.
+
+```ts
+// src/place-order.ts
+import { next } from "@aclx/core";
+import { type HttpClient, httpFail } from "@aclx/core/http";
+import { z } from "zod";
+
+import { orderIdSchema, orderSchema } from "./shop.js";
+
+export async function placeOrder(service: HttpClient, customer: string) {
+  const placed = await service.write({
+    method: "POST",
+    path: ["orders"],
+    body: { customer },
+    reply: z.object({ id: orderIdSchema }),
+  });
+  if (!placed.ok) return httpFail(placed, { command: next("order list", { customer }) });
+  const { id } = placed.value;
+
+  const order = await service.read({ path: ["orders", id], reply: orderSchema });
+  if (order.ok) return order.value;
+  return httpFail(order, {
+    applied: `Placed the order ${id}.`,
+    command: next("order get", { id }),
+  });
+}
+```
+
+The text names what was made, with its ID, and the message of the failure follows it. The `command` always stays. When the connection closes during the second request, stderr holds:
+
+```text
+{"ok":false,"error":{"code":"UNAVAILABLE","message":"Placed the order order_7. The connection to the shop closed before its reply arrived (ECONNRESET)","outcome":"applied","recovery":{"strategy":"reconcile","command":"shop order get order_7","argv":["shop","order","get","order_7"]},"details":{"cause":"network"}},"meta":{...}}
+```
+
+With several changes, `partial` also says what is left to do:
+
+```ts
+// src/attach-form.ts
+import { fail, next } from "@aclx/core";
+import { type HttpClient, httpFail } from "@aclx/core/http";
+
+import { orderSchema } from "./shop.js";
+
+export async function attachForm(service: HttpClient, id: string, form: Blob) {
+  const attached = await service.write({
+    method: "PUT",
+    path: ["orders", id, "form"],
+    body: form,
+    reply: orderSchema,
+    refusals: [413],
+  });
+  if (attached.ok) return attached.value;
+
+  const partial = `Placed the order ${id}. Its form is not known to be attached.`;
+  const command = next("order get", { id });
+  if (attached.reason !== "refused") return httpFail(attached, { partial, command });
+  const message = `${partial} ${attached.message}`;
+  return fail("CONFLICT", { message, outcome: "partial", command });
+}
+```
+
+- **List every refusal that the service documents** for a request after a change. One that is not listed [ends in `INTERNAL`](#failures), which cannot name what was made.
+- **Write the `outcome` of such a refusal yourself**, as above. The one of the failure is about the last request alone, so it is `not_applied`.
+- **Call a step done only when its request was `ok`.** The message of the failure says whether the last one may have been carried out.
+- **Read the files before the first request** when they fit in memory. When one cannot be read later, the Run ends in `INTERNAL` too.
+- **In a loop**, `undefined` stands for nothing changed yet: `partial: made.length === 0 ? undefined : "Placed the orders " + made.join(", ") + "."`.
 
 ### A body that is no JSON
 
@@ -190,13 +263,13 @@ In a command with the effect `read`, a failure of `write` is a type error.
 | A `Blob`       | Its bytes, with its `type` as the media type                               |
 | A `FormData`   | `multipart/form-data`, with the files that it holds                        |
 
-A Blob of a file is read while it is sent, so its size does not matter to the memory. Node makes one with [`openAsBlob`](https://nodejs.org/api/fs.html#fsopenasblobpath-options), and a [`t.file()`](files.md#take-a-file) input has the `path`:
+A Blob of a file is read while it is sent, so its size does not matter to the memory. Node makes one with [`openAsBlob`](https://nodejs.org/api/fs.html#fsopenasblobpath-options) from the `path` of a [`t.file()`](files.md#take-a-file) input:
 
 ```ts
 // src/commands/product/manual.ts
 import { openAsBlob } from "node:fs";
 
-import { defineCommand, t } from "@aclx/core";
+import { defineCommand, fail, t } from "@aclx/core";
 import { HTTP_ERRORS, httpFail } from "@aclx/core/http";
 import { z } from "zod";
 
@@ -213,7 +286,7 @@ export default defineCommand({
   input,
   output: z.object({ pages: z.int() }),
   execution: { effect: "write", idempotency: "natural" },
-  errors: [...HTTP_ERRORS],
+  errors: [...HTTP_ERRORS, "NOT_FOUND"],
   run: async ({ input: { id, manual }, deps: { service } }) => {
     const type = manual.mimeType;
     const file =
@@ -228,139 +301,67 @@ export default defineCommand({
       path: ["products", id, "manual"],
       body: form,
       reply: z.object({ pages: z.int() }),
+      refusals: [404, 413],
     });
-    return replaced.ok ? replaced.value : httpFail(replaced);
+    if (replaced.ok) return replaced.value;
+    if (replaced.reason !== "refused") return httpFail(replaced);
+    const { refusal, message } = replaced;
+    return refusal === 404
+      ? fail("NOT_FOUND", { message })
+      : fail("INVALID_INPUT", { issues: [{ path: ["manual"], message }] });
   },
 });
 ```
 
-`path` is `null` for stdin, whose bytes are in memory anyway. A text in another format, such as `application/x-www-form-urlencoded`, goes as a Blob too: `new Blob([text], { type })`.
+`path` is `null` for stdin, whose bytes are in memory anyway. A text in another format, such as `application/x-www-form-urlencoded`, goes as a Blob too: `new Blob([text], { type })`. A stream is a type error, since its length is not known.
 
-- **The length is always given**, and the body is never sent in chunks (`Transfer-Encoding: chunked`), which some services refuse. So a stream is a type error: its length is not known, and it can be read only once.
 - **A form is written as a browser writes it.** A line break in a text field becomes CRLF, so put a text that must stay as it is in a Blob.
-- **A file that changes, or that cannot be read to its end, ends the Run in `INTERNAL`.** The service never gets the end of that request. The message names nothing that was done before, and `--debug` prints the cause.
-- **A service may answer before it has the whole body**, as with a 413 for a file that is too large. The client then sends no more, and the answer counts like any other. List the 413 in `refusals`. A service should read on for a moment after such an answer. When it breaks the connection instead, Windows throws the answer away, and the write is `unknown`.
-
-### Several changes in one command
-
-When a request fails after an earlier one changed something, tell `httpFail` in `partial` what was changed:
-
-```ts
-// src/commands/order/sign.ts
-import { defineCommand, next, t } from "@aclx/core";
-import { HTTP_ERRORS, httpFail } from "@aclx/core/http";
-import { z } from "zod";
-
-import { orderIdSchema, orderSchema } from "../../shop.js";
-
-export const input = {
-  customer: z.string().min(1).describe("Who orders"),
-  form: t.file({ mimeType: "application/pdf" }).describe("The signed order form, a PDF file"),
-};
-
-export default defineCommand({
-  description: "Place an order with its signed form",
-  input,
-  output: orderSchema,
-  execution: { effect: "write", idempotency: "none" },
-  errors: [...HTTP_ERRORS],
-  run: async ({ input: { customer, form }, deps: { service } }) => {
-    const signed = new Blob([await form.bytes()], { type: form.mimeType });
-
-    const created = await service.write({
-      method: "POST",
-      path: ["orders"],
-      body: { customer },
-      reply: z.object({ id: orderIdSchema }),
-    });
-    if (!created.ok) return httpFail(created, { command: next("order list", { customer }) });
-    const { id } = created.value;
-
-    const attached = await service.write({
-      method: "PUT",
-      path: ["orders", id, "form"],
-      body: signed,
-      reply: orderSchema,
-    });
-    if (attached.ok) return attached.value;
-    return httpFail(attached, {
-      partial: `Placed the order ${id}. Its form is not known to be attached. Do not place the order again.`,
-      command: next("order get", { id }),
-    });
-  },
-});
-```
-
-When the connection closes during the second request, stderr holds:
-
-```text
-{"ok":false,"error":{"code":"UNAVAILABLE","message":"Placed the order order_7. Its form is not known to be attached. Do not place the order again. The connection to the shop closed before its reply arrived (ECONNRESET), so the request may or may not have been carried out","outcome":"partial","recovery":{"strategy":"reconcile","command":"shop order get order_7","argv":["shop","order","get","order_7"]},"details":{"cause":"network"}},"meta":{...}}
-```
-
-The `outcome` is then `partial`, whatever came of the last request, and the message is your text followed by that of the failure. So it also says when the last request may have been carried out, and `partial` and `message` together are a type error. The `command` always stays.
-
-- Name in `partial` what was made, with its ID, and what is left to do. Call a step done only when its request was `ok`.
-- Read the files before the first request, as above. A small one fits in memory. When a large one cannot be read later, the Run ends in `INTERNAL`, which cannot name what was changed.
-- `partial: undefined` counts as nothing changed, for a loop whose first request can fail too.
-- For a [refusal](#refusals) after a change, return `fail()` with `outcome: "partial"` yourself.
-- When every change was made and only a later `read` failed, return `fail()` with `outcome: "applied"`.
-
-### What a failure says about the change
-
-After `read` the `outcome` is always `not_applied`. After `write`:
-
-| What happened                                                                              | `outcome`     |
-| ------------------------------------------------------------------------------------------ | ------------- |
-| No connection was made, or it could not be made secure                                     | `not_applied` |
-| A proxy refused                                                                            | `not_applied` |
-| 401, 408, 429, and every refusal that the request lists                                    | `not_applied` |
-| 307 or 308, which ask to send the same request elsewhere                                   | `not_applied` |
-| Another redirect, which can lead to the result of a request that was carried out           | `unknown`     |
-| A status of 500 or more, 503 included, unless `notAppliedStatuses` lists it                | `unknown`     |
-| The connection closed or broke while or after the request was sent, or during a good reply | `unknown`     |
-| The time limit ran out or the Run was stopped, before there was a connection               | `not_applied` |
-| The time limit ran out or the Run was stopped, after that                                  | `unknown`     |
-| A reply that cannot be read, or a refusal that the request does not list: it is `INTERNAL` | `unknown`     |
-
-So `not_applied` is certain, and where the client cannot tell, it is `unknown`. A refusal can be about an earlier request, such as one that says that the first request with this Idempotency key is still being processed. Only your command knows that, so return `outcome: "unknown"` for it.
-
-List a status in `notAppliedStatuses` only when the service documents it. A gateway in front of the service sends the same statuses, also after the service did its work.
+- **A file that changes, or that cannot be read to its end, ends the Run in `INTERNAL`.** The service never gets the end of that request.
+- **A service may answer before it has the whole body**, as with a 413 for a file that is too large. The client then sends no more, and the answer counts like any other.
 
 ## Failures
 
-A failure has `ok: false`, a `reason`, a `message` and [an `outcome`](#what-a-failure-says-about-the-change).
+A failure has `ok: false`, a `reason`, a `message` and an `outcome`. After `read` the `outcome` is always `not_applied`. After `write` it says whether the change was made:
 
-| What happened                                                       | `reason`        | What `httpFail` returns                                                        |
-| ------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------ |
-| No connection, or it closed before the whole reply                  | `unavailable`   | `UNAVAILABLE` with the cause `network`                                         |
-| 408: the service did not get the whole request                      | `unavailable`   | `UNAVAILABLE` with the cause `upstream`                                        |
-| No reply within `timeoutMs`, or the Run was stopped                 | `unavailable`   | `UNAVAILABLE` with the cause `timeout`                                         |
-| A status of 500 or more                                             | `unavailable`   | `UNAVAILABLE` with the cause `upstream`                                        |
-| The connection cannot be made secure, such as for a bad certificate | `misconfigured` | `UNAVAILABLE` with the cause `network` and the strategy `manual`               |
-| A proxy refuses: 407, or any 4xx for a tunnel                       | `misconfigured` | `UNAVAILABLE` with the cause `network` and the strategy `manual`               |
-| A redirect                                                          | `misconfigured` | `UNAVAILABLE` with the cause `upstream` and the strategy `manual`              |
-| 429                                                                 | `rate-limited`  | `RATE_LIMITED`; `retryAfterMs` is `null` when the service named no usable time |
-| 401                                                                 | `unauthorized`  | `AUTH_REQUIRED`                                                                |
-| Another refusal that the request lists                              | `refused`       | Nothing: it is a type error to pass it on, so the command decides              |
+| What happened                                                                                  | `outcome`                                       | `reason`        | What `httpFail` returns                                           |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------------------- | --------------- | ----------------------------------------------------------------- |
+| No connection was made                                                                         | `not_applied`                                   | `unavailable`   | `UNAVAILABLE`, `network`                                          |
+| The connection closed while or after the request was sent, or during a good reply or a refusal | `unknown`                                       | `unavailable`   | `UNAVAILABLE`, `network`                                          |
+| The time limit ran out or the Run was stopped, before there was a connection                   | `not_applied`                                   | `unavailable`   | `UNAVAILABLE`, `timeout`                                          |
+| The time limit ran out or the Run was stopped, after that                                      | `unknown`                                       | `unavailable`   | `UNAVAILABLE`, `timeout`                                          |
+| A status of 500 or more, 503 included                                                          | `unknown`, unless `notAppliedStatuses` lists it | `unavailable`   | `UNAVAILABLE`, `upstream`                                         |
+| 408: the service did not get the whole request                                                 | `not_applied`                                   | `unavailable`   | `UNAVAILABLE`, `upstream`                                         |
+| The connection could not be made secure, such as for a bad certificate                         | `not_applied`                                   | `misconfigured` | `UNAVAILABLE`, `network`, `manual`                                |
+| A proxy refused: 407, or any 4xx for a tunnel                                                  | `not_applied`                                   | `misconfigured` | `UNAVAILABLE`, `network`, `manual`                                |
+| 307 or 308, which ask to send the same request elsewhere                                       | `not_applied`                                   | `misconfigured` | `UNAVAILABLE`, `upstream`, `manual`                               |
+| Another redirect, which can lead to the result of a request that was carried out               | `unknown`                                       | `misconfigured` | `UNAVAILABLE`, `upstream`, `manual`                               |
+| 429                                                                                            | `not_applied`                                   | `rate-limited`  | `RATE_LIMITED`; `retryAfterMs` is `null` without a usable time    |
+| 401                                                                                            | `not_applied`                                   | `unauthorized`  | `AUTH_REQUIRED`                                                   |
+| A refusal that the request lists                                                               | `not_applied`                                   | `refused`       | Nothing: it is a type error to pass it on, so the command decides |
+| A reply that cannot be read, or a refusal that the request does not list                       | `unknown`                                       | It throws       | The Run ends in `INTERNAL`                                        |
 
-On a CLI with `auth` the framework [adds to `AUTH_REQUIRED` how to sign in again](signing-in.md#when-the-service-refuses-the-token), so your command says nothing about it.
+`UNAVAILABLE` has a `cause`, and the strategy `manual` where a repeat fails in the same way.
 
-After `--timeout` or Ctrl+C the framework [puts its own code](failures.md#a-write-that-was-cut-off) in the place of `UNAVAILABLE`, and keeps the message, the `outcome` and the `command`.
+So `not_applied` is certain, and where the client cannot tell, it is `unknown`. List a status in `notAppliedStatuses` only when the service documents it. A gateway in front of the service sends the same statuses, also after the service did its work.
+
+What nobody expects throws, so that a wrong URL is not reported as a product that does not exist. `INTERNAL` names nothing that your command did before, and `--debug` prints what was thrown.
+
+On a CLI with `auth` the framework [adds to `AUTH_REQUIRED` how to sign in again](signing-in.md#when-the-service-refuses-the-token), so your command says nothing about it. After `--timeout` or Ctrl+C it [puts its own code](failures.md#a-write-that-was-cut-off) in the place of `UNAVAILABLE`, and keeps the message, the `outcome` and the `command`.
 
 When there is no connection, the message names the address or the host that did not answer. Behind [a proxy](runs.md#behind-a-proxy) that is the proxy. For an `https:` address the proxy opens a tunnel, and `ERR_PROXY_TUNNEL` in the message says that it did not. For an `http:` address the proxy answers in the place of the service, so a 403 of the proxy reads as one of the service.
 
 A redirect is not followed, since that could carry the token to another server. The message names the new address without its query, so that a person can correct the URL. A 3xx without an address, such as 304, is reported in the same way.
 
-What nobody expects throws, and the Run ends in `INTERNAL`: a reply that cannot be read, and a refusal that the request does not list. So a wrong URL is not reported as a product that does not exist. `--debug` prints what was thrown.
-
 ## Refusals
 
 A **refusal** is an answer by which the service declines the request and which your command expects. List it in `refusals` by its status or by its name, and the failure has it as `refusal`, typed by your list. Choose the Error code from it, as `product get` does. `message` is what the service says about it.
 
+A refusal can be about an earlier request, such as one that says that the first request with this Idempotency key is still being processed. Only your command knows that, so return `outcome: "unknown"` for it.
+
 A status is any 4xx but 401, 407, 408 and 429, which mean [the same for every request](#failures). The name is what the service calls its error. By default that is the `type` of a problem document ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html)), and the message is its `detail`. An address such as `https://example.com/errors/out-of-stock` then stands in the list as it is.
 
-- **A name wins over the status.** When the reply names its error and the name is not listed, it ends in `INTERNAL`, though its status is listed. A name says which kind of 409 it is, and your command was not written for this one. Some frameworks name every error, such as ASP.NET Core with a `type` for each status. List those names, or give the client a `readError` that returns no name for them.
-- **The body has to be a JSON object**, also when you list the status. A page in HTML or an empty body is what a wrong URL gives, so it ends in `INTERNAL`. For a service that refuses with an empty body, pass `readError: () => ({})`.
+- **A name wins over the status.** When the reply names its error and the name is not listed, it throws, though its status is listed. A name says which kind of 409 it is, and your command was not written for this one. Some frameworks name every error, such as ASP.NET Core with a `type` for each status. List those names, or give the client a `readError` that returns no name for them.
+- **The body has to be a JSON object**, also when you list the status. A page in HTML or an empty body is what a wrong URL gives, so it throws. For a service that refuses with an empty body, pass `readError: () => ({})`.
 
 ### Errors of another form
 

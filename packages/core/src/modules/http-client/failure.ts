@@ -63,34 +63,48 @@ export type HttpResult<T, R extends Refusal = never, O extends RequestOutcome = 
   | { readonly ok: true; readonly value: T }
   | HttpFailure<R, O>;
 
-type OutcomeAfter<O extends RequestOutcome, P extends string | undefined> = P extends string
+type Text = string | undefined;
+
+type OutcomeAfter<O extends RequestOutcome, P extends Text, A extends Text> = P extends string
   ? "partial"
-  : O | "not_applied";
+  : A extends string
+    ? "applied"
+    : O | "not_applied";
 
 type HttpFailed<
   O extends RequestOutcome,
   G extends Suggestion | undefined,
-  P extends string | undefined,
-> = Failed<(typeof HTTP_ERRORS)[number], OutcomeAfter<O, P>, "manual" | undefined, G | undefined>;
+  P extends Text,
+  A extends Text,
+> = Failed<
+  (typeof HTTP_ERRORS)[number],
+  OutcomeAfter<O, P, A>,
+  "manual" | undefined,
+  G | undefined
+>;
 
-type HttpFailOptions<G extends Suggestion | undefined, P extends string | undefined> = {
+type HttpFailOptions<G extends Suggestion | undefined, P extends Text, A extends Text> = {
   readonly command?: G;
 } & (
-  | { readonly message?: string | undefined; readonly partial?: undefined }
-  | { readonly partial: P; readonly message?: undefined }
+  | { readonly message?: Text; readonly partial?: undefined; readonly applied?: undefined }
+  | { readonly partial: P; readonly applied?: undefined; readonly message?: undefined }
+  | { readonly applied: A; readonly partial?: undefined; readonly message?: undefined }
 );
 
-/** Turns a failed request into the `fail()` of the command that sent it. A Refusal that the request lists is left to the command. `message` takes the place of the one of the failure. `partial` is for a command that changed something before this request: it says what, comes before the message of the failure and makes the outcome `partial`. `command` is the `next(path, input)` that checks the change, so it is left out when nothing changed. */
+/** Turns a failed request into the `fail()` of the command that sent it, except for a Refusal that the request lists, which the command has to report. A command that changed something before this request says in `applied` that its whole change was made, or in `partial` which part, and `command` is the `next(path, input)` that checks the change. */
 export function httpFail<
   O extends RequestOutcome = "not_applied",
   const G extends Suggestion | undefined = undefined,
-  const P extends string | undefined = undefined,
->(failure: HttpFailure<never, O>, options: HttpFailOptions<G, P> = {}): HttpFailed<O, G, P> {
-  const { partial } = options;
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript does not decide a conditional type of a type parameter: `P` is a text exactly when `partial` is.
-  const outcome = (partial === undefined ? failure.outcome : "partial") as OutcomeAfter<O, P>;
+  const P extends Text = undefined,
+  const A extends Text = undefined,
+>(failure: HttpFailure<never, O>, options: HttpFailOptions<G, P, A> = {}): HttpFailed<O, G, P, A> {
+  const { partial, applied } = options;
+  const changed = partial ?? applied;
+  const afterAChange = partial === undefined ? "applied" : "partial";
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript does not decide a conditional type of a type parameter: `P` or `A` is a text exactly when its option is.
+  const outcome = (changed === undefined ? failure.outcome : afterAChange) as OutcomeAfter<O, P, A>;
   const message =
-    partial === undefined ? (options.message ?? failure.message) : `${partial} ${failure.message}`;
+    changed === undefined ? (options.message ?? failure.message) : `${changed} ${failure.message}`;
   const command = outcome === "not_applied" ? undefined : options.command;
   const told = { message, outcome, command };
   switch (failure.reason) {

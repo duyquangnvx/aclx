@@ -6,6 +6,7 @@ import {
   type HttpFailure,
   type HttpResult,
   httpFail,
+  type RequestOutcome,
 } from "@aclx/core/http";
 import { describe, expect, test } from "tstyche";
 import { z } from "zod";
@@ -13,6 +14,27 @@ import { z } from "zod";
 declare const service: HttpClient;
 declare const look: Suggestion;
 declare const progress: string | undefined;
+
+interface Chapter {
+  readonly title: string;
+  readonly startsAt?: number | undefined;
+}
+
+interface NewShow {
+  readonly title: string;
+  readonly tags: readonly string[];
+  readonly chapters?: readonly Chapter[];
+}
+
+interface DatedShow extends NewShow {
+  readonly created: Date;
+}
+
+declare const newShow: NewShow;
+declare const dated: DatedShow;
+declare const anything: object;
+declare const sendNothing: () => null;
+declare const anyBody: NonNullable<Parameters<HttpClient["write"]>[0]["body"]>;
 
 const showSchema = z.object({
   id: z.string(),
@@ -158,10 +180,35 @@ describe("write", () => {
     expect(service.write).type.not.toBeCallableWith({ ...request, body: new Map() });
   });
 
+  test("takes a body of a declared interface, down to its members", () => {
+    expect(service.write).type.toBeCallableWith({ ...request, body: newShow });
+    expect(service.write).type.toBeCallableWith({ ...request, body: [newShow] });
+    expect(service.write).type.toBeCallableWith({ ...request, body: { show: newShow } });
+    expect(service.write).type.not.toBeCallableWith({ ...request, body: dated });
+    expect(service.write).type.not.toBeCallableWith({ ...request, body: [undefined] });
+  });
+
+  test("takes no body that JSON would write without a part of it", () => {
+    expect(service.write).type.not.toBeCallableWith({ ...request, body: sendNothing });
+    expect(service.write).type.not.toBeCallableWith({ ...request, body: { sendNothing } });
+    expect(service.write).type.not.toBeCallableWith({ ...request, body: Promise.resolve(newShow) });
+    expect(service.write).type.not.toBeCallableWith({ ...request, body: new URL("https://a.b") });
+    expect(service.write).type.not.toBeCallableWith({ ...request, body: anything });
+    expect(service.write).type.not.toBeCallableWith({ ...request, body: { anything } });
+  });
+
+  test("infers the result beside the body", async () => {
+    const written = await service.write({ ...request, body: newShow, refusals: [409] });
+    if (!written.ok) expect(written).type.toBe<HttpFailure<409, "unknown">>();
+    else expect(written.value).type.toBe<Show>();
+  });
+
   test("takes bytes, a Blob and a form, and nothing that can be read only once", () => {
     expect(service.write).type.toBeCallableWith({ ...request, body: new Uint8Array() });
     expect(service.write).type.toBeCallableWith({ ...request, body: new Blob() });
     expect(service.write).type.toBeCallableWith({ ...request, body: new FormData() });
+    expect(service.write).type.toBeCallableWith({ ...request, body: anyBody });
+    expect(anyBody).type.toBeAssignableFrom(new Blob());
     expect(service.write).type.not.toBeCallableWith({ ...request, body: new ReadableStream() });
     expect(service.write).type.not.toBeCallableWith({ ...request, body: new ArrayBuffer(1) });
     expect(service.write).type.not.toBeCallableWith({ ...request, body: new URLSearchParams() });
@@ -191,7 +238,7 @@ async function readAny() {
 
 async function readAfterAChange() {
   const found = await service.read({ path: [], reply: showSchema });
-  return found.ok ? found.value : httpFail(found, { partial: "Created." });
+  return found.ok ? found.value : httpFail(found, { applied: "Created." });
 }
 
 async function writeAny() {
@@ -273,14 +320,26 @@ describe("httpFail", () => {
     >();
   });
 
+  test("is applied when the command says that its change was made", async () => {
+    const written = await service.write({ method: "POST", path: [], reply: showSchema });
+    const found = await service.read({ path: [], reply: showSchema });
+    if (written.ok || found.ok) return;
+    expect(httpFail(written, { applied: "Created." }).outcome).type.toBe<"applied">();
+    expect(httpFail(found, { applied: "Created." }).outcome).type.toBe<"applied">();
+    expect(httpFail(found, { applied: progress }).outcome).type.toBe<"applied" | "not_applied">();
+  });
+
   test("takes no message that would hide what came of the last request", async () => {
     const written = await service.write({ method: "POST", path: [], reply: showSchema });
     if (written.ok) return;
+    expect(httpFail).type.toBeCallableWith(written, { applied: "Created.", command: look });
+    expect(httpFail).type.not.toBeCallableWith(written, { applied: "Created.", message: "No." });
+    expect(httpFail).type.not.toBeCallableWith(written, { applied: "All.", partial: "Some." });
     expect(httpFail).type.toBeCallableWith(written, { partial: "Created.", command: look });
     expect(httpFail).type.not.toBeCallableWith(written, { partial: "Created.", message: "No." });
   });
 
-  test("reports no partial change from a command that only reads", () => {
+  test("reports no change from a command that only reads", () => {
     const command = { ...reading, errors: HTTP_ERRORS, run: readAfterAChange } as const;
     expect(defineCommand).type.not.toBeCallableWith(command);
     expect(defineCommand).type.toBeCallableWith({
@@ -290,6 +349,6 @@ describe("httpFail", () => {
   });
 
   test("keeps the outcome of a write in what a helper returns", () => {
-    expect<ReturnType<typeof writeFailure>["outcome"]>().type.toBe<"not_applied" | "unknown">();
+    expect<ReturnType<typeof writeFailure>["outcome"]>().type.toBe<RequestOutcome>();
   });
 });

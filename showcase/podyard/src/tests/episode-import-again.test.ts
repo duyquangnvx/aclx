@@ -2,15 +2,15 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { assertFail, assertOk, type TestClient } from "@aclx/core/testing";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { temporaryFolder } from "./episodes.ts";
 import { TIMEOUT_ENV } from "./faults.ts";
 import { FERRY, FERRY_AUDIO } from "./ferry.ts";
+import { LATE_MS, lookAgain } from "./look-again.ts";
 import { ANA, start } from "./start.ts";
 
-const LATE_MS = 3000;
 const SLOW_TEST_MS = 20_000;
 
 const listedSchema = z.object({
@@ -42,16 +42,13 @@ async function titlesAfterLooking(
     waits,
   }: { readonly title: string; readonly since: number; readonly waits: boolean },
 ): Promise<readonly string[]> {
-  const listed = await titlesListed(podyard, argv, since);
-  if (!waits || listed.includes(title)) return listed;
-  return vi.waitFor(
-    async () => {
-      const later = await titlesListed(podyard, argv, since);
-      if (!later.includes(title)) throw new Error("Expected the upload to arrive");
-      return later;
-    },
-    { timeout: LATE_MS, interval: 200 },
-  );
+  const listed = async () => titlesListed(podyard, argv, since);
+  if (!waits) return listed();
+  const withTitle = await lookAgain(async () => {
+    const titles = await listed();
+    return titles.includes(title) ? titles : undefined;
+  });
+  return withTitle ?? listed();
 }
 
 describe("importing again what the failure says was not created", () => {

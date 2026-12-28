@@ -1,3 +1,4 @@
+import { lookup } from "node:dns/promises";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -104,7 +105,7 @@ describe("show create", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: `The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, create it again. ${CLOSED}${MAYBE}`,
+        message: `The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, wait and look again, since the request may still be carried out, before you create it again. ${CLOSED}${MAYBE}`,
         outcome: "unknown",
         recovery: {
           strategy: "reconcile",
@@ -130,7 +131,7 @@ describe("show create", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: `The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, create it again. ${CLOSED}${MAYBE}`,
+        message: `The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, wait and look again, since the request may still be carried out, before you create it again. ${CLOSED}${MAYBE}`,
         outcome: "unknown",
         recovery: {
           strategy: "reconcile",
@@ -162,7 +163,7 @@ describe("show create", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, wait and look again, since a slow request can still arrive, before you create it again. ${SILENT}${MAYBE}`,
+          message: `The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, wait and look again, since the request may still be carried out, before you create it again. ${SILENT}${MAYBE}`,
           outcome: "unknown",
           recovery: {
             strategy: "reconcile",
@@ -250,6 +251,8 @@ describe("show create", () => {
       const { service, podyard } = await start();
       await service.stop();
       const url = service.url.replace("127.0.0.1", host);
+      const { address, family } = await lookup(host);
+      const tried = `${family === 6 ? `[${address}]` : address}:${new URL(url).port}`;
 
       const { envelope, exitCode } = await podyard.run("show create", NIGHT_TRAINS, {
         env: { PODYARD_URL: url, PODYARD_TOKEN: TOKEN },
@@ -259,9 +262,7 @@ describe("show create", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: expect.stringContaining(
-            `Cannot connect to the Podcast service at ${url} (ECONNREFUSED at `,
-          ) as unknown,
+          message: `Cannot connect to the Podcast service at ${url} (ECONNREFUSED at ${tried})`,
           outcome: "not_applied",
           recovery: { strategy: "retry" },
           details: { cause: "network" },

@@ -8,8 +8,29 @@ type Json =
   | readonly Json[]
   | { readonly [name: string]: Json | undefined };
 
-/** What a request sends: an object or an array as JSON, without its members that are undefined, bytes as they are, or a Blob or a form (`multipart/form-data`), whose files are read while they are sent. A text is a type error, since it is mostly JSON that was already written out. */
-export type RequestBody = Extract<Json, object> | Uint8Array | Blob | FormData;
+type Raw = Uint8Array | Blob | FormData;
+
+type AnyFunction = (...args: never) => unknown;
+
+type IsPlain<B extends object> = [keyof B] extends [never]
+  ? false
+  : true extends { [K in keyof B]: B[K] extends AnyFunction ? true : false }[keyof B]
+    ? false
+    : true;
+
+type AsJson<B> = B extends Json
+  ? B
+  : B extends readonly unknown[]
+    ? { readonly [K in keyof B]: AsJson<B[K]> }
+    : B extends object
+      ? IsPlain<B> extends true
+        ? { readonly [K in keyof B]: AsJson<Exclude<B[K], undefined>> | Extract<B[K], undefined> }
+        : Json
+      : Json;
+
+/** What a request sends: an object or an array as JSON, without its members that are undefined, bytes as they are, or a Blob or a form (`multipart/form-data`), whose files are read while they are sent. It is a type of the body itself, since an interface fits no type with an index signature. */
+export type RequestBody<B extends object> = B &
+  ([keyof B] extends [never] ? Raw | Extract<Json, object> : B extends Raw ? B : AsJson<B>);
 
 /** The bytes of a body. `read` starts at the first one each time, and rejects when it cannot give all of `size`. */
 export type Content = {
@@ -89,7 +110,7 @@ function encodedForm(form: FormData): EncodedBody {
   };
 }
 
-export function encodedBody(body: RequestBody): EncodedBody {
+export function encodedBody(body: object): EncodedBody {
   if (body instanceof FormData) return encodedForm(body);
   if (body instanceof Blob) {
     const content = contentOf([body]);

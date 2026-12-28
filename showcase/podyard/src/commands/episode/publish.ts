@@ -28,7 +28,7 @@ function uploadFailure(
   left: readonly Step[],
 ) {
   if (failure.outcome === "not_applied") return httpFail(failure);
-  const { check, advice } = lookForDraft(failure, { draft: "it", again: "publish again" });
+  const { check, advice } = lookForDraft({ draft: "it", again: "publish again" });
   const message = [
     `The Draft ${JSON.stringify(title)} may or may not have been created, and no later step was tried.`,
     advice,

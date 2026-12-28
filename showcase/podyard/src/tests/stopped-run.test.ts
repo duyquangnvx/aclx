@@ -34,7 +34,7 @@ describe("show create, interrupted while its reply is held", () => {
         ok: false,
         error: {
           code: "CANCELLED",
-          message: `SIGINT interrupted the Run. The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, wait and look again, since a slow request can still arrive, before you create it again. ${STOPPED}${MAYBE}`,
+          message: `SIGINT interrupted the Run. The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, wait and look again, since the request may still be carried out, before you create it again. ${STOPPED}${MAYBE}`,
           outcome: "unknown",
           recovery: {
             strategy: "reconcile",

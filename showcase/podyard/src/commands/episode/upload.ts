@@ -1,5 +1,5 @@
 import { next, type Suggestion } from "@aclx/core";
-import type { HttpClient, HttpFailure, HttpResult } from "@aclx/core/http";
+import type { HttpClient, HttpResult } from "@aclx/core/http";
 
 import { ifNotThere } from "../if-not-there.ts";
 import { type Episode, episodeSchema } from "./episode.ts";
@@ -27,18 +27,21 @@ export async function uploadEpisode(
 }
 
 /**
- * How to find out whether an upload created its Draft when `failure` leaves it unknown: `draft` is what the message
- * calls the Draft, and `again` the repeat.
+ * How to find out whether an upload created its Draft when its failure leaves that unknown: `draft` is what the
+ * message calls the Draft, and `again` the repeat.
  */
-export function lookForDraft(
-  failure: HttpFailure<never, "unknown">,
-  { draft, again }: { readonly draft: string; readonly again: string },
-): { readonly check: Suggestion; readonly advice: string } {
+export function lookForDraft({
+  draft,
+  again,
+}: {
+  readonly draft: string;
+  readonly again: string;
+}): { readonly check: Suggestion; readonly advice: string } {
   return {
     check: next("episode list", { status: "draft" }),
     advice: [
       `Look for ${draft} among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one.`,
-      ifNotThere(failure, again),
+      ifNotThere(again),
     ].join(" "),
   };
 }

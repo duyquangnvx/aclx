@@ -88,3 +88,63 @@ test.each([
 
   expect(envelope).toMatchObject({ error: { outcome } });
 });
+
+const PLACED = "Created the Draft episode_new.";
+
+test.each([
+  {
+    status: 503,
+    code: "UNAVAILABLE",
+    message: "The Podcast service cannot answer now (status 503)",
+    strategy: "reconcile",
+  },
+  {
+    status: 401,
+    code: "AUTH_REQUIRED",
+    message: "The Podcast service wants credentials, and this request had none (status 401)",
+    strategy: "reconcile",
+  },
+  {
+    status: 302,
+    code: "UNAVAILABLE",
+    message: "The Podcast service answered with a redirect",
+    strategy: "manual",
+  },
+])(
+  "a read that ends with $status after the change says that the change was made",
+  async ({ status, code, message, strategy }) => {
+    const { envelope } = await runWrite(await startRefusingTheSecond(status), async (service) => {
+      const created = await service.write({ method: "POST", path: ["episodes"], reply: z.json() });
+      if (!created.ok) return httpFail(created, { command: LOOK });
+      const found = await service.read({ path: ["episodes", "episode_new"], reply: z.json() });
+      return found.ok ? found.value : httpFail(found, { applied: PLACED, command: LOOK });
+    });
+
+    expect(envelope).toMatchObject({
+      error: {
+        code,
+        message: expect.stringContaining(`${PLACED} ${message}`) as unknown,
+        outcome: "applied",
+        recovery: { strategy, ...CHECK },
+      },
+    });
+  },
+);
+
+test("a write that fails after the change itself was made leaves the change applied", async () => {
+  const { envelope } = await runWrite(await startRefusingTheSecond(429), async (service) => {
+    const created = await service.write({ method: "POST", path: ["episodes"], reply: z.json() });
+    if (!created.ok) return httpFail(created);
+    const told = await service.write({ method: "PUT", path: ["views"], reply: z.json() });
+    return told.ok ? told.value : httpFail(told, { applied: PLACED, command: LOOK });
+  });
+
+  expect(envelope).toMatchObject({
+    error: {
+      code: "RATE_LIMITED",
+      message: `${PLACED} The Podcast service is limiting requests and did not carry this one out`,
+      outcome: "applied",
+      recovery: { strategy: "reconcile", ...CHECK },
+    },
+  });
+});

@@ -38,7 +38,7 @@ function stoppedAt({ episodes, created, failed, failure }: Stopped) {
   const notTried = episodes.map((_, index) => inputPathOf(index)).slice(created.length + 1);
   const uncertain = failure.outcome === "unknown";
   const { check: command, advice } = uncertain
-    ? lookForDraft(failure, { draft: name, again: "import it again" })
+    ? lookForDraft({ draft: name, again: "import it again" })
     : { check: undefined, advice: undefined };
   const progress = [
     ids.length === 0 ? undefined : `Created: ${ids.join(", ")}.`,
