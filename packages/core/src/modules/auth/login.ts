@@ -105,7 +105,7 @@ export function loginCommand(scope: AuthScope): FrameworkCommand {
   const { cli, host } = scope;
   const { name, auth } = cli;
   const signIns = openSignIns(cli, host);
-  const refusal = variableWins(scope);
+  const obstacle = variableWins(scope);
   const methods = waitingMethods(auth.methods);
 
   return {
@@ -113,7 +113,7 @@ export function loginCommand(scope: AuthScope): FrameworkCommand {
     execution: { effect: "write", idempotency: "natural" },
     errors: ["AMBIGUOUS", "NOT_FOUND", "USER_ACTION_REQUIRED", "UNAVAILABLE"],
     profile: "stored",
-    refusal,
+    obstacle,
     run: async (args): Promise<SignedIn | WaitsForPerson | Failed | AnyInvalidInput> => {
       const { input, profile: choice, signal, report, secrets } = args;
       const { token, method: chosen } = inputSchema.parse(input);
@@ -131,14 +131,14 @@ export function loginCommand(scope: AuthScope): FrameworkCommand {
 
       if (token !== undefined) {
         const stored = await signIns.store({ ...signing, token });
-        if (!stored.ok) return failedBy(stored.problem.refusal, stored.problem.outcome);
+        if (!stored.ok) return failedBy(stored.problem.obstacle, stored.problem.outcome);
         return identified({ profile, signIn: stored.value, signIns, identify, signal, report });
       }
       if (method === undefined) {
         throw new TypeError("Expected a token, since no method of the CLI waits for a person");
       }
       const started = await signIns.start({ ...signing, method });
-      if (!started.ok) return failedBy(started.problem.refusal, started.problem.outcome);
+      if (!started.ok) return failedBy(started.problem.obstacle, started.problem.outcome);
       return pending(dataOf(name, profile, started.value), suggestion(FINISH, {}, profile));
     },
   };

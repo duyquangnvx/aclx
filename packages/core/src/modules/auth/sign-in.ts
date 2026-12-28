@@ -2,7 +2,7 @@ import type { Shape } from "../binding/binding.ts";
 import type { Secrets } from "../binding/secrets.ts";
 import type { AuthDeclaration, GiveToken } from "../definition/auth.ts";
 import type { Outlast } from "../definition/framework-command.ts";
-import { type Refusal, Refused } from "../envelope/refusal.ts";
+import { type Obstacle, Obstructed } from "../envelope/obstacle.ts";
 import type { Host } from "../host/host.ts";
 import type { SourcedSetting } from "../settings/settings.ts";
 import { clockOf } from "./clock.ts";
@@ -11,7 +11,7 @@ import { type Access, openSignIns } from "./sign-ins.ts";
 
 /** The sign-in of one Run. `check` says why there is none, and `token`, for the app, then rejects with it. Both renew a token that has expired or is about to, and calls at the same time renew it once. A token that the app names as refused is given to nobody any more. */
 export type RunSignIn = {
-  readonly check: () => Promise<Refusal | null>;
+  readonly check: () => Promise<Obstacle | null>;
   readonly token: GiveToken;
 };
 
@@ -92,12 +92,12 @@ export function signIn(run: SigningIn): RunSignIn {
   return {
     check: async () => {
       const found = await access();
-      return found.kind === "refused" ? found.refusal : null;
+      return found.kind === "obstructed" ? found.obstacle : null;
     },
     token: mayGoUnused(async (options?: { readonly refused: string }) => {
       if (options !== undefined) refusedTokens.add(options.refused);
       const found = await access();
-      if (found.kind === "refused") throw new Refused(found.refusal);
+      if (found.kind === "obstructed") throw new Obstructed(found.obstacle);
       return found.token;
     }),
   };

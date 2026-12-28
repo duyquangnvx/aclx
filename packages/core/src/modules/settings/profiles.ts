@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import type { Shape } from "../binding/binding.ts";
 import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
-import type { Refusal } from "../envelope/refusal.ts";
+import type { Obstacle } from "../envelope/obstacle.ts";
 import { appDirs, type Surroundings } from "../workspace/dirs.ts";
 import { variableIn } from "../workspace/variable.ts";
 import { type Naming, openProjects, type ProjectProfile, type Unbound } from "./projects.ts";
@@ -18,9 +18,9 @@ import {
 } from "./settings.ts";
 import { openStore } from "./store.ts";
 
-export type Missing = Extract<Refusal, { readonly code: "NOT_FOUND" }>;
+export type Missing = Extract<Obstacle, { readonly code: "NOT_FOUND" }>;
 
-type ProfileProblem = Extract<Refusal, { readonly code: "AMBIGUOUS" }> | Missing | Unusable;
+type ProfileProblem = Extract<Obstacle, { readonly code: "AMBIGUOUS" }> | Missing | Unusable;
 
 /** What decided the Profile of a Run: `--profile`, the variable `<BIN>_PROFILE`, the Project Profile, or that there is no other. */
 export const CHOSEN_BY = ["flag", "variable", "project", "only"] as const;

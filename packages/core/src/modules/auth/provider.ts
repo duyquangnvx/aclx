@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { LoadedAuthOptions } from "../definition/auth.ts";
 import { type Attempt, failed, needsPerson } from "../envelope/attempt.ts";
 import type { Details } from "../envelope/catalog.ts";
-import type { Refusal } from "../envelope/refusal.ts";
+import type { Obstacle } from "../envelope/obstacle.ts";
 import { errorCode } from "../workspace/workspace.ts";
 import type { Clock } from "./clock.ts";
 import { accessTokenSchema, addressSchema, unencrypted } from "./tokens.ts";
@@ -36,7 +36,7 @@ export const providerSchema: z.ZodType<Provider> = z.strictObject({
 });
 
 export type ProviderProblem = Extract<
-  Refusal,
+  Obstacle,
   { readonly code: "UNAVAILABLE" | "USER_ACTION_REQUIRED" }
 >;
 
@@ -185,8 +185,8 @@ export function rejected(
 
 function unsafe(addresses: readonly (string | null)[]): ProviderProblem | null {
   for (const address of addresses) {
-    const refusal = address === null ? null : unencrypted(address);
-    if (refusal !== null) return refusal;
+    const obstacle = address === null ? null : unencrypted(address);
+    if (obstacle !== null) return obstacle;
   }
   return null;
 }
@@ -200,8 +200,8 @@ async function published(
   issuer: string,
   signal: AbortSignal,
 ): Promise<Attempt<Endpoints, ProviderProblem>> {
-  const refusal = unsafe([issuer]);
-  if (refusal !== null) return failed(refusal);
+  const obstacle = unsafe([issuer]);
+  if (obstacle !== null) return failed(obstacle);
   const address = metadataAddress(issuer);
   const reply = await request(address, { headers: { accept: "application/json" } }, signal);
   if (reply.kind === "unanswered") return failed(unavailable(address, reply.cause));
@@ -253,8 +253,8 @@ export async function offerOf(
         };
   if (!found.ok) return found;
   const { token, revocation, ...rest } = found.value;
-  const refusal = unsafe([token, revocation, rest.authorization, rest.deviceAuthorization]);
-  if (refusal !== null) return failed(refusal);
+  const obstacle = unsafe([token, revocation, rest.authorization, rest.deviceAuthorization]);
+  if (obstacle !== null) return failed(obstacle);
   const provider = { clientId, clientSecret, token, revocation };
   return { ok: true, value: { provider, scopes, ...rest } };
 }

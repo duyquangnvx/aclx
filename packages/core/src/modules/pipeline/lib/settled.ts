@@ -22,7 +22,7 @@ import {
   type Warning,
 } from "../../envelope/envelope.ts";
 import type { AnyInvalidInput, Failed, JudgedFlag, ReturnedFailure } from "../../envelope/fail.ts";
-import { type Refusal, refusalIn } from "../../envelope/refusal.ts";
+import { type Obstacle, obstacleIn } from "../../envelope/obstacle.ts";
 import type { Suggestion } from "../../envelope/suggestion.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
 import { Abandoned, type Cancellation } from "./cancellation.ts";
@@ -108,10 +108,10 @@ export function strategyOf(started: Started, code: ErrorCode, outcome: Outcome):
 }
 
 /** The error of a Run that ends in this stage because the framework cannot give it what it needs. */
-export function refused(started: Started, stage: Stage, refusal: Refusal): CatalogError {
+export function obstructed(started: Started, stage: Stage, obstacle: Obstacle): CatalogError {
   const outcome = outcomeOf(stage, started.execution);
-  const strategy = strategyOf(started, refusal.code, outcome);
-  const { command, ...parts } = refusal;
+  const strategy = strategyOf(started, obstacle.code, outcome);
+  const { command, ...parts } = obstacle;
   const error = catalogError({ ...parts, outcome, strategy });
   return command === undefined || strategy !== "manual" ? error : suggesting(error, command);
 }
@@ -149,15 +149,16 @@ export function voided(started: Started, stage: Stage): Stopped | null {
   return started.cancellation.cause()?.voidsSuccess === true ? stoppedIn(started, stage) : null;
 }
 
-/** Settles a Run whose stage ended without a result: it threw, or the framework stopped waiting for it. A Refusal that the app let through keeps its own Error code. */
+/** Settles a Run whose stage ended without a result: it threw, or the framework stopped waiting for it. An Obstacle that the app let through keeps its own Error code. */
 export function fault(started: Started, stage: Stage, thrown: unknown): Settled {
   const stop = stoppedIn(started, stage);
   if (stop !== null) {
     if (thrown instanceof Abandoned) return { ...stop, handlerMayStillRun: true };
     return { kind: "fault", error: stop.error, cause: stop.cause, thrown };
   }
-  const refusal = refusalIn(thrown);
-  if (refusal !== null) return { kind: "fault", error: refused(started, stage, refusal), thrown };
+  const obstacle = obstacleIn(thrown);
+  if (obstacle !== null)
+    return { kind: "fault", error: obstructed(started, stage, obstacle), thrown };
   return internal(started, outcomeOf(stage, started.execution), thrown);
 }
 

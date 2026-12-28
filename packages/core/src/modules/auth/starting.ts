@@ -26,7 +26,7 @@ type Signing = {
 };
 
 type NotStarted = {
-  readonly refusal: ProviderProblem | TurnProblem | Missing;
+  readonly obstacle: ProviderProblem | TurnProblem | Missing;
   readonly outcome: "not_applied" | "partial";
 };
 
@@ -42,12 +42,12 @@ export type Starting = {
 
 type StartingMeans = { readonly held: Held; readonly profiles: Profiles; readonly clock: Clock };
 
-function unchanged(refusal: NotStarted["refusal"]): Attempt<never, NotStarted> {
-  return failed({ refusal, outcome: "not_applied" });
+function unchanged(obstacle: NotStarted["obstacle"]): Attempt<never, NotStarted> {
+  return failed({ obstacle, outcome: "not_applied" });
 }
 
-function afterServer({ toStore }: Target, refusal: Unusable): Attempt<never, NotStarted> {
-  return failed({ refusal, outcome: toStore === null ? "not_applied" : "partial" });
+function afterServer({ toStore }: Target, obstacle: Unusable): Attempt<never, NotStarted> {
+  return failed({ obstacle, outcome: toStore === null ? "not_applied" : "partial" });
 }
 
 /** Makes the `start` and the `store` of the Sign-ins that are `held`. */
@@ -105,7 +105,7 @@ export function starting({ held, profiles, clock }: StartingMeans): Starting {
         const stopped = await turn.waiting.forget();
         return stopped.ok
           ? { ok: true, value: signIn }
-          : failed({ refusal: stopped.problem, outcome: "partial" });
+          : failed({ obstacle: stopped.problem, outcome: "partial" });
       }),
   };
 }
