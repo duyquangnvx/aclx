@@ -111,7 +111,7 @@ async function execute(
   let own: FrameworkCommand | null;
   let refusedProxy: string | null;
   try {
-    refusedProxy = await cancellation.wait(async () => host.useProxy(secrets.note));
+    refusedProxy = await cancellation.wait(async () => host.useProxy(secrets.noteForInspect));
     const { default: exported } = await cancellation.wait(resolution.load);
     own = framework ? frameworkCommand(path, exported) : null;
     command = loadedCommand(path, exported);

@@ -1,4 +1,7 @@
+import { Buffer } from "node:buffer";
+import { once } from "node:events";
 import { rmSync } from "node:fs";
+import { connect } from "node:net";
 import process from "node:process";
 import { text } from "node:stream/consumers";
 
@@ -126,13 +129,67 @@ describe("a proxy in the environment", ROOM_FOR_A_LOADED_MACHINE, () => {
     expect(other.asked).toEqual([]);
   });
 
-  test("has its password hidden in what --debug prints", async () => {
-    const { output } = await ran(["asks", "http://service.example/", "--debug"], {
-      HTTP_PROXY: "http://ana:hunter%402@127.0.0.1:1",
-    });
+  test("counts as not set when it is blank, beside one that is used", async () => {
+    const proxy = await startProxy();
+    const port = await startService("direct");
+    const [http, https] = [`http://127.0.0.1:${port}/`, "https://service.example/"];
+    const variables = { NODE_EXTRA_CA_CERTS: CERTIFICATE, HTTPS_PROXY: proxy.url };
 
-    expect(output).toContain("no reply through http://ana:***@127.0.0.1:1, with ***");
-    expect(output).not.toContain("hunter");
+    const plain = await ran(["asks", http], { ...variables, HTTP_PROXY: "  " });
+    const secure = await ran(["asks", https], { ...variables, HTTP_PROXY: "  " });
+
+    expect(plain.envelope).toMatchObject({ ok: true, data: { reply: "direct" } });
+    expect(secure.envelope).toMatchObject({ ok: true, data: { reply: THROUGH_THE_PROXY } });
+  });
+
+  test("is not looked at when NO_PROXY spares every host", async () => {
+    const { envelope } = await ran(["greet"], { HTTPS_PROXY: "nowhere", NO_PROXY: "*" });
+
+    expect(envelope).toMatchObject({ ok: true });
+  });
+});
+
+const CREDENTIALS = [
+  { written: "ana:hunter%402", parts: ["hunter"] },
+  { written: "ana:p%40s|word9", parts: ["word9"] },
+  { written: "ana:pä%40word9", parts: ["word9"] },
+  { written: "ana:first8\nword9", parts: ["first8", "word9"] },
+  { written: "ana:first8@word9", parts: ["first8", "word9"] },
+  { written: "token8", parts: ["token8"] },
+];
+
+describe("the credentials of a proxy", ROOM_FOR_A_LOADED_MACHINE, () => {
+  test.for(CREDENTIALS)(
+    "are hidden in what --debug prints: $written",
+    async ({ written, parts }) => {
+      const address = `http://${written}@127.0.0.1:1`;
+      const { username, password } = new URL(address);
+      const inHeader = [username, password].map((part) => decodeURIComponent(part)).join(":");
+
+      const { output } = await ran(["asks", "http://service.example/", "--debug"], {
+        HTTP_PROXY: address,
+      });
+
+      expect(output).toContain("no reply through http://");
+      expect(output).toContain("***");
+      for (const part of parts) expect(output).not.toContain(part);
+      expect(output).not.toContain(Buffer.from(inHeader).toString("base64"));
+    },
+  );
+
+  test("change neither a suggested command nor an issue that holds the same text", async () => {
+    const variables = { HTTPS_PROXY: "http://build@127.0.0.1:1" };
+
+    const suggested = await ran(["refers", "build-tools", "next"], variables);
+    const refused = await ran(["refers", "build-tools", "issue"], variables);
+
+    expect(suggested.envelope).toMatchObject({
+      error: { recovery: { command: "fixture echo build-tools" } },
+      meta: { warnings: [] },
+    });
+    expect(refused.envelope).toMatchObject({
+      error: { issues: [{ message: "argument <title>: build-tools is taken" }] },
+    });
   });
 });
 
@@ -189,8 +246,15 @@ const SIGNED_IN = { ok: true, data: { profile: "default" } };
 
 const TIME_TO_LISTEN_MS = 30_000;
 
-async function untilAnswered(address: URL): Promise<Response> {
-  return vi.waitFor(async () => fetch(address), { timeout: TIME_TO_LISTEN_MS });
+async function untilOpen({ hostname, port }: URL): Promise<void> {
+  await vi.waitFor(
+    async () => {
+      const socket = connect(Number(port), hostname);
+      await once(socket, "connect");
+      socket.destroy();
+    },
+    { timeout: TIME_TO_LISTEN_MS },
+  );
 }
 
 const waitingSchema = z.object({ data: z.object({ link: z.string() }) });
@@ -219,7 +283,7 @@ describe("signing in through a proxy", ROOM_FOR_A_LOADED_MACHINE, () => {
     expect(new Set(proxy.asked)).toEqual(new Set(["sign-in.example"]));
   });
 
-  test("takes the answer of the browser on the loopback address", async () => {
+  test("takes the answer of the browser while a second finish asks for the port of the first", async () => {
     const server = await startSignInServer(
       () => ({ afterMs: 0 }),
       undefined,
@@ -242,10 +306,14 @@ describe("signing in through a proxy", ROOM_FOR_A_LOADED_MACHINE, () => {
       state: searchParams.get("state") ?? "",
     }).toString();
 
-    const [{ envelope }, page] = await Promise.all([run(FINISH), untilAnswered(back)]);
+    const first = run(FINISH);
+    await untilOpen(back);
+    const second = await run([...FINISH, "--timeout", "5s"]);
+    const page = await fetch(back);
 
-    expect(envelope).toMatchObject(SIGNED_IN);
+    expect(second.envelope).toMatchObject({ error: { code: "DEADLINE_EXCEEDED" } });
     expect(page.status).toBe(200);
+    expect((await first).envelope).toMatchObject(SIGNED_IN);
     expect(new Set(proxy.asked)).toEqual(new Set(["sign-in.example"]));
   });
 });

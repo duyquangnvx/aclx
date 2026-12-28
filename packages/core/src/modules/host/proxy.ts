@@ -1,11 +1,15 @@
 import { Buffer } from "node:buffer";
 import http from "node:http";
+import { unescape as decoded } from "node:querystring";
 
 import type { Secrets } from "../binding/secrets.ts";
-import type { Host } from "./host.ts";
 
+const PROXIES = ["HTTP_PROXY", "HTTPS_PROXY"] as const;
 const PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:"]);
+
 const EVERY_HOST = "*";
+const NEVER_ASKED = "http://127.0.0.1";
+const DIRECT = { HTTP_PROXY: NEVER_ASKED, HTTPS_PROXY: NEVER_ASKED, NO_PROXY: EVERY_HOST };
 const BETWEEN_HOSTS = /[\s,]+/v;
 
 const LOOPBACK_FOR_EVERY_CLIENT = ["localhost", ".localhost", "127.0.0.1"];
@@ -13,59 +17,95 @@ const LOOPBACK_FOR_HTTP = ["127.0.0.0-127.255.255.255", "::1"];
 const LOOPBACK_FOR_FETCH = ["[::1]"];
 const LOOPBACK = [...LOOPBACK_FOR_EVERY_CLIENT, ...LOOPBACK_FOR_HTTP, ...LOOPBACK_FOR_FETCH];
 
-type Env = Host["env"];
+const SCHEME = /^\s*[a-z][a-z\d+.\-]*:\/\//iv;
+
+type Env = NodeJS.ProcessEnv;
 
 type Given = { readonly variable: string; readonly value: string };
 
-function firstFilled(env: Env, name: string): Given | null {
-  for (const variable of [name.toLowerCase(), name]) {
-    const value = env[variable];
-    if (value !== undefined && value !== "") return { variable, value };
-  }
-  return null;
+function filledWinnerFirst(env: Env, name: string): readonly Given[] {
+  return [name.toLowerCase(), name].flatMap((variable) => {
+    const value = env[variable] ?? "";
+    return value.trim() === "" ? [] : [{ variable, value }];
+  });
 }
 
-function isTakenByNode(address: string): boolean {
+type Credentials = Pick<URL, "username" | "password">;
+
+function credentialsAsWritten(value: string): Credentials {
+  const [, userInfo = ""] = /^(.*)@/sv.exec(value.replace(SCHEME, "")) ?? [];
+  const [username = "", ...password] = userInfo.split(":");
+  return { username, password: password.join(":") };
+}
+
+function noteCredentials(value: string, note: Secrets["noteForInspect"]): void {
+  for (const credentials of [credentialsAsWritten(value), URL.parse(value)]) {
+    if (credentials === null) continue;
+    const { username, password } = credentials;
+    if (username === "" && password === "") continue;
+    const secret = password === "" ? username : password;
+    note(secret);
+    note(decoded(secret));
+    note(Buffer.from(`${decoded(username)}:${decoded(password)}`).toString("base64"));
+  }
+}
+
+function canBeDecoded(text: string): boolean {
   try {
-    http.setGlobalProxyFromEnv({ HTTP_PROXY: address })();
+    decodeURIComponent(text);
     return true;
   } catch {
     return false;
   }
 }
 
-function addressIn(value: string): URL | null {
+function addressIn(value: string): string | null {
   const address = URL.parse(value);
   if (address === null || !PROTOCOLS.has(address.protocol)) return null;
-  return isTakenByNode(address.href) ? address : null;
+  return [address.username, address.password].every(canBeDecoded) ? address.href : null;
 }
 
-function noteCredentials({ username, password }: URL, note: Secrets["note"]): void {
-  const [name, word] = [decodeURIComponent(username), decodeURIComponent(password)];
-  note(password === "" ? username : password);
-  note(word === "" ? name : word);
-  note(Buffer.from(`${name}:${word}`).toString("base64"));
+function withoutBlankOnes(env: Env, install: () => void): void {
+  const blank = PROXIES.flatMap((name) => [name.toLowerCase(), name])
+    .map((variable) => [variable, env[variable]] as const)
+    .filter(([, value]) => value !== undefined && value.trim() === "");
+  for (const [variable] of blank) env[variable] = "";
+  try {
+    install();
+  } finally {
+    for (const [variable, value] of blank) env[variable] = value;
+  }
 }
 
-function hostsWithoutProxy(env: Env): string {
-  const hosts = (firstFilled(env, "NO_PROXY")?.value ?? "").split(BETWEEN_HOSTS).filter(Boolean);
-  return hosts.includes(EVERY_HOST) ? EVERY_HOST : [...hosts, ...LOOPBACK].join(",");
-}
-
-/** Sends the later requests of this process through the proxies that `env` names, except those to a loopback address. Gives the name of a variable whose address cannot be used, and then uses none. */
-export function useProxy(env: Env, note: Secrets["note"]): string | null {
+/** Sends the later requests of this process through the proxies that `env`, its environment, names, except those to a loopback address. `note` gets the credentials in each address. Gives the name of a variable whose address cannot be used, and then uses none. */
+export function useProxy(env: Env, note: Secrets["noteForInspect"]): string | null {
+  for (const { value } of PROXIES.flatMap((name) => filledWinnerFirst(env, name)))
+    noteCredentials(value, note);
+  const spared = (filledWinnerFirst(env, "NO_PROXY")[0]?.value ?? "")
+    .split(BETWEEN_HOSTS)
+    .filter(Boolean);
+  if (spared.includes(EVERY_HOST)) {
+    http.setGlobalProxyFromEnv(DIRECT);
+    return null;
+  }
   const proxies: { HTTP_PROXY?: string; HTTPS_PROXY?: string } = {};
-  for (const name of ["HTTP_PROXY", "HTTPS_PROXY"] as const) {
-    const proxy = firstFilled(env, name);
-    if (proxy === null) continue;
+  const variables: string[] = [];
+  for (const name of PROXIES) {
+    const [proxy] = filledWinnerFirst(env, name);
+    if (proxy === undefined) continue;
     const address = addressIn(proxy.value);
     if (address === null) {
       note(proxy.value);
       return proxy.variable;
     }
-    if (address.username !== "" || address.password !== "") noteCredentials(address, note);
-    proxies[name] = address.href;
+    variables.push(proxy.variable);
+    proxies[name] = address;
   }
-  http.setGlobalProxyFromEnv({ ...proxies, NO_PROXY: hostsWithoutProxy(env) });
+  const NO_PROXY = [...spared, ...LOOPBACK].join(",");
+  try {
+    withoutBlankOnes(env, () => http.setGlobalProxyFromEnv({ ...proxies, NO_PROXY }));
+  } catch {
+    return variables.join(" or ");
+  }
   return null;
 }

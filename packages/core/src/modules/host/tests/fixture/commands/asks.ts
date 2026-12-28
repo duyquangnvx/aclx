@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { once } from "node:events";
 import http from "node:http";
 import https from "node:https";
@@ -22,6 +23,17 @@ const CLIENTS = {
   http: withHttp,
 } satisfies Record<string, (url: string) => Promise<string>>;
 
+function proxiesInEveryForm(): readonly string[] {
+  const { http_proxy: lower = "", HTTP_PROXY: upper = "" } = process.env;
+  return [lower, upper]
+    .filter((value) => URL.canParse(value))
+    .flatMap((value) => {
+      const { href, username, password } = new URL(value);
+      const credentials = [username, password].map((part) => decodeURIComponent(part));
+      return [value, href, ...credentials, Buffer.from(credentials.join(":")).toString("base64")];
+    });
+}
+
 export const input = {
   url: z.string(),
   with: z.enum(["fetch", "http"]).default("fetch"),
@@ -37,9 +49,7 @@ export default defineCommand({
     try {
       return { reply: await CLIENTS[client](url) };
     } catch (cause) {
-      const { HTTP_PROXY: proxy = "none" } = process.env;
-      const { password } = new URL(proxy);
-      throw new Error(`no reply through ${proxy}, with ${decodeURIComponent(password)}`, { cause });
+      throw new Error(`no reply through ${proxiesInEveryForm().join(" or ")}`, { cause });
     }
   },
 });

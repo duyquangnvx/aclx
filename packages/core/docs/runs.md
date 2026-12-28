@@ -198,7 +198,7 @@ $ shop order export-wait export_3
 
 ## Behind a proxy
 
-A CLI uses the proxy that its environment names, and you declare nothing for it. That covers the sign-in, every `fetch`, and what your code sends with Node's `http` and `https`. A client that brings an agent of its own, as some SDKs do, needs the proxy in its own options.
+A CLI uses the proxy that its environment names, and you declare nothing for it. That covers the sign-in, every `fetch`, and what your code sends with Node's `http` and `https`. A client that brings an agent of its own, as some SDKs do, needs the proxy in its own options. A proxy also replaces the global agent of `http` and `https`, and the global dispatcher of `fetch`, that your code has set before `run(cli)`: set yours in the module of the [Dependencies](dependencies.md), which loads later.
 
 | Variable      | What it holds                                                                                      |
 | ------------- | -------------------------------------------------------------------------------------------------- |
@@ -207,8 +207,9 @@ A CLI uses the proxy that its environment names, and you declare nothing for it.
 | `NO_PROXY`    | Hosts that are reached without it, such as `git.example.com,.internal.example.com`, or `*` for all |
 
 - The lower-case form of a name works too, and wins when both are set. `ALL_PROXY` is not read.
-- **A loopback address never goes through the proxy**, such as `localhost` or `127.0.0.1`. Nobody has to list it in `NO_PROXY`.
-- An address has to start with `http://` or `https://`. With any other, each command of your app fails before it starts. The message does not repeat the address, which can hold a password, and `--debug` prints `***` for that password:
+- **Requests to this machine do not go through the proxy**, without a word in `NO_PROXY`: those to `localhost` and the names under it, `127.0.0.1` and `[::1]`. Other ways to write a loopback address, such as `127.0.0.2`, are not covered for `fetch`.
+- A variable that is empty or blank counts as not set.
+- An address has to start with `http://` or `https://`. With any other, each command of your app fails before it starts. The message does not repeat the address, which can hold a password, and `--debug` prints `***` for that password. With `*` in `NO_PROXY` no address is looked at:
 
 ```text
 $ HTTPS_PROXY=proxy.example.com:8080 shop order get order_7
