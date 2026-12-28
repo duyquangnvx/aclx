@@ -379,7 +379,7 @@ describe("episode import when a later item fails", () => {
       error: {
         code: "AUTH_REQUIRED",
         message:
-          'Created: episodes.0 as episode_ferry. episodes.1 ("Slack water") was not created. Not tried: episodes.2. Import again only what was not created. The Podcast service does not accept the credentials of this request (status 401)',
+          'Created: episodes.0 as episode_ferry. episodes.1 ("Slack water") was not created. Not tried: episodes.2. Import again only what was not created. The Podcast service does not accept the credentials of this request (status 401). The token came from PODYARD_TOKEN, so ask the user to set that variable to another one',
         outcome: "partial",
         recovery: { strategy: "reconcile" },
       },

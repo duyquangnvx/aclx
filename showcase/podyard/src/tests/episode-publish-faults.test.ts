@@ -377,7 +377,7 @@ describe("episode publish when something else changes while it runs", () => {
       ok: false,
       error: {
         code: "AUTH_REQUIRED",
-        message: `Created the Draft episode_new. Not known to be done: set the cover, add the Episode to the Show. ${FINISH} The Podcast service does not accept the credentials of this request (status 401)`,
+        message: `Created the Draft episode_new. Not known to be done: set the cover, add the Episode to the Show. ${FINISH} The Podcast service does not accept the credentials of this request (status 401). The token came from PODYARD_TOKEN, so ask the user to set that variable to another one`,
         outcome: "partial",
         recovery: lookAt("episode_new"),
       },

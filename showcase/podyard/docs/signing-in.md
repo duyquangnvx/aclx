@@ -77,7 +77,7 @@ PODYARD_URL=https://podcasts.example.com PODYARD_TOKEN="$TOKEN" podyard show lis
 - **`AUTH_REQUIRED` with another outcome:** the service does not accept the token any more. The old sign-in stays until the next `login`. What to do is in `error.recovery`:
   - `manual` with a `command`: run it. It is the `login` for the Profile.
   - `manual` without one: the token came from `PODYARD_TOKEN`, so the user has to set that variable to another one.
-  - `reconcile`: something was changed before that, as when `episode publish` has created the Draft. Run `podyard self auth login --profile <meta.profile>` first, or have the variable replaced when `meta.profile` is `null`. Then do what the message says, with the `command` when there is one.
+  - `reconcile`: something was changed before that, as when `episode publish` has created the Draft. First do what the end of the message says, which is to sign in or to have the variable replaced. Then do what the rest of it says, with the `command` when there is one.
 - **`USER_ACTION_REQUIRED`:** the message names what is in the way.
   - `PODYARD_URL` names another service than the one the Profile is signed in to. The token is not sent there. Unset the variable, or make a Profile for that service.
   - `PODYARD_TOKEN` is set beside a Profile that was named, or during `login` or `finish`. Use one of the two.

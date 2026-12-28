@@ -270,7 +270,7 @@ async function buildFailure(
     strategy: strategy ?? strategyOf(running, code, "not_started"),
     details,
   });
-  return { kind: "failure", error: await withRemedy(running, error, built.failed) };
+  return { kind: "failure", error: await withRemedy(running, error) };
 }
 
 type Handling = {

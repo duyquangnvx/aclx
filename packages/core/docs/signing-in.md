@@ -343,7 +343,7 @@ Say only what happened in `message`. The framework adds how to sign in again, fo
 
 - **With `SHOP_TOKEN`** there is no command, since a sign-in would not change the variable. The message ends with "The token came from SHOP_TOKEN, so ask the user to set that variable to another one".
 - **On a CLI with `token` alone** the message also asks for a file with the token.
-- **A `command` of your own stays**, and so does a failure whose [strategy](failures.md) is not `manual`, such as `reconcile` after a `partial` change. Say in `message` what was changed and that a sign-in comes first.
+- **A `command` of your own stays**, and so does a [strategy](failures.md#recovery) other than `manual`, such as `reconcile` after a `partial` change. The message then ends with "Run 'shop self auth login --profile live' and show the user the link that it returns".
 
 ## Test with a token
 

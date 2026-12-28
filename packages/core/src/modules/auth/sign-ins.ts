@@ -35,7 +35,7 @@ import {
   unavailable,
 } from "./provider.ts";
 import type { RefusedTokens } from "./refused-tokens.ts";
-import { howToGiveToken, howToReplace, loginCommand } from "./remedy.ts";
+import { howToReplace, howToSignIn, loginCommand } from "./remedy.ts";
 import { type Starting, starting } from "./starting.ts";
 import { TOKEN_CHARACTERS, unencrypted } from "./tokens.ts";
 
@@ -176,16 +176,13 @@ export function openSignIns(
 
   const authRequired = (problem: string, profile: string | null): Obstacle => {
     const command = loginCommand(cliName, profile);
-    const howToSignIn = waitsForPerson(auth.methods)
-      ? `Run '${command.command}' and show the user the link that it returns`
-      : howToGiveToken(command);
     const orVariable =
       profile !== null
         ? ""
         : waitsForPerson(auth.methods)
           ? `, or ask them to set ${variable} for one call`
           : `, or to set ${variable} for one call`;
-    const message = `${problem}. ${howToSignIn}${orVariable}`;
+    const message = `${problem}. ${howToSignIn(auth, command)}${orVariable}`;
     return { code: "AUTH_REQUIRED", message, details: null, command };
   };
 
