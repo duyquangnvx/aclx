@@ -2,8 +2,10 @@ import { expect, test, vi } from "vitest";
 
 import {
   configured,
+  endOutage,
   fails,
   NEWCOMER,
+  onEveryCall,
   podyard,
   start,
   STRANGER,
@@ -140,9 +142,12 @@ test("a repeat while the first request is still being processed asks for the sam
 test.each(["drop-reply", "drop-request"] as const)(
   "after %s, repeating with the same key sends once",
   async (kind) => {
-    const service = await start([{ operation: "sendAnnouncement", call: 1, kind }]);
+    const service = await start(
+      onEveryCall((call) => ({ operation: "sendAnnouncement", call, kind })),
+    );
 
     const lost = await fails(KEYED, configured(service));
+    await endOutage(service, "POST", "/shows/show_03/announcements");
     const { data } = await succeeds(KEYED, configured(service));
 
     expect(lost).toMatchObject({
@@ -156,7 +161,9 @@ test.each(["drop-reply", "drop-request"] as const)(
 );
 
 test("a lost reply without a key tells the caller to find out what happened", async () => {
-  const service = await start([{ operation: "sendAnnouncement", call: 1, kind: "drop-reply" }]);
+  const service = await start(
+    onEveryCall((call) => ({ operation: "sendAnnouncement", call, kind: "drop-reply" })),
+  );
 
   const error = await fails([...ANNOUNCE, "--yes"], configured(service));
 
@@ -165,6 +172,7 @@ test("a lost reply without a key tells the caller to find out what happened", as
     outcome: "unknown",
     recovery: { strategy: "reconcile" },
   });
+  expect(service.writes()).toHaveLength(1);
 });
 
 test("does not find an ID that no Show has", async () => {
