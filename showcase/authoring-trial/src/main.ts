@@ -62,7 +62,7 @@ async function requireIsolation(setting: Setting): Promise<void> {
   const [serviceUrl] = services.urls;
   if (serviceUrl === undefined) throw new Error("Expected the trial to start a service");
   const { isolated, findings } = await inNewProject(setting, async (project) =>
-    probe({ project, model, out, serviceUrl }),
+    probe({ project, model, out, serviceUrl, shell: services.shell }),
   );
   for (const [finding, holds] of Object.entries(findings)) {
     host.print(`isolation: ${holds ? "yes" : "NO "} ${finding}`);
@@ -84,7 +84,7 @@ async function trialRun(setting: Setting, minutes: number): Promise<boolean> {
       project,
       model,
       serviceUrls,
-      sandboxed: trial.sandboxed,
+      shell: services.shell,
       out,
       name: "agent",
       prompt: trial.prompt,
@@ -157,7 +157,7 @@ async function main(): Promise<void> {
     const services = await trial.start();
     try {
       const setting = { out, model: options.model, core, trial, services };
-      if (trial.sandboxed) await requireIsolation(setting);
+      if (services.shell.sandboxed) await requireIsolation(setting);
       if (!values["probe-only"] && !(await trialRun(setting, options.minutes))) {
         host.setExitCode(FAILED);
       }

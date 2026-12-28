@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { z } from "zod";
 
+import { type CodeCount, countCode } from "../count/count.ts";
 import { textIfThere } from "../files/files.ts";
 import { host } from "../host/host.ts";
 import { runToFiles } from "../processes/processes.ts";
@@ -47,7 +48,7 @@ interface Acceptance {
 
 /**
  * The result of judging one project. `checkCli` holds what it found, or null when the program never started a CLI for it
- * to check. `ownTests` is null when the trial does not ask for tests.
+ * to check. `ownTests` is null when the trial does not ask for tests. `code` decides nothing.
  */
 export interface Verdict {
   readonly passed: boolean;
@@ -57,6 +58,7 @@ export interface Verdict {
   readonly ownTests: boolean | null;
   readonly checkCli: z.infer<typeof problemsSchema> | null;
   readonly acceptance: readonly Acceptance[];
+  readonly code: CodeCount;
 }
 
 async function tsc(directory: string, out: string, name: string, args: readonly string[]) {
@@ -173,6 +175,7 @@ export async function judge(
       ownTests: own,
       checkCli: problems,
       acceptance: tests,
+      code: await countCode(directory),
     };
     await writeFile(join(out, "verdict.json"), `${JSON.stringify(verdict, null, 2)}\n`);
     return verdict;
@@ -183,6 +186,14 @@ export async function judge(
 
 function word(passed: boolean): string {
   return passed ? "pass" : "FAIL";
+}
+
+function describeCode({ requests, lines, unreadable }: CodeCount): readonly string[] {
+  return [
+    `lines of code: ${String(lines.all)}, about HTTP ${String(lines.http)}, about failures ${String(lines.failures)}, about either ${String(lines.either)}`,
+    ...requests.map(({ file, uses }) => `  ${file} uses ${uses.join(", ")}`),
+    ...unreadable.map((file) => `  ${file} is no valid TypeScript and is not counted`),
+  ];
 }
 
 /** The verdict in lines a person reads. */
@@ -199,6 +210,7 @@ export function describeVerdict(verdict: Verdict): readonly string[] {
     ...verdict.acceptance
       .filter((result) => !result.passed)
       .map((result) => `  FAIL ${result.name}`),
+    ...describeCode(verdict.code),
     ...verdict.changedFiles.map((name) => `changed although told not to: ${name}`),
   ];
 }

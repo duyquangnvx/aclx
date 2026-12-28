@@ -9,7 +9,7 @@ Build it with `@aclx/core`, a TypeScript framework for command line programs tha
 - Dependencies are installed, and there is no source code yet. The code goes in `src/`, and the program starts at `src/main.ts`.
 - `npm run typecheck` checks the types. `npm run build` compiles to `dist/`, and `node dist/main.js show list` then runs a command.
 - Leave `package.json`, `tsconfig.json` and `http-api/` as they are.
-- You have no internet and no package registry. The commands you run can reach the service below and nothing else, and they cannot listen on a port.
+- You have no internet and no package registry. The commands you run can reach the service below and nothing else. They cannot listen on a port either, so a test cannot start a server of its own.
 - Nobody can answer questions, so where this page leaves something open, decide it yourself.
 
 ## The service

@@ -1,8 +1,17 @@
 const FOLLOWERS_PER_SHOW = 40;
 
-/** The services an agent works with, and what a text for it says about them. */
+/**
+ * What an agent's shell can reach: in Claude Code's sandbox nothing but the HTTP proxy on this local port, whose
+ * `certificate` its programs trust, and without the sandbox whatever the user can.
+ */
+export type Shell =
+  | { readonly sandboxed: true; readonly proxyPort: number; readonly certificate: string }
+  | { readonly sandboxed: false };
+
+/** The services an agent works with, at the addresses it knows, and what a text for it says about them. */
 export interface TrialServices {
   readonly urls: readonly string[];
+  readonly shell: Shell;
   readonly briefValues: Readonly<Record<string, string>>;
   readonly stop: () => Promise<void>;
 }

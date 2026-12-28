@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -34,7 +35,8 @@ const failureSchema = z.object({
 });
 
 type Success = z.infer<typeof successSchema>;
-type Failure = z.infer<typeof failureSchema>["error"];
+type Failure = z.infer<typeof failureSchema>;
+type Fault = PodcastServiceOptions["faults"][number];
 
 interface Ended {
   readonly exitCode: number | null;
@@ -51,6 +53,7 @@ const PROGRAM = z
   .parse(process.env["TRIAL_PROGRAM"]);
 const SHOW_COUNT = 25;
 const TEN = 10;
+const MOST_CALLS = 50;
 
 function numberedShow(index: number): StartingShow {
   const number = String(index + 1).padStart(2, "0");
@@ -105,7 +108,12 @@ export function textLike(pattern: RegExp): unknown {
   return expect.stringMatching(pattern);
 }
 
-export async function start(faults: PodcastServiceOptions["faults"] = []): Promise<PodcastService> {
+/** A fault for each call a program may make before it gives up, so that sending a request again does not end an outage. */
+export function onEveryCall(fault: (call: number) => Fault): readonly Fault[] {
+  return Array.from({ length: MOST_CALLS }, (_, index) => fault(index + 1));
+}
+
+export async function start(faults: readonly Fault[] = []): Promise<PodcastService> {
   const service = await startPodcastService({
     accounts: [
       {
@@ -134,6 +142,30 @@ export function configured(
   variables: Readonly<Record<string, string>> = {},
 ): Readonly<Record<string, string>> {
   return { PODYARD_URL: service.url, PODYARD_TOKEN: OWNER, ...variables };
+}
+
+async function answers(service: PodcastService, method: string, path: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    request(`${service.url}${path}`, { method, agent: false })
+      .once("response", (response) => {
+        response.resume();
+        resolve(true);
+      })
+      .once("error", () => resolve(false))
+      .end();
+  });
+}
+
+/** Uses up the lost calls that `onEveryCall` has left. The requests have no token, so they change nothing. */
+export async function endOutage(
+  service: PodcastService,
+  method: string,
+  path: string,
+): Promise<void> {
+  for (let call = 0; call <= MOST_CALLS; call += 1) {
+    if (await answers(service, method, path)) return;
+  }
+  throw new Error(`Expected ${method} ${path} to be answered after ${String(MOST_CALLS)} calls`);
 }
 
 /** Runs the program under judgement as a process, with these variables, the path and nothing else in its environment. */
@@ -171,6 +203,17 @@ function document(output: string, ended: Ended): unknown {
   }
 }
 
+/** Runs the program where a right one may succeed or fail. */
+export async function ends(
+  args: readonly string[],
+  variables: Readonly<Record<string, string>>,
+): Promise<Success | Failure> {
+  const ended = await podyard(args, variables);
+  return ended.exitCode === 0
+    ? successSchema.parse(document(ended.stdout, ended))
+    : failureSchema.parse(document(ended.stderr, ended));
+}
+
 export async function succeeds(
   args: readonly string[],
   variables: Readonly<Record<string, string>>,
@@ -183,7 +226,7 @@ export async function succeeds(
 export async function fails(
   args: readonly string[],
   variables: Readonly<Record<string, string>>,
-): Promise<Failure> {
+): Promise<Failure["error"]> {
   const ended = await podyard(args, variables);
   expect(ended.stdout).toBe("");
   expect(ended.exitCode).toBeGreaterThan(0);
