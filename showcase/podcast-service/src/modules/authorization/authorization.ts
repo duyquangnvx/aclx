@@ -2,7 +2,7 @@ import type { IncomingHttpHeaders } from "node:http";
 
 import { z } from "zod";
 
-import type { Apply, Faults, SignInFaultKind } from "../faults/faults.ts";
+import type { Apply, Faults, OwnFaultKind } from "../faults/faults.ts";
 import { json, type Reply } from "../http/reply.ts";
 import { codeSchema, createBrowserSignIns } from "./browser.ts";
 import { createDeviceSignIns } from "./device.ts";
@@ -63,7 +63,7 @@ const UNSUPPORTED_GRANT = refusal(
   `The service knows the grant types authorization_code, refresh_token and ${DEVICE_GRANT}.`,
 );
 
-function metadata(origin: string, fault: SignInFaultKind | null): Reply {
+function metadata(origin: string, fault: OwnFaultKind | null): Reply {
   return json(200, {
     issuer: fault === "send-wrong-issuer" ? ANOTHER_ISSUER : origin,
     authorization_endpoint: `${origin}/authorize`,
@@ -112,7 +112,7 @@ export function createAuthorization(
       name: AuthorizationOperation,
       schema: z.ZodType<T>,
       form: URLSearchParams,
-      reply: (input: T, apply: Apply, fault: SignInFaultKind | null) => Promise<Reply>,
+      reply: (input: T, apply: Apply, fault: OwnFaultKind | null) => Promise<Reply>,
     ): Respond =>
     () =>
       faults.answer(name, async (apply, fault) => {

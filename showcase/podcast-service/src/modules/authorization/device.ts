@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 
-import type { SignInFaultKind } from "../faults/faults.ts";
+import type { OwnFaultKind } from "../faults/faults.ts";
 import { type Granted, type Grants, secondsFromNow, secret } from "./grants.ts";
 
 const LETTERS = "BCDFGHJKLMNPQRSTVWXZ";
@@ -30,7 +30,7 @@ type DeviceSignIn = DeviceCodes & {
 export interface DeviceSignIns {
   readonly start: (clientId: string) => DeviceCodes;
   readonly decide: (userCode: string, decision: Decision) => boolean;
-  readonly poll: (deviceCode: string, clientId: string, fault: SignInFaultKind | null) => Granted;
+  readonly poll: (deviceCode: string, clientId: string, fault: OwnFaultKind | null) => Granted;
 }
 
 const UNKNOWN = {
@@ -73,7 +73,7 @@ function lettersOf(userCode: string): string {
   return userCode.toUpperCase().replace(/[^A-Z]/gu, "");
 }
 
-function afterFault(signIn: DeviceSignIn, fault: SignInFaultKind | null): DeviceSignIn {
+function afterFault(signIn: DeviceSignIn, fault: OwnFaultKind | null): DeviceSignIn {
   if (fault === "deny-sign-in") return { ...signIn, answer: { kind: "denied" } };
   return fault === "expire-sign-in" ? { ...signIn, expiresAt: Date.now() } : signIn;
 }

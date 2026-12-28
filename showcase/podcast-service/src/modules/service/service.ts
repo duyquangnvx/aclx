@@ -9,7 +9,7 @@ import {
   createAuthorization,
   type SignInTimes,
 } from "../authorization/authorization.ts";
-import { type Apply, createFaults, type Fault } from "../faults/faults.ts";
+import { type Apply, createFaults, type Fault, type OwnFaultKind } from "../faults/faults.ts";
 import type { Matched } from "../http/operation.ts";
 import { problem, type Reply } from "../http/reply.ts";
 import { type AppliedWrite, createLedger } from "../writes/ledger.ts";
@@ -30,7 +30,10 @@ const INVALID_TOKEN = problem(401, "The token is unknown, or it has expired or b
 export interface PodcastServiceOptions {
   readonly accounts: readonly StartingAccount[];
   readonly processingMs: number;
-  readonly faults: readonly Fault<OperationName | AuthorizationOperation>[];
+  readonly faults: readonly Fault<
+    OperationName | AuthorizationOperation,
+    Exclude<OperationName, "getStatus">
+  >[];
   readonly signIns?: Partial<SignInTimes>;
 }
 
@@ -77,6 +80,7 @@ export async function startPodcastService({
   signIns,
 }: PodcastServiceOptions): Promise<PodcastService> {
   const tokens = new Set(accounts.map((account) => account.token));
+  const refusedTokens = new Set<string>();
   const stopping = new AbortController();
   const operations = createOperations(accounts, processingMs);
   const faults = createFaults(plannedFaults, stopping.signal);
@@ -100,10 +104,13 @@ export async function startPodcastService({
     query: URLSearchParams,
     body: Uint8Array,
     apply: Apply,
+    fault: OwnFaultKind | null,
   ): Promise<Reply> => {
     if (matched.access === "public") return matched.answer();
     const sent = BEARER.exec(request.headers.authorization ?? "")?.groups?.["token"];
     if (sent === undefined) return UNAUTHORIZED;
+    if (fault === "refuse-token") refusedTokens.add(sent);
+    if (refusedTokens.has(sent)) return INVALID_TOKEN;
     const token = tokens.has(sent) ? sent : authorization.accountOf(sent);
     if (token === null) return INVALID_TOKEN;
     return matched.handle({
@@ -141,7 +148,9 @@ export async function startPodcastService({
     if (authorize !== null) return authorize();
     const route = routeOf(method, pathname);
     if (route === undefined) return problem(404, `There is no ${method ?? "GET"} ${pathname}.`);
-    return faults.answer(route.name, (apply) => answer(route, request, searchParams, body, apply));
+    return faults.answer(route.name, (apply, fault) =>
+      answer(route, request, searchParams, body, apply, fault),
+    );
   };
 
   const exchange = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
