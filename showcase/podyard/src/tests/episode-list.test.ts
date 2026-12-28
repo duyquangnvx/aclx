@@ -4,7 +4,7 @@ import { assertFail, assertOk } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS } from "./episodes.ts";
-import { CLOSED, UNANSWERED_READS } from "./faults.ts";
+import { CLOSED, everyTry, hurryTheClock, TRIED, UNANSWERED_READS } from "./faults.ts";
 import { ANA, META, start } from "./start.ts";
 
 describe("episode list", () => {
@@ -259,7 +259,7 @@ describe("episode list when a request goes wrong", () => {
       const { podyard } = await start({
         accounts: ACCOUNTS,
         env,
-        faults: [{ operation: "listEpisodes", call: 1, ...fault }],
+        faults: everyTry({ operation: "listEpisodes", call: 1, ...fault }),
       });
 
       const { envelope, exitCode } = await podyard.run("episode list");
@@ -322,10 +322,26 @@ describe("episode list when a request goes wrong", () => {
     expect(exitCode).toBe(5);
   });
 
+  test("a later page that is refused for a moment does not matter to --all", async () => {
+    hurryTheClock();
+    const { podyard } = await start({
+      accounts: ACCOUNTS,
+      faults: [{ operation: "listEpisodes", call: 2, kind: "be-unavailable" }],
+    });
+
+    const { envelope } = await podyard.run("episode list", {}, { flags: { all: true, limit: 2 } });
+
+    expect(envelope).toMatchObject({
+      ok: true,
+      data: [{ id: "episode_ferry" }, { id: "episode_draft" }, { id: "episode_sleeper" }],
+      meta: META,
+    });
+  });
+
   test("a later page that fails with --all leaves no partial list", async () => {
     const { podyard } = await start({
       accounts: ACCOUNTS,
-      faults: [{ operation: "listEpisodes", call: 2, kind: "drop-reply" }],
+      faults: everyTry({ operation: "listEpisodes", call: 2, kind: "drop-reply" }),
     });
 
     const { envelope, stdout } = await podyard.run(
@@ -339,7 +355,7 @@ describe("episode list when a request goes wrong", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: CLOSED,
+        message: `${CLOSED}${TRIED}`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "network" },

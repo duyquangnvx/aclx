@@ -4,7 +4,7 @@ import { basename } from "node:path";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { z } from "zod";
 
-import { CLOSED } from "./faults.ts";
+import { CLOSED, everyTry, TRIED } from "./faults.ts";
 import { deleteFerry, FERRY, SUBTITLES, TEXT, WITH_FERRY } from "./ferry.ts";
 import { ANA, META, start, TOKEN } from "./start.ts";
 import { startStandIn } from "./stand-in.ts";
@@ -229,7 +229,7 @@ describe.each([
   test.each(["drop-reply", "drop-request"] as const)("advises a retry after %s", async (kind) => {
     const { podyard } = await start({
       accounts: WITH_FERRY,
-      faults: [{ operation, call: 1, kind }],
+      faults: everyTry({ operation, call: 1, kind }),
     });
 
     const { envelope, exitCode, artifacts } = await podyard.run("episode transcript", CALL);
@@ -238,7 +238,7 @@ describe.each([
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: CLOSED,
+        message: `${CLOSED}${TRIED}`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "network" },
@@ -321,7 +321,7 @@ describe.each([
   test("advises a retry when the service is unavailable", async () => {
     const { podyard } = await start({
       accounts: WITH_FERRY,
-      faults: [{ operation, call: 1, kind: "be-unavailable" }],
+      faults: everyTry({ operation, call: 1, kind: "be-unavailable" }),
     });
 
     const { envelope, exitCode, artifacts } = await podyard.run("episode transcript", CALL);
@@ -330,7 +330,7 @@ describe.each([
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: "The Podcast service cannot answer now (status 503)",
+        message: `The Podcast service cannot answer now (status 503)${TRIED}`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "upstream" },

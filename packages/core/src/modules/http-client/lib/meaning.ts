@@ -174,7 +174,7 @@ function unauthorized({ headers }: HttpRequest, { service }: Told): NoResult {
 }
 
 function refusedWith<R extends Refusal>(refusal: R, what: string): NoResult<R> {
-  const reason = { reason: "refused", refusal } as const;
+  const reason = { reason: "refused", refusal, outcome: "not_applied" } as const;
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `Reason` distributes over the listed Refusals, which TypeScript cannot follow for a type parameter.
   return { ok: false, reason: reason as Reason<R>, mayHaveChanged: false, what };
 }

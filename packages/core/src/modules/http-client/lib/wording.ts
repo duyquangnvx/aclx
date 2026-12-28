@@ -39,9 +39,8 @@ export function failureOf<R extends Refusal, O extends RequestOutcome>(
     return { ...reason, ok: false, outcome, message: messageOf(failed, isUnknown) };
   }
   if (!isUnknown || doubted?.reason.reason !== "unavailable") {
-    return { ...reason, ok: false, outcome: "not_applied", message: last.what };
+    return { ...reason, ok: false, message: last.what };
   }
   const message = `${doubted.what}. ${triesOf(failed)}${EARLIER_TRY}, which can be why the last one was refused: ${last.what}`;
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `Reason` distributes over the listed Refusals, which TypeScript cannot follow for a type parameter.
-  return { ...doubted.reason, refusal: reason.refusal as R, ok: false, outcome, message };
+  return { ...doubted.reason, refusal: reason.refusal, ok: false, outcome, message };
 }

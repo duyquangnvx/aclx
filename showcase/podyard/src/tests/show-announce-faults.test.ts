@@ -2,7 +2,14 @@ import { assertOk } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS } from "./episodes.ts";
-import { LOST, MAYBE, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import {
+  everyTry,
+  LOST_REPEATED_WRITES,
+  LOST_WRITES,
+  MAYBE,
+  REFUSED,
+  SLOW_TEST_MS,
+} from "./faults.ts";
 import { startStandIn } from "./stand-in.ts";
 import { META, start } from "./start.ts";
 
@@ -12,16 +19,16 @@ const KEY = "launch-2026-12:01";
 const KEYED = { flags: { yes: true, idempotencyKey: KEY } };
 
 describe.each([
-  { key: "a key", call: KEYED, strategy: "retry_same_key" },
-  { key: "no key", call: YES, strategy: "reconcile" },
-])("show announce with $key when the request goes wrong", ({ call, strategy }) => {
-  test.each(LOST)(
+  { key: "a key", call: KEYED, strategy: "retry_same_key", lost: LOST_REPEATED_WRITES },
+  { key: "no key", call: YES, strategy: "reconcile", lost: LOST_WRITES },
+])("show announce with $key when the request goes wrong", ({ call, strategy, lost }) => {
+  test.each(lost)(
     `is unknown after $fault.kind with $applied write applied, and advises ${strategy}`,
-    async ({ fault, applied, cause, message }) => {
+    async ({ fault, env, applied, cause, message }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        env: TIMEOUT_ENV,
-        faults: [{ operation: "sendAnnouncement", call: 1, ...fault }],
+        env,
+        faults: everyTry({ operation: "sendAnnouncement", call: 1, ...fault }),
       });
 
       const { envelope, exitCode } = await podyard.run("show announce", HELLO, call);
@@ -30,7 +37,7 @@ describe.each([
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `${message}${MAYBE}`,
+          message,
           outcome: "unknown",
           recovery: { strategy },
           details: { cause },
@@ -70,7 +77,7 @@ describe.each([
     async ({ fault, ...failure }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        faults: [{ operation: "sendAnnouncement", call: 1, ...fault }],
+        faults: everyTry({ operation: "sendAnnouncement", call: 1, ...fault }),
       });
 
       const { envelope, exitCode } = await podyard.run("show announce", HELLO, call);
@@ -123,7 +130,7 @@ describe("show announce repeated after a lost reply", () => {
     async (kind) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        faults: [{ operation: "sendAnnouncement", call: 1, kind }],
+        faults: everyTry({ operation: "sendAnnouncement", call: 1, kind }),
       });
       const lost = await podyard.run("show announce", HELLO, KEYED);
 

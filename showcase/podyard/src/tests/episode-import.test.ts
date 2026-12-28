@@ -6,7 +6,16 @@ import { assertFail } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
 
 import { temporaryFolder } from "./episodes.ts";
-import { LOST, MAYBE, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import {
+  everyTry,
+  hurryTheClock,
+  LOST,
+  MAYBE,
+  REFUSED,
+  SLOW_TEST_MS,
+  TIMEOUT_ENV,
+  TRIED,
+} from "./faults.ts";
 import { FERRY_AUDIO } from "./ferry.ts";
 import { META, start, TOKEN } from "./start.ts";
 import { startStandIn } from "./stand-in.ts";
@@ -264,7 +273,7 @@ describe("episode import when its first item fails", () => {
     "fails as not applied after $fault, and may be repeated as it is",
     async ({ fault, code, message, details }) => {
       const { service, podyard, cwd } = await startWithFerry({
-        faults: [{ operation: "createEpisode", call: 1, ...fault }],
+        faults: everyTry({ operation: "createEpisode", call: 1, ...fault }),
       });
 
       const { envelope, exitCode } = await podyard.run("episode import", THREE, { cwd });
@@ -287,6 +296,7 @@ describe("episode import when its first item fails", () => {
 });
 
 test("episode import fails as not applied when the service refuses the connection", async () => {
+  hurryTheClock();
   const { service, podyard, cwd } = await startWithFerry({});
   await service.stop();
 
@@ -296,7 +306,7 @@ test("episode import fails as not applied when the service refuses the connectio
     ok: false,
     error: {
       code: "UNAVAILABLE",
-      message: `episodes.0 ("The last ferry") was not created. Not tried: episodes.1, episodes.2. Cannot connect to the Podcast service at ${service.url} (ECONNREFUSED at ${new URL(service.url).host})`,
+      message: `episodes.0 ("The last ferry") was not created. Not tried: episodes.1, episodes.2. Cannot connect to the Podcast service at ${service.url} (ECONNREFUSED at ${new URL(service.url).host})${TRIED}`,
       outcome: "not_applied",
       recovery: { strategy: "retry" },
       details: { cause: "network" },
@@ -338,7 +348,7 @@ describe("episode import when a later item fails", () => {
     "fails as partial and says that the item was not created after $fault",
     async ({ fault, code, message, details }) => {
       const { service, podyard, cwd } = await startWithFerry({
-        faults: [{ operation: "createEpisode", call: 3, ...fault }],
+        faults: everyTry({ operation: "createEpisode", call: 3, ...fault }),
       });
 
       const { envelope, exitCode } = await podyard.run("episode import", THREE, { cwd });
