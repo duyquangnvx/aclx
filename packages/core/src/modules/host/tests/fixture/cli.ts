@@ -7,6 +7,7 @@ import { type AuthOptions, type Cli, defineCli, type SettingsOf } from "../../..
 const commands = defineCli({
   name: "fixture",
   commands: {
+    asks: async () => import("./commands/asks.ts"),
     drops: async () => import("./commands/drops.ts"),
     echo: async () => import("./commands/echo.ts"),
     fetches: async () => import("./commands/fetches.ts"),
@@ -36,7 +37,9 @@ async function leavesAnError(token: string): Promise<never> {
   throw new Error("nobody knows whose token it is");
 }
 
-function optionsOf({ url }: SettingsOf<typeof settings>): AuthOptions<"device" | "token"> {
+function optionsOf({
+  url,
+}: SettingsOf<typeof settings>): AuthOptions<"browser" | "device" | "token"> {
   const options = { issuer: url, clientId: "fixture", scopes: [] };
   return process.env["FIXTURE_IDENTIFY"] === "leaves an error"
     ? { ...options, identify: leavesAnError }
@@ -47,7 +50,7 @@ const signingIn: Pick<Cli, "settings" | "auth"> = {
   settings,
   auth: {
     server: "url",
-    methods: ["device", "token"],
+    methods: process.env["FIXTURE_BROWSER"] === "is offered" ? ["browser"] : ["device", "token"],
     load: async () => ({ default: optionsOf }),
   },
 };

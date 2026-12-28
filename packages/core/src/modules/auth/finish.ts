@@ -67,6 +67,7 @@ export function finishCommand(scope: AuthScope): FrameworkCommand {
     errors: ["AMBIGUOUS", "NOT_FOUND", "USER_ACTION_REQUIRED", "AUTH_REQUIRED", "UNAVAILABLE"],
     profile: "stored",
     refusal,
+    sendsRequests: true,
     run: async (args): Promise<SignedIn | Failed> => {
       const { profile: choice, signal, report, secrets, outlast } = args;
       const profile = chosenProfile(choice);
