@@ -51,7 +51,7 @@ The token comes from a file or a pipe, because whatever is typed into a command 
 
 ## How long it lasts
 
-`podyard` renews the sign-in by itself, and several commands at once share one renewal. A token that you gave it lasts as long as the service lets it.
+`podyard` renews the sign-in by itself, also when the service refuses it before its time, and several commands at once share one renewal. A token that you gave it lasts as long as the service lets it.
 
 A command that is stopped with `--timeout` or Ctrl+C can take up to 10 seconds to end after it has answered, because it stores the renewed sign-in first. Do not kill it in that time, or you may have to sign in again. Sign in on each machine on its own: a copy of the configuration folder stops working once one of the two has renewed.
 
@@ -72,9 +72,9 @@ PODYARD_URL=https://podcasts.example.com PODYARD_TOKEN="$TOKEN" podyard show lis
 ## When it fails
 
 - **`AUTH_REQUIRED` with the outcome `not_started`:** nobody is signed in, the service has ended the sign-in, or the Profile's address was changed after it. `error.recovery.command` is the `login` to run. Without a command, `PODYARD_TOKEN` holds something that is no token, and the user has to correct it.
-- **`UNAVAILABLE` with the outcome `not_started`:** the service could not renew the sign-in now. Run the same command again.
+- **`UNAVAILABLE` whose message names the sign-in server:** the service could not renew the sign-in now. With the outcome `not_started` or `not_applied`, run the same command again.
 - **`AUTH_REQUIRED` from `finish`:** the message says why this sign-in is over: denied, too late, another program took the port that the browser goes back to, or the answer came from another service. Run `login` again. If it is the last one twice, do not go on, and report it to whoever runs the service.
-- **`AUTH_REQUIRED` with another outcome:** the service does not accept the token any more. The old sign-in stays until the next `login`. What to do is in `error.recovery`:
+- **`AUTH_REQUIRED` with another outcome:** the service does not accept the token any more, and a renewal did not help. The old sign-in stays until the next `login`. What to do is in `error.recovery`:
   - `manual` with a `command`: run it. It is the `login` for the Profile.
   - `manual` without one: the token came from `PODYARD_TOKEN`, so the user has to set that variable to another one.
   - `reconcile`: something was changed before that, as when `episode publish` has created the Draft. First do what the end of the message says, which is to sign in or to have the variable replaced. Then do what the rest of it says, with the `command` when there is one.

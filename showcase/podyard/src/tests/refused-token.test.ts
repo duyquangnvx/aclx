@@ -1,0 +1,164 @@
+import type { RunResult } from "@aclx/core/testing";
+import type { PodcastService, PodcastServiceOptions } from "@aclx/podcast-service";
+import { describe, expect, test } from "vitest";
+import { z } from "zod";
+
+import { ACCOUNTS, coverFile, recording, TIDE_TABLES } from "./episodes.ts";
+import { start, TOKEN } from "./start.ts";
+
+const LIST = ["show", "list"];
+const CREATE = ["show", "create", "--title=Night Trains", "--description=Sleeper cars"];
+const LOGIN = { strategy: "manual", command: "podyard self auth login --profile live" };
+const NOT_ACCEPTED =
+  "The Podcast service does not accept the credentials of this request (status 401), also with a newer token. The request was tried 2 times";
+
+const startedSchema = z.object({ data: z.object({ link: z.string() }) });
+
+type Setup = {
+  readonly service: PodcastService;
+  readonly run: (argv: readonly string[]) => Promise<RunResult>;
+};
+
+async function signedIn(faults: PodcastServiceOptions["faults"]): Promise<Setup> {
+  const { service, podyard } = await start({
+    accounts: ACCOUNTS,
+    faults,
+    signIns: { pollSeconds: 0.05 },
+  });
+  const run: Setup["run"] = async (argv) => podyard.run(argv, { env: {} });
+  await run(["self", "profile", "set", "live", "--url", service.url]);
+  const { envelope } = await run(["self", "auth", "login", "--method", "device"]);
+  service.approve(startedSchema.parse(envelope).data.link, TOKEN);
+  await run(["self", "auth", "finish"]);
+  return { service, run };
+}
+
+describe("podyard with a token that the service refuses before it expires", () => {
+  test("reads with a renewed one, which the next command uses too", async () => {
+    const { service, run } = await signedIn([
+      { operation: "listShows", call: 1, kind: "refuse-token" },
+    ]);
+
+    const listed = await run(LIST);
+    const next = await run(LIST);
+
+    for (const { envelope } of [listed, next]) {
+      expect(envelope).toMatchObject({ ok: true, data: [{ id: TIDE_TABLES.id }, {}] });
+    }
+    expect(service.renewals()).toBe(1);
+  });
+
+  test("goes on with a list on its second page", async () => {
+    const { service, run } = await signedIn([
+      { operation: "listShows", call: 2, kind: "refuse-token" },
+    ]);
+
+    const { envelope } = await run([...LIST, "--all", "--limit", "1"]);
+
+    expect(envelope).toMatchObject({ ok: true, data: [{ id: TIDE_TABLES.id }, {}] });
+    expect(service.renewals()).toBe(1);
+  });
+
+  test("creates a Show once", async () => {
+    const { service, run } = await signedIn([
+      { operation: "createShow", call: 1, kind: "refuse-token" },
+    ]);
+
+    const { envelope } = await run(CREATE);
+
+    expect(envelope).toMatchObject({ ok: true, data: { title: "Night Trains" } });
+    expect(service.writes()).toMatchObject([{ operation: "createShow" }]);
+    expect(service.renewals()).toBe(1);
+  });
+
+  test.each([
+    { step: "the upload", operation: "createEpisode" },
+    { step: "the cover", operation: "setEpisodeCover" },
+  ] as const)(
+    "finishes a publish from $step on, and makes no step twice",
+    async ({ operation }) => {
+      const { audio } = await recording();
+      const { service, run } = await signedIn([{ operation, call: 1, kind: "refuse-token" }]);
+
+      const { envelope } = await run([
+        "episode",
+        "publish",
+        audio,
+        "--title=Night crossing",
+        "--description=",
+        `--cover=${await coverFile()}`,
+        `--show=${TIDE_TABLES.id}`,
+      ]);
+
+      expect(envelope).toMatchObject({ ok: true, data: { showId: TIDE_TABLES.id } });
+      expect(service.writes().map((write) => write.operation)).toEqual([
+        "createEpisode",
+        "setEpisodeCover",
+        "updateEpisode",
+      ]);
+      expect(service.renewals()).toBe(1);
+    },
+  );
+});
+
+describe("podyard when no renewed token helps", () => {
+  test("asks for a sign-in after the renewed one is refused too, and changes nothing", async () => {
+    const { service, run } = await signedIn([
+      { operation: "createShow", call: 1, kind: "refuse-token" },
+      { operation: "createShow", call: 2, kind: "refuse-token" },
+    ]);
+
+    const { envelope, exitCode } = await run(CREATE);
+
+    expect(envelope).toMatchObject({
+      error: {
+        code: "AUTH_REQUIRED",
+        message: NOT_ACCEPTED,
+        outcome: "not_applied",
+        recovery: LOGIN,
+      },
+    });
+    expect(exitCode).toBe(3);
+    expect(service.writes()).toEqual([]);
+    expect(service.renewals()).toBe(1);
+  });
+
+  test("can be run again after the renewal got no answer", async () => {
+    const { service, run } = await signedIn([
+      { operation: "createShow", call: 1, kind: "refuse-token" },
+      { operation: "renewTokens", call: 1, kind: "drop-request" },
+    ]);
+
+    const lost = await run(CREATE);
+    const again = await run(CREATE);
+
+    expect(lost.envelope).toMatchObject({
+      error: {
+        code: "UNAVAILABLE",
+        message: `The sign-in server at ${service.url} could not be reached`,
+        outcome: "not_applied",
+        recovery: { strategy: "retry" },
+      },
+    });
+    expect(again.envelope).toMatchObject({ ok: true });
+    expect(service.writes()).toHaveLength(1);
+    expect(service.renewals()).toBe(1);
+  });
+
+  test("asks at once for another PODYARD_TOKEN", async () => {
+    const { service, podyard } = await start({
+      faults: [{ operation: "createShow", call: 1, kind: "refuse-token" }],
+    });
+
+    const { envelope } = await podyard.run(CREATE);
+
+    expect(envelope).toHaveProperty("error", {
+      code: "AUTH_REQUIRED",
+      message:
+        "The service has refused the token. The token came from PODYARD_TOKEN, so ask the user to set that variable to another one",
+      outcome: "not_applied",
+      recovery: { strategy: "manual" },
+    });
+    expect(service.writes()).toEqual([]);
+  });
+});
