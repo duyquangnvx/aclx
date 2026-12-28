@@ -12,7 +12,7 @@ import {
 } from "../definition/auth.ts";
 import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
 import type { Warning } from "../envelope/envelope.ts";
-import type { Refusal } from "../envelope/refusal.ts";
+import type { Obstacle } from "../envelope/obstacle.ts";
 import type { Host } from "../host/host.ts";
 import { type Choice, chosenProfile, type Missing, openProfiles } from "../settings/profiles.ts";
 import { type SourcedSetting, type Written, writtenSchema } from "../settings/settings.ts";
@@ -38,7 +38,7 @@ const NOT_IDENTIFIED: Warning = {
 };
 
 /** Why nobody signs in while a token in the environment would be used instead. */
-export function variableWins({ cli, host }: AuthScope): Refusal | null {
+export function variableWins({ cli, host }: AuthScope): Obstacle | null {
   const variable = tokenInUse(cli, host.env);
   if (variable === null) return null;
   const message = `${variable} is set, and every command would use that token and not the one stored here. Ask the user to unset it first`;

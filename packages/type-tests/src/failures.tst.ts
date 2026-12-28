@@ -131,7 +131,9 @@ describe("a handler's returned failure", () => {
 describe("the failure Envelope", () => {
   test("is a union discriminated by code", () => {
     type ErrorOf<C extends CatalogError["code"]> = Extract<Failure["error"], { code: C }>;
-    expect<ErrorOf<"RATE_LIMITED">["details"]>().type.toBe<{ readonly retryAfterMs: number }>();
+    expect<ErrorOf<"RATE_LIMITED">["details"]>().type.toBe<{
+      readonly retryAfterMs: number | null;
+    }>();
     expect<ErrorOf<"UNKNOWN_COMMAND">["details"]>().type.toBe<{
       readonly candidates: readonly string[];
     }>();

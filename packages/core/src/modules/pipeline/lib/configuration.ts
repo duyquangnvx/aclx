@@ -1,20 +1,28 @@
-import { tokenInUse } from "../../definition/auth.ts";
+import { type GiveToken, tokenInUse } from "../../definition/auth.ts";
 import type { Cli } from "../../definition/define.ts";
 import type { ProfileUse } from "../../definition/framework-command.ts";
 import type { CatalogError } from "../../envelope/catalog.ts";
-import type { Refusal } from "../../envelope/refusal.ts";
+import { needsPerson, type Unusable } from "../../envelope/attempt.ts";
+import type { Obstacle } from "../../envelope/obstacle.ts";
 import type { Host } from "../../host/host.ts";
 import { type Choice, chosenProfile, openProfiles } from "../../settings/profiles.ts";
 import type { SettingValues } from "../../settings/settings.ts";
-import { refused, type Running } from "./settled.ts";
+import { obstructed, type Running } from "./settled.ts";
 
-type Given = { readonly settings?: SettingValues; readonly token?: () => Promise<string> };
+type Given = { readonly settings?: SettingValues; readonly token?: GiveToken };
 
 export type Configured =
   | { readonly ok: true; readonly given: Given }
   | { readonly ok: false; readonly error: CatalogError };
 
 const NO_PROFILE: Choice = { kind: "none" };
+
+/** Why a Run that may send a request cannot go on when the address of the proxy in this variable cannot be used. */
+export function unusableProxy(variable: string): Unusable {
+  return needsPerson(
+    `The address of the proxy in ${variable} cannot be used. Ask the user to correct it (expected: such as http://proxy.example.com:8080), or to unset the variable`,
+  );
+}
 
 /** Decides the Profile of a Run whose `--profile` is `named`; a CLI without Settings has none. A command of the framework that uses no Profile gets none, and only a name that the caller gave is looked up for it. */
 export async function chooseProfile(
@@ -38,9 +46,9 @@ export async function configure(running: Running, host: Host, choice: Choice): P
   const { cli, command, secrets, cancellation } = running;
   const { signal, outlast } = cancellation;
   const { name, settings: shape, auth } = cli;
-  const without = (refusal: Refusal): Configured => ({
+  const without = (obstacle: Obstacle): Configured => ({
     ok: false,
-    error: refused(running, "prepare", refusal),
+    error: obstructed(running, "prepare", obstacle),
   });
   if (shape === undefined) return { ok: true, given: {} };
   const profiles = openProfiles({ name, settings: shape }, host);
@@ -63,6 +71,6 @@ export async function configure(running: Running, host: Host, choice: Choice): P
     signal,
     outlast,
   });
-  const refusal = command.auth === false ? null : await cancellation.wait(check);
-  return refusal === null ? { ok: true, given: { settings, token } } : without(refusal);
+  const obstacle = command.auth === false ? null : await cancellation.wait(check);
+  return obstacle === null ? { ok: true, given: { settings, token } } : without(obstacle);
 }

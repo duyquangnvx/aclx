@@ -7,11 +7,12 @@ const QUOTE = "'";
 
 /**
  * What no output of one Run may hold: the values of its Secret fields, and the tokens, codes, verifiers and client
- * secret of a sign-in. `note` one before any code of the app sees it. `hide` replaces them in a text, line by line too,
- * `inspect` prints a thrown value without them, and `areIn` finds one anywhere in a value.
+ * secret of a sign-in, each to `note` before any code of the app sees it. `hide` replaces them in a text, line by line
+ * too, and what `noteForInspect` gets is hidden only by `inspect`, in the text of a thrown value.
  */
 export type Secrets = {
   readonly note: (value: unknown) => void;
+  readonly noteForInspect: (value: unknown) => void;
   readonly hide: (text: string) => string;
   readonly inspect: (thrown: unknown) => string;
   readonly areIn: (value: unknown) => boolean;
@@ -44,19 +45,16 @@ function linesOf(text: string): readonly string[] {
     .filter((line) => LETTER_OR_DIGIT.test(line));
 }
 
-export function createSecrets(): Secrets {
+type Hidden = {
+  readonly add: (value: unknown) => void;
+  readonly hide: (text: string) => string;
+  readonly isEmpty: () => boolean;
+};
+
+function hiddenTexts(): Hidden {
   let longestFirst: readonly string[] = [];
-  const hide = (text: string): string =>
-    longestFirst
-      .reduce<readonly string[]>((parts, form) => parts.flatMap((part) => part.split(form)), [text])
-      .join(HIDDEN);
-  const areIn = (value: unknown): boolean => {
-    const text = textOf(value);
-    if (text !== null) return hide(text) !== text;
-    return typeof value === "object" && value !== null && Object.values(value).some(areIn);
-  };
   return {
-    note: (value) => {
+    add: (value) => {
       const text = textOf(value);
       if (text === null || text.trim() === "") return;
       const forms = [text, ...linesOf(text)].flatMap(writtenForms);
@@ -64,11 +62,37 @@ export function createSecrets(): Secrets {
         (one, other) => other.length - one.length,
       );
     },
+    hide: (text) =>
+      longestFirst
+        .reduce<readonly string[]>(
+          (parts, form) => parts.flatMap((part) => part.split(form)),
+          [text],
+        )
+        .join(HIDDEN),
+    isEmpty: () => longestFirst.length === 0,
+  };
+}
+
+export function createSecrets(): Secrets {
+  const everywhere = hiddenTexts();
+  const whenInspected = hiddenTexts();
+  const { hide } = everywhere;
+  const areIn = (value: unknown): boolean => {
+    const text = textOf(value);
+    if (text !== null) return hide(text) !== text;
+    return typeof value === "object" && value !== null && Object.values(value).some(areIn);
+  };
+  return {
+    note: (value) => {
+      everywhere.add(value);
+      whenInspected.add(value);
+    },
+    noteForInspect: whenInspected.add,
     hide,
     inspect: (thrown) =>
-      longestFirst.length === 0
+      whenInspected.isEmpty()
         ? inspect(thrown)
-        : hide(inspect(thrown, { maxStringLength: null })),
+        : whenInspected.hide(inspect(thrown, { maxStringLength: null })),
     areIn,
   };
 }

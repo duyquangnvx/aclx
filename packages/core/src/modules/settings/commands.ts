@@ -151,7 +151,7 @@ async function signInOf(
     variable: signIns.variable,
     server: facts?.server ?? null,
     account: facts?.account ?? null,
-    problem: access.kind === "refused" ? access.refusal.message : null,
+    problem: access.kind === "obstructed" ? access.obstacle.message : null,
   };
 }
 
@@ -162,7 +162,8 @@ function showCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
     execution: { effect: "read" },
     errors: ["NOT_FOUND", "USER_ACTION_REQUIRED"],
     profile: "shown",
-    refusal: null,
+    obstacle: null,
+    sendsRequests: false,
     run: async ({ profile: choice, secrets }): Promise<Shown | Failed> => {
       if (choice.kind === "undecided" && choice.problem.code === "USER_ACTION_REQUIRED") {
         return failedBy(choice.problem);
@@ -249,7 +250,8 @@ function deleteCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
       ...(auth === null ? [] : (["UNAVAILABLE"] as const)),
     ],
     profile: "argument",
-    refusal: null,
+    obstacle: null,
+    sendsRequests: auth !== null,
     run: async ({ input, signal, report }): Promise<z.output<typeof deleted> | Failed> => {
       const { profile } = z.object(deleteInput).parse(input);
       let signedOut = false;

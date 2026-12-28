@@ -5,7 +5,20 @@ import type { PodcastService } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS, jpegCover, recording, request, TIDE_TABLES } from "./episodes.ts";
-import { HOLD_MS, LOST, MAYBE, REFUSED, SLOW_TEST_MS, STOPPED, TIMEOUT_ENV } from "./faults.ts";
+import {
+  everyTry,
+  FAILED_READS,
+  HOLD_MS,
+  hurryTheClock,
+  LOST,
+  LOST_REPEATED_WRITES,
+  MAYBE,
+  REFUSED,
+  SLOW_TEST_MS,
+  STOPPED,
+  TIMEOUT_ENV,
+  TRIED,
+} from "./faults.ts";
 import { startStandIn } from "./stand-in.ts";
 import { META, start } from "./start.ts";
 
@@ -17,9 +30,8 @@ const OUT_OF_TIME = {
   details: { timeoutMs: 5000 },
 };
 
-const PUBLISH_AGAIN = "publish again";
 const WAIT_FIRST =
-  "wait and look again, since a slow request can still arrive, before you publish again";
+  "wait and look again, since the request may still be carried out, before you publish again";
 
 const LOOK_AMONG_DRAFTS = {
   strategy: "reconcile",
@@ -63,21 +75,13 @@ const publishInput = async () => ({
 });
 
 describe("episode publish when the check of the Show goes wrong", () => {
-  test.each([
-    ...LOST.map(({ fault, cause, message }) => ({
-      fault,
-      code: "UNAVAILABLE",
-      message,
-      details: { cause },
-    })),
-    ...REFUSED,
-  ])(
+  test.each(FAILED_READS)(
     "applies nothing and advises a retry after $fault.kind",
-    async ({ fault, ...failure }) => {
+    async ({ fault, env, ...failure }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        env: TIMEOUT_ENV,
-        faults: [{ operation: "getShow", call: 1, ...fault }],
+        env,
+        faults: everyTry({ operation: "getShow", call: 1, ...fault }),
       });
 
       const { envelope, exitCode } = await podyard.run("episode publish", await publishInput());
@@ -132,7 +136,7 @@ describe("episode publish when the upload goes wrong", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `The Draft "Night crossing" may or may not have been created, and no later step was tried. Look for it among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one. If it is not there, ${cause === "timeout" ? WAIT_FIRST : PUBLISH_AGAIN}. If it is there, finish it with episode update: set the cover, add the Episode to the Show. ${message}${MAYBE}`,
+          message: `The Draft "Night crossing" may or may not have been created, and no later step was tried. Look for it among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one. If it is not there, ${WAIT_FIRST}. If it is there, finish it with episode update: set the cover, add the Episode to the Show. ${message}${MAYBE}`,
           outcome: "unknown",
           recovery: LOOK_AMONG_DRAFTS,
           details: { cause },
@@ -150,7 +154,7 @@ describe("episode publish when the upload goes wrong", () => {
     async ({ fault, ...failure }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        faults: [{ operation: "createEpisode", call: 1, ...fault }],
+        faults: everyTry({ operation: "createEpisode", call: 1, ...fault }),
       });
 
       const { envelope, exitCode } = await podyard.run("episode publish", await publishInput());
@@ -172,13 +176,13 @@ describe.each(LATER_STEPS)(
     const told = (id: string | undefined) =>
       `Created the Draft ${id}. Not known to be done: ${left}. ${FINISH}`;
 
-    test.each(LOST)(
-      "is partial after $fault.kind with $applied more write applied, and names the Draft and what is left",
-      async ({ fault, applied, cause, message }) => {
+    test.each(LOST_REPEATED_WRITES)(
+      "is partial after $fault.kind with $repeated more write applied, and names the Draft and what is left",
+      async ({ fault, env, repeated, cause, message }) => {
         const { service, podyard } = await start({
           accounts: ACCOUNTS,
-          env: TIMEOUT_ENV,
-          faults: [{ operation, call: 1, ...fault }],
+          env,
+          faults: everyTry({ operation, call: 1, ...fault }),
         });
 
         const { envelope, exitCode } = await podyard.run("episode publish", await publishInput());
@@ -188,7 +192,7 @@ describe.each(LATER_STEPS)(
           ok: false,
           error: {
             code: "UNAVAILABLE",
-            message: `${told(id)} ${message}${MAYBE}`,
+            message: `${told(id)} ${message}`,
             outcome: "partial",
             recovery: lookAt(id),
             details: { cause },
@@ -196,7 +200,7 @@ describe.each(LATER_STEPS)(
           meta: META,
         });
         expect(exitCode).toBe(4);
-        expect(service.writes()).toHaveLength(writesBefore + applied);
+        expect(service.writes()).toHaveLength(writesBefore + repeated);
       },
       SLOW_TEST_MS,
     );
@@ -204,7 +208,7 @@ describe.each(LATER_STEPS)(
     test.each(REFUSED)("is partial after $fault.kind", async ({ fault, message, ...failure }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        faults: [{ operation, call: 1, ...fault }],
+        faults: everyTry({ operation, call: 1, ...fault }),
       });
 
       const { envelope, exitCode } = await podyard.run("episode publish", await publishInput());
@@ -342,6 +346,7 @@ async function publishWhile(
 }
 
 test("episode publish fails as not applied when the service refuses the connection", async () => {
+  hurryTheClock();
   const { service, podyard } = await start({ accounts: ACCOUNTS });
   await service.stop();
 
@@ -351,7 +356,7 @@ test("episode publish fails as not applied when the service refuses the connecti
     ok: false,
     error: {
       code: "UNAVAILABLE",
-      message: `Cannot connect to the Podcast service at ${service.url} (ECONNREFUSED)`,
+      message: `Cannot connect to the Podcast service at ${service.url} (ECONNREFUSED at ${new URL(service.url).host})${TRIED}`,
       outcome: "not_applied",
       recovery: { strategy: "retry" },
       details: { cause: "network" },
@@ -378,7 +383,7 @@ describe("episode publish when something else changes while it runs", () => {
       ok: false,
       error: {
         code: "AUTH_REQUIRED",
-        message: `Created the Draft episode_new. Not known to be done: set the cover, add the Episode to the Show. ${FINISH} The Podcast service does not accept the account's token. Ask the user for a valid one`,
+        message: `Created the Draft episode_new. Not known to be done: set the cover, add the Episode to the Show. ${FINISH} The Podcast service does not accept the credentials of this request (status 401). The token came from PODYARD_TOKEN, so ask the user to set that variable to another one`,
         outcome: "partial",
         recovery: lookAt("episode_new"),
       },

@@ -1,4 +1,3 @@
-import { once } from "node:events";
 import { createServer } from "node:http";
 
 import { onTestFinished } from "vitest";
@@ -6,9 +5,8 @@ import { z } from "zod";
 
 import type { AuthOptions, Cli, HostView, SettingsOf } from "../../../index.ts";
 import { testCli, type RunResult, type TestClient, type TestOptions } from "../../../testing.ts";
+import { listen } from "../../../tests/loopback.ts";
 import type { LoadedCommand } from "../../definition/define.ts";
-
-const LOOPBACK = "127.0.0.1";
 
 export const TOKEN = "eyJhbGciOi.pod-yard_7";
 export const OTHER_TOKEN = "eyJhbGciOi.pod-yard_8";
@@ -34,16 +32,7 @@ export async function startService(status = 200): Promise<Service> {
     response.writeHead(status, { "content-type": "application/json" });
     response.end(JSON.stringify(ACCOUNTS[headers.authorization ?? ""] ?? null));
   });
-  server.listen(0, LOOPBACK);
-  await once(server, "listening");
-  onTestFinished(async () => {
-    server.closeAllConnections();
-    server.close();
-    await once(server, "close");
-  });
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("Expected a TCP port");
-  return { url: `http://${LOOPBACK}:${String(address.port)}`, received };
+  return { url: `http://${(await listen(server)).address}`, received };
 }
 
 const settings = {

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { configured, fails, start, STRANGER, succeeds } from "./podyard.ts";
+import { configured, endOutage, fails, onEveryCall, start, STRANGER, succeeds } from "./podyard.ts";
 
 const DELETE = ["episode", "delete", "episode_ferry"];
 
@@ -68,9 +68,12 @@ test("has no permission for another account's Episode", async () => {
 });
 
 test("a delete whose reply was lost can be repeated", async () => {
-  const service = await start([{ operation: "deleteEpisode", call: 1, kind: "drop-reply" }]);
+  const service = await start(
+    onEveryCall((call) => ({ operation: "deleteEpisode", call, kind: "drop-reply" })),
+  );
 
   const lost = await fails([...DELETE, "--yes"], configured(service));
+  await endOutage(service, "DELETE", "/episodes/episode_ferry");
   const { data } = await succeeds([...DELETE, "--yes"], configured(service));
 
   expect(lost).toMatchObject({

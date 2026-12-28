@@ -2,7 +2,7 @@ import type { PodcastService } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS, coverFile, request } from "./episodes.ts";
-import { LOST, MAYBE, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import { everyTry, FAILED_READS, LOST_REPEATED_WRITES, REFUSED, SLOW_TEST_MS } from "./faults.ts";
 import { META, start } from "./start.ts";
 
 const RACE_MS = 1500;
@@ -24,13 +24,13 @@ const FINISHED = {
 const CHANGES = { episode: "episode_draft", title: "Neap tide", show: "show_tide" };
 
 describe("episode update of the title and Show, one request", () => {
-  test.each(LOST)(
-    "is unknown after $fault.kind with $applied write applied, and a retry succeeds",
-    async ({ fault, applied, cause, message }) => {
+  test.each(LOST_REPEATED_WRITES)(
+    "is unknown after $fault.kind with $repeated write applied, and a retry succeeds",
+    async ({ fault, env, repeated, cause, message }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        env: TIMEOUT_ENV,
-        faults: [{ operation: "updateEpisode", call: 1, ...fault }],
+        env,
+        faults: everyTry({ operation: "updateEpisode", call: 1, ...fault }),
       });
 
       const lost = await podyard.run("episode update", CHANGES);
@@ -41,7 +41,7 @@ describe("episode update of the title and Show, one request", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `${message}${MAYBE}`,
+          message,
           outcome: "unknown",
           recovery: { strategy: "retry" },
           details: { cause },
@@ -49,7 +49,7 @@ describe("episode update of the title and Show, one request", () => {
         meta: META,
       });
       expect(lost.exitCode).toBe(4);
-      expect(writesWhenLost).toBe(applied);
+      expect(writesWhenLost).toBe(repeated);
       expect(retried.envelope).toEqual({
         ok: true,
         data: { ...FINISHED, hasCover: false },
@@ -63,7 +63,7 @@ describe("episode update of the title and Show, one request", () => {
   test.each(REFUSED)("applies nothing after $fault.kind", async ({ fault, ...failure }) => {
     const { service, podyard } = await start({
       accounts: ACCOUNTS,
-      faults: [{ operation: "updateEpisode", call: 1, ...fault }],
+      faults: everyTry({ operation: "updateEpisode", call: 1, ...fault }),
     });
 
     const { envelope, exitCode } = await podyard.run("episode update", CHANGES);
@@ -109,7 +109,7 @@ describe("episode update of the title and Show, one request", () => {
       error: {
         code: "AUTH_REQUIRED",
         message:
-          "The Podcast service does not accept the account's token. Ask the user for a valid one",
+          "The Podcast service does not accept the credentials of this request (status 401). The token came from PODYARD_TOKEN, so ask the user to set that variable to another one",
         outcome: "not_applied",
         recovery: { strategy: "manual" },
       },
@@ -120,13 +120,13 @@ describe("episode update of the title and Show, one request", () => {
 });
 
 describe("episode update with a cover, when setting the title and Show goes wrong", () => {
-  test.each(LOST)(
+  test.each(LOST_REPEATED_WRITES)(
     "is partial after $fault.kind, says that the cover is set, and a retry finishes it",
-    async ({ fault, applied, cause, message }) => {
+    async ({ fault, env, repeated, cause, message }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        env: TIMEOUT_ENV,
-        faults: [{ operation: "updateEpisode", call: 1, ...fault }],
+        env,
+        faults: everyTry({ operation: "updateEpisode", call: 1, ...fault }),
       });
       const input = { ...CHANGES, cover: await coverFile() };
 
@@ -138,7 +138,7 @@ describe("episode update with a cover, when setting the title and Show goes wron
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `${COVERED}${message}${MAYBE}`,
+          message: `${COVERED}${message}`,
           outcome: "partial",
           recovery: { strategy: "retry" },
           details: { cause },
@@ -146,7 +146,7 @@ describe("episode update with a cover, when setting the title and Show goes wron
         meta: META,
       });
       expect(lost.exitCode).toBe(4);
-      expect(writesWhenLost).toBe(1 + applied);
+      expect(writesWhenLost).toBe(1 + repeated);
       expect(retried.envelope).toEqual({ ok: true, data: FINISHED, meta: META });
       expect(service.duplicates()).toEqual([]);
     },
@@ -156,7 +156,7 @@ describe("episode update with a cover, when setting the title and Show goes wron
   test.each(REFUSED)("is partial after $fault.kind", async ({ fault, message, ...failure }) => {
     const { service, podyard } = await start({
       accounts: ACCOUNTS,
-      faults: [{ operation: "updateEpisode", call: 1, ...fault }],
+      faults: everyTry({ operation: "updateEpisode", call: 1, ...fault }),
     });
 
     const { envelope } = await podyard.run("episode update", {
@@ -179,13 +179,13 @@ describe("episode update with a cover, when setting the title and Show goes wron
 });
 
 describe("episode update with a cover, when setting the cover goes wrong", () => {
-  test.each(LOST)(
+  test.each(LOST_REPEATED_WRITES)(
     "is unknown after $fault.kind, changes nothing else, and a retry finishes it",
-    async ({ fault, applied, cause, message }) => {
+    async ({ fault, env, repeated, cause, message }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        env: TIMEOUT_ENV,
-        faults: [{ operation: "setEpisodeCover", call: 1, ...fault }],
+        env,
+        faults: everyTry({ operation: "setEpisodeCover", call: 1, ...fault }),
       });
       const input = { ...CHANGES, cover: await coverFile() };
 
@@ -197,7 +197,7 @@ describe("episode update with a cover, when setting the cover goes wrong", () =>
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `${message}${MAYBE}`,
+          message,
           outcome: "unknown",
           recovery: { strategy: "retry" },
           details: { cause },
@@ -205,7 +205,7 @@ describe("episode update with a cover, when setting the cover goes wrong", () =>
         meta: META,
       });
       expect(writesWhenLost.map(({ operation }) => operation)).toEqual(
-        applied === 1 ? ["setEpisodeCover"] : [],
+        Array.from({ length: repeated }, () => "setEpisodeCover"),
       );
       expect(retried.envelope).toEqual({ ok: true, data: FINISHED, meta: META });
     },
@@ -215,7 +215,7 @@ describe("episode update with a cover, when setting the cover goes wrong", () =>
   test.each(REFUSED)("applies nothing after $fault.kind", async ({ fault, ...failure }) => {
     const { service, podyard } = await start({
       accounts: ACCOUNTS,
-      faults: [{ operation: "setEpisodeCover", call: 1, ...fault }],
+      faults: everyTry({ operation: "setEpisodeCover", call: 1, ...fault }),
     });
 
     const { envelope } = await podyard.run("episode update", {
@@ -236,21 +236,13 @@ describe.each([
   { step: "the check of the Episode", operation: "getEpisode" },
   { step: "the check of the Show", operation: "getShow" },
 ] as const)("episode update with a cover, when $step goes wrong", ({ operation }) => {
-  test.each([
-    ...LOST.map(({ fault, cause, message }) => ({
-      fault,
-      code: "UNAVAILABLE",
-      message,
-      details: { cause },
-    })),
-    ...REFUSED,
-  ])(
+  test.each(FAILED_READS)(
     "applies nothing after $fault.kind",
-    async ({ fault, ...failure }) => {
+    async ({ fault, env, ...failure }) => {
       const { service, podyard } = await start({
         accounts: ACCOUNTS,
-        env: TIMEOUT_ENV,
-        faults: [{ operation, call: 1, ...fault }],
+        env,
+        faults: everyTry({ operation, call: 1, ...fault }),
       });
 
       const { envelope } = await podyard.run("episode update", {

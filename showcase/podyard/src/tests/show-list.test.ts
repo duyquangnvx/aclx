@@ -2,7 +2,7 @@ import { assertFail, assertOk } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS } from "./episodes.ts";
-import { UNANSWERED_READS } from "./faults.ts";
+import { everyTry, UNANSWERED_READS } from "./faults.ts";
 import { ANA, META, start } from "./start.ts";
 
 const FIELDS = ["id", "title", "description", "followerCount", "createdAt"];
@@ -125,7 +125,7 @@ describe("show list", () => {
       error: {
         code: "AUTH_REQUIRED",
         message:
-          "The Podcast service does not accept the account's token. Ask the user for a valid one",
+          "The Podcast service does not accept the credentials of this request (status 401). The token came from PODYARD_TOKEN, so ask the user to set that variable to another one",
         outcome: "not_applied",
         recovery: { strategy: "manual" },
       },
@@ -142,7 +142,7 @@ describe("show list when a request goes wrong", () => {
       const { podyard } = await start({
         accounts: ACCOUNTS,
         env,
-        faults: [{ operation: "listShows", call: 1, ...fault }],
+        faults: everyTry({ operation: "listShows", call: 1, ...fault }),
       });
 
       const { envelope, exitCode } = await podyard.run("show list");
@@ -208,7 +208,7 @@ describe("show list when a request goes wrong", () => {
   test("a later page that fails with --all leaves no partial list", async () => {
     const { podyard } = await start({
       accounts: ACCOUNTS,
-      faults: [{ operation: "listShows", call: 2, kind: "drop-reply" }],
+      faults: everyTry({ operation: "listShows", call: 2, kind: "drop-reply" }),
     });
 
     const { envelope, stdout } = await podyard.run(

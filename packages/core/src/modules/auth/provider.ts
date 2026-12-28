@@ -4,9 +4,10 @@ import { z } from "zod";
 
 import type { LoadedAuthOptions } from "../definition/auth.ts";
 import { type Attempt, failed, needsPerson } from "../envelope/attempt.ts";
-import type { Details } from "../envelope/catalog.ts";
-import type { Refusal } from "../envelope/refusal.ts";
-import { errorCode } from "../workspace/workspace.ts";
+import type { Obstacle } from "../envelope/obstacle.ts";
+import { contentOf } from "../exchange/content.ts";
+import { exchange, type HttpRequest, type NoReply } from "../exchange/exchange.ts";
+import { type Silence, silenceOf, starting } from "../exchange/silence.ts";
 import type { Clock } from "./clock.ts";
 import { accessTokenSchema, addressSchema, unencrypted } from "./tokens.ts";
 
@@ -36,7 +37,7 @@ export const providerSchema: z.ZodType<Provider> = z.strictObject({
 });
 
 export type ProviderProblem = Extract<
-  Refusal,
+  Obstacle,
   { readonly code: "UNAVAILABLE" | "USER_ACTION_REQUIRED" }
 >;
 
@@ -105,9 +106,11 @@ function errorIn(body: unknown): OAuthError | null {
   return errorSchema.safeParse(body).data?.error ?? null;
 }
 
-type Unanswered = Details<"UNAVAILABLE">["cause"];
-
-type NoAnswer = { readonly kind: "unanswered"; readonly cause: Unanswered };
+type NoAnswer = {
+  readonly kind: "unanswered";
+  readonly problem: ProviderProblem;
+  readonly isTimeout: boolean;
+};
 
 /** The answer to one request, or why there is none. `body` is null when it is not JSON, and `error` when it holds no error that OAuth defines, whatever the status. */
 export type Reply =
@@ -119,57 +122,61 @@ export type Reply =
     }
   | NoAnswer;
 
-const CONNECTION_TIMEOUTS: ReadonlySet<string | undefined> = new Set([
-  "ETIMEDOUT",
-  "UND_ERR_CONNECT_TIMEOUT",
-]);
+const CONNECTION_TIMEOUT = "ETIMEDOUT";
 
-function jsonIn(text: string): unknown {
+function jsonIn(written: Uint8Array): unknown {
   try {
-    const json: unknown = JSON.parse(text);
+    const json: unknown = JSON.parse(new TextDecoder().decode(written));
     return json;
   } catch {
     return null;
   }
 }
 
-async function request(
-  address: string,
-  init: Pick<RequestInit, "method" | "body" | "headers">,
-  signal?: AbortSignal,
-): Promise<Reply> {
-  const timeUp = new AbortController();
-  const timer = setTimeout(() => {
-    timeUp.abort();
-  }, ANSWER_TIMEOUT_MS);
-  const stop = signal === undefined ? timeUp.signal : AbortSignal.any([timeUp.signal, signal]);
-  try {
-    const response = await fetch(address, { ...init, redirect: "manual", signal: stop });
-    const { status } = response;
-    const body = jsonIn(await response.text());
-    const error = errorIn(body);
-    const overloaded = status === TOO_MANY_REQUESTS || status >= SERVER_ERRORS;
-    return overloaded && error === null
-      ? { kind: "unanswered", cause: "upstream" }
-      : { kind: "answered", status, body, error };
-  } catch (thrown) {
-    const code = thrown instanceof Error ? errorCode(thrown.cause) : undefined;
-    const late = timeUp.signal.aborted || CONNECTION_TIMEOUTS.has(code);
-    return { kind: "unanswered", cause: late ? "timeout" : "network" };
-  } finally {
-    clearTimeout(timer);
-  }
+function placeOf(address: URL): string {
+  return `the sign-in server at ${address.origin}`;
 }
 
-const UNANSWERED: Readonly<Record<Unanswered, string>> = {
-  timeout: "did not answer in time",
-  network: "could not be reached",
-  upstream: "could not answer",
-};
+function overloaded(address: URL): NoAnswer {
+  const message = starting(`${placeOf(address)} could not answer`);
+  const problem = { code: "UNAVAILABLE", message, details: { cause: "upstream" } } as const;
+  return { kind: "unanswered", problem, isTimeout: false };
+}
 
-export function unavailable(address: string, cause: Unanswered): ProviderProblem {
-  const message = `The sign-in server at ${new URL(address).origin} ${UNANSWERED[cause]}`;
-  return { code: "UNAVAILABLE", message, details: { cause } };
+function problemOf(silence: Silence): ProviderProblem {
+  const { what } = silence;
+  if (!silence.lasting) {
+    return { code: "UNAVAILABLE", message: what, details: { cause: silence.cause } };
+  }
+  const { cause, advice } = silence;
+  const message = `${what}. ${advice}`;
+  return { code: "UNAVAILABLE", message, details: { cause }, strategy: "manual" };
+}
+
+function unanswered(noReply: NoReply, address: URL): NoAnswer {
+  if (noReply.kind === "not-http") {
+    const message = `${address.origin} did not answer the sign-in with HTTP. Ask the user whether the CLI has the right server`;
+    return { kind: "unanswered", problem: needsPerson(message), isTimeout: false };
+  }
+  const place = placeOf(address);
+  const silence = silenceOf(noReply, { name: place, place, timeoutMs: ANSWER_TIMEOUT_MS });
+  const isTimeout =
+    noReply.kind === "timeout" || ("reason" in noReply && noReply.reason === CONNECTION_TIMEOUT);
+  return { kind: "unanswered", problem: problemOf(silence), isTimeout };
+}
+
+async function request(asked: HttpRequest, signal: AbortSignal | undefined): Promise<Reply> {
+  const { address } = asked;
+  const answer = await exchange(asked, { timeoutMs: ANSWER_TIMEOUT_MS, signal });
+  if (answer.kind !== "reply") return unanswered(answer, address);
+  const { status, body: written } = answer;
+  const isWhole = written instanceof Uint8Array;
+  const body = isWhole ? jsonIn(written) : null;
+  const error = errorIn(body);
+  if (error === null && (status === TOO_MANY_REQUESTS || status >= SERVER_ERRORS)) {
+    return overloaded(address);
+  }
+  return isWhole ? { kind: "answered", status, body, error } : unanswered(written, address);
 }
 
 /** The problem of an answer that a person has to look into. It names only an error that OAuth defines, since any other text of the server could repeat a secret. */
@@ -185,8 +192,8 @@ export function rejected(
 
 function unsafe(addresses: readonly (string | null)[]): ProviderProblem | null {
   for (const address of addresses) {
-    const refusal = address === null ? null : unencrypted(address);
-    if (refusal !== null) return refusal;
+    const obstacle = address === null ? null : unencrypted(address);
+    if (obstacle !== null) return obstacle;
   }
   return null;
 }
@@ -200,11 +207,12 @@ async function published(
   issuer: string,
   signal: AbortSignal,
 ): Promise<Attempt<Endpoints, ProviderProblem>> {
-  const refusal = unsafe([issuer]);
-  if (refusal !== null) return failed(refusal);
+  const obstacle = unsafe([issuer]);
+  if (obstacle !== null) return failed(obstacle);
   const address = metadataAddress(issuer);
-  const reply = await request(address, { headers: { accept: "application/json" } }, signal);
-  if (reply.kind === "unanswered") return failed(unavailable(address, reply.cause));
+  const headers = new Headers({ accept: "application/json" });
+  const reply = await request({ method: "GET", address: new URL(address), headers }, signal);
+  if (reply.kind === "unanswered") return failed(reply.problem);
   const { data } = metadataSchema.safeParse(reply.body);
   if (reply.status !== OK || data === undefined) {
     const message = `${address} does not describe how to sign in (HTTP status ${reply.status}). Ask the user whether the CLI has the right server`;
@@ -253,14 +261,14 @@ export async function offerOf(
         };
   if (!found.ok) return found;
   const { token, revocation, ...rest } = found.value;
-  const refusal = unsafe([token, revocation, rest.authorization, rest.deviceAuthorization]);
-  if (refusal !== null) return failed(refusal);
+  const obstacle = unsafe([token, revocation, rest.authorization, rest.deviceAuthorization]);
+  if (obstacle !== null) return failed(obstacle);
   const provider = { clientId, clientSecret, token, revocation };
   return { ok: true, value: { provider, scopes, ...rest } };
 }
 
-function formEncoded(text: string): string {
-  return new URLSearchParams({ "": text }).toString().slice("=".length);
+function formEncoded(value: string): string {
+  return new URLSearchParams({ "": value }).toString().slice("=".length);
 }
 
 /** Posts a form as the CLI's client: by RFC 6749, section 2.3.1, a secret goes into the header, which every server that gives one out has to take. */
@@ -270,13 +278,17 @@ export async function post(
   parameters: Readonly<Record<string, string>>,
   signal?: AbortSignal,
 ): Promise<Reply> {
-  const headers: Record<string, string> = { accept: "application/json" };
+  const headers = new Headers({
+    accept: "application/json",
+    "content-type": "application/x-www-form-urlencoded",
+  });
   if (clientSecret !== null) {
     const credentials = `${formEncoded(clientId)}:${formEncoded(clientSecret)}`;
-    headers["authorization"] = `Basic ${Buffer.from(credentials).toString("base64")}`;
+    headers.set("authorization", `Basic ${Buffer.from(credentials).toString("base64")}`);
   }
-  const body = new URLSearchParams({ ...parameters, client_id: clientId });
-  return request(address, { method: "POST", headers, body }, signal);
+  const form = new URLSearchParams({ ...parameters, client_id: clientId }).toString();
+  const body = contentOf([new TextEncoder().encode(form)]);
+  return request({ method: "POST", address: new URL(address), headers, body }, signal);
 }
 
 /** When an access token expires, and from when on it is better renewed, since a request on its way takes time too. Both are milliseconds since the epoch. */
@@ -328,21 +340,22 @@ export async function askForTokens(
   const { status, body, error } = reply;
   if (error !== null || status !== OK) return { kind: "refused", status, error };
   const { data } = tokensSchema.safeParse(body);
-  if (data === undefined) return { kind: "unanswered", cause: "upstream" };
+  if (data === undefined) return overloaded(new URL(provider.token));
   const { access_token: access, refresh_token: refresh = null, expires_in: seconds } = data;
   const lifetime = seconds === undefined ? null : lifetimeOf(askedAt, seconds);
   return { kind: "granted", tokens: { access, refresh, lifetime } };
 }
 
-/** Asks the server to end the sign-in, by RFC 7009, where it has an address for that. False when it did not confirm it. */
+/** Asks the server to end the sign-in, by RFC 7009, where it has an address for that, and gives the problem when it did not confirm it. */
 export async function revoke(
   provider: Provider,
   { access, refresh }: Pick<Tokens, "access" | "refresh">,
   signal?: AbortSignal,
-): Promise<boolean> {
-  if (provider.revocation === null) return true;
+): Promise<ProviderProblem | null> {
+  if (provider.revocation === null) return null;
   const hint = refresh === null ? "access_token" : "refresh_token";
   const parameters = { token: refresh ?? access, token_type_hint: hint };
   const reply = await post(provider.revocation, provider, parameters, signal);
-  return reply.kind === "answered" && reply.status === OK;
+  if (reply.kind === "unanswered") return reply.problem;
+  return reply.status === OK ? null : rejected(provider.revocation, reply);
 }

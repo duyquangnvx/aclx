@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { configured, fails, start, textLike } from "./podyard.ts";
+import { configured, fails, onEveryCall, start, textLike } from "./podyard.ts";
 
 const HOLD_MS = 20_000;
 const TIMEOUT_MS = 1000;
@@ -67,9 +67,14 @@ describe.each(COMMANDS)("$path", ({ args, operation, unsure }) => {
   });
 
   test("passes on how long to wait after too many requests", async () => {
-    const service = await start([
-      { operation, call: 1, kind: "limit-rate", retryAfterSeconds: RETRY_AFTER_SECONDS },
-    ]);
+    const service = await start(
+      onEveryCall((call) => ({
+        operation,
+        call,
+        kind: "limit-rate",
+        retryAfterSeconds: RETRY_AFTER_SECONDS,
+      })),
+    );
 
     const error = await fails(args, configured(service));
 
@@ -81,7 +86,9 @@ describe.each(COMMANDS)("$path", ({ args, operation, unsure }) => {
   });
 
   test("changes nothing when the service is unavailable", async () => {
-    const service = await start([{ operation, call: 1, kind: "be-unavailable" }]);
+    const service = await start(
+      onEveryCall((call) => ({ operation, call, kind: "be-unavailable" })),
+    );
 
     const error = await fails(args, configured(service));
 
@@ -98,7 +105,7 @@ describe.each(COMMANDS)("$path", ({ args, operation, unsure }) => {
   });
 
   test("a connection closed without a reply", async () => {
-    const service = await start([{ operation, call: 1, kind: "drop-reply" }]);
+    const service = await start(onEveryCall((call) => ({ operation, call, kind: "drop-reply" })));
 
     const error = await fails(args, configured(service));
 
@@ -106,9 +113,15 @@ describe.each(COMMANDS)("$path", ({ args, operation, unsure }) => {
   });
 
   test("a reply that does not come in time", async () => {
-    const service = await start([
-      { operation, call: 1, kind: "hold-reply", holdMs: HOLD_MS, apply: "before" },
-    ]);
+    const service = await start(
+      onEveryCall((call) => ({
+        operation,
+        call,
+        kind: "hold-reply",
+        holdMs: HOLD_MS,
+        apply: "before",
+      })),
+    );
 
     const error = await fails(
       args,
@@ -123,7 +136,7 @@ describe.each(COMMANDS)("$path", ({ args, operation, unsure }) => {
   });
 
   test("a reply it cannot read is an unexpected error", async () => {
-    const service = await start([{ operation, call: 1, kind: "garble-reply" }]);
+    const service = await start(onEveryCall((call) => ({ operation, call, kind: "garble-reply" })));
 
     const error = await fails(args, configured(service));
 

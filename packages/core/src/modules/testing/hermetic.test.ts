@@ -1,13 +1,15 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { z } from "zod";
 import { describe, expect, test } from "vitest";
 
-import { content, defineCli, defineCommand, t } from "../../index.ts";
+import { content, defineCli, defineCommand, fail, t } from "../../index.ts";
 
 import { assertFail, assertOk, type RunOptions, type TestClient, testCli } from "../../testing.ts";
+import { listen } from "../../tests/loopback.ts";
 import { cli } from "./tests/typed/cli.ts";
 
 const UNREADABLE = /Expected a readable file at (?<path>.+) \(ENOENT\)$/v;
@@ -105,5 +107,40 @@ describe("the clock", () => {
 
     expect(first.envelope.meta.runId).toBe("01b8dac5-b400-7000-8000-000000000000");
     expect(second.envelope.meta.runId).toBe("01c03276-e000-7000-8000-000000000001");
+  });
+});
+
+describe("a proxy in the environment of a test", () => {
+  const ask = defineCommand({
+    description: "Ask a host that no server has",
+    output: z.object({ reply: z.string() }),
+    execution: { effect: "read" },
+    errors: ["UNAVAILABLE"],
+    run: async () => {
+      const response = await fetch("http://service.invalid/").catch(() => null);
+      if (response === null) return fail("UNAVAILABLE", { cause: "network" });
+      return { reply: await response.text() };
+    },
+  });
+  const asker = defineCli({
+    name: "asker",
+    commands: { ask: async () => ({ input: ask.input, default: ask }) },
+  });
+
+  test("is not applied to the process of the test", async () => {
+    const proxy = createServer((_request, response) => response.end("through the proxy"));
+    let asked = 0;
+    proxy.on("connection", () => {
+      asked += 1;
+    });
+    const { address } = await listen(proxy);
+    await using client = testCli(asker);
+
+    const result = await client.run(["ask"], { env: { HTTP_PROXY: `http://${address}` } });
+    const unusable = await client.run(["ask"], { env: { HTTP_PROXY: "not a url" } });
+
+    assertFail(result, "UNAVAILABLE");
+    assertFail(unusable, "UNAVAILABLE");
+    expect(asked).toBe(0);
   });
 });

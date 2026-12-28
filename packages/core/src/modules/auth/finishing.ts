@@ -1,19 +1,14 @@
 import type { Secrets } from "../binding/secrets.ts";
 import type { Outlast } from "../definition/framework-command.ts";
 import { type Attempt, failed } from "../envelope/attempt.ts";
+import { pause } from "../host/pause.ts";
 import type { Written } from "../settings/settings.ts";
 import { type Browser, redeemCode } from "./browser.ts";
-import { type Clock, pause } from "./clock.ts";
+import type { Clock } from "./clock.ts";
 import { pollDevice } from "./device.ts";
 import type { Held, SignIn, TurnProblem } from "./held.ts";
 import { type Answer, hearAnswer } from "./listener.ts";
-import {
-  type OAuthError,
-  type ProviderProblem,
-  rejected,
-  type TokenAnswer,
-  unavailable,
-} from "./provider.ts";
+import { type OAuthError, type ProviderProblem, rejected, type TokenAnswer } from "./provider.ts";
 import { type Brought, type End, type Found, type Pace, type Waiting } from "./waiting.ts";
 
 type Method = Waiting["approval"]["method"];
@@ -79,8 +74,8 @@ function nextPollAfter(
   { provider, approval }: Waiting,
 ): NextPoll {
   if (answer.kind === "unanswered") {
-    const pace = answer.cause === "timeout" ? "backOff" : "same";
-    return { pace, end: null, problem: unavailable(provider.token, answer.cause) };
+    const { problem, isTimeout } = answer;
+    return { pace: isTimeout ? "backOff" : "same", end: null, problem };
   }
   const known =
     answer.error === null ? undefined : NEXT_POLL_BY_ERROR[approval.method][answer.error];

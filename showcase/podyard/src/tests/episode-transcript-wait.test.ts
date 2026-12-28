@@ -6,7 +6,7 @@ import type { TestClient } from "@aclx/core/testing";
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import createDeps from "../deps.ts";
-import { arrival, CLOSED, HOLD_MS, REFUSED, STOPPED } from "./faults.ts";
+import { arrival, CLOSED, everyTry, HOLD_MS, REFUSED, STOPPED, TRIED } from "./faults.ts";
 import { deleteFerry, FERRY, SUBTITLES, TEXT } from "./ferry.ts";
 import { ANA, META, start } from "./start.ts";
 
@@ -198,14 +198,14 @@ describe("a failure during episode transcript --wait ends the wait", () => {
     {
       fault: { kind: "drop-reply" },
       code: "UNAVAILABLE",
-      message: CLOSED,
+      message: `${CLOSED}${TRIED}`,
       details: { cause: "network" },
     },
   ] as const)("after $fault.kind, as without --wait", async ({ fault, ...failure }) => {
     const { podyard } = await start({
       accounts: PROCESSING,
       processingMs: 60_000,
-      faults: [{ ...SECOND_REQUEST, ...fault }],
+      faults: everyTry({ ...SECOND_REQUEST, ...fault }),
     });
     const { running, replyHandled, asked } = startWaiting(podyard);
 

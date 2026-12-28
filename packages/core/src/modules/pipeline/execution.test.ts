@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 
 import { defineCli, defineCommand, fail } from "../../index.ts";
 import type { LoadedCommand } from "../definition/define.ts";
+import { suggestion } from "../envelope/suggestion.ts";
 import { testCli } from "../../testing.ts";
 
 const RUN_ID = "019b76da-a800-7000-8000-000000000000";
@@ -17,6 +18,8 @@ async function runCommand(command: LoadedCommand, argv: readonly string[] = []) 
 }
 
 const done = z.object({ done: z.boolean() });
+
+const KEY = ["--idempotency-key", "k1"];
 
 function write(confirm?: boolean) {
   return defineCommand({
@@ -410,6 +413,50 @@ describe("--idempotency-key", () => {
     expect(failed.envelope).toMatchObject({
       error: { code: "UNAVAILABLE", recovery: { strategy } },
     });
+  });
+
+  const CHECK = { command: "fixture cmd", argv: ["fixture", "cmd"] };
+
+  test.each([
+    { given: "a key", argv: KEY, outcome: "unknown", recovery: { strategy: "retry_same_key" } },
+    { given: "a key", argv: KEY, outcome: "partial", recovery: { strategy: "retry_same_key" } },
+    { given: "a key", argv: KEY, outcome: "applied", recovery: { strategy: "retry_same_key" } },
+    {
+      given: "a key",
+      argv: KEY,
+      outcome: "not_applied",
+      recovery: { strategy: "manual", ...CHECK },
+    },
+    { given: "no key", argv: [], outcome: "unknown", recovery: { strategy: "manual", ...CHECK } },
+  ] as const)(
+    "with $given and the outcome $outcome turns manual and a command into $recovery.strategy",
+    async ({ argv, outcome, recovery }) => {
+      const result = await runCommand(
+        keyed(() =>
+          fail("UNAVAILABLE", {
+            cause: "upstream",
+            outcome,
+            strategy: "manual",
+            command: suggestion("cmd", {}),
+          }),
+        ),
+        argv,
+      );
+
+      expect(result.envelope).toHaveProperty("error.recovery", recovery);
+      expect(result.envelope).toHaveProperty("meta.warnings", []);
+    },
+  );
+
+  test("may still say that the input has to change after a key was given", async () => {
+    const result = await runCommand(
+      keyed(() =>
+        fail("UNAVAILABLE", { cause: "upstream", outcome: "unknown", strategy: "correct_input" }),
+      ),
+      KEY,
+    );
+
+    expect(result.envelope).toHaveProperty("error.recovery", { strategy: "correct_input" });
   });
 
   test("before any change keeps the code's own strategy", async () => {

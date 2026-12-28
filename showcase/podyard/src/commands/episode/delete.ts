@@ -1,8 +1,9 @@
 import { defineCommand } from "@aclx/core";
+import { HTTP_ERRORS } from "@aclx/core/http";
 import { z } from "zod";
 
-import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { resourceFailure, SERVICE_ERRORS } from "../service-failure.ts";
+import { resourceIdSchema } from "../resource-id.ts";
+import { resourceFailure } from "../resource-failure.ts";
 import { episodeSchema } from "./episode.ts";
 import { deleteEpisode, getEpisode } from "./requests.ts";
 
@@ -24,7 +25,7 @@ export default defineCommand({
   }),
   execution: { effect: "destructive", idempotency: "natural" },
   cli: { positional: ["episode"] },
-  errors: [...SERVICE_ERRORS, "NOT_FOUND", "PERMISSION_DENIED"],
+  errors: [...HTTP_ERRORS, "NOT_FOUND", "PERMISSION_DENIED"],
   plan: async ({ input: { episode }, deps: { service } }) => {
     const found = await getEpisode(service, episode);
     if (found.ok) return { id: episode, title: found.value.title, alreadyDeleted: false };
@@ -39,6 +40,9 @@ export default defineCommand({
     if (deleted.ok) return { id: episode, alreadyDeleted: false };
     if (deleted.reason === "refused" && deleted.refusal === 410) {
       return { id: episode, alreadyDeleted: true };
+    }
+    if (deleted.reason === "unavailable" && deleted.refusal === 410) {
+      return { id: episode, alreadyDeleted: false };
     }
     return resourceFailure(deleted);
   },

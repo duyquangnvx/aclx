@@ -14,6 +14,7 @@ import { beforeEndOfFlags } from "../binding/reserved.ts";
 import { createSecrets, type Secrets } from "../binding/secrets.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import { SELF, selfCommands } from "../command-tree/self.ts";
+import { tokenInUse } from "../definition/auth.ts";
 import { type Cli, type LoadedCommand, loadedCommand } from "../definition/define.ts";
 import {
   type FrameworkCommand,
@@ -39,7 +40,7 @@ import { deliver, type Delivered, list, outputBudgetOf } from "./lib/delivery.ts
 import {
   returnedFailure,
   fault,
-  refused,
+  obstructed,
   type Running,
   type Settled,
   standingIn,
@@ -48,11 +49,12 @@ import {
   strategyOf,
   voided,
   withNext,
+  withRemedy,
 } from "./lib/settled.ts";
 import { callApp } from "./lib/app-code.ts";
 import { type Cancellation, cancellationSince } from "./lib/cancellation.ts";
 import { interruptedBy, UNCAUGHT_ERROR } from "./lib/cause.ts";
-import { chooseProfile, type Configured, configure } from "./lib/configuration.ts";
+import { chooseProfile, type Configured, configure, unusableProxy } from "./lib/configuration.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
 import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
 
@@ -109,7 +111,11 @@ async function execute(
   let spec: CollectionSpec | undefined;
   let choice: Choice = { kind: "none" };
   let own: FrameworkCommand | null;
+  let unusableProxyVariable: string | null;
   try {
+    unusableProxyVariable = await cancellation.wait(async () =>
+      host.useProxy(secrets.noteForInspect),
+    );
     const { default: exported } = await cancellation.wait(resolution.load);
     own = framework ? frameworkCommand(path, exported) : null;
     command = loadedCommand(path, exported);
@@ -127,8 +133,8 @@ async function execute(
     });
     ({ debug } = read.framework);
     cancellation.replaceTimeout(read.framework.timeout);
-    if (own !== null && own.refusal !== null) {
-      const error = refused(started, "prepare", own.refusal);
+    if (own !== null && own.obstacle !== null) {
+      const error = obstructed(started, "prepare", own.obstacle);
       return { settled: { kind: "failure", error }, debug, profile: null };
     }
     bound = await cancellation.wait(async () => bindInput(read, host, secrets));
@@ -159,6 +165,7 @@ async function execute(
     verbose,
     cancellation,
     profile,
+    tokenVariable: tokenInUse(cli, host.env),
   };
   const { input, listing, mode } = bound;
   const handling: Handling = { cli, host, runId, running, dryRun, mode, spec, listing };
@@ -167,6 +174,7 @@ async function execute(
     input,
     yes,
     choice,
+    unusableProxyVariable: own?.sendsRequests === false ? null : unusableProxyVariable,
   });
   return { settled, debug, profile };
 }
@@ -181,18 +189,25 @@ type BoundInput = {
   readonly input: HandlerArgs["input"];
   readonly yes: boolean;
   readonly choice: Choice;
+  readonly unusableProxyVariable: string | null;
 };
 
 async function runBound(
   handling: Handling,
-  { use, input, yes, choice }: BoundInput,
+  { use, input, yes, choice, unusableProxyVariable }: BoundInput,
 ): Promise<Settled> {
   const { cli, host, running, dryRun, listing } = handling;
   const { path, command, cancellation, report } = running;
   const stop = stopped(running, { outcome: "not_started" });
   if (stop !== null) return stop;
   if ("problem" in choice && use !== "shown") {
-    return { kind: "failure", error: refused(running, "prepare", choice.problem) };
+    return { kind: "failure", error: obstructed(running, "prepare", choice.problem) };
+  }
+  if (unusableProxyVariable !== null) {
+    return {
+      kind: "failure",
+      error: obstructed(running, "prepare", unusableProxy(unusableProxyVariable)),
+    };
   }
   if (!dryRun) {
     let needed: boolean;
@@ -230,7 +245,7 @@ async function runBound(
   if (cli.deps === undefined) return await soundResult(handling, base);
   const view: HostView = { env, cwd, dirs, warn, signal, ...configured.given };
   const built = await buildDeps(cli.deps, host, view, cancellation);
-  if (built.kind !== "built") return buildFailure(built, running);
+  if (built.kind !== "built") return await buildFailure(built, running);
   let handlerMayStillRun = false;
   try {
     const settled = await soundResult(handling, { ...base, deps: built.deps });
@@ -244,10 +259,10 @@ async function runBound(
 
 const FACTORY_SUGGESTS = "only a handler may suggest a command, not the Dependencies factory";
 
-function buildFailure(
+async function buildFailure(
   built: Exclude<Built, { readonly kind: "built" }>,
   running: Running,
-): Settled {
+): Promise<Settled> {
   if (built.kind === "thrown") return fault(running, "prepare", built.thrown);
   const { code, details, message, strategy, command } = built.failed;
   if (command !== undefined) running.report(droppedSuggestion(command.path, FACTORY_SUGGESTS));
@@ -260,7 +275,7 @@ function buildFailure(
     strategy: strategy ?? strategyOf(running, code, "not_started"),
     details,
   });
-  return { kind: "failure", error };
+  return { kind: "failure", error: await withRemedy(running, error) };
 }
 
 type Handling = {

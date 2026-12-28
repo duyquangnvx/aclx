@@ -1,3 +1,5 @@
+import type { Secrets } from "../binding/secrets.ts";
+
 interface OutputStream {
   readonly isTTY: boolean;
   write(chunk: string | Uint8Array): void;
@@ -17,7 +19,7 @@ export interface PayloadStream extends OutputStream {
 
 interface InputStream {
   readonly isTTY: boolean;
-  bytes(): Promise<Uint8Array>;
+  bytes(): Promise<Uint8Array<ArrayBuffer>>;
 }
 
 /** The Uncaught errors, for which Node ends the process: `listen` calls the listener for each one from then on instead, until `restore`. `raised` gives those since then, one whose promise has just rejected included. */
@@ -31,6 +33,8 @@ export const INTERRUPTS = ["SIGINT", "SIGTERM"] as const;
 
 /** A process signal by which whoever runs the CLI asks a Run to stop. */
 export type Interrupt = (typeof INTERRUPTS)[number];
+
+type UnusableProxyVariable = string;
 
 /** Everything a Run reads from or writes to outside the CLI's own code. `end` ends the process with the exit code that was set, once `stdout` and `stderr` have been written out; disposing what `onInterrupt` returned leaves Interrupts to Node again at that moment too, or a little later when a reader does not take the output. */
 export interface Host {
@@ -50,5 +54,6 @@ export interface Host {
   setExitCode(code: number): void;
   onInterrupt(listener: (signal: Interrupt) => void): Disposable;
   end(): Promise<void>;
+  useProxy(note: Secrets["noteForInspect"]): Promise<UnusableProxyVariable | null>;
   runHandler<T>(run: () => Promise<T> | T): Promise<T>;
 }

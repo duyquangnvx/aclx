@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 
+import { everyTry } from "./faults.ts";
 import { META, start } from "./start.ts";
 
 describe("service status", () => {
@@ -19,7 +20,7 @@ describe("service status", () => {
 
   test("reports a service that is down or cannot be reached", async () => {
     const { podyard } = await start({
-      faults: [{ operation: "getStatus", call: 1, kind: "be-unavailable" }],
+      faults: everyTry({ operation: "getStatus", call: 1, kind: "be-unavailable" }),
     });
 
     const down = await podyard.run(["service", "status"]);

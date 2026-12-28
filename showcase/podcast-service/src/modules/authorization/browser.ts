@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
-import type { SignInFaultKind } from "../faults/faults.ts";
+import type { OwnFaultKind } from "../faults/faults.ts";
 import type { Decision } from "./device.ts";
 import { type Granted, type Grants, secondsFromNow, secret } from "./grants.ts";
 import { ANOTHER_ISSUER, readParameters } from "./protocol.ts";
@@ -41,11 +41,7 @@ export const codeSchema = z.object({
  */
 export interface BrowserSignIns {
   readonly open: (request: CodeRequest) => Opened;
-  readonly decide: (
-    request: CodeRequest,
-    decision: Decision,
-    fault: SignInFaultKind | null,
-  ) => string;
+  readonly decide: (request: CodeRequest, decision: Decision, fault: OwnFaultKind | null) => string;
   readonly redeem: (use: z.infer<typeof codeSchema>) => Granted;
 }
 
@@ -113,7 +109,7 @@ function open({ query, issuer }: CodeRequest): Opened {
     : failed("unsupported_response_type", "The only response_type is code.");
 }
 
-function issuerAfterFault(issuer: string, fault: SignInFaultKind | null): string | null {
+function issuerAfterFault(issuer: string, fault: OwnFaultKind | null): string | null {
   if (fault === "omit-iss") return null;
   return fault === "send-wrong-iss" ? ANOTHER_ISSUER : issuer;
 }

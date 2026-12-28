@@ -1,3 +1,4 @@
+import { lookup } from "node:dns/promises";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -5,7 +6,17 @@ import { assertOk } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
 
 import { temporaryFolder } from "./episodes.ts";
-import { CLOSED, HOLD_MS, MAYBE, SILENT, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import {
+  CLOSED,
+  everyTry,
+  HOLD_MS,
+  hurryTheClock,
+  MAYBE,
+  SILENT,
+  SLOW_TEST_MS,
+  TIMEOUT_ENV,
+  TRIED,
+} from "./faults.ts";
 import { META, start, TOKEN } from "./start.ts";
 
 const NIGHT_TRAINS = { title: "Night Trains", description: "Stories from sleeper cars" };
@@ -104,7 +115,7 @@ describe("show create", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: `The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, create it again. ${CLOSED}${MAYBE}`,
+        message: `The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, wait and look again, since the request may still be carried out, before you create it again. ${CLOSED}${MAYBE}`,
         outcome: "unknown",
         recovery: {
           strategy: "reconcile",
@@ -130,7 +141,7 @@ describe("show create", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: `The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, create it again. ${CLOSED}${MAYBE}`,
+        message: `The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, wait and look again, since the request may still be carried out, before you create it again. ${CLOSED}${MAYBE}`,
         outcome: "unknown",
         recovery: {
           strategy: "reconcile",
@@ -162,7 +173,7 @@ describe("show create", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, wait and look again, since a slow request can still arrive, before you create it again. ${SILENT}${MAYBE}`,
+          message: `The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, wait and look again, since the request may still be carried out, before you create it again. ${SILENT}${MAYBE}`,
           outcome: "unknown",
           recovery: {
             strategy: "reconcile",
@@ -224,7 +235,7 @@ describe("show create", () => {
 
   test("fails as not applied when the service is unavailable", async () => {
     const { service, podyard } = await start({
-      faults: [{ operation: "createShow", call: 1, kind: "be-unavailable" }],
+      faults: everyTry({ operation: "createShow", call: 1, kind: "be-unavailable" }),
     });
 
     const { envelope, exitCode } = await podyard.run("show create", NIGHT_TRAINS);
@@ -233,7 +244,7 @@ describe("show create", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: "The Podcast service cannot answer now and did not carry the request out",
+        message: `The Podcast service cannot answer now (status 503)${TRIED}`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "upstream" },
@@ -247,9 +258,12 @@ describe("show create", () => {
   test.each(["127.0.0.1", "localhost"])(
     "fails as not applied when %s refuses the connection",
     async (host) => {
+      hurryTheClock();
       const { service, podyard } = await start();
       await service.stop();
       const url = service.url.replace("127.0.0.1", host);
+      const { address, family } = await lookup(host);
+      const tried = `${family === 6 ? `[${address}]` : address}:${new URL(url).port}`;
 
       const { envelope, exitCode } = await podyard.run("show create", NIGHT_TRAINS, {
         env: { PODYARD_URL: url, PODYARD_TOKEN: TOKEN },
@@ -259,7 +273,7 @@ describe("show create", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `Cannot connect to the Podcast service at ${url} (ECONNREFUSED)`,
+          message: `Cannot connect to the Podcast service at ${url} (ECONNREFUSED at ${tried})${TRIED}`,
           outcome: "not_applied",
           recovery: { strategy: "retry" },
           details: { cause: "network" },
@@ -281,7 +295,7 @@ describe("show create", () => {
       error: {
         code: "AUTH_REQUIRED",
         message:
-          "The Podcast service does not accept the account's token. Ask the user for a valid one",
+          "The Podcast service does not accept the credentials of this request (status 401). The token came from PODYARD_TOKEN, so ask the user to set that variable to another one",
         outcome: "not_applied",
         recovery: { strategy: "manual" },
       },

@@ -29,7 +29,7 @@ export function openPath(path: string): OpenedFile {
   };
 }
 
-export function openBytes(path: string | null, bytes: () => Promise<Uint8Array>): OpenedFile {
+function openBytes(path: string | null, bytes: () => Promise<Uint8Array<ArrayBuffer>>): OpenedFile {
   return {
     path,
     read: async (position, length) => (await bytes()).subarray(position, position + length),
@@ -37,7 +37,10 @@ export function openBytes(path: string | null, bytes: () => Promise<Uint8Array>)
   };
 }
 
-export type OpenIo = { readonly cwd: string; readonly stdin: () => Promise<Uint8Array> };
+export type OpenIo = {
+  readonly cwd: string;
+  readonly stdin: () => Promise<Uint8Array<ArrayBuffer>>;
+};
 
 /** Opens the path a wire value names, against the working directory, or stdin for `-`. */
 export async function openWire(wire: string, io: OpenIo): Promise<Resolution<OpenedFile>> {

@@ -11,7 +11,6 @@ import {
   type ProviderProblem,
   rejected,
   type TokenAnswer,
-  unavailable,
 } from "./provider.ts";
 import { addressSchema, unencrypted } from "./tokens.ts";
 
@@ -63,12 +62,12 @@ export async function startDevice(
   const askedAt = clock();
   const scope = scopes.join(" ");
   const reply = await post(address, provider, scope === "" ? {} : { scope }, signal);
-  if (reply.kind === "unanswered") return failed(unavailable(address, reply.cause));
+  if (reply.kind === "unanswered") return failed(reply.problem);
   const { data } = authorizationSchema.safeParse(reply.body);
   if (reply.status !== OK || data === undefined) return failed(rejected(address, reply));
   const { verification_uri: shortLink, verification_uri_complete: link = shortLink } = data;
-  const refusal = unencrypted(link) ?? unencrypted(shortLink);
-  if (refusal !== null) return failed(refusal);
+  const obstacle = unencrypted(link) ?? unencrypted(shortLink);
+  if (obstacle !== null) return failed(obstacle);
   const { interval = DEFAULT_INTERVAL_SECONDS } = data;
   return {
     ok: true,

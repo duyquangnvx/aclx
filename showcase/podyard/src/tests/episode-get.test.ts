@@ -2,7 +2,7 @@ import { describe, expect, onTestFinished, test, vi } from "vitest";
 
 import { ACCOUNTS } from "./episodes.ts";
 import { deleteFerry, FERRY, WITH_FERRY } from "./ferry.ts";
-import { UNANSWERED_READS } from "./faults.ts";
+import { everyTry, UNANSWERED_READS } from "./faults.ts";
 import { ANA, META, start } from "./start.ts";
 
 const FERRY_IN_SHOW = {
@@ -126,7 +126,7 @@ describe("episode get", () => {
       error: {
         code: "AUTH_REQUIRED",
         message:
-          "The Podcast service does not accept the account's token. Ask the user for a valid one",
+          "The Podcast service does not accept the credentials of this request (status 401). The token came from PODYARD_TOKEN, so ask the user to set that variable to another one",
         outcome: "not_applied",
         recovery: { strategy: "manual" },
       },
@@ -143,7 +143,7 @@ describe("episode get when the request goes wrong", () => {
       const { podyard } = await start({
         accounts: WITH_FERRY,
         env,
-        faults: [{ operation: "getEpisode", call: 1, ...fault }],
+        faults: everyTry({ operation: "getEpisode", call: 1, ...fault }),
       });
 
       const { envelope, exitCode } = await podyard.run("episode get", GET);

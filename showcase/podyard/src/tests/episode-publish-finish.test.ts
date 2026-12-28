@@ -1,27 +1,29 @@
 import type { PodcastService, PodcastServiceOptions } from "@aclx/podcast-service";
 import { assertFail, assertOk, type TestClient } from "@aclx/core/testing";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { jpegCover, recording, TIDE_TABLES } from "./episodes.ts";
-import { HOLD_MS, TIMEOUT_ENV } from "./faults.ts";
+import { everyTry, HOLD_MS, TIMEOUT_ENV } from "./faults.ts";
 import { FERRY } from "./ferry.ts";
+import { LATE_MS, lookAgain } from "./look-again.ts";
 import { ANA, start, TOKEN } from "./start.ts";
 
-const LATE_MS = 3000;
 const SLOW_TEST_MS = 20_000;
 
 const OLDER_THAN_A_PAGE = 21;
 
 const LOST = [
-  { reply: "a dropped reply", fault: { kind: "drop-reply" } },
-  { reply: "a dropped request", fault: { kind: "drop-request" } },
+  { reply: "dropped replies", env: {}, fault: { kind: "drop-reply" } },
+  { reply: "dropped requests", env: {}, fault: { kind: "drop-request" } },
   {
     reply: "a timeout after the write",
+    env: TIMEOUT_ENV,
     fault: { kind: "hold-reply", holdMs: HOLD_MS, apply: "before" },
   },
   {
     reply: "a timeout before the write",
+    env: TIMEOUT_ENV,
     fault: { kind: "hold-reply", holdMs: LATE_MS, apply: "after" },
   },
 ] as const;
@@ -68,10 +70,13 @@ type Interrupted = {
   readonly suggested: readonly string[];
 };
 
-async function interruptedPublish(faults: PodcastServiceOptions["faults"]): Promise<Interrupted> {
+async function interruptedPublish(
+  faults: PodcastServiceOptions["faults"],
+  env: Readonly<Record<string, string>> = {},
+): Promise<Interrupted> {
   const { service, podyard } = await start({
     accounts: [ANA_WITH_OLDER_DRAFTS_OF_THE_SAME_TITLE],
-    env: TIMEOUT_ENV,
+    env,
     faults,
   });
   const input = {
@@ -110,18 +115,9 @@ async function uploadedDraft({
   );
 }
 
-async function draftToFinish(publish: Interrupted): Promise<Draft> {
-  const listed = await uploadedDraft(publish);
-  if (listed !== undefined) return listed;
+async function draftAfterLooking(publish: Interrupted): Promise<Draft | undefined> {
   expect(publish.message).toContain("If it is not there, wait and look again");
-  return vi.waitFor(
-    async () => {
-      const late = await uploadedDraft(publish);
-      if (late === undefined) throw new Error("Expected the upload to arrive");
-      return late;
-    },
-    { timeout: LATE_MS, interval: 200 },
-  );
+  return lookAgain(async () => uploadedDraft(publish));
 }
 
 async function expectPublishedOnce(service: PodcastService, id: string): Promise<void> {
@@ -140,11 +136,16 @@ async function expectPublishedOnce(service: PodcastService, id: string): Promise
 describe("finishing an episode publish whose upload got no reply", () => {
   test.each(LOST.filter(({ fault }) => fault.kind !== "drop-request"))(
     "after $reply, the Draft in the suggested list is finished with episode update",
-    async ({ fault }) => {
-      const publish = await interruptedPublish([{ operation: "createEpisode", call: 1, ...fault }]);
+    async ({ fault, env }) => {
+      const publish = await interruptedPublish(
+        [{ operation: "createEpisode", call: 1, ...fault }],
+        env,
+      );
       const { service, podyard, input, message } = publish;
 
-      const { id } = await draftToFinish(publish);
+      const draft = await draftAfterLooking(publish);
+      if (draft === undefined) throw new Error("Expected the upload to arrive");
+      const { id } = draft;
       expect(message).toContain("finish it with episode update: set the cover, add the Episode");
       const finished = await podyard.run("episode update", {
         episode: id,
@@ -164,8 +165,8 @@ describe("finishing an episode publish whose upload got no reply", () => {
     ]);
     const { service, podyard, input, message } = publish;
 
-    expect(await uploadedDraft(publish)).toBeUndefined();
-    expect(message).toContain("If it is not there, publish again.");
+    expect(await draftAfterLooking(publish)).toBeUndefined();
+    expect(message).toContain("before you publish again.");
     const again = await podyard.run("episode publish", input);
 
     assertOk(again);
@@ -191,10 +192,11 @@ describe.each([
 ] as const)("finishing an episode publish when $step got no reply", ({ operation }) => {
   test.each(LOST)(
     "after $reply, episode get shows what is missing and episode update does it",
-    async ({ fault }) => {
-      const { service, podyard, input, message, suggested } = await interruptedPublish([
-        { operation, call: 1, ...fault },
-      ]);
+    async ({ fault, env }) => {
+      const { service, podyard, input, message, suggested } = await interruptedPublish(
+        everyTry({ operation, call: 1, ...fault }),
+        env,
+      );
 
       const looked = await podyard.run(suggested);
       const { id, hasCover } = episodeSchema.parse(looked.envelope).data;

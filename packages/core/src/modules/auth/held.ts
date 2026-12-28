@@ -6,7 +6,7 @@ import type { Secrets } from "../binding/secrets.ts";
 import { type Account, accountSchema } from "../definition/auth.ts";
 import type { Attempt, Unusable } from "../envelope/attempt.ts";
 import type { Warning } from "../envelope/envelope.ts";
-import type { Refusal } from "../envelope/refusal.ts";
+import type { Obstacle } from "../envelope/obstacle.ts";
 import { type Written, writtenSchema } from "../settings/settings.ts";
 import { openStore } from "../settings/store.ts";
 import { appDirs, type Surroundings } from "../workspace/dirs.ts";
@@ -50,7 +50,7 @@ const fileSchema: z.ZodType<SignIn> = z.strictObject({
 });
 
 /** Why a process cannot change a Sign-in: the lock cannot be written, or another process has it for too long. */
-export type TurnProblem = Unusable | Extract<Refusal, { readonly code: "UNAVAILABLE" }>;
+export type TurnProblem = Unusable | Extract<Obstacle, { readonly code: "UNAVAILABLE" }>;
 
 /** What `forget` did: whether there was a Sign-in to remove, and the warning when its server did not confirm the end. */
 export type Forgotten = { readonly removed: boolean; readonly warning: Warning | null };
@@ -101,10 +101,13 @@ function noteTokens({ token, grant }: SignIn, secrets: Secrets): void {
   secrets.note(grant?.refreshToken);
 }
 
-async function isEnded(signIn: SignIn | null, signal: AbortSignal): Promise<boolean> {
-  if (signIn === null || signIn.grant === null) return true;
+async function endAtServer(signIn: SignIn | null, signal: AbortSignal): Promise<Warning | null> {
+  if (signIn === null || signIn.grant === null) return null;
   const { provider, refreshToken: refresh } = signIn.grant;
-  return revoke(provider, { access: signIn.token, refresh }, signal);
+  const problem = await revoke(provider, { access: signIn.token, refresh }, signal);
+  return problem === null
+    ? null
+    : { ...NOT_REVOKED, message: `${NOT_REVOKED.message}. ${problem.message}` };
 }
 
 /** Opens what the Profiles of a CLI hold without touching the disk. */
@@ -150,10 +153,9 @@ export function openHeld(cliName: string, host: Surroundings, clock: Clock): Hel
         const stopped = await waiting.forget();
         if (!stopped.ok) return stopped;
         const before = await files.read(profile);
-        const ended = before.ok ? await isEnded(before.value, signal) : false;
+        const warning = before.ok ? await endAtServer(before.value, signal) : NOT_REVOKED;
         const removed = await files.remove(profile);
         if (!removed.ok) return removed;
-        const warning = ended ? null : NOT_REVOKED;
         return { ok: true, value: { removed: removed.value, warning } };
       },
       drop: async ({ from }) => {

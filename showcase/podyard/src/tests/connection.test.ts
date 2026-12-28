@@ -5,7 +5,7 @@ import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { describe, expect, onTestFinished, test } from "vitest";
 
 import { selfSignedCertificate } from "./certificate.ts";
-import { CLOSED, MAYBE, SILENT, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import { CLOSED, hurryTheClock, MAYBE, SLOW_TEST_MS, TIMEOUT_ENV, TRIED } from "./faults.ts";
 import { listenLocally, startStandIn } from "./stand-in.ts";
 import { META, start } from "./start.ts";
 
@@ -59,7 +59,7 @@ describe("podyard when the connection cannot be made secure", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `Cannot make a secure connection to the Podcast service at ${url} (DEPTH_ZERO_SELF_SIGNED_CERT). Ask the user to check the URL and the service's certificate`,
+          message: `Cannot make a secure connection to the Podcast service at ${url} (DEPTH_ZERO_SELF_SIGNED_CERT). Ask the user to check the URL and the certificates`,
           outcome: "not_applied",
           recovery: { strategy: "manual" },
           details: { cause: "network" },
@@ -81,7 +81,7 @@ describe("podyard when the connection cannot be made secure", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: `Cannot make a secure connection to the Podcast service at ${url} (EPROTO). Ask the user to check the URL and the service's certificate`,
+        message: `Cannot make a secure connection to the Podcast service at ${url} (EPROTO). Ask the user to check the URL and the certificates`,
         outcome: "not_applied",
         recovery: { strategy: "manual" },
         details: { cause: "network" },
@@ -91,6 +91,7 @@ describe("podyard when the connection cannot be made secure", () => {
   });
 
   test("is not applied and advises a retry when the connection closes during the handshake", async () => {
+    hurryTheClock();
     const address = await startTcp((socket) => socket.once("data", () => socket.destroy()));
     const { podyard } = await start({ env: { PODYARD_URL: `https://${address}` } });
 
@@ -100,7 +101,7 @@ describe("podyard when the connection cannot be made secure", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: `Cannot connect to the Podcast service at https://${address} (ECONNRESET)`,
+        message: `Cannot connect to the Podcast service at https://${address} (ECONNRESET)${TRIED}`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "network" },
@@ -110,7 +111,7 @@ describe("podyard when the connection cannot be made secure", () => {
   });
 
   test(
-    "is unknown when the handshake never ends, as after every timeout",
+    "is not applied when the handshake never ends, since nothing was sent",
     async () => {
       const address = await startTcp((socket) => socket.resume());
       const { podyard } = await start({
@@ -123,9 +124,9 @@ describe("podyard when the connection cannot be made secure", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: expect.stringContaining(`${SILENT}${MAYBE}`) as unknown,
-          outcome: "unknown",
-          recovery: LOOK_IT_UP,
+          message: `There was no connection to the Podcast service at https://${address} within 2000 ms`,
+          outcome: "not_applied",
+          recovery: { strategy: "retry" },
           details: { cause: "timeout" },
         },
         meta: META,
@@ -189,6 +190,50 @@ describe("podyard over a secure connection to a service whose certificate is tru
       meta: META,
     });
   });
+});
+
+test("a read is not applied when its reply is lost on a secure connection", async () => {
+  hurryTheClock();
+  const certificate = selfSignedCertificate();
+  trust(certificate.cert);
+  const server = https.createServer(certificate, (request) => request.socket.destroy());
+  const { podyard } = await start({
+    env: { PODYARD_URL: `https://${await listenLocally(server)}` },
+  });
+
+  const { envelope } = await podyard.run("show list");
+
+  expect(envelope).toMatchObject({
+    error: { code: "UNAVAILABLE", message: `${CLOSED}${TRIED}`, outcome: "not_applied" },
+  });
+});
+
+test("podyard asks for a person when the service has moved, and names the new address", async () => {
+  let requests = 0;
+  const moved = await startStandIn((_request, response) => {
+    requests += 1;
+    response.end(JSON.stringify({ items: [], nextCursor: null }));
+  });
+  const url = await startStandIn((request, response) => {
+    response.writeHead(308, { location: `${moved}${request.url ?? ""}` }).end();
+  });
+  const { podyard } = await start({ env: { PODYARD_URL: url } });
+
+  const { envelope, exitCode } = await podyard.run("show list");
+
+  expect(envelope).toEqual({
+    ok: false,
+    error: {
+      code: "UNAVAILABLE",
+      message: `The Podcast service answered with a redirect to ${moved}/shows (status 308), and none is followed. Ask the user to check the URL ${url}`,
+      outcome: "not_applied",
+      recovery: { strategy: "manual" },
+      details: { cause: "upstream" },
+    },
+    meta: META,
+  });
+  expect(exitCode).toBe(4);
+  expect(requests).toBe(0);
 });
 
 describe("podyard when the reply is not HTTP", () => {

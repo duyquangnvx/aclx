@@ -10,6 +10,7 @@ Declare `auth` in `defineCli` when your commands act on somebody's account. The 
 ```ts
 // src/auth.ts
 import type { AuthOptions, SettingsOf } from "@aclx/core";
+import { createHttpClient } from "@aclx/core/http";
 import { z } from "zod";
 
 import type { settings } from "./settings.js";
@@ -18,16 +19,23 @@ const accountSchema = z.object({ id: z.string(), name: z.string() });
 
 export default function createAuth({
   url,
+  timeoutMs,
 }: SettingsOf<typeof settings>): AuthOptions<"browser" | "device" | "token"> {
   return {
     issuer: new URL(url).origin,
     clientId: "shop-cli",
     scopes: ["orders", "products"],
     identify: async (token, signal) => {
-      const headers = { authorization: `Bearer ${token}` };
-      const response = await fetch(new URL("/account", url), { headers, signal });
-      if (!response.ok) throw new Error(`The shop answered ${response.status}`);
-      return accountSchema.parse(await response.json());
+      const service = createHttpClient({
+        service: "the shop",
+        url,
+        token: async () => token,
+        timeoutMs,
+        signal,
+      });
+      const account = await service.read({ path: ["account"], reply: accountSchema });
+      if (account.ok) return account.value;
+      throw new Error(account.message);
     },
   };
 }
@@ -43,7 +51,7 @@ The declaration is `auth: { server: "url", methods: ["browser", "device", "token
 - **`issuer`** is the address of the authorization server, and `browser` and `device` need it. The framework reads the endpoints from the server's metadata ([RFC 8414](https://www.rfc-editor.org/rfc/rfc8414.html)), which has to name exactly this `issuer`. A slash at the end counts. For a server without metadata, give [`endpoints`](#a-server-without-metadata) instead.
 - **`clientId`** is the name under which the server knows your CLI, and **`scopes`** is what it asks for.
 - **`clientSecret`** is only for a server that insists on one. It ships with your CLI, so anyone can read it: it is not confidential, and the server must not trust it.
-- **`identify`** is optional. It asks the service whose token it is and returns `{ id, name }`, which the commands below show. When it throws or returns something else, the sign-in is stored all the same, without an account and with the warning `IDENTIFY_FAILED`. The warning does not repeat what it threw.
+- **`identify`** is optional. It asks the service whose token it is, here with [the HTTP client](http.md), and returns `{ id, name }`, which the commands below show. When it throws or returns something else, the sign-in is stored all the same, without an account and with the warning `IDENTIFY_FAILED`. The warning does not repeat what it threw.
 
 ### Choose the methods
 
@@ -150,22 +158,24 @@ $ shop self auth finish --profile live
 {"ok":true,"data":{"profile":"live","server":"https://shop.example.com","account":{"id":"account_1","name":"Ana"}},"meta":{...,"profile":"live"}}
 ```
 
-| What happened                                             | `finish` answers                                                                   |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| The user approved, also when another `finish` ended first | The Profile, the server and the account                                            |
-| The user approved a newer link instead, or gave a token   | The same, when the token is for the same server                                    |
-| `--timeout` ran out                                       | `DEADLINE_EXCEEDED` with `retry`: the sign-in still waits, so run the same command |
-| The server cannot be reached                              | `UNAVAILABLE` with `retry`: the same                                               |
-| Another command has not finished its change in 30 seconds | `UNAVAILABLE` with `retry`: the same                                               |
-| The user denied, the time is over, or nothing was started | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command`            |
-| `logout` ended the sign-in meanwhile                      | The same                                                                           |
-| With `browser`: another program has the port of the link  | The same                                                                           |
-| With `browser`: the answer came from another server       | The same, and nothing was sent to any server                                       |
-| The Profile got another server and a new link meanwhile   | The same, and the `login` returns the new link                                     |
-| With `browser`: the server refused the link itself        | `USER_ACTION_REQUIRED` with the reason, and `AUTH_REQUIRED` from then on           |
+| What happened                                                    | `finish` answers                                                                       |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| The user approved, also when another `finish` ended first        | The Profile, the server and the account                                                |
+| The user approved a newer link instead, or gave a token          | The same, when the token is for the same server                                        |
+| `--timeout` ran out                                              | `DEADLINE_EXCEEDED` with `retry`: the sign-in still waits, so run the same command     |
+| The server cannot be reached                                     | `UNAVAILABLE` with `retry`: the same                                                   |
+| A proxy refuses the way to it, or its certificate is not trusted | `UNAVAILABLE` with `manual`: the same, once a person has mended what the message names |
+| Another command has not finished its change in 30 seconds        | `UNAVAILABLE` with `retry`: the same                                                   |
+| The user denied, the time is over, or nothing was started        | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command`                |
+| `logout` ended the sign-in meanwhile                             | The same                                                                               |
+| With `browser`: another program has the port of the link         | The same                                                                               |
+| With `browser`: the answer came from another server              | The same, and nothing was sent to any server                                           |
+| The Profile got another server and a new link meanwhile          | The same, and the `login` returns the new link                                         |
+| With `browser`: the server refused the link itself               | `USER_ACTION_REQUIRED` with the reason, and `AUTH_REQUIRED` from then on               |
 
 - **Give `finish` a `--timeout`** when whatever runs it stops commands after a while. A `finish` that was cut off is repeated without a new approval.
 - **`login` again returns the same link** while the user can still approve it, and a new one afterwards. A Profile has at most one Waiting sign-in, which is one that the user has still to approve. Another method, a change of its server or a token ends it. A `finish` that is waiting goes on with what took its place, so there is no need to stop it before another `login`. Only a link for another server ends it, with `AUTH_REQUIRED`, since a command keeps the server that it started with.
+- **`login` fails in the same two ways** when it cannot reach the server, and has then started nothing. So a sandbox whose proxy does not allow the sign-in server is reported with the status of the proxy, and no repeat helps.
 - **How often `finish` asks** with `device` is what the server says, over all calls: every 5 seconds without an `interval`, and less often after a `slow_down` or a request that timed out.
 - **No output holds the secrets of the sign-in**, the device code, the PKCE verifier and the code from the browser, with `--debug` neither. The link is for the user alone.
 - **`finish` that is stopped while the server sends the tokens** answers at once, but its process ends only when they are stored, after 10 seconds at most. A process that is killed in that moment loses them, and the user has to approve again. An approval that came through the browser is stored first, so the next `finish` uses it when the server could not be reached. While another command changes the sign-in, storing it can take 30 seconds, and the process ends only after that too.
@@ -185,7 +195,7 @@ The commands act on [the Profile a command would use](settings.md#choose-the-pro
 
 - **Without any Profile**, `login` creates `default` and stores the server in it, which `SHOP_URL` has to name then. A Profile that has no server of its own gets it too. Other Settings that come from variables are not stored.
 - **Signing in again** replaces the sign-in, also with one of another account. The result names the new account. The old one is not ended at the server, because [the server may end the new one with it](https://www.rfc-editor.org/rfc/rfc7009.html#section-2.1). To be sure that nothing of it stays valid, run `logout` before `login`.
-- **`logout`** asks the server to end the sign-in, when it has an address for that, and always removes it here. When the server did not confirm it, the result has the warning `REVOKE_FAILED`. A token that a person gave the CLI is only removed.
+- **`logout`** asks the server to end the sign-in, when it has an address for that, and always removes it here. When the server did not confirm it, the result has the warning `REVOKE_FAILED`, which says why. A token that a person gave the CLI is only removed.
 - **`self profile list`** shows the server and the account of each Profile, and [`self profile show`](settings.md#see-where-a-value-comes-from) what would sign a command in. No command prints a token.
 - **`self profile delete`** ends and removes the sign-in in the same way, with the Profile.
 
@@ -193,22 +203,23 @@ The sign-in is kept in the folder `sign-ins` in the CLI's configuration folder, 
 
 ## How long a sign-in lasts
 
-An access token lives for minutes or hours, and a sign-in lives longer when the server gives a refresh token with it. The framework then renews the access token when it has expired or is about to, before it calls the factory, and again inside `token()` when a Run lasts longer than the token. You write nothing for it. A token that a person gave is never renewed, and neither is one from `SHOP_TOKEN`, or one for which the server named no lifetime.
+An access token lives for minutes or hours, and a sign-in lives longer when the server gives a refresh token with it. The framework then renews the access token when it has expired or is about to, before it calls the factory, and again inside `token()` when a Run lasts longer than the token. You write nothing for it. A token that a person gave is never renewed, and neither is one from `SHOP_TOKEN`. One for which the server named no lifetime is renewed only [when the service refuses it](#when-the-service-refuses-the-token).
 
 One command at a time changes the sign-in of a Profile. Several that start with an expired token cause one renewal, and all of them use the result. `login`, `logout`, `finish` and `self profile delete` wait for a renewal under way too. A `login` whose Profile is deleted while it waits fails with `NOT_FOUND` and stores nothing.
 
-| Why there is no new token                                                     | The command answers                                                     | The sign-in                     |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------- |
-| The server cannot be reached, or its answer was lost                          | `UNAVAILABLE` with `retry`                                              | Stays                           |
-| Another command has not finished its change within 30 seconds                 | `UNAVAILABLE` with `retry`                                              | Stays                           |
-| The sign-in cannot be written, as in a sandbox                                | `USER_ACTION_REQUIRED` with the path. The server was not asked          | Stays                           |
-| The server has ended the sign-in                                              | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command` | Its tokens are removed          |
-| The same, and the file with the tokens cannot be removed                      | `USER_ACTION_REQUIRED` with the path                                    | Stays until the user removes it |
-| The server does not take the `clientId` any more that was used for signing in | The same                                                                | Stays until the next `login`    |
-| The server gave no refresh token                                              | The same                                                                | Stays until the next `login`    |
+| Why there is no new token                                                     | The command answers                                                      | The sign-in                     |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------- |
+| The server cannot be reached, or its answer was lost                          | `UNAVAILABLE` with `retry`                                               | Stays                           |
+| A proxy refuses the way to it, or its certificate is not trusted              | `UNAVAILABLE` with `manual`. The message names what a person has to mend | Stays                           |
+| Another command has not finished its change within 30 seconds                 | `UNAVAILABLE` with `retry`                                               | Stays                           |
+| The sign-in cannot be written, as in a sandbox                                | `USER_ACTION_REQUIRED` with the path. The server was not asked           | Stays                           |
+| The server has ended the sign-in                                              | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command`  | Its tokens are removed          |
+| The same, and the file with the tokens cannot be removed                      | `USER_ACTION_REQUIRED` with the path                                     | Stays until the user removes it |
+| The server does not take the `clientId` any more that was used for signing in | The same                                                                 | Stays until the next `login`    |
+| The server gave no refresh token                                              | The same                                                                 | Stays until the next `login`    |
 
-- **A token that is still live is used** in all of these cases but the one where the server has ended the sign-in.
-- **The `outcome`** is `not_started` before the factory. When `token()` fails later and your code lets the error through, it is that of [the step the Run was in](#a-command-that-needs-no-account).
+- **A token that is still live is used** in all of these cases but the one where the server has ended the sign-in. [One that the service refused](#when-the-service-refuses-the-token) is not used again.
+- **The `outcome`** is `not_started` before the factory. When `token()` fails later and your code lets the error through, it is that of [the step the Run was in](#a-command-that-needs-no-account). When that is `unknown` and the command is not `natural`, the [strategy](failures.md) of an `AUTH_REQUIRED` is not `manual`, and the failure names no `login`.
 - **A renewal that was sent is finished.** A command that is stopped meanwhile, by `--timeout`, Ctrl+C or SIGTERM, answers as fast as always, but its process ends only when the new token is stored, after 10 seconds at most. Ctrl+C has no effect until then.
 
 ### When a process is killed
@@ -231,7 +242,7 @@ $ shop order get order_7 --profile live
 With `token` alone, the message asks for a file with the token instead.
 
 - **When:** after the input, `--yes` and the Settings, just before the factory. So wrong input is reported first, and nothing has started when the sign-in is missing.
-- **The framework does not ask the service** whether the token is still good. It knows only when the token expires. When the service refuses it, [your handler says so](#when-the-service-refuses-the-token).
+- **The framework does not ask the service** whether the token is still good. It knows only when the token expires. When the service refuses it, [the client asks for another one](#when-the-service-refuses-the-token).
 - `--help`, `--schema`, `--context`, `--version` and the commands under `self` need no sign-in.
 
 You do not declare the codes: `--schema` lists `AUTH_REQUIRED` for every command, and `UNAVAILABLE` too with `browser` or `device`.
@@ -260,7 +271,7 @@ The variable `<NAME>_TOKEN`, which is `SHOP_TOKEN` for the CLI `shop`, signs in 
 
 ## Use the token
 
-Type the factory's parameter as `SignedInView<typeof settings>`, which is `HostView<typeof settings>` with `token()` added. `token()` returns a promise of the access token. Hand the function to your client, as [`createDeps`](dependencies.md) does, and let the client call it for each request. A factory that asks for `token()` on a CLI without `auth` is a type error.
+Type the factory's parameter as `SignedInView<typeof settings>`, which is `HostView<typeof settings>` with `token()` added. `token()` returns a promise of the access token. After a 401, [`token({ refused })`](#when-the-service-refuses-the-token) returns a promise of a newer one. Hand the function itself to [the HTTP client](http.md) or to a client of your own, as [`createDeps`](dependencies.md) does, and let the client call it for each request. A factory that asks for `token()` on a CLI without `auth` is a type error.
 
 Do not read the variable from `env` yourself.
 
@@ -289,7 +300,7 @@ export default defineCommand({
 
 The framework does not check the sign-in for it. So it talks to the server that `SHOP_URL` names, also when the Profile is signed in to another one, and `meta.profile` names the Profile that its other values came from. The Settings are checked all the same, and the factory still gets `token()`, which gives the token when there is one. Without one it rejects, so let the client send this request without asking for it.
 
-When `token()` rejects and your code lets the error through, the Run ends with `AUTH_REQUIRED`, or with the code of [a renewal that failed](#how-long-a-sign-in-lasts), and with the `outcome` of [the step it was in](runs.md#what-happens-in-a-run): `not_started` in the factory, `not_applied` in a `plan` or on a `read` command, and `unknown` in the `run` of a `write`. To keep it that way:
+When `token()` rejects, the HTTP client returns [a failure](http.md#failures) with the `outcome` `not_applied`. When it rejects in code of your own that lets the error through, the Run ends with `AUTH_REQUIRED`, or with the code of [a renewal that failed](#how-long-a-sign-in-lasts), and with the `outcome` of [the step it was in](runs.md#what-happens-in-a-run): `not_started` in the factory, `not_applied` in a `plan` or on a `read` command, and `unknown` in the `run` of a `write`. To keep it that way:
 
 - **Call `token()` before the `try`** that turns a failed request into a lost reply, as [`post`](dependencies.md#stop-requests-with-signal) does. Otherwise your client reports a network failure.
 - **Keep the error as the `cause`** when you wrap it: `throw new Error("...", { cause: error })`. The framework finds it there, however deep, and in the `errors` of an `AggregateError`. An error that hides it is `INTERNAL`.
@@ -298,7 +309,38 @@ When your code catches the error and returns a `fail()` of its own, that counts.
 
 ## When the service refuses the token
 
-A token may have been revoked, or one that cannot be [renewed](#how-long-a-sign-in-lasts) may have expired. The framework keeps a stored one, since the refusal may have another reason, and a new `login` replaces it. Return `fail("AUTH_REQUIRED", { message })` when the service answers with 401, and list the code in the command's `errors`. `--schema` lists it either way, but the type of `fail()` follows what the command declares.
+A service can answer with 401 although the token looks live, because it was revoked or the clock is wrong. [The HTTP client](http.md#after-a-401) then gets another token by itself and sends the request once more, and `httpFail` says what is left to do when that does not help. You write nothing for it.
+
+With an SDK, or a request that the client does not send, do the same in your own code:
+
+1. When the answer is a 401, call `token({ refused })` with the token that the request was sent with.
+2. Send the request once more with the token that you get. A 401 [changed nothing](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.2), so this is safe for a write too.
+3. When that is a 401 as well, return a `fail()` as below. When `token({ refused })` rejects, let the error through, so that the Run ends with the code in the table. On a `write` its `outcome` is `unknown`, although nothing was changed. A `fail()` in its place can say `not_applied`, but your code cannot tell which code is right. When the command has already changed something, catch the error all the same and return a `fail()` that is `partial` and names it. The caller would not learn what was made otherwise, and could make it twice.
+
+An SDK that calls a function of yours after a 401 can do the first two by itself, when that function calls `token({ refused })`.
+
+`token({ refused })` gives the token that another command has stored meanwhile, or renews it. From then on `token()` gives the new one too, and the refused one never again in that Run. When the Run already holds another one than you name, you get that. At most one renewal in a Run comes from a refused token, and requests that are refused at the same time share it. When there is no other token, it rejects as [`token()` does without a sign-in](#a-command-that-needs-no-account):
+
+| Why there is no other token                                             | Code                                 |
+| ----------------------------------------------------------------------- | ------------------------------------ |
+| The renewed token was refused too                                       | `AUTH_REQUIRED`                      |
+| It came from `SHOP_TOKEN`, a person gave it, or it has no refresh token | `AUTH_REQUIRED`, and nothing is sent |
+| The server that renews it did not answer, or cannot be reached          | `UNAVAILABLE`                        |
+| Any other reason [why a renewal fails](#how-long-a-sign-in-lasts)       | The one in that table                |
+
+The framework keeps a refused sign-in, since the refusal may have another reason, unless the server that renews it says that it has ended. A new `login` replaces it.
+
+In code of your own, return `fail("AUTH_REQUIRED", { message })` when the second token is refused too, and list the code in the command's `errors`. `--schema` lists it either way, but the type of `fail()` follows what the command declares.
+
+Say only what happened in `message`. The framework adds how to sign in again, for a handler, a `plan` and the factory:
+
+```text
+{"ok":false,"error":{"code":"AUTH_REQUIRED","message":"The shop does not accept the token","outcome":"not_applied","recovery":{"strategy":"manual","command":"shop self auth login --profile live","argv":["shop","self","auth","login","--profile","live"]}},"meta":{...,"profile":"live"}}
+```
+
+- **With `SHOP_TOKEN`** there is no command, since a sign-in would not change the variable. The message ends with "The token came from SHOP_TOKEN, so ask the user to set that variable to another one".
+- **On a CLI with `token` alone** the message also asks for a file with the token.
+- **A `command` of your own stays**, and so does a [strategy](failures.md#recovery) other than `manual`, such as `reconcile` after a `partial` change. The message then ends with "Run 'shop self auth login --profile live' and show the user the link that it returns".
 
 ## Test with a token
 

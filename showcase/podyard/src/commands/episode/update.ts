@@ -1,9 +1,9 @@
 import { defineCommand, fail, t } from "@aclx/core";
+import { HTTP_ERRORS, type HttpClient } from "@aclx/core/http";
 import { z } from "zod";
 
-import { type ResourceId, resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import type { ServiceClient } from "../../modules/service-client/service-client.ts";
-import { resourceFailure, SERVICE_ERRORS } from "../service-failure.ts";
+import { type ResourceId, resourceIdSchema } from "../resource-id.ts";
+import { resourceFailure, resourceFailureAfter } from "../resource-failure.ts";
 import { getShow } from "../show/requests.ts";
 import { episodeSchema } from "./episode.ts";
 import { changeEpisode, type EpisodeChanges, getEpisode, setCover } from "./requests.ts";
@@ -31,7 +31,7 @@ function inAnotherShow(detail: string, progress?: string) {
   });
 }
 
-async function refusalToAdd(service: ServiceClient, episode: ResourceId, show: ResourceId) {
+async function refusalToAdd(service: HttpClient, episode: ResourceId, show: ResourceId) {
   const found = await getEpisode(service, episode);
   if (!found.ok) return resourceFailure(found);
   const { showId } = found.value;
@@ -43,7 +43,7 @@ async function refusalToAdd(service: ServiceClient, episode: ResourceId, show: R
 }
 
 async function change(
-  service: ServiceClient,
+  service: HttpClient,
   episode: ResourceId,
   changes: EpisodeChanges,
   progress?: string,
@@ -53,8 +53,9 @@ async function change(
   if (changed.reason === "refused" && changed.refusal === 409) {
     return inAnotherShow(changed.message, progress);
   }
-  if (progress === undefined) return resourceFailure(changed);
-  return resourceFailure(changed, { progress: { message: progress, outcome: "partial" } });
+  return progress === undefined
+    ? resourceFailure(changed)
+    : resourceFailureAfter(progress, changed);
 }
 
 export const input = {
@@ -86,7 +87,7 @@ export default defineCommand({
       },
     },
   ],
-  errors: [...SERVICE_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "CONFLICT"],
+  errors: [...HTTP_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "CONFLICT"],
   run: async ({ input: { episode, title, description, cover, show }, deps: { service } }) => {
     const changes = { title, description, showId: show };
     const others = Object.entries({ title, description, Show: show }).flatMap(([name, value]) =>
@@ -100,10 +101,8 @@ export default defineCommand({
       const refusal = await refusalToAdd(service, episode, show);
       if (refusal !== null) return refusal;
     }
-    const covered = await setCover(service, episode, {
-      type: cover.mimeType,
-      content: await cover.bytes(),
-    });
+    const image = new Blob([await cover.bytes()], { type: cover.mimeType });
+    const covered = await setCover(service, episode, image);
     if (!covered.ok) return resourceFailure(covered);
     if (others.length === 0) return covered.value;
     const progress = `The Episode ${episode} has its new cover, but the change of its ${listed.format(others)} is not known to be done.`;

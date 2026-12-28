@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
-import { once } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
+import { gzipSync } from "node:zlib";
 
-import { onTestFinished } from "vitest";
 import { z } from "zod";
 
 import type { AuthOptions, Cli, SettingsOf } from "../../../index.ts";
 import type { RunOptions, RunResult, TestClient, TestOptions } from "../../../testing.ts";
+import { listen } from "../../../tests/loopback.ts";
 import { ANA, clientOf, cliWith, setProfile } from "./service.ts";
 
 export const ACCESS_TOKEN = "access-Zq1s";
@@ -20,7 +20,7 @@ export const CLIENT_SECRET = "client-S3cr:et/7";
 const SECRETS = [ACCESS_TOKEN, REFRESH_TOKEN, DEVICE_CODE, AUTHORIZATION_CODE, CLIENT_SECRET];
 
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
-const LOOPBACK = "127.0.0.1";
+const FORM = "application/x-www-form-urlencoded";
 const SOON_MS = 5;
 
 type Json = Readonly<Record<string, unknown>>;
@@ -43,7 +43,14 @@ export type Script = {
   readonly token?: (poll: number) => Answer | undefined;
   readonly renewal?: (renewal: number) => Answer | undefined | Promise<Answer | undefined>;
   readonly revocation?: Answer;
+  readonly shows?: (authorization: string | null, body: string) => Answer | undefined;
 };
+
+function accountOf(authorization: string | null): Answer {
+  return authorization?.startsWith(`Bearer ${ACCESS_TOKEN}`) === true
+    ? { status: 200, body: ANA }
+    : { status: 401, body: {} };
+}
 
 type Parameters = Readonly<Record<string, string | undefined>>;
 
@@ -77,7 +84,7 @@ function isAnswer(value: Json | Answer): value is Answer {
   return typeof value === "string" || "status" in value;
 }
 
-function send(response: ServerResponse, answer: Answer): void {
+function send(response: ServerResponse, answer: Answer, isCompressed: boolean): void {
   if (answer === "hang") return;
   if (answer === "drop") {
     response.destroy();
@@ -85,8 +92,10 @@ function send(response: ServerResponse, answer: Answer): void {
   }
   const { status, body, afterMs = 0 } = answer;
   const reply = (): void => {
-    response.writeHead(status, { "content-type": "application/json" });
-    response.end(typeof body === "string" ? body : JSON.stringify(body));
+    const written = typeof body === "string" ? body : JSON.stringify(body);
+    response.setHeader("content-type", "application/json");
+    if (isCompressed) response.setHeader("content-encoding", "gzip");
+    response.writeHead(status).end(isCompressed ? gzipSync(written) : written);
   };
   if (afterMs === 0) reply();
   else setTimeout(reply, afterMs);
@@ -108,7 +117,7 @@ function matches({ redirectUri, clientId, challenge }: Allowed, form: Received["
   );
 }
 
-/** Starts a provider that keeps to RFC 8628 and RFC 7636, except where the script says otherwise: it answers a poll as pending until `approve`, and gives the tokens once, for a device code or for the code of `allow`. It renews them with the latest refresh token only, for new ones that end in the number of the renewal. */
+/** Starts a provider that keeps to RFC 8628, RFC 7636 and RFC 6749, except where the script says otherwise: a poll is pending until `approve`, the tokens come once, and only the latest refresh token renews them. The new ones end in the number of the renewal. */
 export async function startProvider(script: Script = {}): Promise<Provider> {
   const received: Received[] = [];
   let approved = false;
@@ -210,7 +219,10 @@ export async function startProvider(script: Script = {}): Promise<Provider> {
     return grant === "authorization_code" ? redeem(form) : oauthError("unsupported_grant_type");
   };
 
-  const answerTo = async ({ path, form, authorization }: Received): Promise<Answer> => {
+  const answerTo = async (
+    { path, form, authorization }: Received,
+    body: string,
+  ): Promise<Answer> => {
     switch (path) {
       case "/.well-known/oauth-authorization-server":
         return metadata();
@@ -220,34 +232,25 @@ export async function startProvider(script: Script = {}): Promise<Provider> {
         return tokenFor(form);
       case "/revoke":
         return script.revocation ?? { status: 200, body: {} };
+      case "/shows":
+        return script.shows?.(authorization, body) ?? accountOf(authorization);
       default:
-        return authorization?.startsWith(`Bearer ${ACCESS_TOKEN}`) === true
-          ? { status: 200, body: ANA }
-          : { status: 401, body: {} };
+        return accountOf(authorization);
     }
   };
 
   const server = createServer((request, response) => {
     void text(request).then(async (body) => {
       const { url: path = "/", headers } = request;
-      const form = Object.fromEntries(new URLSearchParams(body));
+      const isForm = headers["content-type"]?.startsWith(FORM) === true;
+      const form = Object.fromEntries(new URLSearchParams(isForm ? body : ""));
       const asked = { path, form, authorization: headers.authorization ?? null };
       received.push(asked);
-      send(response, await answerTo(asked));
+      send(response, await answerTo(asked, body), headers["accept-encoding"] !== "identity");
     });
   });
-  server.listen(0, LOOPBACK);
-  await once(server, "listening");
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("Expected a TCP port");
-  url = `http://${LOOPBACK}:${String(address.port)}`;
-  const stop = async (): Promise<void> => {
-    if (!server.listening) return;
-    server.closeAllConnections();
-    server.close();
-    await once(server, "close");
-  };
-  onTestFinished(stop);
+  const { address, stop } = await listen(server);
+  url = `http://${address}`;
   return {
     url,
     received,

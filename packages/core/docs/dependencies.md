@@ -11,15 +11,20 @@ The **Dependencies** are what your handlers work through: an API client or a dat
 // src/deps.ts
 import type { SignedInView } from "@aclx/core";
 
+import { createService } from "./service.js";
 import type { settings } from "./settings.js";
 import { createShop } from "./shop.js";
 
-export default function createDeps({
-  settings: { url, timeoutMs },
-  token,
-  signal,
-}: SignedInView<typeof settings>) {
-  return { shop: createShop({ url, token, timeoutMs, signal }) };
+export default function createDeps(view: SignedInView<typeof settings>) {
+  const {
+    settings: { url, timeoutMs },
+    token,
+    signal,
+  } = view;
+  return {
+    service: createService(view),
+    shop: createShop({ url, token, timeoutMs, signal }),
+  };
 }
 
 export type AppDeps = Awaited<ReturnType<typeof createDeps>>;
@@ -47,8 +52,9 @@ export const cli = defineCli({
       commands: { purge: async () => import("./commands/coupon/purge.js") },
     }),
     order: defineGroup({
-      description: "Read and export orders, and pay money back",
+      description: "Place, read and export orders, and pay money back",
       commands: {
+        create: async () => import("./commands/order/create.js"),
         export: async () => import("./commands/order/export.js"),
         "export-status": async () => import("./commands/order/export-status.js"),
         "export-wait": async () => import("./commands/order/export-wait.js"),
@@ -73,6 +79,8 @@ declare module "@aclx/core" {
 }
 ```
 
+`service` is [the HTTP client of the framework](http.md), which sends requests and says what a failed one changed. `shop` is [code of your own](#the-client).
+
 Without `auth` the parameter is a `HostView<typeof settings>`, and without `settings` a `HostView`. `Register['deps']` gives every handler the type of `deps`, without the failures the factory may return. The types are in [deps.d.ts](../dist/modules/definition/deps.d.ts).
 
 ## When the factory runs
@@ -87,7 +95,7 @@ Besides `settings`, `token`, `env` and [`signal`](#stop-requests-with-signal), t
 
 ## The client
 
-The client is code of your own, and the framework does not see its requests. Let it return what each reply means, so that a handler can choose [the Error code and the `outcome`](failures.md#outcome). The examples in these docs use this one, whose body depends on the service:
+For an HTTP service, use [the HTTP client of the framework](http.md). For a database, an SDK or a request that it does not send, the client is code of your own, and the framework does not see its requests. Let it return what each reply means, so that a handler can choose [the Error code and the `outcome`](failures.md#outcome). The examples in these docs use this one, whose body depends on the service:
 
 ```ts
 // src/shop.ts
@@ -168,34 +176,12 @@ export declare function createShop(options: ShopOptions): Shop;
 
 ## Stop requests with `signal`
 
-`signal` is aborted when the caller's [`--timeout`](runs.md#limit-a-run-with---timeout) runs out, on [Ctrl+C or SIGTERM](runs.md#ctrlc-and-sigterm), and whenever else [the Run is stopped](runs.md#after-a-run-is-stopped). The factory gets the same one as `plan` and `run`, so give it to the client once and no handler has to pass it on. The client passes it to each request, beside a limit of its own:
+`signal` is aborted when the caller's [`--timeout`](runs.md#limit-a-run-with---timeout) runs out, on [Ctrl+C or SIGTERM](runs.md#ctrlc-and-sigterm), and whenever else [the Run is stopped](runs.md#after-a-run-is-stopped). The factory gets the same one as `plan` and `run`, so give it to the client once and no handler has to pass it on. [The HTTP client](http.md#the-client) takes it as an option, and its failures say whether a request that was cut off had been sent. Most APIs of Node and most SDKs take a `signal` too.
 
-```ts
-// src/exchange.ts
-export type Exchange =
-  | { readonly ok: true; readonly response: Response }
-  | { readonly ok: false; readonly reason: "no-reply"; readonly cause: unknown };
+In a client of your own, pass `signal` to each request, beside a limit for that request:
 
-export interface Sending {
-  readonly token: () => Promise<string>;
-  readonly timeoutMs: number;
-  readonly signal: AbortSignal;
-}
-
-export async function post(url: URL, body: string, sending: Sending): Promise<Exchange> {
-  const headers = { authorization: `Bearer ${await sending.token()}` };
-  const signal = AbortSignal.any([sending.signal, AbortSignal.timeout(sending.timeoutMs)]);
-  try {
-    return { ok: true, response: await fetch(url, { method: "POST", headers, body, signal }) };
-  } catch (cause) {
-    return { ok: false, reason: "no-reply", cause };
-  }
-}
-```
-
-A request that was cut off may still have reached the service, so it is a lost reply like any other. The client need not tell why it was: the framework reports `DEADLINE_EXCEEDED` when the caller's limit ran out and `CANCELLED` after Ctrl+C, and [keeps what the handler says about the change](failures.md#a-write-that-was-cut-off).
-
-When `signal` is aborted before the request, the request never leaves. A client that wants its handlers to report `not_applied` then checks `signal.aborted` first and returns a reason of its own.
+- **A request that was cut off** may still have reached the service, so return it as a lost reply like any other. The client need not tell why it was: the framework reports `DEADLINE_EXCEEDED` when the caller's limit ran out and `CANCELLED` after Ctrl+C, and [keeps what the handler says about the change](failures.md#a-write-that-was-cut-off).
+- **When `signal` is aborted before the request**, the request never leaves. Check `signal.aborted` first and return a reason of its own, so that a handler can report `not_applied`.
 
 ## One CLI in a program
 

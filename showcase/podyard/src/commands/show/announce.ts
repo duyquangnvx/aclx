@@ -1,9 +1,13 @@
 import { defineCommand, fail } from "@aclx/core";
+import { HTTP_ERRORS, httpFail } from "@aclx/core/http";
 import { z } from "zod";
 
-import { jsonBody, jsonReply } from "../../modules/service-client/json.ts";
-import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { resourceFailure, SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { resourceIdSchema } from "../resource-id.ts";
+import { resourceFailure } from "../resource-failure.ts";
+
+const EMAIL_NOT_VERIFIED = "tag:podcast-service.example,2026:sender-email-not-verified";
+const KEY_IN_PROGRESS = "tag:podcast-service.example,2026:idempotency-key-in-progress";
+const KEY_REUSED = "tag:podcast-service.example,2026:idempotency-key-reused";
 
 const announcementSchema = z.object({
   id: z.string(),
@@ -35,41 +39,34 @@ export default defineCommand({
       input: { show: "show_5f0c2b9e7a41d368", message: "Season two starts on Monday." },
     },
   ],
-  errors: [...SERVICE_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "USER_ACTION_REQUIRED", "CONFLICT"],
+  errors: [...HTTP_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "CONFLICT"],
   run: async ({ input: { show, message, test }, idempotencyKey, deps: { service } }) => {
     const sent = await service.write({
       method: "POST",
       path: ["shows", show, "announcements"],
-      body: jsonBody({ message, test }),
+      body: { message, test },
       idempotencyKey,
-      reply: jsonReply(announcementSchema),
-      refusals: [
-        403,
-        404,
-        "sender-email-not-verified",
-        "idempotency-key-in-progress",
-        "idempotency-key-reused",
-      ],
+      reply: announcementSchema,
+      refusals: [403, 404, EMAIL_NOT_VERIFIED, KEY_IN_PROGRESS, KEY_REUSED],
     });
     if (sent.ok) return sent.value;
-    if (sent.reason !== "refused") return serviceFailure(sent);
+    if (sent.reason !== "refused") return httpFail(sent);
     switch (sent.refusal) {
-      case "sender-email-not-verified":
+      case EMAIL_NOT_VERIFIED:
         return fail("USER_ACTION_REQUIRED", {
           message:
             "The account's owner must verify the sender email before it can send an Announcement, a test included. Ask the user to do it",
         });
-      case "idempotency-key-in-progress":
+      case KEY_IN_PROGRESS:
         return fail("CONFLICT", {
           message:
             "The first request with this Idempotency key is still being processed, so the Announcement may or may not have been sent. Repeat the command later with the same key to get its result",
-          outcome: sent.outcome,
+          outcome: "unknown",
         });
-      case "idempotency-key-reused":
+      case KEY_REUSED:
         return fail("CONFLICT", {
           message:
             "The Idempotency key was already used with another Show, message or --test, so this Announcement was not sent. Give it a new key",
-          outcome: sent.outcome,
           strategy: "correct_input",
         });
       case 403:

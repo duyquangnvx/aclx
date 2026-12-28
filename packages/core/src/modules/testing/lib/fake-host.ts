@@ -67,7 +67,8 @@ export function createFakeHost({
     packageRoot: () => packageRoot,
     stdin: {
       isTTY: tty,
-      bytes: async () => (typeof stdin === "string" ? new TextEncoder().encode(stdin) : stdin),
+      bytes: async () =>
+        typeof stdin === "string" ? new TextEncoder().encode(stdin) : new Uint8Array(stdin),
     },
     stdout: {
       isTTY: tty,
@@ -88,6 +89,7 @@ export function createFakeHost({
       return { [Symbol.dispose]: () => {} };
     },
     end: async () => {},
+    useProxy: async () => null,
     runHandler: catchStrayOutput,
     stdoutText: () => Buffer.concat(stdout).toString("utf8"),
     stderrText: () => Buffer.concat(stderr).toString("utf8"),

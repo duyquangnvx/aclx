@@ -5,7 +5,7 @@ import { assertOk } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
 
 import { temporaryFolder } from "./episodes.ts";
-import { CLOSED } from "./faults.ts";
+import { CLOSED, everyTry, hurryTheClock, TRIED } from "./faults.ts";
 import { deleteFerry, FERRY, FERRY_AUDIO, WITH_FERRY } from "./ferry.ts";
 import { ANA, META, start, TOKEN } from "./start.ts";
 import { startStandIn } from "./stand-in.ts";
@@ -139,6 +139,7 @@ describe("episode download", () => {
     { to: "an Artifact", flags: [] },
     { to: "the caller's path", flags: ["--output", "ferry.mp3"] },
   ])("leaves no file when the connection is lost partway to $to", async ({ flags }) => {
+    hurryTheClock();
     const folder = await temporaryFolder();
     const { podyard } = await start();
     const url = await startServerThatStopsHalfway(FERRY_AUDIO);
@@ -152,7 +153,7 @@ describe("episode download", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: CLOSED,
+        message: `${CLOSED}${TRIED}`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "network" },
@@ -165,6 +166,7 @@ describe("episode download", () => {
   });
 
   test("keeps the file at the caller's path when the connection is lost partway", async () => {
+    hurryTheClock();
     const folder = await temporaryFolder();
     await writeFile(join(folder, "ferry.mp3"), "an earlier download");
     const { podyard } = await start();
@@ -207,7 +209,7 @@ describe("episode download", () => {
   test.each(["drop-reply", "drop-request"] as const)("advises a retry after %s", async (kind) => {
     const { podyard } = await start({
       accounts: WITH_FERRY,
-      faults: [{ operation: "getEpisodeAudio", call: 1, kind }],
+      faults: everyTry({ operation: "getEpisodeAudio", call: 1, kind }),
     });
 
     const { envelope, exitCode } = await podyard.run("episode download", {
@@ -218,7 +220,7 @@ describe("episode download", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: CLOSED,
+        message: `${CLOSED}${TRIED}`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "network" },
@@ -288,7 +290,7 @@ describe("episode download", () => {
   test("advises a retry when the service is unavailable", async () => {
     const { podyard } = await start({
       accounts: WITH_FERRY,
-      faults: [{ operation: "getEpisodeAudio", call: 1, kind: "be-unavailable" }],
+      faults: everyTry({ operation: "getEpisodeAudio", call: 1, kind: "be-unavailable" }),
     });
 
     const { envelope, exitCode } = await podyard.run("episode download", {
@@ -299,7 +301,7 @@ describe("episode download", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: "The Podcast service cannot answer now and did not carry the request out",
+        message: `The Podcast service cannot answer now (status 503)${TRIED}`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "upstream" },

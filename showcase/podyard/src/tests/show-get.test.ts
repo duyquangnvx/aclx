@@ -2,7 +2,7 @@ import { assertFail } from "@aclx/core/testing";
 import type { StartingAccount } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
-import { CLOSED } from "./faults.ts";
+import { CLOSED, everyTry, TRIED } from "./faults.ts";
 import { ANA, META, start } from "./start.ts";
 
 const TIDE_TABLES = {
@@ -120,7 +120,7 @@ describe.each([
   { step: "the search by title", operation: "listShows" },
 ] as const)("show get when $step goes wrong", ({ operation }) => {
   test.each(["drop-reply", "drop-request"] as const)("advises a retry after %s", async (kind) => {
-    const { podyard } = await start({ accounts, faults: [{ operation, call: 1, kind }] });
+    const { podyard } = await start({ accounts, faults: everyTry({ operation, call: 1, kind }) });
 
     const { envelope, exitCode } = await podyard.run("show get", { show: "Tide Tables" });
 
@@ -128,7 +128,7 @@ describe.each([
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: CLOSED,
+        message: `${CLOSED}${TRIED}`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "network" },
@@ -207,7 +207,7 @@ describe.each([
   test("advises a retry when the service is unavailable", async () => {
     const { podyard } = await start({
       accounts,
-      faults: [{ operation, call: 1, kind: "be-unavailable" }],
+      faults: everyTry({ operation, call: 1, kind: "be-unavailable" }),
     });
 
     const { envelope, exitCode } = await podyard.run("show get", { show: "Tide Tables" });
@@ -216,7 +216,7 @@ describe.each([
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: "The Podcast service cannot answer now and did not carry the request out",
+        message: `The Podcast service cannot answer now (status 503)${TRIED}`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "upstream" },

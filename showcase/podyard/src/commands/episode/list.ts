@@ -1,8 +1,9 @@
 import { collection, defineCommand, page } from "@aclx/core";
+import { HTTP_ERRORS } from "@aclx/core/http";
 
-import { pageReply } from "../../modules/service-client/json.ts";
-import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { resourceFailure, SERVICE_ERRORS } from "../service-failure.ts";
+import { resourceIdSchema } from "../resource-id.ts";
+import { resourceFailure } from "../resource-failure.ts";
+import { pageOf } from "../page.ts";
 import { unknownCursor } from "../unknown-cursor.ts";
 import { episodeSchema } from "./episode.ts";
 
@@ -24,17 +25,12 @@ export default defineCommand({
   }),
   execution: { effect: "read" },
   examples: [{ description: "Find the Episodes left as drafts", input: { status: "draft" } }],
-  errors: [...SERVICE_ERRORS, "NOT_FOUND", "PERMISSION_DENIED"],
+  errors: [...HTTP_ERRORS, "NOT_FOUND", "PERMISSION_DENIED"],
   run: async ({ input: { show, status }, paging: { limit, cursor }, deps: { service } }) => {
     const listed = await service.read({
       path: ["episodes"],
-      query: {
-        limit: String(limit),
-        ...(show === undefined ? {} : { showId: show }),
-        ...(status === undefined ? {} : { status }),
-        ...(cursor === undefined ? {} : { cursor }),
-      },
-      reply: pageReply(episodeSchema),
+      query: { limit, showId: show, status, cursor },
+      reply: pageOf(episodeSchema),
       refusals: [400, 403, 404],
     });
     if (!listed.ok) {

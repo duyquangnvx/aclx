@@ -113,7 +113,18 @@ A fault names an `operation`, which `call` of it to hit, and one `kind`. Calls a
 
 `hold-reply` takes `apply: "before"` or `apply: "after"`. The request is still being processed until the hold ends, and a write set for after the hold is applied even when the client has stopped waiting. An Announcement repeated with its Idempotency key during the hold answers 409.
 
-The operations of a sign-in take these faults too: `getMetadata`, `startDeviceSignIn`, `pollDeviceSignIn`, `redeemCode`, `renewTokens` and `revokeToken`. To lose a renewal, give `renewTokens` `drop-reply`, or `hold-reply` with `apply: "before"`: the service has given the new tokens and counted the renewal, and the client does not have them.
+An operation that needs a token takes one more fault, `refuse-token`. The service refuses the token of that request from then on, for every operation, although its `expires_in` has not passed. The request gets a 401 and applies nothing. The refresh token still works, so a renewal gives another token, which a second fault can refuse as well:
+
+```ts
+faults: [
+  { operation: "createShow", call: 1, kind: "refuse-token" },
+  { operation: "createShow", call: 2, kind: "refuse-token" }, // the renewed one
+];
+```
+
+The fixed token of an account can be refused in the same way, and nothing renews that one.
+
+The operations of a sign-in take the faults of the table too: `getMetadata`, `startDeviceSignIn`, `pollDeviceSignIn`, `redeemCode`, `renewTokens` and `revokeToken`. To lose a renewal, give `renewTokens` `drop-reply`, or `hold-reply` with `apply: "before"`: the service has given the new tokens and counted the renewal, and the client does not have them.
 
 These faults are only for sign-ins:
 

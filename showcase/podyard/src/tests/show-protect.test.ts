@@ -5,7 +5,7 @@ import { describe, expect, test } from "vitest";
 
 import { runBinary } from "./binary.ts";
 import { ACCOUNTS, temporaryFolder, TIDE_TABLES } from "./episodes.ts";
-import { CLOSED, MAYBE } from "./faults.ts";
+import { CLOSED, everyTry, TRIED_MAYBE } from "./faults.ts";
 import { META, PACKAGE_ROOT, start, TOKEN } from "./start.ts";
 
 const PASSWORD = "high water at noon";
@@ -82,7 +82,7 @@ describe("show protect", () => {
   test("advises to repeat it when the reply is lost, since that changes nothing more", async () => {
     const { podyard } = await start({
       accounts: ACCOUNTS,
-      faults: [{ operation: "setListenerPassword", call: 1, kind: "drop-reply" }],
+      faults: everyTry({ operation: "setListenerPassword", call: 1, kind: "drop-reply" }),
     });
 
     const { envelope } = await podyard.run("show protect", {
@@ -94,7 +94,7 @@ describe("show protect", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: `${CLOSED}${MAYBE}`,
+        message: `${CLOSED}${TRIED_MAYBE}`,
         outcome: "unknown",
         recovery: { strategy: "retry" },
       },

@@ -1,14 +1,14 @@
 import { setTimeout as delay } from "node:timers/promises";
 
 import { assertFail, assertOk, type TestClient } from "@aclx/core/testing";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { TIDE_TABLES } from "./episodes.ts";
 import { HOLD_MS, TIMEOUT_ENV } from "./faults.ts";
+import { LATE_MS, lookAgain } from "./look-again.ts";
 import { ANA, start } from "./start.ts";
 
-const LATE_MS = 3000;
 const SURELY_ARRIVED_MS = LATE_MS + 500;
 const SLOW_TEST_MS = 20_000;
 
@@ -72,18 +72,9 @@ async function finishAsAdvised(
     if (!message.includes("createdAt tells it from an older one")) return found[0];
     return found.find(({ createdAt }) => Date.parse(createdAt) >= startedAt);
   };
-  const found = await newShow();
+  const waits = message.includes("If it is not there, wait and look again");
+  const found = await (waits ? lookAgain(newShow) : newShow());
   if (found !== undefined) return found;
-  if (message.includes("If it is not there, wait and look again")) {
-    return vi.waitFor(
-      async () => {
-        const late = await newShow();
-        if (late === undefined) throw new Error("Expected the Show to arrive");
-        return late;
-      },
-      { timeout: LATE_MS, interval: 200 },
-    );
-  }
   const again = await podyard.run("show create", input);
   assertOk(again);
   return again.envelope.data;

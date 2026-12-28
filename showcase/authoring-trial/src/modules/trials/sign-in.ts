@@ -46,6 +46,7 @@ export async function startSignInServices(): Promise<TrialServices> {
   });
   return {
     urls: [live.url, rehearsal.url],
+    shell: { sandboxed: false },
     briefValues: {
       liveUrl: live.url,
       liveToken: LIVE_TOKEN,

@@ -57,7 +57,13 @@ describe("podyard with a stored token", () => {
       meta: { warnings: [{ code: "IDENTIFY_FAILED" }] },
     });
     for (const { envelope } of [first, second]) {
-      expect(envelope).toMatchObject({ error: { code: "AUTH_REQUIRED", outcome: "not_applied" } });
+      expect(envelope).toMatchObject({
+        error: {
+          code: "AUTH_REQUIRED",
+          outcome: "not_applied",
+          recovery: { strategy: "manual", command: "podyard self auth login --profile live" },
+        },
+      });
     }
   });
 });

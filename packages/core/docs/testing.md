@@ -13,9 +13,12 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test } from "node:test";
 
+import type { SignedInView } from "@aclx/core";
 import { assertFail, assertOk, testCli } from "@aclx/core/testing";
 
 import { cli } from "./cli.js";
+import createDeps from "./deps.js";
+import type { settings } from "./settings.js";
 import type { Refund, Shop } from "./shop.js";
 
 const env = { SHOP_URL: "https://shop.example.com", SHOP_TOKEN: "test-token" };
@@ -35,10 +38,15 @@ const shopThatAnswers = (refund: Refund): Shop => ({
   isOpen: async () => true,
 });
 
+const replaced = (shop: Shop) => (view: SignedInView<typeof settings>) => ({
+  ...createDeps(view),
+  shop,
+});
+
 test("pays an order back", async () => {
   await using shop = testCli(cli, {
     env,
-    deps: () => ({ shop: shopThatAnswers({ ok: true, value: "refund_1" }) }),
+    deps: replaced(shopThatAnswers({ ok: true, value: "refund_1" })),
   });
 
   const result = await shop.run(
@@ -54,7 +62,7 @@ test("pays an order back", async () => {
 test("tells the caller to look at the order when no reply came", async () => {
   await using shop = testCli(cli, {
     env,
-    deps: () => ({ shop: shopThatAnswers({ ok: false, reason: "no-reply" }) }),
+    deps: replaced(shopThatAnswers({ ok: false, reason: "no-reply" })),
   });
 
   const result = await shop.run(["order", "refund", "order_7", "--amount", "20", "--yes"]);
@@ -68,15 +76,14 @@ test("tells the caller to look at the order when no reply came", async () => {
 test("tells the caller to look at the order when the time ran out", async () => {
   await using shop = testCli(cli, {
     env,
-    deps: ({ signal }) => ({
-      shop: {
+    deps: (view) =>
+      replaced({
         ...shopThatAnswers({ ok: true, value: "refund_1" }),
         refund: async () => {
-          await once(signal, "abort");
+          await once(view.signal, "abort");
           return { ok: false, reason: "no-reply" };
         },
-      },
-    }),
+      })(view),
   });
 
   const result = await shop.run(
@@ -95,13 +102,11 @@ test("tells the caller to look at the order after Ctrl+C", async () => {
     Promise.withResolvers<(signal: "SIGINT" | "SIGTERM") => void>();
   await using shop = testCli(cli, {
     env,
-    deps: () => ({
-      shop: {
-        ...shopThatAnswers({ ok: true, value: "refund_1" }),
-        refund: async () => {
-          (await interrupt)("SIGINT");
-          return { ok: false, reason: "no-reply" };
-        },
+    deps: replaced({
+      ...shopThatAnswers({ ok: true, value: "refund_1" }),
+      refund: async () => {
+        (await interrupt)("SIGINT");
+        return { ok: false, reason: "no-reply" };
       },
     }),
   });

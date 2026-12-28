@@ -1,11 +1,10 @@
-import { once } from "node:events";
 import { createServer, type RequestListener } from "node:http";
 
-import { onTestFinished } from "vitest";
 import { z } from "zod";
 
 import type { AuthOptions, Cli, SettingsOf } from "../../../index.ts";
 import type { RunResult, TestClient } from "../../../testing.ts";
+import { listen } from "../../../tests/loopback.ts";
 import {
   clientAt,
   deviceClient,
@@ -62,6 +61,7 @@ export type Page = {
   readonly headers: Readonly<Record<string, string>>;
 };
 
+const LONGEST_ANSWER_MS = 2000;
 const TRY_AGAIN_MS = 20;
 
 /** Loads an address as a browser does that a person reloads until something answers. */
@@ -79,9 +79,10 @@ export async function visit(address: string | URL, init: RequestInit = {}): Prom
   }
 }
 
+/** Whether something answers at an address soon; one that never does, as behind a tunnel, counts as closed. */
 export async function isOpen(address: string | URL): Promise<boolean> {
   try {
-    await fetch(address);
+    await fetch(address, { signal: AbortSignal.timeout(LONGEST_ANSWER_MS) });
     return true;
   } catch {
     return false;
@@ -89,15 +90,8 @@ export async function isOpen(address: string | URL): Promise<boolean> {
 }
 
 /** Another program that takes the port of an address. */
-export async function occupy({ port, hostname }: URL, answer: RequestListener): Promise<void> {
-  const server = createServer(answer);
-  server.listen(Number(port), hostname);
-  await once(server, "listening");
-  onTestFinished(async () => {
-    server.closeAllConnections();
-    server.close();
-    await once(server, "close");
-  });
+export async function occupy({ port }: URL, answer: RequestListener): Promise<void> {
+  await listen(createServer(answer), { port: Number(port) });
 }
 
 export const SIGNED_IN = { ok: true, data: { profile: "live", account: ANA } };

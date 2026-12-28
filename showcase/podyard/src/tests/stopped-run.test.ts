@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { DEFAULT_TIMEOUT_MS } from "../settings.ts";
-import { createServiceClient } from "../modules/service-client/service-client.ts";
+import { createService } from "../service.ts";
 import { arrival, HOLD_MS, MAYBE, STOPPED } from "./faults.ts";
 import { META, start, TOKEN } from "./start.ts";
 
@@ -34,7 +34,7 @@ describe("show create, interrupted while its reply is held", () => {
         ok: false,
         error: {
           code: "CANCELLED",
-          message: `SIGINT interrupted the Run. The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, wait and look again, since a slow request can still arrive, before you create it again. ${STOPPED}${MAYBE}`,
+          message: `SIGINT interrupted the Run. The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, wait and look again, since the request may still be carried out, before you create it again. ${STOPPED}${MAYBE}`,
           outcome: "unknown",
           recovery: {
             strategy: "reconcile",
@@ -116,7 +116,7 @@ test("a write that the Interrupt comes before is not sent, and is not applied", 
   const { envelope, exitCode } = await podyard.run("show create", NIGHT_TRAINS, {
     interrupts,
     deps: ({ signal }) => {
-      const client = createServiceClient({
+      const client = createService({
         url: service.url,
         token: async () => TOKEN,
         timeoutMs: DEFAULT_TIMEOUT_MS,
@@ -139,7 +139,7 @@ test("a write that the Interrupt comes before is not sent, and is not applied", 
     error: {
       code: "CANCELLED",
       message:
-        "SIGTERM interrupted the Run. podyard stopped before it sent the request to the Podcast service",
+        "SIGTERM interrupted the Run. The request to the Podcast service was stopped before it was sent",
       outcome: "not_applied",
       recovery: { strategy: "none" },
       details: { signal: "SIGTERM" },

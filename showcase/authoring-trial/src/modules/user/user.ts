@@ -61,7 +61,7 @@ export async function letSomeoneUse({ project, model, timeoutMs, out }: UseOptio
       prompt: await filledIn(join(kit, "REQUEST.md"), { url: service.url }),
       model,
       serviceUrls: [service.url],
-      sandboxed: false,
+      shell: { sandboxed: false },
       person,
       programs,
       timeoutMs,

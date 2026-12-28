@@ -3,8 +3,9 @@ import { once } from "node:events";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
 import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
+import { exchange } from "../exchange/exchange.ts";
+import { pause } from "../host/pause.ts";
 import { because } from "../settings/store.ts";
-import { pause } from "./clock.ts";
 import { approved, DENIED, NOT_STORED, NOT_TAKEN, NOTHING_HERE, type Page, show } from "./pages.ts";
 import type { Issuer, ProviderProblem } from "./provider.ts";
 
@@ -126,17 +127,15 @@ function proofOf({ verifier }: Expected, nonce: string): string {
 
 async function isAnotherFinish(expected: Expected, signal: AbortSignal): Promise<boolean> {
   const nonce = randomUUID();
-  try {
-    const { headers, body } = await fetch(new URL("/", expected.redirectUri), {
-      headers: { [NONCE_HEADER]: nonce },
-      redirect: "manual",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(TIME_TO_PROVE_MS)]),
-    });
-    await body?.cancel();
-    return headers.get(PROOF_HEADER) === proofOf(expected, nonce);
-  } catch {
-    return false;
-  }
+  const answer = await exchange(
+    {
+      method: "GET",
+      address: new URL("/", expected.redirectUri),
+      headers: new Headers({ [NONCE_HEADER]: nonce, connection: "close" }),
+    },
+    { timeoutMs: TIME_TO_PROVE_MS, signal },
+  );
+  return answer.kind === "reply" && answer.headers.get(PROOF_HEADER) === proofOf(expected, nonce);
 }
 
 type Kept = Attempt<"kept" | "over", ProviderProblem>;

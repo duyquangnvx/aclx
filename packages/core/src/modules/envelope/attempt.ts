@@ -1,5 +1,5 @@
 import { fail, type Failed, type HandlerOutcome } from "./fail.ts";
-import type { Refusal } from "./refusal.ts";
+import type { Obstacle } from "./obstacle.ts";
 
 type FailedAttempt<P> = { readonly ok: false; readonly problem: P };
 
@@ -7,7 +7,7 @@ type FailedAttempt<P> = { readonly ok: false; readonly problem: P };
 export type Attempt<T, P = Unusable> = { readonly ok: true; readonly value: T } | FailedAttempt<P>;
 
 /** Why the framework cannot go on until a person has done something, such as correct a file, unset a variable or choose another server. */
-export type Unusable = Extract<Refusal, { readonly code: "USER_ACTION_REQUIRED" }>;
+export type Unusable = Extract<Obstacle, { readonly code: "USER_ACTION_REQUIRED" }>;
 
 export function failed<P>(problem: P): FailedAttempt<P> {
   return { ok: false, problem };
@@ -18,7 +18,7 @@ export function needsPerson(message: string): Unusable {
 }
 
 type Problem = Extract<
-  Refusal,
+  Obstacle,
   { readonly code: "NOT_FOUND" | "USER_ACTION_REQUIRED" | "UNAVAILABLE" }
 >;
 
@@ -26,10 +26,10 @@ type Problem = Extract<
 export function failedBy<P extends Problem, O extends HandlerOutcome = "not_applied">(
   problem: P,
   outcome?: O,
-): Failed<P["code"], O, undefined, undefined>;
+): Failed<P["code"], O, "manual" | undefined, undefined>;
 export function failedBy(problem: Problem, outcome: HandlerOutcome = "not_applied"): Failed {
   const { message } = problem;
-  return problem.code === "UNAVAILABLE"
-    ? fail(problem.code, { message, outcome, ...problem.details })
-    : fail(problem.code, { message, outcome });
+  if (problem.code !== "UNAVAILABLE") return fail(problem.code, { message, outcome });
+  const { details, strategy } = problem;
+  return fail(problem.code, { message, outcome, strategy, ...details });
 }

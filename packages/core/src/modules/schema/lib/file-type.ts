@@ -23,7 +23,7 @@ import { assertSafeName, type SafeName } from "./names.ts";
 export interface FileSource extends SourceBrand {
   readonly path: string | null;
   readonly mimeType: string;
-  bytes(): Promise<Uint8Array>;
+  bytes(): Promise<Uint8Array<ArrayBuffer>>;
   text(): Promise<string>;
 }
 

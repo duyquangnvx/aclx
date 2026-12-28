@@ -9,6 +9,7 @@ import type { Cli, Example, LoadedCommand } from "../../definition/define.ts";
 import { frameworkCommand } from "../../definition/framework-command.ts";
 import {
   CONFIGURATION_CODES,
+  PROXY_CODES,
   RENEWAL_CODES,
   SIGN_IN_CODES,
 } from "../../definition/preparation-codes.ts";
@@ -138,6 +139,7 @@ function preparationCodes(cli: Cli, path: string, command: LoadedCommand): reado
   }
   return [
     ...(cli.deps?.errors ?? []),
+    ...PROXY_CODES,
     ...(cli.settings === undefined ? [] : CONFIGURATION_CODES),
     ...(cli.auth === undefined ? [] : signInCodes(cli.auth)),
   ];
