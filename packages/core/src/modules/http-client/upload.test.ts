@@ -273,10 +273,14 @@ describe("a service that answers during the upload", () => {
       });
     });
 
-    const { envelope } = await runWrite(`http://${address}`, uploading(await largeFile()));
+    const { envelope } = await runWrite(`http://${address}`, uploading(await largeFile()), {
+      client: { timeoutMs: 3000 },
+    });
 
-    expect(envelope).toMatchObject({ ok: true, data: "stored" });
-    expect(await arrived.promise).toBeGreaterThan(LARGE);
+    expect({ envelope, bytes: await arrived.promise }).toMatchObject({
+      envelope: { ok: true, data: "stored" },
+      bytes: expect.toSatisfy((bytes: number) => bytes > LARGE) as unknown,
+    });
   });
 
   test("while it reads the rest can send a reply of any length", async () => {

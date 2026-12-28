@@ -205,6 +205,7 @@ export async function exchange(
   } finally {
     clearTimeout(timer);
     ending.removeEventListener("abort", end);
-    if (!request.writableFinished || !request.shouldKeepAlive) request.destroy();
+    if (!request.writableFinished) request.destroy();
+    if (!request.shouldKeepAlive) request.socket?.destroy();
   }
 }
