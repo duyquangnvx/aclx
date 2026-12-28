@@ -6,7 +6,7 @@ import { assertFail } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
 
 import { temporaryFolder } from "./episodes.ts";
-import { LOST, MAYBE, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import { LOST, MAYBE, WRITER_REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
 import { FERRY_AUDIO } from "./ferry.ts";
 import { META, start, TOKEN } from "./start.ts";
 import { startStandIn } from "./stand-in.ts";
@@ -261,7 +261,7 @@ describe("episode import when its first item fails", () => {
     },
   );
 
-  test.for(REFUSED)(
+  test.for(WRITER_REFUSED)(
     "fails as not applied after $fault, and may be repeated as it is",
     async ({ fault, code, message, details }) => {
       const { service, podyard, cwd } = await startWithFerry({
@@ -335,7 +335,7 @@ describe("episode import when a later item fails", () => {
     },
   );
 
-  test.for(REFUSED)(
+  test.for(WRITER_REFUSED)(
     "fails as partial and says that the item was not created after $fault",
     async ({ fault, code, message, details }) => {
       const { service, podyard, cwd } = await startWithFerry({

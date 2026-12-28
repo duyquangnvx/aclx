@@ -6,7 +6,7 @@ import type { TestClient } from "@aclx/core/testing";
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import createDeps from "../deps.ts";
-import { arrival, CLOSED, HOLD_MS, READ_STOPPED, REFUSED_READS } from "./faults.ts";
+import { arrival, CLOSED, HOLD_MS, STOPPED, REFUSED } from "./faults.ts";
 import { deleteFerry, FERRY, SUBTITLES, TEXT } from "./ferry.ts";
 import { ANA, META, start } from "./start.ts";
 
@@ -183,7 +183,7 @@ describe("episode transcript --wait", () => {
       ok: false,
       error: {
         code: "DEADLINE_EXCEEDED",
-        message: `The limit of --timeout 5s ran out. ${READ_STOPPED}`,
+        message: `The limit of --timeout 5s ran out. ${STOPPED}`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { timeoutMs: 5000 },
@@ -195,7 +195,7 @@ describe("episode transcript --wait", () => {
 
 describe("a failure during episode transcript --wait ends the wait", () => {
   test.each([
-    ...REFUSED_READS,
+    ...REFUSED,
     {
       fault: { kind: "drop-reply" },
       code: "UNAVAILABLE",

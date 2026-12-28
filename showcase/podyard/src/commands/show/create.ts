@@ -1,9 +1,8 @@
 import { defineCommand, next } from "@aclx/core";
-import { HTTP_ERRORS } from "@aclx/core/http";
+import { HTTP_ERRORS, httpFail } from "@aclx/core/http";
 import { z } from "zod";
 
-import { jsonBody, jsonReply } from "../../modules/service-client/json.ts";
-import { ifNotThere, serviceFailure } from "../service-failure.ts";
+import { ifNotThere } from "../service-failure.ts";
 import { showSchema } from "./show.ts";
 
 export const input = {
@@ -24,25 +23,21 @@ export default defineCommand({
     },
   ],
   errors: [...HTTP_ERRORS],
-  run: async ({ input: { title, description }, deps }) => {
-    const created = await deps.writer.write({
+  run: async ({ input: { title, description }, deps: { service } }) => {
+    const created = await service.write({
       method: "POST",
       path: ["shows"],
-      body: jsonBody({ title, description }),
-      reply: jsonReply(showSchema),
+      body: { title, description },
+      reply: showSchema,
     });
-    if (!created.ok) {
-      if (created.outcome === "not_applied") return serviceFailure(created);
-      const message = [
-        `The Show ${JSON.stringify(title)} may or may not have been created.`,
-        "Look it up; createdAt tells it from an older one with the same title.",
-        ifNotThere(created, "create it again"),
-      ].join(" ");
-      return serviceFailure(created, {
-        check: next("show get", { show: title }),
-        progress: { message },
-      });
-    }
-    return created.value;
+    if (created.ok) return created.value;
+    if (created.outcome === "not_applied") return httpFail(created);
+    const message = [
+      `The Show ${JSON.stringify(title)} may or may not have been created.`,
+      "Look it up; createdAt tells it from an older one with the same title.",
+      ifNotThere(created, "create it again"),
+      created.message,
+    ].join(" ");
+    return httpFail(created, { message, command: next("show get", { show: title }) });
   },
 });
