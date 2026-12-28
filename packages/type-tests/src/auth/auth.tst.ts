@@ -229,7 +229,7 @@ describe("a CLI with auth", () => {
     expect(testCli).type.not.toBeCallableWith(cli, { deps: () => ({ api: 1 }) });
     testCli(cli, {
       deps: (view) => {
-        expect(view.token).type.toBe<() => Promise<string>>();
+        expect(view.token).type.toBe<typeof giveToken>();
         return createDeps(view);
       },
     });
