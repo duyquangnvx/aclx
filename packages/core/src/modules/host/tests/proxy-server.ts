@@ -11,6 +11,7 @@ import { onTestFinished } from "vitest";
 
 const LOOPBACK = "127.0.0.1";
 const TLS = join(import.meta.dirname, "tls");
+const ANY_PORT = 0;
 const HTTPS_PORT = "443";
 
 export const CERTIFICATE: string = join(TLS, "certificate.pem");
@@ -20,14 +21,18 @@ export const IDENTITY: { readonly key: Buffer; readonly cert: Buffer } = {
 };
 export const THROUGH_THE_PROXY = "through the proxy";
 
-/** Lets a server listen on a free port of `host` until the test ends, and returns the port. */
-export async function listen(server: Server, host: string = LOOPBACK): Promise<number> {
+/** Lets a server listen until the test ends, on a free port of `host` unless `port` names one, and returns the port. */
+export async function listen(
+  server: Server,
+  host: string = LOOPBACK,
+  port: number = ANY_PORT,
+): Promise<number> {
   const sockets = new Set<Socket>();
   server.on("connection", (socket: Socket) => {
     sockets.add(socket);
     socket.once("close", () => sockets.delete(socket));
   });
-  server.listen(0, host);
+  server.listen(port, host);
   await once(server, "listening");
   onTestFinished(async () => {
     server.close();

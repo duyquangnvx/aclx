@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { once } from "node:events";
 import { rmSync } from "node:fs";
 import { connect, createServer } from "node:net";
+import { join } from "node:path";
 import process from "node:process";
 import { text } from "node:stream/consumers";
 import { createServer as createTlsServer } from "node:tls";
@@ -392,6 +393,7 @@ const SIGN_IN_SERVER = "https://sign-in.example";
 const SIGNED_IN = { ok: true, data: { profile: "default" } };
 
 const TIME_TO_LISTEN_MS = 30_000;
+const LONGEST_LOGIN_MS = 30_000;
 
 async function untilOpen({ hostname, port }: URL): Promise<void> {
   await vi.waitFor(
@@ -428,6 +430,23 @@ describe("signing in through a proxy", ROOM_FOR_A_LOADED_MACHINE, () => {
     expect(renewed.envelope).toMatchObject({ ok: true, data: { message: "hello" } });
     expect(server.renewals()).toBe(1);
     expect(new Set(proxy.asked)).toEqual(new Set(["sign-in.example"]));
+  });
+
+  test.for(SILENT)("ends login at --timeout with one $proxy", async (silence) => {
+    const variables = {
+      FIXTURE_AUTH: "is declared",
+      FIXTURE_URL: SIGN_IN_SERVER,
+      FIXTURE_CONFIG_DIR: join(built, "config"),
+      HTTPS_PROXY: await startSilentProxy(silence),
+    };
+    const startedAt = performance.now();
+
+    const { envelope } = await ran(["self", "auth", "login", "--timeout", "1s"], variables);
+
+    expect(envelope).toMatchObject({
+      error: { code: "DEADLINE_EXCEEDED", outcome: "not_applied" },
+    });
+    expect(performance.now() - startedAt).toBeLessThan(LONGEST_LOGIN_MS);
   });
 
   test("takes the answer of the browser while a second finish asks for the port of the first", async () => {

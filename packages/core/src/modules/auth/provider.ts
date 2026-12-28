@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { text } from "node:stream/consumers";
 
 import { z } from "zod";
 
@@ -8,6 +9,7 @@ import type { Details } from "../envelope/catalog.ts";
 import type { Obstacle } from "../envelope/obstacle.ts";
 import { errorCode } from "../workspace/workspace.ts";
 import type { Clock } from "./clock.ts";
+import { send, type Sent } from "./send.ts";
 import { accessTokenSchema, addressSchema, unencrypted } from "./tokens.ts";
 
 /** The longest that one request to a provider takes. */
@@ -119,42 +121,34 @@ export type Reply =
     }
   | NoAnswer;
 
-const CONNECTION_TIMEOUTS: ReadonlySet<string | undefined> = new Set([
-  "ETIMEDOUT",
-  "UND_ERR_CONNECT_TIMEOUT",
-]);
+const CONNECTION_TIMEOUT = "ETIMEDOUT";
 
-function jsonIn(text: string): unknown {
+function jsonIn(written: string): unknown {
   try {
-    const json: unknown = JSON.parse(text);
+    const json: unknown = JSON.parse(written);
     return json;
   } catch {
     return null;
   }
 }
 
-async function request(
-  address: string,
-  init: Pick<RequestInit, "method" | "body" | "headers">,
-  signal?: AbortSignal,
-): Promise<Reply> {
+async function request(address: string, sent: Sent, signal?: AbortSignal): Promise<Reply> {
   const timeUp = new AbortController();
   const timer = setTimeout(() => {
     timeUp.abort();
   }, ANSWER_TIMEOUT_MS);
   const stop = signal === undefined ? timeUp.signal : AbortSignal.any([timeUp.signal, signal]);
   try {
-    const response = await fetch(address, { ...init, redirect: "manual", signal: stop });
-    const { status } = response;
-    const body = jsonIn(await response.text());
+    const response = await send(address, sent, stop);
+    const { statusCode: status = 0 } = response;
+    const body = jsonIn(await text(response));
     const error = errorIn(body);
     const overloaded = status === TOO_MANY_REQUESTS || status >= SERVER_ERRORS;
     return overloaded && error === null
       ? { kind: "unanswered", cause: "upstream" }
       : { kind: "answered", status, body, error };
   } catch (thrown) {
-    const code = thrown instanceof Error ? errorCode(thrown.cause) : undefined;
-    const late = timeUp.signal.aborted || CONNECTION_TIMEOUTS.has(code);
+    const late = timeUp.signal.aborted || errorCode(thrown) === CONNECTION_TIMEOUT;
     return { kind: "unanswered", cause: late ? "timeout" : "network" };
   } finally {
     clearTimeout(timer);
@@ -259,8 +253,8 @@ export async function offerOf(
   return { ok: true, value: { provider, scopes, ...rest } };
 }
 
-function formEncoded(text: string): string {
-  return new URLSearchParams({ "": text }).toString().slice("=".length);
+function formEncoded(value: string): string {
+  return new URLSearchParams({ "": value }).toString().slice("=".length);
 }
 
 /** Posts a form as the CLI's client: by RFC 6749, section 2.3.1, a secret goes into the header, which every server that gives one out has to take. */
@@ -270,12 +264,15 @@ export async function post(
   parameters: Readonly<Record<string, string>>,
   signal?: AbortSignal,
 ): Promise<Reply> {
-  const headers: Record<string, string> = { accept: "application/json" };
+  const headers: Record<string, string> = {
+    accept: "application/json",
+    "content-type": "application/x-www-form-urlencoded",
+  };
   if (clientSecret !== null) {
     const credentials = `${formEncoded(clientId)}:${formEncoded(clientSecret)}`;
     headers["authorization"] = `Basic ${Buffer.from(credentials).toString("base64")}`;
   }
-  const body = new URLSearchParams({ ...parameters, client_id: clientId });
+  const body = new URLSearchParams({ ...parameters, client_id: clientId }).toString();
   return request(address, { method: "POST", headers, body }, signal);
 }
 
