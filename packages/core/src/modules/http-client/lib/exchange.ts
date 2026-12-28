@@ -149,7 +149,7 @@ function keepOpenUntilSent(request: ClientRequest): void {
   });
 }
 
-/** Sends one HTTP request exactly once, through `node:http` because `fetch` follows redirects and repeats a request that was answered with 421. Behind a proxy a request gets no socket before the handshake with the service is over, so its error code alone tells an insecure connection from none, and the sockets it opened have to be destroyed to end it. Node closes a connection at the end of a reply that is not to be kept, so `shouldKeepAlive` holds it open for the rest of a body, and gives up one whose service refused a body that it may not have read. A body that cannot be read is thrown, and the service has not got the whole request then. */
+/** Sends one HTTP request exactly once, and throws when its body cannot be read, of which the service then has not got the end. Why it works around Node as it does is in `docs/adr/0023`. */
 export async function exchange(
   { method, address, headers, body }: HttpRequest,
   { timeoutMs, signal }: Limits,
