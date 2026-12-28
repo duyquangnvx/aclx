@@ -1,5 +1,50 @@
 # @aclx/core
 
+## 0.4.0
+
+### Minor Changes
+
+- a8f2846: `token()` takes the token that the service has just refused, and then gives a newer one: `await token({ refused })`. It gives the token that another command has stored meanwhile, or renews it, also when the refused one looks live. At most one renewal in a Run is caused by a refused token, and requests that are refused at the same time share it. The refused token is not given again in that Run. When there is no other token, `token()` rejects, with `AUTH_REQUIRED`, or with `UNAVAILABLE` when the server that renews it did not answer. The client of `@aclx/core/http` does this by itself, and `docs/signing-in.md` says what is left to do with an SDK.
+  
+  `token()` without an argument works as before. A fake `token` in a test, such as `async () => "token"`, still fits its type.
+- b924b63: The `bytes()` of a file that a command takes with `t.file()`, `t.image()` or a type of its own returns a `Uint8Array<ArrayBuffer>`, so `new Blob([await photo.bytes()], { type: photo.mimeType })` needs no cast.
+  
+  To upgrade: code that makes a `FileSource`, an `ImageSource` or an `OpenedFile` itself, such as a test, gives its `bytes()` that type too.
+- bd0f99a: Add `@aclx/core/http`, a client for the requests that a command sends to a service. `createHttpClient({ service, url, token, timeoutMs, signal })` makes one in the Dependencies factory. `service.read({ path, query, reply, refusals })` is for a request that changes nothing, and `service.write({ method, path, body, idempotencyKey, reply, refusals })` for a POST, PUT, PATCH or DELETE that does. Both return the reply, checked with a zod schema or read by a function of its bytes and headers, or a failure as a value. `docs/http.md` describes the client.
+  
+  **Failures.** `httpFail` turns a failure into the `fail()` of the command, and `HTTP_ERRORS` holds the codes to declare for it: `AUTH_REQUIRED`, `USER_ACTION_REQUIRED`, `UNAVAILABLE` and `RATE_LIMITED`. A command that does not declare them is a type error. The `outcome` says whether a write was made: `not_applied` when it certainly was not, such as after a 401 or without a connection, and `unknown` when it may have been, such as after a lost reply or a 5xx. `notAppliedStatuses: [503]` declares the server errors after which the service promises that it changed nothing. `httpFail(failure, { command })` suggests the command that checks an uncertain write, and `applied` or `partial` says what an earlier request of the same command has changed.
+  
+  **Refusals.** A request lists the refusals it expects, by status or by the `type` of a problem document (RFC 9457), and the handler gets them typed. `readError` reads errors of another form. A client error that nobody listed, and a reply that cannot be read, end in `INTERNAL`. A redirect is not followed, and the message names the new address.
+  
+  **Sending again.** After a short outage the client sends a request again, at most twice, when that cannot make a change twice. `idempotent: true` or `idempotent: false` on a request says so where the method does not. `Retry-After` is followed up to 5 seconds, and `timeoutMs` covers all tries. After a 401 the client asks `token` for a newer one with `{ refused }` and sends the request once more, a `write` too, so pass the `token` of the factory itself and not a function around it.
+  
+  **Uploads.** A `body` is JSON, a `Uint8Array`, a `Blob` or a `FormData`. A Blob that `openAsBlob` of `node:fs` made is read while it is sent, alone or in a form. An answer that the service gives during the upload, such as a 413, counts also when it closes the connection right after it. `docs/uploads.md` describes this.
+- b924b63: When a proxy refuses the way to the sign-in server, or its certificate is not trusted, `self auth login`, `self auth finish` and the renewal of a token still end in `UNAVAILABLE`, but with the strategy `manual` and no longer `retry`, since a repeat fails in the same way. The message says what is in the way, with the status of the proxy or the reason of the certificate, and what to ask the user to check. A server that does not answer with HTTP is `USER_ACTION_REQUIRED`. Every other failure to reach it keeps `retry`, and its message now says whether there was no connection, no reply in time or a lost one.
+  
+  The warning `REVOKE_FAILED` of `self auth logout` says why the server did not confirm the end.
+- 4146a95: A failure of a `keyed` command that was given a key keeps `retry_same_key` once something may have changed, also when the handler passes `strategy: "manual"`, as `httpFail` does for a redirect. A caller that dropped its key could make the change twice. The framework also leaves out the `command` of such a failure, since the next call is the same one with the same key.
+  
+  To upgrade: remove the branch that passes a `command` only without an `idempotencyKey`, and say in the message what a person has to do.
+- b924b63: The `retryAfterMs` of `RATE_LIMITED` is now `number | null`, where `null` says that the service named no time. This is a breaking change.
+  
+  To upgrade: pass `null` to `fail("RATE_LIMITED", { retryAfterMs })` where you made a number up, and handle `null` where you read `error.details.retryAfterMs`, such as in a test or in a script that waits.
+- 93233af: A CLI now uses the proxy that its environment names. `run(cli)` applies `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, and their lower-case forms, to the whole process. That covers the sign-in, `fetch`, and what an app sends with Node's `http` and `https`. A request to `localhost`, a name under it, `127.0.0.1` or `[::1]` does not go through the proxy, also when `NODE_USE_ENV_PROXY=1` is set. `docs/runs.md` describes it.
+  
+  An address that cannot be used, such as one without `http://`, ends the Run with `USER_ACTION_REQUIRED` and the `outcome` `not_started`, before anything of the app is called. The message names the variable and not its value. `--debug` prints `***` in place of the password of a proxy. `--schema` now lists `USER_ACTION_REQUIRED` for every command of an app.
+  
+  `--help` and the other Discovery flags do not read the variables, and `testCli` applies no proxy.
+  
+  To upgrade: add a host to `NO_PROXY` when the environment names a proxy that the CLI should not use for it. An app that sets a global agent of `http` or `https`, or a global dispatcher of `fetch`, before `run(cli)` now sets it in the module of its Dependencies, since a proxy replaces an earlier one.
+- 445c5ba: An `AUTH_REQUIRED` that your app returns, such as after a 401 from the service, now tells the caller how to sign in again. When `fail("AUTH_REQUIRED")` names no `command` and its strategy is `manual`, the framework adds `self auth login` with the Profile of the Run, for a handler, a `plan` and the Dependencies factory. When the token came from `<BIN>_TOKEN`, it adds no command, and the message says that the user has to replace the variable. A failure with another strategy or a `command` of its own keeps both, and its message says how to sign in, such as after a `partial` change. A CLI without `auth` is left as it is.
+  
+  To upgrade: remove "sign in again with …" from the messages of your own `AUTH_REQUIRED` failures, and change the tests that compare such a failure as a whole.
+
+### Patch Changes
+
+- b1bd290: `self auth login`, `self auth finish`, `self auth logout` and the renewal of a token no longer end in `INTERNAL` when the other side drops a connection right after it was made. This happened on macOS with Node 24 before 24.23 and with early versions of Node 26, for example when two `self auth finish` ran at once. An unreachable sign-in server is `UNAVAILABLE` again, and a `finish` whose port another program holds says so.
+  
+  With `NODE_USE_ENV_PROXY=1`, the sign-in also ends in time, with `--timeout` or by its own limit, when a proxy never answers. Before, the process stayed alive until the proxy closed the connection. Without that variable, the sign-in used no proxy.
+
 ## 0.3.0
 
 ### Minor Changes
