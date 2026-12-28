@@ -205,7 +205,7 @@ describe("a newer token beside the resends", () => {
       error: {
         code: "UNAVAILABLE",
         message: expect.stringMatching(
-          /^The sign-in server at \S+ could not be reached\. The request was tried 2 times, and an earlier try may have been carried out$/v,
+          /^The connection to the sign-in server at \S+ closed before its reply arrived \(ECONNRESET\)\. The request was tried 2 times, and an earlier try may have been carried out$/v,
         ) as unknown,
       },
       tries: 2,

@@ -32,7 +32,6 @@ import {
   rejected,
   type TokenAnswer,
   type Tokens,
-  unavailable,
 } from "./provider.ts";
 import type { RefusedTokens } from "./refused-tokens.ts";
 import { howToReplace, howToSignIn, loginCommand } from "./remedy.ts";
@@ -323,7 +322,7 @@ export function openSignIns(
     const parameters = { grant_type: "refresh_token", refresh_token: refreshToken };
     const answer = await askForTokens(provider, parameters, clock);
     if (answer.kind === "unanswered") {
-      return whileLive(signIn, obstructed(unavailable(provider.token, answer.cause)), run);
+      return whileLive(signIn, obstructed(answer.problem), run);
     }
     if (answer.kind === "granted") {
       return keepRenewed(signIn, turn, answer.tokens, run.secrets);

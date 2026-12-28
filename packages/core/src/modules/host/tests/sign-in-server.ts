@@ -65,6 +65,7 @@ export async function startSignInServer(
         authorization_endpoint: `${url}/authorize`,
         token_endpoint: `${url}/token`,
         device_authorization_endpoint: `${url}/device_authorization`,
+        revocation_endpoint: `${url}/revoke`,
       });
       return;
     }
@@ -76,6 +77,10 @@ export async function startSignInServer(
         expires_in: 600,
         interval: 0,
       });
+      return;
+    }
+    if (request.url === "/revoke") {
+      send(OK, {});
       return;
     }
     if (request.url === "/renewal-arrived") {

@@ -107,8 +107,10 @@ export function strategyOf(started: Started, code: ErrorCode, outcome: Outcome):
   return deriveStrategy(code, outcome, started.execution, started.keyGiven);
 }
 
-function strategyOfFailed(running: Running, { code, outcome, strategy }: Failed): RecoveryStrategy {
-  const derived = strategyOf(running, code, outcome);
+type Advised = Pick<Failed, "code" | "strategy"> & { readonly outcome: Outcome };
+
+function strategyWith(started: Started, { code, outcome, strategy }: Advised): RecoveryStrategy {
+  const derived = strategyOf(started, code, outcome);
   if (strategy === undefined) return derived;
   const dropsTheKey = derived === "retry_same_key" && strategy === "manual";
   return dropsTheKey ? derived : strategy;
@@ -117,8 +119,9 @@ function strategyOfFailed(running: Running, { code, outcome, strategy }: Failed)
 /** The error of a Run that ends in this stage because the framework cannot give it what it needs. */
 export function obstructed(started: Started, stage: Stage, obstacle: Obstacle): CatalogError {
   const outcome = outcomeOf(stage, started.execution);
-  const strategy = strategyOf(started, obstacle.code, outcome);
   const { command, ...parts } = obstacle;
+  const own = "strategy" in obstacle ? obstacle.strategy : undefined;
+  const strategy = strategyWith(started, { code: obstacle.code, outcome, strategy: own });
   const error = catalogError({ ...parts, outcome, strategy });
   return command === undefined || strategy !== "manual" ? error : suggesting(error, command);
 }
@@ -249,7 +252,7 @@ export async function returnedFailure(
       code,
       message: message ?? defaultMessageOf(code),
       outcome,
-      strategy: strategyOfFailed(running, failed),
+      strategy: strategyWith(running, failed),
       details,
     }),
   };

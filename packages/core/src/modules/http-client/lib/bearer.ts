@@ -11,8 +11,11 @@ function withoutToken(obstacle: SignInObstacle): NoAnswer {
     case "AUTH_REQUIRED":
       return { ...nothingSent, reason: { reason: "unauthorized" }, what: obstacle.problem };
     case "UNAVAILABLE": {
-      const { cause } = obstacle.details;
-      return { ...nothingSent, reason: { reason: "unavailable", cause }, what: message };
+      const reason =
+        obstacle.strategy === "manual"
+          ? ({ reason: "misconfigured", cause: obstacle.details.cause } as const)
+          : ({ reason: "unavailable", cause: obstacle.details.cause } as const);
+      return { ...nothingSent, reason, what: message };
     }
     case "USER_ACTION_REQUIRED":
       return { ...nothingSent, reason: { reason: "needs-person" }, what: message };

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Refusal, RefusedAs, Unanswered } from "../failure.ts";
 import { shownAddress } from "./address.ts";
 import type { HttpReply, HttpRequest, NoReply } from "../../exchange/exchange.ts";
+import { silenceOf, starting } from "../../exchange/silence.ts";
 import { retryAfterMsOf } from "./retry-after.ts";
 
 type ReplyReader<T> = z.core.$ZodType<T> | ((body: Uint8Array, headers: Headers) => T);
@@ -80,10 +81,6 @@ export function readProblem(body: Uint8Array): ReturnType<ErrorReader> {
   }
 }
 
-function starting(sentence: string): string {
-  return sentence.replace(/^the /u, "The ");
-}
-
 type Asked = Pick<HttpRequest, "method" | "address">;
 
 function nameOf({ method, address }: Asked): string {
@@ -95,62 +92,25 @@ function unreadable(what: string, cause: unknown): Error {
   return new Error(`Cannot read the reply to ${what}${advice}`, { cause });
 }
 
-function refusedByProxy(status: number, service: string): NoAnswer {
-  return {
-    ok: false,
-    reason: { reason: "misconfigured", cause: "network" },
-    mayHaveChanged: false,
-    what: `A proxy did not let the request to ${service} through (status ${String(status)})`,
-    advice: "Ask the user to check the proxy and what it allows",
-  };
-}
-
 /** Says why there is no reply. A reply that is no HTTP is thrown. */
 export function meaningOfNoReply(
   noReply: NoReply,
   asked: Asked,
   { service, url, timeoutMs }: Told,
 ): NoAnswer {
-  switch (noReply.kind) {
-    case "timeout": {
-      const within = `within ${String(timeoutMs)} ms`;
-      const what = noReply.reached
-        ? starting(`${service} did not reply ${within}`)
-        : `There was no connection to ${service} at ${url} ${within}`;
-      const reason = { reason: "unavailable", cause: "timeout" } as const;
-      return { ok: false, reason, mayHaveChanged: noReply.reached, what };
-    }
-    case "stopped": {
-      const before = noReply.reached ? "its reply arrived" : "it was sent";
-      const what = `The request to ${service} was stopped before ${before}`;
-      const reason = { reason: "unavailable", cause: "timeout" } as const;
-      return { ok: false, reason, mayHaveChanged: noReply.reached, what };
-    }
-    case "connection-lost": {
-      const what = `The connection to ${service} closed before its reply arrived (${noReply.reason})`;
-      const reason = { reason: "unavailable", cause: "network" } as const;
-      return { ok: false, reason, mayHaveChanged: true, what };
-    }
-    case "not-connected": {
-      const what = `Cannot connect to ${service} at ${url} (${noReply.reason})`;
-      const reason = { reason: "unavailable", cause: "network" } as const;
-      return { ok: false, reason, mayHaveChanged: false, what };
-    }
-    case "refused-by-proxy":
-      return refusedByProxy(noReply.status, service);
-    case "not-secure":
-      return {
-        ok: false,
-        reason: { reason: "misconfigured", cause: "network" },
-        mayHaveChanged: noReply.reached,
-        what: `Cannot make a secure connection to ${service} at ${url} (${noReply.reason})`,
-        advice: "Ask the user to check the URL and the certificates",
-      };
-    case "not-http":
-      throw new Error(`Cannot read the reply to ${nameOf(asked)} as HTTP`, {
-        cause: noReply.error,
-      });
+  if (noReply.kind === "not-http") {
+    throw new Error(`Cannot read the reply to ${nameOf(asked)} as HTTP`, { cause: noReply.error });
   }
+  const silence = silenceOf(noReply, { name: service, place: `${service} at ${url}`, timeoutMs });
+  const { cause, what, mayHaveArrived: mayHaveChanged } = silence;
+  const failed = { ok: false, mayHaveChanged, what } as const;
+  return silence.lasting
+    ? {
+        ...failed,
+        reason: { reason: "misconfigured", cause: silence.cause },
+        advice: silence.advice,
+      }
+    : { ...failed, reason: { reason: "unavailable", cause } };
 }
 
 function redirected(
@@ -233,7 +193,7 @@ function meaningOfStatus(answer: HttpReply, request: HttpRequest, told: Told): N
     case UNAUTHORIZED:
       return unauthorized(request, told);
     case PROXY_AUTHENTICATION_REQUIRED:
-      return refusedByProxy(status, service);
+      return meaningOfNoReply({ kind: "refused-by-proxy", status }, request, told);
     case REQUEST_TIMEOUT: {
       const what = starting(
         `${service} did not receive the whole request in time (status ${String(status)})`,

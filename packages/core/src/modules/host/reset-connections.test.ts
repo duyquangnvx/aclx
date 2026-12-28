@@ -60,7 +60,9 @@ describe("a connection that is reset at once", ROOM_FOR_A_LOADED_MACHINE, () => 
     expect(envelope).toMatchObject({
       error: {
         code: "UNAVAILABLE",
-        message: `The sign-in server at ${url} could not be reached`,
+        message: expect.stringMatching(
+          new RegExp(`sign-in server at ${url} .*\\(E[A-Z]+[^)]*\\)$`, "u"),
+        ) as unknown,
         details: { cause: "network" },
         recovery: { strategy: "retry" },
       },

@@ -117,7 +117,7 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
     body: EncodedBody | undefined,
     bearer: string | undefined,
   ): Headers => {
-    const headers = new Headers({ "accept-encoding": "identity" });
+    const headers = new Headers();
     if (body?.usualType !== undefined) headers.set("content-type", body.usualType);
     for (const [name, value] of Object.entries(fixed)) setHeader(headers, name, value);
     if (body?.ownType !== undefined) headers.set("content-type", body.ownType);

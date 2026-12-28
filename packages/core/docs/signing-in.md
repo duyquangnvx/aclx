@@ -150,22 +150,24 @@ $ shop self auth finish --profile live
 {"ok":true,"data":{"profile":"live","server":"https://shop.example.com","account":{"id":"account_1","name":"Ana"}},"meta":{...,"profile":"live"}}
 ```
 
-| What happened                                             | `finish` answers                                                                   |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| The user approved, also when another `finish` ended first | The Profile, the server and the account                                            |
-| The user approved a newer link instead, or gave a token   | The same, when the token is for the same server                                    |
-| `--timeout` ran out                                       | `DEADLINE_EXCEEDED` with `retry`: the sign-in still waits, so run the same command |
-| The server cannot be reached                              | `UNAVAILABLE` with `retry`: the same                                               |
-| Another command has not finished its change in 30 seconds | `UNAVAILABLE` with `retry`: the same                                               |
-| The user denied, the time is over, or nothing was started | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command`            |
-| `logout` ended the sign-in meanwhile                      | The same                                                                           |
-| With `browser`: another program has the port of the link  | The same                                                                           |
-| With `browser`: the answer came from another server       | The same, and nothing was sent to any server                                       |
-| The Profile got another server and a new link meanwhile   | The same, and the `login` returns the new link                                     |
-| With `browser`: the server refused the link itself        | `USER_ACTION_REQUIRED` with the reason, and `AUTH_REQUIRED` from then on           |
+| What happened                                                    | `finish` answers                                                                       |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| The user approved, also when another `finish` ended first        | The Profile, the server and the account                                                |
+| The user approved a newer link instead, or gave a token          | The same, when the token is for the same server                                        |
+| `--timeout` ran out                                              | `DEADLINE_EXCEEDED` with `retry`: the sign-in still waits, so run the same command     |
+| The server cannot be reached                                     | `UNAVAILABLE` with `retry`: the same                                                   |
+| A proxy refuses the way to it, or its certificate is not trusted | `UNAVAILABLE` with `manual`: the same, once a person has mended what the message names |
+| Another command has not finished its change in 30 seconds        | `UNAVAILABLE` with `retry`: the same                                                   |
+| The user denied, the time is over, or nothing was started        | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command`                |
+| `logout` ended the sign-in meanwhile                             | The same                                                                               |
+| With `browser`: another program has the port of the link         | The same                                                                               |
+| With `browser`: the answer came from another server              | The same, and nothing was sent to any server                                           |
+| The Profile got another server and a new link meanwhile          | The same, and the `login` returns the new link                                         |
+| With `browser`: the server refused the link itself               | `USER_ACTION_REQUIRED` with the reason, and `AUTH_REQUIRED` from then on               |
 
 - **Give `finish` a `--timeout`** when whatever runs it stops commands after a while. A `finish` that was cut off is repeated without a new approval.
 - **`login` again returns the same link** while the user can still approve it, and a new one afterwards. A Profile has at most one Waiting sign-in, which is one that the user has still to approve. Another method, a change of its server or a token ends it. A `finish` that is waiting goes on with what took its place, so there is no need to stop it before another `login`. Only a link for another server ends it, with `AUTH_REQUIRED`, since a command keeps the server that it started with.
+- **`login` fails in the same two ways** when it cannot reach the server, and has then started nothing. So a sandbox whose proxy does not allow the sign-in server is reported with the status of the proxy, and no repeat helps.
 - **How often `finish` asks** with `device` is what the server says, over all calls: every 5 seconds without an `interval`, and less often after a `slow_down` or a request that timed out.
 - **No output holds the secrets of the sign-in**, the device code, the PKCE verifier and the code from the browser, with `--debug` neither. The link is for the user alone.
 - **`finish` that is stopped while the server sends the tokens** answers at once, but its process ends only when they are stored, after 10 seconds at most. A process that is killed in that moment loses them, and the user has to approve again. An approval that came through the browser is stored first, so the next `finish` uses it when the server could not be reached. While another command changes the sign-in, storing it can take 30 seconds, and the process ends only after that too.
@@ -185,7 +187,7 @@ The commands act on [the Profile a command would use](settings.md#choose-the-pro
 
 - **Without any Profile**, `login` creates `default` and stores the server in it, which `SHOP_URL` has to name then. A Profile that has no server of its own gets it too. Other Settings that come from variables are not stored.
 - **Signing in again** replaces the sign-in, also with one of another account. The result names the new account. The old one is not ended at the server, because [the server may end the new one with it](https://www.rfc-editor.org/rfc/rfc7009.html#section-2.1). To be sure that nothing of it stays valid, run `logout` before `login`.
-- **`logout`** asks the server to end the sign-in, when it has an address for that, and always removes it here. When the server did not confirm it, the result has the warning `REVOKE_FAILED`. A token that a person gave the CLI is only removed.
+- **`logout`** asks the server to end the sign-in, when it has an address for that, and always removes it here. When the server did not confirm it, the result has the warning `REVOKE_FAILED`, which says why. A token that a person gave the CLI is only removed.
 - **`self profile list`** shows the server and the account of each Profile, and [`self profile show`](settings.md#see-where-a-value-comes-from) what would sign a command in. No command prints a token.
 - **`self profile delete`** ends and removes the sign-in in the same way, with the Profile.
 
@@ -197,18 +199,19 @@ An access token lives for minutes or hours, and a sign-in lives longer when the 
 
 One command at a time changes the sign-in of a Profile. Several that start with an expired token cause one renewal, and all of them use the result. `login`, `logout`, `finish` and `self profile delete` wait for a renewal under way too. A `login` whose Profile is deleted while it waits fails with `NOT_FOUND` and stores nothing.
 
-| Why there is no new token                                                     | The command answers                                                     | The sign-in                     |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------- |
-| The server cannot be reached, or its answer was lost                          | `UNAVAILABLE` with `retry`                                              | Stays                           |
-| Another command has not finished its change within 30 seconds                 | `UNAVAILABLE` with `retry`                                              | Stays                           |
-| The sign-in cannot be written, as in a sandbox                                | `USER_ACTION_REQUIRED` with the path. The server was not asked          | Stays                           |
-| The server has ended the sign-in                                              | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command` | Its tokens are removed          |
-| The same, and the file with the tokens cannot be removed                      | `USER_ACTION_REQUIRED` with the path                                    | Stays until the user removes it |
-| The server does not take the `clientId` any more that was used for signing in | The same                                                                | Stays until the next `login`    |
-| The server gave no refresh token                                              | The same                                                                | Stays until the next `login`    |
+| Why there is no new token                                                     | The command answers                                                      | The sign-in                     |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------- |
+| The server cannot be reached, or its answer was lost                          | `UNAVAILABLE` with `retry`                                               | Stays                           |
+| A proxy refuses the way to it, or its certificate is not trusted              | `UNAVAILABLE` with `manual`. The message names what a person has to mend | Stays                           |
+| Another command has not finished its change within 30 seconds                 | `UNAVAILABLE` with `retry`                                               | Stays                           |
+| The sign-in cannot be written, as in a sandbox                                | `USER_ACTION_REQUIRED` with the path. The server was not asked           | Stays                           |
+| The server has ended the sign-in                                              | `AUTH_REQUIRED`, with the `login` to run under `error.recovery.command`  | Its tokens are removed          |
+| The same, and the file with the tokens cannot be removed                      | `USER_ACTION_REQUIRED` with the path                                     | Stays until the user removes it |
+| The server does not take the `clientId` any more that was used for signing in | The same                                                                 | Stays until the next `login`    |
+| The server gave no refresh token                                              | The same                                                                 | Stays until the next `login`    |
 
 - **A token that is still live is used** in all of these cases but the one where the server has ended the sign-in. [One that the service refused](#when-the-service-refuses-the-token) is not used again.
-- **The `outcome`** is `not_started` before the factory. When `token()` fails later and your code lets the error through, it is that of [the step the Run was in](#a-command-that-needs-no-account). When that is `unknown` and the command is not `natural`, the [strategy](failures.md) is not `manual`, and the failure names no `login`.
+- **The `outcome`** is `not_started` before the factory. When `token()` fails later and your code lets the error through, it is that of [the step the Run was in](#a-command-that-needs-no-account). When that is `unknown` and the command is not `natural`, the [strategy](failures.md) of an `AUTH_REQUIRED` is not `manual`, and the failure names no `login`.
 - **A renewal that was sent is finished.** A command that is stopped meanwhile, by `--timeout`, Ctrl+C or SIGTERM, answers as fast as always, but its process ends only when the new token is stored, after 10 seconds at most. Ctrl+C has no effect until then.
 
 ### When a process is killed
@@ -314,7 +317,7 @@ An SDK that calls a function of yours after a 401 can do the first two by itself
 | ----------------------------------------------------------------------- | ------------------------------------ |
 | The renewed token was refused too                                       | `AUTH_REQUIRED`                      |
 | It came from `SHOP_TOKEN`, a person gave it, or it has no refresh token | `AUTH_REQUIRED`, and nothing is sent |
-| The server that renews it did not answer                                | `UNAVAILABLE`                        |
+| The server that renews it did not answer, or cannot be reached          | `UNAVAILABLE`                        |
 | Any other reason [why a renewal fails](#how-long-a-sign-in-lasts)       | The one in that table                |
 
 The framework keeps a refused sign-in, since the refusal may have another reason, unless the server that renews it says that it has ended. A new `login` replaces it.

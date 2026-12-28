@@ -1,6 +1,8 @@
 import { cp } from "node:fs/promises";
+import http from "node:http";
+import { connect } from "node:net";
 
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import type { TestClient } from "../../testing.ts";
 import type { Interrupt } from "../host/host.ts";
@@ -52,6 +54,30 @@ async function pollsAt(
 const pending = (): Answer => oauthError("authorization_pending");
 
 const slowTwice = (poll: number): Answer => (poll <= 2 ? oauthError("slow_down") : pending());
+
+function timeOutEachConnection(): () => void {
+  const usual = http.globalAgent;
+  const timedOut = Object.assign(new Error("connect ETIMEDOUT"), {
+    code: "ETIMEDOUT",
+    address: "192.0.2.1",
+    port: 443,
+  });
+  const agent = new http.Agent();
+  agent.createConnection = () =>
+    connect({
+      host: "sign-in.example",
+      port: 443,
+      lookup: (_host, _options, found) => {
+        found(timedOut, "");
+      },
+    });
+  http.globalAgent = agent;
+  const restore = (): void => {
+    http.globalAgent = usual;
+  };
+  onTestFinished(restore);
+  return restore;
+}
 
 describe("how often finish asks", () => {
   const WITHOUT_INTERVAL = { device: { interval: undefined } };
@@ -117,6 +143,27 @@ describe("how often finish asks", () => {
     const polls = await pollsAt(provider, client, [{ silent: 24_000 }, { asks: 27_000 }]);
 
     expect(polls).toEqual([1, 2]);
+  });
+
+  test("is half as often after a connection that timed out, which is the network's fault", async () => {
+    const provider = await startProvider(WITHOUT_INTERVAL);
+    const client = await deviceClient(provider);
+    await client.run(LOGIN, { now: NOW });
+
+    const restore = timeOutEachConnection();
+    const { envelope } = await client.run(FINISH, { now: NOW + 5000 });
+    restore();
+
+    expect(envelope).toMatchObject({
+      error: {
+        code: "UNAVAILABLE",
+        message: `Cannot connect to the sign-in server at ${provider.url} (ETIMEDOUT at 192.0.2.1:443)`,
+        details: { cause: "network" },
+        recovery: { strategy: "retry" },
+      },
+    });
+    const polls = await pollsAt(provider, client, [{ silent: 14_000 }, { asks: 17_000 }]);
+    expect(polls).toEqual([0, 1]);
   });
 });
 

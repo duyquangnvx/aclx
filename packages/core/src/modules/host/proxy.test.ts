@@ -1,35 +1,24 @@
 import { Buffer } from "node:buffer";
-import { once } from "node:events";
 import { rmSync } from "node:fs";
-import { connect, createServer } from "node:net";
-import { join } from "node:path";
 import process from "node:process";
-import { text } from "node:stream/consumers";
 import { createServer as createTlsServer } from "node:tls";
 
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-
-import { z } from "zod";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { buildFixture } from "./tests/build-fixture.ts";
 import {
   CERTIFICATE,
   IDENTITY,
   listen,
+  NO_PROXY_VARIABLES,
+  SILENT,
   startProxy,
   startService,
+  startSilentProxy,
   THROUGH_THE_PROXY,
 } from "./tests/proxy-server.ts";
-import { FINISH, waitingCli } from "./tests/sign-in-cli.ts";
-import { startSignInServer } from "./tests/sign-in-server.ts";
-import { ROOM_FOR_A_LOADED_MACHINE, startFixture } from "./tests/start-fixture.ts";
-
-const NO_PROXY_VARIABLES = {
-  HTTP_PROXY: "",
-  HTTPS_PROXY: "",
-  NO_PROXY: "",
-  NODE_USE_ENV_PROXY: "",
-};
+import { FINISH } from "./tests/sign-in-cli.ts";
+import { ROOM_FOR_A_LOADED_MACHINE, runFixture } from "./tests/start-fixture.ts";
 
 let built = "";
 
@@ -41,16 +30,8 @@ afterAll(() => {
   rmSync(built, { recursive: true, force: true });
 });
 
-type Ran = { readonly output: string; readonly envelope: unknown };
-
-async function ran(
-  argv: readonly string[],
-  variables: Readonly<Record<string, string>>,
-): Promise<Ran> {
-  const child = startFixture(built, argv, { ...NO_PROXY_VARIABLES, ...variables });
-  const [stdout, stderr] = await Promise.all([text(child.stdout), text(child.stderr)]);
-  const [last = ""] = `${stderr}${stdout}`.trimEnd().split("\n").slice(-1);
-  return { output: `${stdout}${stderr}`, envelope: JSON.parse(last) as unknown };
+async function ran(argv: readonly string[], variables: Readonly<Record<string, string>>) {
+  return runFixture(built, argv, { ...NO_PROXY_VARIABLES, ...variables });
 }
 
 const ON_WINDOWS = process.platform === "win32";
@@ -173,22 +154,6 @@ describe("a proxy in the environment", ROOM_FOR_A_LOADED_MACHINE, () => {
     expect(envelope).toMatchObject({ ok: true });
   });
 });
-
-type Silence = { readonly proxy: string; readonly scheme: string; readonly answer: string };
-
-const SILENT: readonly Silence[] = [
-  { proxy: "that never answers", scheme: "http", answer: "" },
-  { proxy: "whose tunnel is silent", scheme: "http", answer: "HTTP/1.1 200 OK\r\n\r\n" },
-  { proxy: "that never answers in TLS", scheme: "https", answer: "" },
-];
-
-async function startSilentProxy({ scheme, answer }: Silence): Promise<string> {
-  const server = createServer((socket) => {
-    socket.on("error", () => socket.destroy());
-    socket.once("data", () => socket.write(answer));
-  });
-  return `${scheme}://127.0.0.1:${await listen(server)}`;
-}
 
 describe("the HTTP client behind a proxy", ROOM_FOR_A_LOADED_MACHINE, () => {
   test.for(SILENT)("ends the process at its limit with one $proxy", async (silence) => {
@@ -385,101 +350,5 @@ describe("a proxy address that cannot be used", ROOM_FOR_A_LOADED_MACHINE, () =>
     const { envelope } = await ran(["self", "skills", "status"], { HTTP_PROXY: "nowhere" });
 
     expect(envelope).toMatchObject({ ok: true });
-  });
-});
-
-const EXPIRED_AT_ONCE = { afterMs: 0, expiresInSeconds: 0.001 };
-const SIGN_IN_SERVER = "https://sign-in.example";
-const SIGNED_IN = { ok: true, data: { profile: "default" } };
-
-const TIME_TO_LISTEN_MS = 30_000;
-const LONGEST_LOGIN_MS = 30_000;
-
-async function untilOpen({ hostname, port }: URL): Promise<void> {
-  await vi.waitFor(
-    async () => {
-      const socket = connect(Number(port), hostname);
-      await once(socket, "connect");
-      socket.destroy();
-    },
-    { timeout: TIME_TO_LISTEN_MS },
-  );
-}
-
-const waitingSchema = z.object({ data: z.object({ link: z.string() }) });
-
-describe("signing in through a proxy", ROOM_FOR_A_LOADED_MACHINE, () => {
-  test("reaches the server for login, finish and a renewal", async () => {
-    const server = await startSignInServer(
-      () => EXPIRED_AT_ONCE,
-      undefined,
-      undefined,
-      SIGN_IN_SERVER,
-    );
-    const proxy = await startProxy(server.port);
-    const { run } = await waitingCli(built, server, undefined, {
-      ...NO_PROXY_VARIABLES,
-      HTTPS_PROXY: proxy.url,
-      NODE_EXTRA_CA_CERTS: CERTIFICATE,
-    });
-
-    const finished = await run(FINISH);
-    const renewed = await run(["greet"]);
-
-    expect(finished.envelope).toMatchObject(SIGNED_IN);
-    expect(renewed.envelope).toMatchObject({ ok: true, data: { message: "hello" } });
-    expect(server.renewals()).toBe(1);
-    expect(new Set(proxy.asked)).toEqual(new Set(["sign-in.example"]));
-  });
-
-  test.for(SILENT)("ends login at --timeout with one $proxy", async (silence) => {
-    const variables = {
-      FIXTURE_AUTH: "is declared",
-      FIXTURE_URL: SIGN_IN_SERVER,
-      FIXTURE_CONFIG_DIR: join(built, "config"),
-      HTTPS_PROXY: await startSilentProxy(silence),
-    };
-    const startedAt = performance.now();
-
-    const { envelope } = await ran(["self", "auth", "login", "--timeout", "1s"], variables);
-
-    expect(envelope).toMatchObject({
-      error: { code: "DEADLINE_EXCEEDED", outcome: "not_applied" },
-    });
-    expect(performance.now() - startedAt).toBeLessThan(LONGEST_LOGIN_MS);
-  });
-
-  test("takes the answer of the browser while a second finish asks for the port of the first", async () => {
-    const server = await startSignInServer(
-      () => ({ afterMs: 0 }),
-      undefined,
-      undefined,
-      SIGN_IN_SERVER,
-    );
-    const proxy = await startProxy(server.port);
-    const { run } = await waitingCli(built, server, undefined, {
-      ...NO_PROXY_VARIABLES,
-      FIXTURE_BROWSER: "is offered",
-      HTTP_PROXY: proxy.url,
-      HTTPS_PROXY: proxy.url,
-      NODE_EXTRA_CA_CERTS: CERTIFICATE,
-    });
-    const { data } = waitingSchema.parse((await run(["self", "auth", "login"])).envelope);
-    const { searchParams } = new URL(data.link);
-    const back = new URL(searchParams.get("redirect_uri") ?? "");
-    back.search = new URLSearchParams({
-      code: "approved",
-      state: searchParams.get("state") ?? "",
-    }).toString();
-
-    const first = run(FINISH);
-    await untilOpen(back);
-    const second = await run([...FINISH, "--timeout", "5s"]);
-    const page = await fetch(back);
-
-    expect(second.envelope).toMatchObject({ error: { code: "DEADLINE_EXCEEDED" } });
-    expect(page.status).toBe(200);
-    expect((await first).envelope).toMatchObject(SIGNED_IN);
-    expect(new Set(proxy.asked)).toEqual(new Set(["sign-in.example"]));
   });
 });

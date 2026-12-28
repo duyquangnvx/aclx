@@ -141,9 +141,7 @@ describe("a refused token without a newer one", () => {
       expect(envelope).toMatchObject({
         error: {
           code: "UNAVAILABLE",
-          message: expect.stringContaining(
-            `The sign-in server at ${provider.url} could not`,
-          ) as unknown,
+          message: expect.stringContaining(`he sign-in server at ${provider.url} `) as unknown,
           outcome: "not_applied",
           recovery: { strategy: "retry" },
           details: { cause },

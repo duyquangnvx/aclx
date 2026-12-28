@@ -26,10 +26,10 @@ type Problem = Extract<
 export function failedBy<P extends Problem, O extends HandlerOutcome = "not_applied">(
   problem: P,
   outcome?: O,
-): Failed<P["code"], O, undefined, undefined>;
+): Failed<P["code"], O, "manual" | undefined, undefined>;
 export function failedBy(problem: Problem, outcome: HandlerOutcome = "not_applied"): Failed {
   const { message } = problem;
-  return problem.code === "UNAVAILABLE"
-    ? fail(problem.code, { message, outcome, ...problem.details })
-    : fail(problem.code, { message, outcome });
+  if (problem.code !== "UNAVAILABLE") return fail(problem.code, { message, outcome });
+  const { details, strategy } = problem;
+  return fail(problem.code, { message, outcome, strategy, ...details });
 }

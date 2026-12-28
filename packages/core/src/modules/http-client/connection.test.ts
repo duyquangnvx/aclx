@@ -113,7 +113,7 @@ describe("behind a proxy", () => {
 
     expect(envelope).toMatchObject(
       unavailable(
-        `A proxy did not let the request to the Podcast service through (status ${String(status)}). Ask the user to check the proxy and what it allows`,
+        `A proxy did not let the request to the Podcast service at https://podcasts.example.com through (status ${String(status)}). Ask the user to check the proxy and what it allows`,
         "manual",
       ),
     );
