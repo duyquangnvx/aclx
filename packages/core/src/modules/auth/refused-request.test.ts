@@ -123,7 +123,7 @@ describe("a request whose token the service refuses", () => {
     expect(envelope).toMatchObject({
       error: {
         code: "AUTH_REQUIRED",
-        message: "The service has refused the token of the Profile 'live', also after a renewal",
+        message: NOT_ACCEPTED,
         outcome: "not_applied",
         recovery: SIGN_IN_AGAIN,
       },

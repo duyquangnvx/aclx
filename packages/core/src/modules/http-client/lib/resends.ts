@@ -87,8 +87,8 @@ export async function withResends<T, R extends Refusal>(
       }
       const newer = await outside(tokenFrom(giveToken, signal, token));
       if (signal.aborted) return { ...failed, isStopped: true };
-      if (!newer.ok) return { ...failed, last: newer };
-      if (newer.token === token) return failed;
+      if (!newer.ok && newer.reason.reason !== "unauthorized") return { ...failed, last: newer };
+      if (!newer.ok || newer.token === token) return failed;
       if (msLeft() <= tookMs) return { ...failed, last: tooLate(last, timeoutMs) };
       ({ token } = newer);
       isRenewed = true;

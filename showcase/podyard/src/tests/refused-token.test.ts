@@ -155,7 +155,7 @@ describe("podyard when no renewed token helps", () => {
     expect(envelope).toHaveProperty("error", {
       code: "AUTH_REQUIRED",
       message:
-        "The service has refused the token. The token came from PODYARD_TOKEN, so ask the user to set that variable to another one",
+        "The Podcast service does not accept the credentials of this request (status 401). The token came from PODYARD_TOKEN, so ask the user to set that variable to another one",
       outcome: "not_applied",
       recovery: { strategy: "manual" },
     });

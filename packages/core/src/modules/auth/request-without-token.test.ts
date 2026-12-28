@@ -9,6 +9,8 @@ import { tempDir } from "./tests/files.ts";
 import { ACCESS_TOKEN, granted, oauthError, type Script } from "./tests/provider.ts";
 import { requesting, writing } from "./tests/requests.ts";
 
+const NOT_ACCEPTED =
+  "The Podcast service does not accept the credentials of this request (status 401)";
 const VARIABLE = "POD_YARD_TOKEN";
 const REPLACE = `The token came from ${VARIABLE}, so ask the user to set that variable to another one`;
 const LOGIN = {
@@ -29,30 +31,25 @@ describe("a refused token without a newer one", () => {
   test.each<{
     readonly why: string;
     readonly script: Script;
-    readonly problem: string;
     readonly renewals: number;
   }>([
     {
       why: "the server gave nothing to renew it with",
       script: { token: () => granted({ refresh_token: undefined }) },
-      problem:
-        "The service has refused the token of the Profile 'live', and the server gave nothing to renew it with",
       renewals: 0,
     },
     {
       why: "the server has ended the sign-in",
       script: { renewal: () => oauthError("invalid_grant") },
-      problem: "The server has ended the sign-in of the Profile 'live'",
       renewals: 1,
     },
     {
       why: "the server gives the same one again",
       script: { renewal: () => granted() },
-      problem: "The service has refused the token of the Profile 'live', also after a renewal",
       renewals: 1,
     },
   ])("is AUTH_REQUIRED with the login at once when $why", async (row) => {
-    const { script, problem, renewals } = row;
+    const { script, renewals } = row;
     const { send, provider, tokens } = await requesting(createShow, {
       refused: [ACCESS_TOKEN],
       script,
@@ -62,7 +59,7 @@ describe("a refused token without a newer one", () => {
 
     expect(envelope).toHaveProperty("error", {
       code: "AUTH_REQUIRED",
-      message: problem,
+      message: NOT_ACCEPTED,
       outcome: "not_applied",
       recovery: LOGIN,
     });
@@ -82,7 +79,7 @@ describe("a refused token without a newer one", () => {
 
     expect(envelope).toHaveProperty("error", {
       code: "AUTH_REQUIRED",
-      message: `The service has refused the token of the Profile 'live', and one that a person gave cannot be renewed. ${TOKEN_FILE}`,
+      message: `${NOT_ACCEPTED}. ${TOKEN_FILE}`,
       outcome: "not_applied",
       recovery: LOGIN,
     });
@@ -99,7 +96,7 @@ describe("a refused token without a newer one", () => {
 
     expect(envelope).toHaveProperty("error", {
       code: "AUTH_REQUIRED",
-      message: `The service has refused the token. ${REPLACE}`,
+      message: `${NOT_ACCEPTED}. ${REPLACE}`,
       outcome: "not_applied",
       recovery: NO_COMMAND,
     });
@@ -120,7 +117,7 @@ describe("a refused token without a newer one", () => {
 
     expect(envelope).toHaveProperty("error", {
       code: "AUTH_REQUIRED",
-      message: `Created the Show. The server has ended the sign-in of the Profile 'live'. ${RUN_LOGIN}`,
+      message: `Created the Show. ${NOT_ACCEPTED}. ${RUN_LOGIN}`,
       outcome: "partial",
       recovery: { strategy: "reconcile" },
     });
@@ -239,7 +236,7 @@ describe("a token of the app's own", () => {
 
     expect(envelope).toHaveProperty("error", {
       code: "AUTH_REQUIRED",
-      message: "The Podcast service does not accept the credentials of this request (status 401)",
+      message: NOT_ACCEPTED,
       outcome: "not_applied",
       recovery: LOGIN,
     });

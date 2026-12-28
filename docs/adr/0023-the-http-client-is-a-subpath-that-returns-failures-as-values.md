@@ -78,7 +78,7 @@ An app that calls a service gets its client from `@aclx/core/http`. `createHttpC
 - **The time that `token` takes does not count towards `timeoutMs`**, but the second try needs as much time as the first took, as a Resend does. _aclx choice_: otherwise the failure is `UNAVAILABLE` with `not_applied`. The token is renewed by then, so the caller's next call uses it, and `AUTH_REQUIRED` would send a person to sign in for nothing.
 - **When `token` rejects because there is none, that is a failure and no throw**, for the first token of a request too: `unauthorized` for the `AUTH_REQUIRED` of the framework, and `unavailable` for its `UNAVAILABLE`. _aclx choice_: the request was refused or never sent, which is `not_applied`, while a throw in a `write` is `unknown`. Everything else is thrown, such as an error of the app's own `token`, and the `USER_ACTION_REQUIRED` for a Sign-in that cannot be stored. `httpFail` cannot return that code without every command declaring it. The cost is that such a `write` says `unknown`.
 - **The doubt about an earlier try stays.** A lost reply, then a 401, then a success is a success, and any other end is `unknown` for a `write`.
-- **The message says what is wrong and not how to sign in**, since the framework adds that to every `AUTH_REQUIRED` that an app returns.
+- **The message says what is wrong and not how to sign in**, since the framework adds that to every `AUTH_REQUIRED` that an app returns. After a 401 it stays that of the 401, which names the service, whatever the reason that there is no newer token: a person has to do the same.
 
 ## Redirects
 
