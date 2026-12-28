@@ -11,15 +11,20 @@ The **Dependencies** are what your handlers work through: an API client or a dat
 // src/deps.ts
 import type { SignedInView } from "@aclx/core";
 
+import { createService } from "./service.js";
 import type { settings } from "./settings.js";
 import { createShop } from "./shop.js";
 
-export default function createDeps({
-  settings: { url, timeoutMs },
-  token,
-  signal,
-}: SignedInView<typeof settings>) {
-  return { shop: createShop({ url, token, timeoutMs, signal }) };
+export default function createDeps(view: SignedInView<typeof settings>) {
+  const {
+    settings: { url, timeoutMs },
+    token,
+    signal,
+  } = view;
+  return {
+    service: createService(view),
+    shop: createShop({ url, token, timeoutMs, signal }),
+  };
 }
 
 export type AppDeps = Awaited<ReturnType<typeof createDeps>>;
@@ -73,6 +78,8 @@ declare module "@aclx/core" {
 }
 ```
 
+`service` is [the HTTP client of the framework](http.md), for the requests that only read. `shop` is [code of your own](#the-client).
+
 Without `auth` the parameter is a `HostView<typeof settings>`, and without `settings` a `HostView`. `Register['deps']` gives every handler the type of `deps`, without the failures the factory may return. The types are in [deps.d.ts](../dist/modules/definition/deps.d.ts).
 
 ## When the factory runs
@@ -87,7 +94,7 @@ Besides `settings`, `token`, `env` and [`signal`](#stop-requests-with-signal), t
 
 ## The client
 
-The client is code of your own, and the framework does not see its requests. Let it return what each reply means, so that a handler can choose [the Error code and the `outcome`](failures.md#outcome). The examples in these docs use this one, whose body depends on the service:
+For a service that is not reached by HTTP, or a request that [the HTTP client](http.md) does not send, the client is code of your own, and the framework does not see its requests. Let it return what each reply means, so that a handler can choose [the Error code and the `outcome`](failures.md#outcome). The examples in these docs use this one, whose body depends on the service:
 
 ```ts
 // src/shop.ts

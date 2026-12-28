@@ -40,7 +40,7 @@ import { deliver, type Delivered, list, outputBudgetOf } from "./lib/delivery.ts
 import {
   returnedFailure,
   fault,
-  refused,
+  obstructed,
   type Running,
   type Settled,
   standingIn,
@@ -131,8 +131,8 @@ async function execute(
     });
     ({ debug } = read.framework);
     cancellation.replaceTimeout(read.framework.timeout);
-    if (own !== null && own.refusal !== null) {
-      const error = refused(started, "prepare", own.refusal);
+    if (own !== null && own.obstacle !== null) {
+      const error = obstructed(started, "prepare", own.obstacle);
       return { settled: { kind: "failure", error }, debug, profile: null };
     }
     bound = await cancellation.wait(async () => bindInput(read, host, secrets));
@@ -199,10 +199,10 @@ async function runBound(
   const stop = stopped(running, { outcome: "not_started" });
   if (stop !== null) return stop;
   if ("problem" in choice && use !== "shown") {
-    return { kind: "failure", error: refused(running, "prepare", choice.problem) };
+    return { kind: "failure", error: obstructed(running, "prepare", choice.problem) };
   }
   if (refusedProxy !== null) {
-    return { kind: "failure", error: refused(running, "prepare", unusableProxy(refusedProxy)) };
+    return { kind: "failure", error: obstructed(running, "prepare", unusableProxy(refusedProxy)) };
   }
   if (!dryRun) {
     let needed: boolean;

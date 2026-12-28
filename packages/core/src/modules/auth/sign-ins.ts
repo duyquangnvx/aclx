@@ -9,7 +9,7 @@ import {
 } from "../definition/auth.ts";
 import type { Outlast } from "../definition/framework-command.ts";
 import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
-import type { Refusal } from "../envelope/refusal.ts";
+import type { Obstacle } from "../envelope/obstacle.ts";
 import type { Host } from "../host/host.ts";
 import { openProfiles } from "../settings/profiles.ts";
 import type { SourcedSetting, Written } from "../settings/settings.ts";
@@ -50,12 +50,12 @@ type Renewable = SignIn & {
 
 type Due = { readonly kind: "due"; readonly profile: string; readonly signIn: Renewable };
 
-type Refused = { readonly kind: "refused"; readonly refusal: Refusal };
+type Obstructed = { readonly kind: "obstructed"; readonly obstacle: Obstacle };
 
 /** The token that a Run may send, until it is better renewed at `renewAt`, or why there is none. */
 export type Access =
   | { readonly kind: "live"; readonly token: string; readonly renewAt: number | null }
-  | Refused;
+  | Obstructed;
 
 type Standing = {
   readonly source: (typeof SIGN_IN_SOURCES)[number] | null;
@@ -138,11 +138,11 @@ export function otherServerInVariable({ variable, value }: SourcedSetting, but: 
   );
 }
 
-function refused(refusal: Refusal): Refused {
-  return { kind: "refused", refusal };
+function obstructed(obstacle: Obstacle): Obstructed {
+  return { kind: "obstructed", obstacle };
 }
 
-function unsafeServer({ value }: SourcedSetting): Refusal | null {
+function unsafeServer({ value }: SourcedSetting): Obstacle | null {
   return value === null ? null : unencrypted(value);
 }
 
@@ -154,7 +154,7 @@ async function keepRenewed(
 ): Promise<Access> {
   const renewed = { ...grant, refreshToken: refresh ?? grant.refreshToken, lifetime };
   const kept = await turn.keep({ ...signIn, token, grant: renewed }, secrets);
-  if (!kept.ok) return refused(kept.problem);
+  if (!kept.ok) return obstructed(kept.problem);
   return { kind: "live", token, renewAt: lifetime?.renewAt ?? null };
 }
 
@@ -174,7 +174,7 @@ export function openSignIns(
   const held = openHeld(cliName, host, clock);
   const variable = tokenVariable(cliName);
 
-  const authRequired = (problem: string, profile: string | null): Refusal => {
+  const authRequired = (problem: string, profile: string | null): Obstacle => {
     const command = loginCommand(cliName, profile);
     const howToSignIn = waitsForPerson(auth.methods)
       ? `Run '${command.command}' and show the user the link that it returns`
@@ -189,7 +189,7 @@ export function openSignIns(
     return { code: "AUTH_REQUIRED", message, details: null, command };
   };
 
-  const otherServer = (profile: string, kept: Written, server: SourcedSetting): Refusal => {
+  const otherServer = (profile: string, kept: Written, server: SourcedSetting): Obstacle => {
     const { value, withoutVariable } = server;
     if (server.source === "variable" && value !== withoutVariable.value) {
       const but = `the Profile '${profile}' is signed in to ${String(kept)}, and its token goes to no other server`;
@@ -209,13 +209,13 @@ export function openSignIns(
   ): Access => {
     if (!TOKEN_CHARACTERS.test(token)) {
       const message = `A sign-in is needed, and ${variable} holds a character that no access token has, such as a line break. Ask the user to set it to an access token`;
-      return refused({ code: "AUTH_REQUIRED", message, details: null });
+      return obstructed({ code: "AUTH_REQUIRED", message, details: null });
     }
     const unsafe = unsafeServer(server);
-    if (unsafe !== null) return refused(unsafe);
+    if (unsafe !== null) return obstructed(unsafe);
     if (refusedTokens?.has(token) === true) {
       const message = `The service has refused the token. ${howToReplace(variable)}`;
-      return refused({ code: "AUTH_REQUIRED", message, details: null });
+      return obstructed({ code: "AUTH_REQUIRED", message, details: null });
     }
     return { kind: "live", token, renewAt: null };
   };
@@ -226,9 +226,9 @@ export function openSignIns(
     { renewal }: RefusedTokens,
   ): Standing["access"] => {
     const { token, grant } = signIn;
-    const because = (why: string): Refused => {
+    const because = (why: string): Obstructed => {
       const problem = `The service has refused the token of the Profile '${profile}', ${why}`;
-      return refused(authRequired(problem, profile));
+      return obstructed(authRequired(problem, profile));
     };
     if (grant === null) return because("and one that a person gave cannot be renewed");
     const { refreshToken } = grant;
@@ -237,7 +237,7 @@ export function openSignIns(
       return { kind: "due", profile, signIn: { ...signIn, grant: { ...grant, refreshToken } } };
     }
     return renewal.token === token && renewal.failure !== null
-      ? refused(renewal.failure)
+      ? obstructed(renewal.failure)
       : because("also after a renewal");
   };
 
@@ -247,9 +247,10 @@ export function openSignIns(
     server: SourcedSetting,
     refusedTokens: RefusedTokens | undefined,
   ): Standing["access"] => {
-    if (signIn.server !== server.value) return refused(otherServer(profile, signIn.server, server));
+    if (signIn.server !== server.value)
+      return obstructed(otherServer(profile, signIn.server, server));
     const unsafe = unsafeServer(server);
-    if (unsafe !== null) return refused(unsafe);
+    if (unsafe !== null) return obstructed(unsafe);
     const { token, grant } = signIn;
     if (refusedTokens?.has(token) === true) {
       return insteadOfRefused(profile, signIn, refusedTokens);
@@ -264,7 +265,7 @@ export function openSignIns(
     }
     if (clock() < expiresAt) return { kind: "live", token, renewAt: expiresAt };
     const problem = `The sign-in of the Profile '${profile}' has expired, and the server gave nothing to renew it with`;
-    return refused(authRequired(problem, profile));
+    return obstructed(authRequired(problem, profile));
   };
 
   const standing: SignIns["standing"] = async (run) => {
@@ -277,14 +278,14 @@ export function openSignIns(
     }
     const none = { source: null, facts: null };
     if (profile === null) {
-      const refusal = authRequired("A sign-in is needed, and there is none", null);
-      return { ...none, access: refused(refusal) };
+      const obstacle = authRequired("A sign-in is needed, and there is none", null);
+      return { ...none, access: obstructed(obstacle) };
     }
     const file = await held.signIn(profile, secrets);
-    if (!file.ok) return { ...none, access: refused(file.problem) };
+    if (!file.ok) return { ...none, access: obstructed(file.problem) };
     if (file.value === null) {
       const problem = `A sign-in is needed, and the Profile '${profile}' has none`;
-      return { ...none, access: refused(authRequired(problem, profile)) };
+      return { ...none, access: obstructed(authRequired(problem, profile)) };
     }
     const { server: keptFor, account } = file.value;
     const facts = { server: keptFor, account };
@@ -296,9 +297,9 @@ export function openSignIns(
     profile: string,
     provider: Provider,
     answer: Extract<TokenAnswer, { readonly kind: "refused" }>,
-  ): Refused => {
+  ): Obstructed => {
     const why = answer.error === null ? undefined : WHY_SIGN_IN_AGAIN[answer.error];
-    return refused(
+    return obstructed(
       why === undefined
         ? rejected(provider.token, answer)
         : authRequired(`${why} the Profile '${profile}'`, profile),
@@ -307,12 +308,12 @@ export function openSignIns(
 
   const whileLive = (
     { token, grant: { lifetime } }: Renewable,
-    refusal: Refused,
+    obstacle: Obstructed,
     { refusedTokens }: TokenOfRun,
   ): Access =>
     lifetime !== null && clock() < lifetime.expiresAt && !refusedTokens.has(token)
       ? { kind: "live", token, renewAt: lifetime.expiresAt }
-      : refusal;
+      : obstacle;
 
   const exchange = async (
     { profile, signIn }: Due,
@@ -323,7 +324,7 @@ export function openSignIns(
     const parameters = { grant_type: "refresh_token", refresh_token: refreshToken };
     const answer = await askForTokens(provider, parameters, clock);
     if (answer.kind === "unanswered") {
-      return whileLive(signIn, refused(unavailable(provider.token, answer.cause)), run);
+      return whileLive(signIn, obstructed(unavailable(provider.token, answer.cause)), run);
     }
     if (answer.kind === "granted") {
       return keepRenewed(signIn, turn, answer.tokens, run.secrets);
@@ -334,7 +335,7 @@ export function openSignIns(
       if (!isStillStored) return (await standing(run)).access;
       const left = await turn.drop(signIn.grant);
       if (left.ok) return refusedBy(profile, provider, answer);
-      return refused(
+      return obstructed(
         needsPerson(`${ENDED_BY_SERVER} the Profile '${profile}'. ${left.problem.message}`),
       );
     }
@@ -344,13 +345,13 @@ export function openSignIns(
   const renew = async (due: Due, turn: Turn, run: TokenOfRun): Promise<Standing["access"]> => {
     const { signIn } = due;
     const writable = await turn.canKeep();
-    if (!writable.ok) return whileLive(signIn, refused(writable.problem), run);
+    if (!writable.ok) return whileLive(signIn, obstructed(writable.problem), run);
     const { refusedTokens } = run;
     const { token } = signIn;
     if (!refusedTokens.has(token)) return exchange(due, turn, run);
     refusedTokens.sent(token);
     const now = await exchange(due, turn, run);
-    if (now.kind === "refused") refusedTokens.failed(token, now.refusal);
+    if (now.kind === "obstructed") refusedTokens.failed(token, now.obstacle);
     return now;
   };
 
@@ -363,7 +364,7 @@ export function openSignIns(
       if (access.kind !== "due") return access;
       const { profile, signIn } = access;
       const { signal } = run;
-      const without = (problem: TurnProblem): Access => whileLive(signIn, refused(problem), run);
+      const without = (problem: TurnProblem): Access => whileLive(signIn, obstructed(problem), run);
       return held.inTurn({ profile, signal, without }, async (turn) => {
         let { access: now } = await standing(run);
         while (now.kind === "due") {

@@ -21,7 +21,7 @@ function logoutCommand({ cli, host }: AuthScope): FrameworkCommand {
     execution: { effect: "destructive", idempotency: "natural" },
     errors: ["AMBIGUOUS", "NOT_FOUND", "USER_ACTION_REQUIRED", "UNAVAILABLE"],
     profile: "stored",
-    refusal: null,
+    obstacle: null,
     sendsRequests: true,
     run: async ({
       profile: choice,

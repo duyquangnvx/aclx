@@ -6,7 +6,12 @@
       "project": ["lint/**/*.{js,ts}"]
     },
     "packages/core": {
-      "entry": ["src/index.ts", "src/testing.ts", "src/modules/*/tests/fixture/bin.ts"],
+      "entry": [
+        "src/index.ts",
+        "src/http.ts",
+        "src/testing.ts",
+        "src/modules/*/tests/fixture/bin.ts"
+      ],
       "project": ["src/**/*.ts"]
     },
     "packages/type-tests": {

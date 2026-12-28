@@ -5,7 +5,16 @@ import type { PodcastService } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS, jpegCover, recording, request, TIDE_TABLES } from "./episodes.ts";
-import { HOLD_MS, LOST, MAYBE, REFUSED, SLOW_TEST_MS, STOPPED, TIMEOUT_ENV } from "./faults.ts";
+import {
+  HOLD_MS,
+  LOST,
+  MAYBE,
+  REFUSED,
+  REFUSED_READS,
+  SLOW_TEST_MS,
+  STOPPED,
+  TIMEOUT_ENV,
+} from "./faults.ts";
 import { startStandIn } from "./stand-in.ts";
 import { META, start } from "./start.ts";
 
@@ -70,7 +79,7 @@ describe("episode publish when the check of the Show goes wrong", () => {
       message,
       details: { cause },
     })),
-    ...REFUSED,
+    ...REFUSED_READS,
   ])(
     "applies nothing and advises a retry after $fault.kind",
     async ({ fault, ...failure }) => {
@@ -351,7 +360,7 @@ test("episode publish fails as not applied when the service refuses the connecti
     ok: false,
     error: {
       code: "UNAVAILABLE",
-      message: `Cannot connect to the Podcast service at ${service.url} (ECONNREFUSED)`,
+      message: `Cannot connect to the Podcast service at ${service.url} (ECONNREFUSED at ${new URL(service.url).host})`,
       outcome: "not_applied",
       recovery: { strategy: "retry" },
       details: { cause: "network" },

@@ -126,7 +126,7 @@ describe("episode get", () => {
       error: {
         code: "AUTH_REQUIRED",
         message:
-          "The Podcast service does not accept the account's token. The token came from PODYARD_TOKEN, so ask the user to set that variable to another one",
+          "The Podcast service does not accept the credentials of this request (status 401). The token came from PODYARD_TOKEN, so ask the user to set that variable to another one",
         outcome: "not_applied",
         recovery: { strategy: "manual" },
       },

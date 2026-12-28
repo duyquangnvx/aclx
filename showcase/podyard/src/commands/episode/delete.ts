@@ -1,8 +1,10 @@
 import { defineCommand } from "@aclx/core";
+import { HTTP_ERRORS } from "@aclx/core/http";
 import { z } from "zod";
 
 import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { resourceFailure, SERVICE_ERRORS } from "../service-failure.ts";
+import { lookupFailure } from "../lookup-failure.ts";
+import { resourceFailure } from "../service-failure.ts";
 import { episodeSchema } from "./episode.ts";
 import { deleteEpisode, getEpisode } from "./requests.ts";
 
@@ -24,18 +26,18 @@ export default defineCommand({
   }),
   execution: { effect: "destructive", idempotency: "natural" },
   cli: { positional: ["episode"] },
-  errors: [...SERVICE_ERRORS, "NOT_FOUND", "PERMISSION_DENIED"],
+  errors: [...HTTP_ERRORS, "NOT_FOUND", "PERMISSION_DENIED"],
   plan: async ({ input: { episode }, deps: { service } }) => {
     const found = await getEpisode(service, episode);
     if (found.ok) return { id: episode, title: found.value.title, alreadyDeleted: false };
     if (found.reason === "refused" && found.refusal === 410) {
       return { id: episode, title: null, alreadyDeleted: true };
     }
-    return resourceFailure(found);
+    return lookupFailure(found);
   },
-  run: async ({ input: { episode }, plan, deps: { service } }) => {
+  run: async ({ input: { episode }, plan, deps: { writer } }) => {
     if (plan.alreadyDeleted) return { id: episode, alreadyDeleted: true };
-    const deleted = await deleteEpisode(service, episode);
+    const deleted = await deleteEpisode(writer, episode);
     if (deleted.ok) return { id: episode, alreadyDeleted: false };
     if (deleted.reason === "refused" && deleted.refusal === 410) {
       return { id: episode, alreadyDeleted: true };

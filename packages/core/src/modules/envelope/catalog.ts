@@ -49,7 +49,7 @@ type DetailsByCode = {
   };
   readonly AUTH_REQUIRED: null;
   readonly PERMISSION_DENIED: null;
-  readonly RATE_LIMITED: { readonly retryAfterMs: number };
+  readonly RATE_LIMITED: { readonly retryAfterMs: number | null };
   readonly UNAVAILABLE: { readonly cause: "timeout" | "network" | "upstream" };
   readonly DEADLINE_EXCEEDED: { readonly timeoutMs: number };
   readonly CANCELLED: { readonly signal: Interrupt };
@@ -163,7 +163,7 @@ const CATALOG: {
   RATE_LIMITED: {
     class: "transient",
     message: "Rate limited",
-    details: z.object({ retryAfterMs: z.number() }),
+    details: z.object({ retryAfterMs: z.number().nullable() }),
   },
   UNAVAILABLE: {
     class: "transient",

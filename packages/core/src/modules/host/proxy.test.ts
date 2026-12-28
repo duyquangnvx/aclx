@@ -1,16 +1,24 @@
 import { Buffer } from "node:buffer";
 import { once } from "node:events";
 import { rmSync } from "node:fs";
-import { connect } from "node:net";
+import { connect, createServer } from "node:net";
 import process from "node:process";
 import { text } from "node:stream/consumers";
+import { createServer as createTlsServer } from "node:tls";
 
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { z } from "zod";
 
 import { buildFixture } from "./tests/build-fixture.ts";
-import { CERTIFICATE, startProxy, startService, THROUGH_THE_PROXY } from "./tests/proxy-server.ts";
+import {
+  CERTIFICATE,
+  IDENTITY,
+  listen,
+  startProxy,
+  startService,
+  THROUGH_THE_PROXY,
+} from "./tests/proxy-server.ts";
 import { FINISH, waitingCli } from "./tests/sign-in-cli.ts";
 import { startSignInServer } from "./tests/sign-in-server.ts";
 import { ROOM_FOR_A_LOADED_MACHINE, startFixture } from "./tests/start-fixture.ts";
@@ -58,6 +66,22 @@ describe("a proxy in the environment", ROOM_FOR_A_LOADED_MACHINE, () => {
 
     const plain = await ran(["asks", "http://service.example/", "--with", client], variables);
     const secure = await ran(["asks", "https://service.example/", "--with", client], variables);
+
+    expect(plain.envelope).toMatchObject({ ok: true, data: { reply: THROUGH_THE_PROXY } });
+    expect(secure.envelope).toMatchObject({ ok: true, data: { reply: THROUGH_THE_PROXY } });
+    expect(proxy.asked).toEqual(["service.example", "service.example"]);
+  });
+
+  test("takes the requests of the HTTP client", async () => {
+    const proxy = await startProxy();
+    const variables = {
+      HTTP_PROXY: proxy.url,
+      HTTPS_PROXY: proxy.url,
+      NODE_EXTRA_CA_CERTS: CERTIFICATE,
+    };
+
+    const plain = await ran(["reads", "http://service.example"], variables);
+    const secure = await ran(["reads", "https://service.example"], variables);
 
     expect(plain.envelope).toMatchObject({ ok: true, data: { reply: THROUGH_THE_PROXY } });
     expect(secure.envelope).toMatchObject({ ok: true, data: { reply: THROUGH_THE_PROXY } });
@@ -146,6 +170,129 @@ describe("a proxy in the environment", ROOM_FOR_A_LOADED_MACHINE, () => {
     const { envelope } = await ran(["greet"], { HTTPS_PROXY: "nowhere", NO_PROXY: "*" });
 
     expect(envelope).toMatchObject({ ok: true });
+  });
+});
+
+type Silence = { readonly proxy: string; readonly scheme: string; readonly answer: string };
+
+const SILENT: readonly Silence[] = [
+  { proxy: "that never answers", scheme: "http", answer: "" },
+  { proxy: "whose tunnel is silent", scheme: "http", answer: "HTTP/1.1 200 OK\r\n\r\n" },
+  { proxy: "that never answers in TLS", scheme: "https", answer: "" },
+];
+
+async function startSilentProxy({ scheme, answer }: Silence): Promise<string> {
+  const server = createServer((socket) => {
+    socket.on("error", () => socket.destroy());
+    socket.once("data", () => socket.write(answer));
+  });
+  return `${scheme}://127.0.0.1:${await listen(server)}`;
+}
+
+describe("the HTTP client behind a proxy", ROOM_FOR_A_LOADED_MACHINE, () => {
+  test.for(SILENT)("ends the process at its limit with one $proxy", async (silence) => {
+    const variables = { HTTPS_PROXY: await startSilentProxy(silence) };
+
+    const { envelope } = await ran(
+      ["reads", "https://service.example", "--timeout-ms", "300"],
+      variables,
+    );
+
+    expect(envelope).toMatchObject({
+      error: {
+        code: "UNAVAILABLE",
+        message: "There was no connection to the service at https://service.example within 300 ms",
+        outcome: "not_applied",
+        details: { cause: "timeout" },
+      },
+    });
+  });
+
+  test.for(SILENT)("ends the process at --timeout with one $proxy", async (silence) => {
+    const variables = { HTTPS_PROXY: await startSilentProxy(silence) };
+
+    const { envelope } = await ran(
+      ["reads", "https://service.example", "--timeout", "1s"],
+      variables,
+    );
+
+    expect(envelope).toMatchObject({
+      error: {
+        code: "DEADLINE_EXCEEDED",
+        message:
+          "The limit of --timeout 1s ran out. The request to the service was stopped before it was sent",
+        outcome: "not_applied",
+      },
+    });
+  });
+
+  test.for(["http", "https"])("names the proxy that it cannot reach for %s", async (scheme) => {
+    const variables = { HTTP_PROXY: "http://127.0.0.1:1", HTTPS_PROXY: "http://127.0.0.1:1" };
+
+    const { envelope } = await ran(["reads", `${scheme}://service.example`], variables);
+
+    expect(envelope).toMatchObject({
+      error: {
+        code: "UNAVAILABLE",
+        message: `Cannot connect to the service at ${scheme}://service.example (ECONNREFUSED at 127.0.0.1:1)`,
+        recovery: { strategy: "retry" },
+      },
+    });
+  });
+
+  test("names the host of a proxy that has no address", async () => {
+    const variables = { HTTPS_PROXY: "http://proxy.invalid:3128" };
+
+    const { envelope } = await ran(["reads", "https://service.example"], variables);
+
+    expect(envelope).toMatchObject({
+      error: {
+        message: expect.stringMatching(
+          /\((?:ENOTFOUND|EAI_AGAIN) for proxy\.invalid\)$/v,
+        ) as unknown,
+      },
+    });
+  });
+
+  test("asks for a person when it does not trust the proxy of a request without TLS", async () => {
+    const port = await listen(createTlsServer(IDENTITY));
+
+    const { envelope } = await ran(["reads", "http://service.example"], {
+      HTTP_PROXY: `https://127.0.0.1:${port}`,
+    });
+
+    expect(envelope).toMatchObject({
+      error: {
+        code: "UNAVAILABLE",
+        message:
+          "Cannot make a secure connection to the service at http://service.example (DEPTH_ZERO_SELF_SIGNED_CERT). Ask the user to check the URL and the certificates",
+        recovery: { strategy: "manual" },
+      },
+    });
+  });
+
+  test("asks for a person when the service wants a certificate of the client", async () => {
+    const service = createTlsServer({
+      ...IDENTITY,
+      requestCert: true,
+      rejectUnauthorized: true,
+      minVersion: "TLSv1.3",
+    });
+    const proxy = await startProxy(await listen(service));
+
+    const { envelope } = await ran(["reads", "https://service.example:8443"], {
+      HTTPS_PROXY: proxy.url,
+      NODE_EXTRA_CA_CERTS: CERTIFICATE,
+    });
+
+    expect(envelope).toMatchObject({
+      error: {
+        code: "UNAVAILABLE",
+        message:
+          "Cannot make a secure connection to the service at https://service.example:8443 (ERR_SSL_TLSV13_ALERT_CERTIFICATE_REQUIRED). Ask the user to check the URL and the certificates",
+        recovery: { strategy: "manual" },
+      },
+    });
   });
 });
 

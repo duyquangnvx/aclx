@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { Secrets } from "../binding/secrets.ts";
 import type { Warning } from "../envelope/envelope.ts";
-import type { Refusal } from "../envelope/refusal.ts";
+import type { Obstacle } from "../envelope/obstacle.ts";
 import type { Choice } from "../settings/profiles.ts";
 import { type LoadedCommand, loadedCommand } from "./define.ts";
 
@@ -26,10 +26,10 @@ export type FrameworkGiven = {
   readonly outlast: Outlast;
 };
 
-/** A command under `self`. `refusal` ends the Run before the input is read, and is null when nothing stands in its way. One that sends no requests runs also when the proxy of the environment cannot be used. */
+/** A command under `self`. `obstacle` ends the Run before the input is read, and is null when nothing stands in its way. One that sends no requests runs also when the proxy of the environment cannot be used. */
 export type FrameworkCommand = Omit<LoadedCommand, "auth" | "run"> & {
   readonly profile: ProfileUse;
-  readonly refusal: Refusal | null;
+  readonly obstacle: Obstacle | null;
   readonly sendsRequests: boolean;
   run(args: Parameters<LoadedCommand["run"]>[0] & FrameworkGiven): unknown;
 };
@@ -39,7 +39,7 @@ export function plainCommand(command: LoadedCommand, profile: ProfileUse): Frame
   return {
     ...command,
     profile,
-    refusal: null,
+    obstacle: null,
     sendsRequests: false,
     run: (args) => command.run(args),
   };
@@ -48,7 +48,7 @@ export function plainCommand(command: LoadedCommand, profile: ProfileUse): Frame
 const ownPartsSchema = () =>
   z.looseObject({
     profile: z.enum(PROFILE_USES),
-    refusal: z.custom<Refusal | null>((value) => typeof value === "object"),
+    obstacle: z.custom<Obstacle | null>((value) => typeof value === "object"),
     sendsRequests: z.boolean(),
   });
 

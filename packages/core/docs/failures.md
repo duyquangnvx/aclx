@@ -74,12 +74,14 @@ These are the codes your code can return. Some take details, which `fail()` requ
 | `INVALID_INPUT`        | The input is wrong in a way only your code can tell; [see below](#invalid-input) | 2         | `correct_input`         |
 | `AUTH_REQUIRED`        | There are no credentials, or the service does not accept them                    | 3         | `manual`                |
 | `PERMISSION_DENIED`    | The credentials are fine, but do not allow this                                  | 3         | `manual`                |
-| `RATE_LIMITED`         | The service asks to wait                                                         | 4         | `retry`                 |
+| `RATE_LIMITED`         | The service asks to wait; `retryAfterMs` is `null` when it names no time         | 4         | `retry`                 |
 | `UNAVAILABLE`          | A service timed out, could not be reached or is down                             | 4         | `retry`                 |
 
 The framework reports five of these too: `USER_ACTION_REQUIRED` for [a Setting that is missing or wrong](settings.md#when-a-setting-is-missing-or-wrong), a token that is [for another server](signing-in.md#the-token-goes-to-one-server) or [a proxy](runs.md#behind-a-proxy) whose address cannot be used, `AMBIGUOUS` and `NOT_FOUND` when it cannot [choose the Profile](settings.md#choose-the-profile), `AUTH_REQUIRED` for [a missing sign-in](signing-in.md), and `UNAVAILABLE` when it could not [renew the token](signing-in.md#how-long-a-sign-in-lasts). For the Settings, the Profile and the proxy the `outcome` is `not_started`, which a handler never reports. The framework alone reports the others: `UNKNOWN_COMMAND`, `CONFIRMATION_REQUIRED` and `OUTPUT_LIMIT_EXCEEDED` (exit code 2), `DEADLINE_EXCEEDED` (exit code 4), `CANCELLED` (exit code 130 after Ctrl+C, 143 after SIGTERM), `STDOUT_CLOSED` ([exit code 141](runs.md#when-stdout-cannot-be-written)), `INTERNAL` and `ARTIFACT_WRITE_FAILED` (exit code 5). There is no `fail("INTERNAL")`: [throw](runs.md#when-your-code-throws) instead. `--schema` without a command lists every code with its `details` and its `exitCodes`.
 
 `UNAVAILABLE` with the cause `timeout` and `DEADLINE_EXCEEDED` are about different limits. Return the first when the service did not answer within the limit of your client. The framework reports the second when the caller's [`--timeout`](runs.md#limit-a-run-with---timeout) ran out.
+
+For a request to an HTTP service, [`httpFail`](http.md#failures) chooses the code, the details and the message.
 
 Each code has a default message. Pass a `message` that names the thing and says what to do, since the caller reads it to decide.
 

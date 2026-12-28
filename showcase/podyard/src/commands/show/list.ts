@@ -1,7 +1,7 @@
 import { collection, defineCommand, page } from "@aclx/core";
+import { HTTP_ERRORS, httpFail } from "@aclx/core/http";
 
-import { pageReply } from "../../modules/service-client/json.ts";
-import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { pageOf } from "../page.ts";
 import { unknownCursor } from "../unknown-cursor.ts";
 import { showSchema } from "./show.ts";
 
@@ -12,16 +12,16 @@ export default defineCommand({
   input,
   output: collection(showSchema, { pagination: { defaultLimit: 20, maxLimit: 100 } }),
   execution: { effect: "read" },
-  errors: [...SERVICE_ERRORS],
+  errors: [...HTTP_ERRORS],
   run: async ({ paging: { limit, cursor }, deps: { service } }) => {
     const listed = await service.read({
       path: ["shows"],
-      query: { limit: String(limit), ...(cursor === undefined ? {} : { cursor }) },
-      reply: pageReply(showSchema),
+      query: { limit, cursor },
+      reply: pageOf(showSchema),
       refusals: [400],
     });
     if (!listed.ok) {
-      return listed.reason === "refused" ? unknownCursor() : serviceFailure(listed);
+      return listed.reason === "refused" ? unknownCursor() : httpFail(listed);
     }
     const { items, nextCursor } = listed.value;
     return page(items, { nextCursor });

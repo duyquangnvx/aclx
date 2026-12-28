@@ -6,7 +6,7 @@ import type { Secrets } from "../binding/secrets.ts";
 import { type Account, accountSchema } from "../definition/auth.ts";
 import type { Attempt, Unusable } from "../envelope/attempt.ts";
 import type { Warning } from "../envelope/envelope.ts";
-import type { Refusal } from "../envelope/refusal.ts";
+import type { Obstacle } from "../envelope/obstacle.ts";
 import { type Written, writtenSchema } from "../settings/settings.ts";
 import { openStore } from "../settings/store.ts";
 import { appDirs, type Surroundings } from "../workspace/dirs.ts";
@@ -50,7 +50,7 @@ const fileSchema: z.ZodType<SignIn> = z.strictObject({
 });
 
 /** Why a process cannot change a Sign-in: the lock cannot be written, or another process has it for too long. */
-export type TurnProblem = Unusable | Extract<Refusal, { readonly code: "UNAVAILABLE" }>;
+export type TurnProblem = Unusable | Extract<Obstacle, { readonly code: "UNAVAILABLE" }>;
 
 /** What `forget` did: whether there was a Sign-in to remove, and the warning when its server did not confirm the end. */
 export type Forgotten = { readonly removed: boolean; readonly warning: Warning | null };

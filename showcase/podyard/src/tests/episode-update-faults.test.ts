@@ -2,7 +2,7 @@ import type { PodcastService } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS, coverFile, request } from "./episodes.ts";
-import { LOST, MAYBE, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import { LOST, MAYBE, REFUSED, REFUSED_READS, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
 import { META, start } from "./start.ts";
 
 const RACE_MS = 1500;
@@ -243,7 +243,7 @@ describe.each([
       message,
       details: { cause },
     })),
-    ...REFUSED,
+    ...REFUSED_READS,
   ])(
     "applies nothing after $fault.kind",
     async ({ fault, ...failure }) => {

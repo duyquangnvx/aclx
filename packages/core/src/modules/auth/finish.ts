@@ -36,7 +36,7 @@ function stillWaits(): Failed {
 export function finishCommand(scope: AuthScope): FrameworkCommand {
   const { cli, host } = scope;
   const signIns = openSignIns(cli, host);
-  const refusal = variableWins(scope);
+  const obstacle = variableWins(scope);
   const [byItself, ...others] = waitingMethods(cli.auth.methods);
 
   const signInAgain = (problem: string, method = byItself): Failed => {
@@ -66,7 +66,7 @@ export function finishCommand(scope: AuthScope): FrameworkCommand {
     execution: { effect: "write", idempotency: "natural" },
     errors: ["AMBIGUOUS", "NOT_FOUND", "USER_ACTION_REQUIRED", "AUTH_REQUIRED", "UNAVAILABLE"],
     profile: "stored",
-    refusal,
+    obstacle,
     sendsRequests: true,
     run: async (args): Promise<SignedIn | Failed> => {
       const { profile: choice, signal, report, secrets, outlast } = args;

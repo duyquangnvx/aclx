@@ -1,8 +1,9 @@
 import { defineCommand, next } from "@aclx/core";
+import { HTTP_ERRORS } from "@aclx/core/http";
 import { z } from "zod";
 
 import { jsonBody, jsonReply } from "../../modules/service-client/json.ts";
-import { ifNotThere, SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { ifNotThere, serviceFailure } from "../service-failure.ts";
 import { showSchema } from "./show.ts";
 
 export const input = {
@@ -22,9 +23,9 @@ export default defineCommand({
       input: { title: "Tide Tables", description: "Life by the sea" },
     },
   ],
-  errors: [...SERVICE_ERRORS],
+  errors: [...HTTP_ERRORS],
   run: async ({ input: { title, description }, deps }) => {
-    const created = await deps.service.write({
+    const created = await deps.writer.write({
       method: "POST",
       path: ["shows"],
       body: jsonBody({ title, description }),

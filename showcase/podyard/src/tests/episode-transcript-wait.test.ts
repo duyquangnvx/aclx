@@ -6,7 +6,7 @@ import type { TestClient } from "@aclx/core/testing";
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import createDeps from "../deps.ts";
-import { arrival, CLOSED, HOLD_MS, REFUSED, STOPPED } from "./faults.ts";
+import { arrival, CLOSED, HOLD_MS, READ_STOPPED, REFUSED_READS } from "./faults.ts";
 import { deleteFerry, FERRY, SUBTITLES, TEXT } from "./ferry.ts";
 import { ANA, META, start } from "./start.ts";
 
@@ -40,8 +40,9 @@ function startWaiting(
         interrupts,
         flags: timeout === undefined ? {} : { timeout },
         deps: (view) => {
-          const { service } = createDeps(view);
+          const { service, writer } = createDeps(view);
           return {
+            writer,
             service: {
               ...service,
               read: async (request) => {
@@ -182,7 +183,7 @@ describe("episode transcript --wait", () => {
       ok: false,
       error: {
         code: "DEADLINE_EXCEEDED",
-        message: `The limit of --timeout 5s ran out. ${STOPPED}`,
+        message: `The limit of --timeout 5s ran out. ${READ_STOPPED}`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { timeoutMs: 5000 },
@@ -194,7 +195,7 @@ describe("episode transcript --wait", () => {
 
 describe("a failure during episode transcript --wait ends the wait", () => {
   test.each([
-    ...REFUSED,
+    ...REFUSED_READS,
     {
       fault: { kind: "drop-reply" },
       code: "UNAVAILABLE",

@@ -11,10 +11,3 @@ export function jsonBody(value: unknown): RequestBody {
 export function jsonReply<T>(schema: z.ZodType<T>): (body: Uint8Array) => T {
   return (body) => schema.parse(JSON.parse(new TextDecoder().decode(body)));
 }
-
-/** Reads a reply that holds one page of a list. */
-export function pageReply<T>(
-  item: z.ZodType<T>,
-): (body: Uint8Array) => { readonly items: readonly T[]; readonly nextCursor: string | null } {
-  return jsonReply(z.object({ items: z.array(item), nextCursor: z.string().nullable() }));
-}

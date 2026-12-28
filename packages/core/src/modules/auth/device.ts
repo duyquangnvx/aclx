@@ -67,8 +67,8 @@ export async function startDevice(
   const { data } = authorizationSchema.safeParse(reply.body);
   if (reply.status !== OK || data === undefined) return failed(rejected(address, reply));
   const { verification_uri: shortLink, verification_uri_complete: link = shortLink } = data;
-  const refusal = unencrypted(link) ?? unencrypted(shortLink);
-  if (refusal !== null) return failed(refusal);
+  const obstacle = unencrypted(link) ?? unencrypted(shortLink);
+  if (obstacle !== null) return failed(obstacle);
   const { interval = DEFAULT_INTERVAL_SECONDS } = data;
   return {
     ok: true,

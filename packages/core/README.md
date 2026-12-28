@@ -87,11 +87,12 @@ These pages are in the package, in `node_modules/@aclx/core/docs/`. They say wha
 | [settings.md](docs/settings.md)         | Read values such as a service's address from variables and Profiles, checked and typed                                                                                             |
 | [signing-in.md](docs/signing-in.md)     | Require a sign-in for the commands that act on an account, let a person approve it in the browser, with a code on another device or with a token, and get the token in the factory |
 | [dependencies.md](docs/dependencies.md) | Give handlers an API client or a database                                                                                                                                          |
+| [http.md](docs/http.md)                 | Send requests to an HTTP service, read the reply with a schema, and report what went wrong with the right Error code                                                               |
 | [files.md](docs/files.md)               | Take a file or an image as input, or return one                                                                                                                                    |
 | [testing.md](docs/testing.md)           | Test commands in process with `testCli`, and check the whole CLI with `checkCli`                                                                                                   |
 | [publishing.md](docs/publishing.md)     | Publish the CLI with a binary, and with docs, a changelog and skills that agents can find                                                                                          |
 
-The types are the reference for names, options and arguments. Start at [dist/index.d.ts](dist/index.d.ts) and [dist/testing.d.ts](dist/testing.d.ts).
+The types are the reference for names, options and arguments. Start at [dist/index.d.ts](dist/index.d.ts), [dist/http.d.ts](dist/http.d.ts) and [dist/testing.d.ts](dist/testing.d.ts).
 
 If agents work on your CLI, put this line in its `AGENTS.md`:
 

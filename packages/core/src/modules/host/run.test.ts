@@ -52,6 +52,11 @@ function isYaml(url: string): boolean {
   return url.includes("/node_modules/yaml/");
 }
 
+function httpModules(urls: readonly string[]): string[] {
+  const http = pathToFileURL(join(realpathSync(built), "modules", "http-client"));
+  return urls.filter((url) => url.startsWith(`${http.href}/`));
+}
+
 const RECORD_MODULES = `
 import { registerHooks } from "node:module";
 import { writeFileSync } from "node:fs";
@@ -351,6 +356,26 @@ describe("--context on a real process", () => {
 
     expect(result.status).toBe(0);
     expect(authModules(urls)).not.toEqual([]);
+  });
+
+  test.each([
+    [["greet"]],
+    [["greet", "--help"]],
+    [["greet", "--schema"]],
+    [["--context"]],
+    [["--version"]],
+  ])("loads no HTTP client for %j, though another command has one", (argv) => {
+    const { result, urls } = loadedModules(argv);
+
+    expect(result.status).toBe(0);
+    expect(httpModules(urls)).toEqual([]);
+  });
+
+  test("the module record sees the HTTP client when a command that imports it runs", () => {
+    const { result, urls } = loadedModules(["reads", "http://127.0.0.1:1"]);
+
+    expect(JSON.parse(result.stderr)).toMatchObject({ error: { code: "UNAVAILABLE" } });
+    expect(httpModules(urls)).not.toEqual([]);
   });
 
   test("prints the version as text", () => {

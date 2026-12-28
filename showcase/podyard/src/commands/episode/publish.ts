@@ -1,9 +1,11 @@
 import { defineCommand, fail, next, pending, t } from "@aclx/core";
+import { HTTP_ERRORS } from "@aclx/core/http";
 import { z } from "zod";
 
 import { type ResourceId, resourceIdSchema } from "../../modules/service-client/resource-id.ts";
 import type { Failure } from "../../modules/service-client/service-client.ts";
-import { resourceFailure, SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { lookupFailure } from "../lookup-failure.ts";
+import { resourceFailure, serviceFailure } from "../service-failure.ts";
 import { getShow } from "../show/requests.ts";
 import { showSchema } from "../show/show.ts";
 import { mp3 } from "./audio.ts";
@@ -92,10 +94,10 @@ export default defineCommand({
       },
     },
   ],
-  errors: [...SERVICE_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "CONFLICT"],
+  errors: [...HTTP_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "CONFLICT"],
   plan: async ({ input: { cover, show }, deps: { service }, warn }) => {
     const target = await getShow(service, show);
-    if (!target.ok) return resourceFailure(target);
+    if (!target.ok) return lookupFailure(target);
     if (cover !== undefined && Math.min(cover.width, cover.height) < RECOMMENDED_COVER_PIXELS) {
       warn(
         `The cover is ${cover.width} x ${cover.height} pixels, smaller than the recommended ${RECOMMENDED_COVER}`,
@@ -107,20 +109,20 @@ export default defineCommand({
       steps: cover === undefined ? [UPLOAD, ADD_TO_SHOW] : [UPLOAD, SET_COVER, ADD_TO_SHOW],
     };
   },
-  run: async ({ input: { title, description, audio, cover, show }, plan, deps: { service } }) => {
+  run: async ({ input: { title, description, audio, cover, show }, plan, deps: { writer } }) => {
     const image =
       cover === undefined ? undefined : { type: cover.mimeType, content: await cover.bytes() };
     const left = plan.steps.filter((step) => step !== UPLOAD);
 
-    const uploaded = await uploadEpisode(service, { title, description, audio });
+    const uploaded = await uploadEpisode(writer, { title, description, audio });
     if (!uploaded.ok) return uploadFailure(uploaded, title, left);
     const { id } = uploaded.value;
 
     if (image !== undefined) {
-      const covered = await setCover(service, id, image);
+      const covered = await setCover(writer, id, image);
       if (!covered.ok) return stoppedAfterUpload(covered, id, left);
     }
-    const published = await changeEpisode(service, id, { showId: show });
+    const published = await changeEpisode(writer, id, { showId: show });
     if (published.ok) {
       const episode = published.value;
       return episode.audioStatus === "processing"

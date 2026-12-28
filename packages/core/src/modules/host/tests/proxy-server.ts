@@ -1,7 +1,8 @@
+import type { Buffer } from "node:buffer";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import { connect } from "node:net";
+import { createServer } from "node:http";
+import { connect, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { createServer as createTlsServer } from "node:tls";
@@ -13,14 +14,24 @@ const TLS = join(import.meta.dirname, "tls");
 const HTTPS_PORT = "443";
 
 export const CERTIFICATE: string = join(TLS, "certificate.pem");
+export const IDENTITY: { readonly key: Buffer; readonly cert: Buffer } = {
+  key: readFileSync(join(TLS, "key.pem")),
+  cert: readFileSync(CERTIFICATE),
+};
 export const THROUGH_THE_PROXY = "through the proxy";
 
-async function listen(server: Server, host: string): Promise<number> {
+/** Lets a server listen on a free port of `host` until the test ends, and returns the port. */
+export async function listen(server: Server, host: string = LOOPBACK): Promise<number> {
+  const sockets = new Set<Socket>();
+  server.on("connection", (socket: Socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+  });
   server.listen(0, host);
   await once(server, "listening");
   onTestFinished(async () => {
-    server.closeAllConnections();
     server.close();
+    for (const socket of sockets) socket.destroy();
     await once(server, "close");
   });
   const address = server.address();
@@ -51,10 +62,7 @@ export async function startProxy(port?: number): Promise<Proxy> {
   const handOver = (socket: Duplex): void => {
     tie(socket, connect(upstream, LOOPBACK));
   };
-  const secure = createTlsServer(
-    { key: readFileSync(join(TLS, "key.pem")), cert: readFileSync(CERTIFICATE) },
-    handOver,
-  );
+  const secure = createTlsServer(IDENTITY, handOver);
   const proxy = createServer((request, response) => {
     asked.push(new URL(request.url ?? "").host);
     response.end(THROUGH_THE_PROXY);

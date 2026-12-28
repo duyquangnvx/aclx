@@ -3,7 +3,7 @@ import type { ServerResponse } from "node:http";
 import type { PodcastService } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
-import { LOST, MAYBE, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import { LOST, MAYBE, REFUSED, REFUSED_READS, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
 import { deleteFerry, WITH_FERRY } from "./ferry.ts";
 import { startStandIn } from "./stand-in.ts";
 import { META, start, TOKEN } from "./start.ts";
@@ -176,7 +176,7 @@ describe.each([
       error: {
         code: "AUTH_REQUIRED",
         message:
-          "The Podcast service does not accept the account's token. The token came from PODYARD_TOKEN, so ask the user to set that variable to another one",
+          "The Podcast service does not accept the credentials of this request (status 401). The token came from PODYARD_TOKEN, so ask the user to set that variable to another one",
         outcome: "not_applied",
         recovery: { strategy: "manual" },
       },
@@ -193,7 +193,7 @@ describe.each([
       message,
       details: { cause },
     })),
-    ...REFUSED,
+    ...REFUSED_READS,
   ])(
     "deletes nothing and advises a retry when the lookup meets $fault.kind",
     async ({ fault, ...failure }) => {

@@ -179,12 +179,13 @@ An Example does not show `--yes`, `--dry-run` or `--idempotency-key`. Neither it
 import { defineGroup } from "@aclx/core";
 
 export const product = defineGroup({
-  description: "Add products and change them",
+  description: "Add products, read and change them",
   commands: {
     add: async () => import("./add.js"),
+    get: async () => import("./get.js"),
     photo: async () => import("./photo.js"),
   },
 });
 ```
 
-`defineCli({ name: "shop", commands: { product } })` makes these `shop product add` and `shop product photo`. The whole CLI of these examples is in [dependencies.md](dependencies.md).
+`defineCli({ name: "shop", commands: { product } })` makes these `shop product add`, `shop product get` and `shop product photo`. The whole CLI of these examples is in [dependencies.md](dependencies.md).

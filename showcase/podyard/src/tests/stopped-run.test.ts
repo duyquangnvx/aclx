@@ -1,8 +1,9 @@
 import { describe, expect, test } from "vitest";
 
 import { DEFAULT_TIMEOUT_MS } from "../settings.ts";
-import { createServiceClient } from "../modules/service-client/service-client.ts";
-import { arrival, HOLD_MS, MAYBE, STOPPED } from "./faults.ts";
+import { createServiceWriter } from "../modules/service-client/service-client.ts";
+import { createService } from "../service.ts";
+import { arrival, HOLD_MS, MAYBE, READ_STOPPED, STOPPED } from "./faults.ts";
 import { META, start, TOKEN } from "./start.ts";
 
 type Interrupt = (by: "SIGINT" | "SIGTERM") => void;
@@ -71,7 +72,7 @@ test("a read that is interrupted while its reply is held is not applied", async 
     ok: false,
     error: {
       code: "CANCELLED",
-      message: `SIGINT interrupted the Run. ${STOPPED}`,
+      message: `SIGINT interrupted the Run. ${READ_STOPPED}`,
       outcome: "not_applied",
       recovery: { strategy: "none" },
       details: { signal: "SIGINT" },
@@ -116,15 +117,20 @@ test("a write that the Interrupt comes before is not sent, and is not applied", 
   const { envelope, exitCode } = await podyard.run("show create", NIGHT_TRAINS, {
     interrupts,
     deps: ({ signal }) => {
-      const client = createServiceClient({
+      const client = createServiceWriter({
         url: service.url,
         token: async () => TOKEN,
         timeoutMs: DEFAULT_TIMEOUT_MS,
         signal,
       });
       return {
-        service: {
-          ...client,
+        service: createService({
+          url: service.url,
+          token: async () => TOKEN,
+          timeoutMs: DEFAULT_TIMEOUT_MS,
+          signal,
+        }),
+        writer: {
           write: async (request) => {
             (await interrupt)("SIGTERM");
             return client.write(request);
