@@ -3,7 +3,12 @@ import { fail, type Failed } from "../envelope/fail.ts";
 import type { Suggestion } from "../envelope/suggestion.ts";
 
 /** The Error codes that `httpFail` returns, for the `errors` of every command that sends a request. */
-export const HTTP_ERRORS = ["AUTH_REQUIRED", "UNAVAILABLE", "RATE_LIMITED"] as const;
+export const HTTP_ERRORS = [
+  "AUTH_REQUIRED",
+  "USER_ACTION_REQUIRED",
+  "UNAVAILABLE",
+  "RATE_LIMITED",
+] as const;
 
 type RefusalStatus =
   | 400
@@ -49,7 +54,8 @@ export type Unanswered =
     } & Details<"UNAVAILABLE">)
   | { readonly reason: "misconfigured"; readonly cause: "network" | "upstream" }
   | ({ readonly reason: "rate-limited" } & Details<"RATE_LIMITED">)
-  | { readonly reason: "unauthorized" };
+  | { readonly reason: "unauthorized" }
+  | { readonly reason: "needs-person" };
 
 /** Why a request has no result, and in `outcome` what that says about the change it asked for: `O` is `"unknown"` for a `write`. `R` holds the Refusals that the request lists; `httpFail` reports every other failure. A Refusal says that nothing was changed. One that answers a `write` after a try that may have been carried out does not, so it is the `refusal` of an `unavailable` failure, whether the request lists it or not. */
 export type HttpFailure<R extends Refusal = never, O extends RequestOutcome = "not_applied"> = (
@@ -117,5 +123,7 @@ export function httpFail<
       return fail("RATE_LIMITED", { ...told, retryAfterMs: failure.retryAfterMs });
     case "unauthorized":
       return fail("AUTH_REQUIRED", told);
+    case "needs-person":
+      return fail("USER_ACTION_REQUIRED", told);
   }
 }

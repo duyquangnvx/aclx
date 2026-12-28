@@ -1,9 +1,12 @@
+import { chmod } from "node:fs/promises";
+import { join } from "node:path";
+
 import type { RunResult } from "@aclx/core/testing";
 import type { PodcastService, PodcastServiceOptions } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
-import { ACCOUNTS, coverFile, recording, TIDE_TABLES } from "./episodes.ts";
+import { ACCOUNTS, coverFile, recording, temporaryFolder, TIDE_TABLES } from "./episodes.ts";
 import { start, TOKEN } from "./start.ts";
 
 const LIST = ["show", "list"];
@@ -12,10 +15,14 @@ const LOGIN = { strategy: "manual", command: "podyard self auth login --profile 
 const NOT_ACCEPTED =
   "The Podcast service does not accept the credentials of this request (status 401), also with a newer token. The request was tried 2 times";
 
+const READ_ONLY_FILE = 0o400;
+const WRITABLE_FILE = 0o600;
+
 const startedSchema = z.object({ data: z.object({ link: z.string() }) });
 
 type Setup = {
   readonly service: PodcastService;
+  readonly config: string;
   readonly run: (argv: readonly string[]) => Promise<RunResult>;
 };
 
@@ -25,12 +32,27 @@ async function signedIn(faults: PodcastServiceOptions["faults"]): Promise<Setup>
     faults,
     signIns: { pollSeconds: 0.05 },
   });
-  const run: Setup["run"] = async (argv) => podyard.run(argv, { env: {} });
+  const config = await temporaryFolder();
+  const run: Setup["run"] = async (argv) =>
+    podyard.run(argv, { env: { PODYARD_CONFIG_DIR: config } });
   await run(["self", "profile", "set", "live", "--url", service.url]);
   const { envelope } = await run(["self", "auth", "login", "--method", "device"]);
   service.approve(startedSchema.parse(envelope).data.link, TOKEN);
   await run(["self", "auth", "finish"]);
-  return { service, run };
+  return { service, config, run };
+}
+
+async function publishWithCover(): Promise<readonly string[]> {
+  const { audio } = await recording();
+  return [
+    "episode",
+    "publish",
+    audio,
+    "--title=Night crossing",
+    "--description=",
+    `--cover=${await coverFile()}`,
+    `--show=${TIDE_TABLES.id}`,
+  ];
 }
 
 describe("podyard with a token that the service refuses before it expires", () => {
@@ -77,18 +99,9 @@ describe("podyard with a token that the service refuses before it expires", () =
   ] as const)(
     "finishes a publish from $step on, and makes no step twice",
     async ({ operation }) => {
-      const { audio } = await recording();
       const { service, run } = await signedIn([{ operation, call: 1, kind: "refuse-token" }]);
 
-      const { envelope } = await run([
-        "episode",
-        "publish",
-        audio,
-        "--title=Night crossing",
-        "--description=",
-        `--cover=${await coverFile()}`,
-        `--show=${TIDE_TABLES.id}`,
-      ]);
+      const { envelope } = await run(await publishWithCover());
 
       expect(envelope).toMatchObject({ ok: true, data: { showId: TIDE_TABLES.id } });
       expect(service.writes().map((write) => write.operation)).toEqual([
@@ -143,6 +156,36 @@ describe("podyard when no renewed token helps", () => {
     expect(again.envelope).toMatchObject({ ok: true });
     expect(service.writes()).toHaveLength(1);
     expect(service.renewals()).toBe(1);
+  });
+
+  test("names the Draft that a publish has made when the sign-in cannot be renewed here", async () => {
+    const { service, config, run } = await signedIn([
+      { operation: "setEpisodeCover", call: 1, kind: "refuse-token" },
+    ]);
+    const publish = await publishWithCover();
+    const lock = join(config, "sign-in-turns", "live.lock");
+    await chmod(lock, READ_ONLY_FILE);
+
+    const { envelope } = await run(publish);
+    await chmod(lock, WRITABLE_FILE);
+
+    const [draft] = service.writes();
+    const id = String(draft?.id);
+    expect(envelope).toMatchObject({
+      error: {
+        code: "USER_ACTION_REQUIRED",
+        message: expect.stringMatching(
+          new RegExp(
+            `^Created the Draft ${id}\\. .*Could not write .*live\\.lock.*Ask the user to make it writable$`,
+            "u",
+          ),
+        ) as unknown,
+        outcome: "partial",
+        recovery: { strategy: "reconcile", command: `podyard episode get --profile live ${id}` },
+      },
+    });
+    expect(service.writes()).toHaveLength(1);
+    expect(service.renewals()).toBe(0);
   });
 
   test("asks at once for another PODYARD_TOKEN", async () => {

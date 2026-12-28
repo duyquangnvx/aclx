@@ -10,18 +10,24 @@ export type Obstacle = {
   } & (C extends "AUTH_REQUIRED" ? { readonly problem: string } : unknown);
 }[DeclarableCode];
 
-/** What a function that the framework hands to the app rejects with. */
-export class Obstructed extends Error {
-  readonly obstacle: Obstacle;
+/** Why there is no token for a Run. */
+export type SignInObstacle = Extract<
+  Obstacle,
+  { readonly code: "AUTH_REQUIRED" | "UNAVAILABLE" | "USER_ACTION_REQUIRED" }
+>;
 
-  constructor(obstacle: Obstacle) {
+/** What the `token()` that the framework hands to the app rejects with. */
+export class Obstructed extends Error {
+  readonly obstacle: SignInObstacle;
+
+  constructor(obstacle: SignInObstacle) {
     super(obstacle.message);
     this.obstacle = obstacle;
   }
 }
 
 /** The Obstacle behind an error the app threw, which may be that of the framework itself or one that wraps it in its `cause` or in the `errors` of an AggregateError; null when there is none. */
-export function obstacleIn(thrown: unknown): Obstacle | null {
+export function obstacleIn(thrown: unknown): SignInObstacle | null {
   const chain = new Set<unknown>([thrown]);
   for (const error of chain) {
     if (error instanceof Obstructed) return error.obstacle;

@@ -39,7 +39,7 @@ export default defineCommand({
       input: { show: "show_5f0c2b9e7a41d368", message: "Season two starts on Monday." },
     },
   ],
-  errors: [...HTTP_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "USER_ACTION_REQUIRED", "CONFLICT"],
+  errors: [...HTTP_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "CONFLICT"],
   run: async ({ input: { show, message, test }, idempotencyKey, deps: { service } }) => {
     const sent = await service.write({
       method: "POST",

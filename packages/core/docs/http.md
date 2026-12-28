@@ -64,7 +64,7 @@ When the shop cannot be reached, stderr holds:
 {"ok":false,"error":{"code":"UNAVAILABLE","message":"Cannot connect to the shop at https://shop.example.com (ECONNREFUSED at 192.0.2.7:443). The request was tried 3 times","outcome":"not_applied","recovery":{"strategy":"retry"},"details":{"cause":"network"}},"meta":{...}}
 ```
 
-`HTTP_ERRORS` holds the three codes that `httpFail` returns: `AUTH_REQUIRED`, `UNAVAILABLE` and `RATE_LIMITED`. A command that returns `httpFail` without them in its `errors` is a type error.
+`HTTP_ERRORS` holds the four codes that `httpFail` returns: `AUTH_REQUIRED`, `USER_ACTION_REQUIRED`, `UNAVAILABLE` and `RATE_LIMITED`. A command that returns `httpFail` without them in its `errors` is a type error.
 
 The client reads a reply whole, follows no redirect, and [sends a request again](#when-a-request-is-sent-again) after a short outage when that is safe, and with a newer token when the service refuses the first one. `read` is for a request that changes nothing, and [`write`](#a-request-that-changes-something) for one that does.
 
@@ -72,7 +72,7 @@ The client reads a reply whole, follows no redirect, and [sends a request again]
 
 - **`service`** is the service's name in the messages, as it reads inside a sentence: `the shop`, `GitHub`.
 - **`url`** is the http or https address that every path is added to, so it may have a path of its own, such as `https://example.com/api`. Another protocol, credentials, a query or a fragment throw, and the Run ends in `INTERNAL`. Check the protocol in [the Setting](settings.md), so that a wrong one is `USER_ACTION_REQUIRED`. A `.refine()` there can check the rest.
-- **`token`** is optional. It is called for each request, and what it gives is sent as `Authorization: Bearer`. Pass [the `token` of the factory](signing-in.md#use-the-token) itself and not a function around it, since the client calls it again with [the token that the service refused](#after-a-401).
+- **`token`** is optional. It is called for each request, and what it gives is sent as `Authorization: Bearer`. Pass [the `token` of the factory](signing-in.md#use-the-token) itself and not a function around it, since the client calls it again with [the token that the service refused](#after-a-401). A function of your own that gets the token elsewhere has to end when `signal` is aborted, or a stopped `write` is `unknown`. It must not put the token into the message of an error, because `--debug` prints it.
 - **`headers`** go with every request. An API key goes here, and so does a `User-Agent`, which some services insist on and the client does not send by itself.
 - **`timeoutMs`** is how long one request may take, from opening its connection to the last byte of its reply, in whole milliseconds from 1. When it is sent again, all tries and the waits between them count. An upload counts too, so leave room for the largest file. The time that `token` takes does not count.
 - **`signal`** is that of the factory. It ends the request when [the Run is stopped](runs.md#after-a-run-is-stopped).
@@ -336,7 +336,9 @@ A failure has `ok: false`, a `reason`, a `message` and an `outcome`. After `read
 | 307 or 308, which ask to send the same request elsewhere                                       | `not_applied`                                   | No                                              | `misconfigured` | `UNAVAILABLE`, `upstream`, `manual`                               |
 | Another redirect, which can lead to the result of a request that was carried out               | `unknown`                                       | No                                              | `misconfigured` | `UNAVAILABLE`, `upstream`, `manual`                               |
 | 429                                                                                            | `not_applied`                                   | Yes                                             | `rate-limited`  | `RATE_LIMITED`; `retryAfterMs` is `null` without a usable time    |
-| 401, or there was no token to send                                                             | `not_applied`                                   | [Once](#after-a-401), with a newer token        | `unauthorized`  | `AUTH_REQUIRED`                                                   |
+| 401                                                                                            | `not_applied`                                   | [Once](#after-a-401), with a newer token        | `unauthorized`  | `AUTH_REQUIRED`                                                   |
+| There is no token to send, as without a sign-in                                                | `not_applied`                                   | No                                              | `unauthorized`  | `AUTH_REQUIRED`                                                   |
+| There is none until a person has changed something, such as a file that cannot be written      | `not_applied`                                   | No                                              | `needs-person`  | `USER_ACTION_REQUIRED`                                            |
 | A refusal that the request lists                                                               | `not_applied`                                   | No                                              | `refused`       | Nothing: it is a type error to pass it on, so the command decides |
 | A reply that cannot be read, or a refusal that the request does not list                       | `unknown`                                       | No                                              | It throws       | The Run ends in `INTERNAL`                                        |
 
@@ -363,7 +365,7 @@ A request is **idempotent** when a second one changes nothing more. That is ever
 
 The client asks `token` for a newer token, which [renews the sign-in](signing-in.md#when-the-service-refuses-the-token) where that is possible, and sends the request once more without a wait. It does so for a `write` too, since a 401 changed nothing. This is not one of the 3 times above.
 
-When no newer token helps, `httpFail` returns `AUTH_REQUIRED`, or `UNAVAILABLE` when the server that renews the sign-in did not answer. When too little of `timeoutMs` is left for the second try, it is `UNAVAILABLE` too, and the caller's next call uses the newer token. The `outcome` is `not_applied`, unless an earlier try may have been carried out. When [the sign-in cannot be stored](signing-in.md#how-long-a-sign-in-lasts), or a `token` of your own fails, the error is thrown.
+When no newer token helps, `httpFail` returns `AUTH_REQUIRED`, `UNAVAILABLE` when the server that renews the sign-in did not answer, or `USER_ACTION_REQUIRED` when [the sign-in cannot be stored](signing-in.md#how-long-a-sign-in-lasts). When too little of `timeoutMs` is left for the second try, it is `UNAVAILABLE` too, and the caller's next call uses the newer token. The `outcome` is `not_applied`, unless an earlier try may have been carried out. An error of a `token` of your own is thrown.
 
 ## Refusals
 

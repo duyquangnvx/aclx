@@ -304,7 +304,7 @@ With an SDK, or a request that the client does not send, do the same in your own
 
 1. When the answer is a 401, call `token({ refused })` with the token that the request was sent with.
 2. Send the request once more with the token that you get. A 401 [changed nothing](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.2), so this is safe for a write too.
-3. When that is a 401 as well, return a `fail()` as below. When `token({ refused })` rejects, let the error through, so that the Run ends with the code in the table. On a `write` its `outcome` is `unknown`, although nothing was changed. A `fail()` in its place can say `not_applied`, but your code cannot tell which code is right.
+3. When that is a 401 as well, return a `fail()` as below. When `token({ refused })` rejects, let the error through, so that the Run ends with the code in the table. On a `write` its `outcome` is `unknown`, although nothing was changed. A `fail()` in its place can say `not_applied`, but your code cannot tell which code is right. When the command has already changed something, catch the error all the same and return a `fail()` that is `partial` and names it. The caller would not learn what was made otherwise, and could make it twice.
 
 An SDK that calls a function of yours after a 401 can do the first two by itself, when that function calls `token({ refused })`.
 

@@ -3,8 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
 
-import { httpFail } from "../../http.ts";
-import type { Interrupt } from "../host/host.ts";
+import { type HttpClient, httpFail } from "../../http.ts";
 import { tempDir } from "./tests/files.ts";
 import { ACCESS_TOKEN, granted, oauthError, type Script } from "./tests/provider.ts";
 import { requesting, writing } from "./tests/requests.ts";
@@ -155,9 +154,28 @@ describe("a refused token without a newer one", () => {
     },
   );
 
-  test("needs a person when nothing can be stored, and no renewal is sent", async () => {
+  test.each([
+    {
+      when: "nothing was changed",
+      handler: createShow,
+      said: "",
+      outcome: "not_applied",
+      strategy: "manual",
+    },
+    {
+      when: "an earlier change was made",
+      handler: async (service: HttpClient) => {
+        const failed = await service.read({ path: ["shows"], reply: () => null });
+        return failed.ok ? null : httpFail(failed, { partial: "Created the Show." });
+      },
+      said: "Created the Show. ",
+      outcome: "partial",
+      strategy: "reconcile",
+    },
+  ])("needs a person when it cannot be stored and $when, and no renewal is sent", async (row) => {
+    const { handler, said, outcome, strategy } = row;
     const config = await tempDir();
-    const { send, provider } = await requesting(createShow, {
+    const { send, provider, tokens } = await requesting(handler, {
       refused: [ACCESS_TOKEN],
       env: { POD_YARD_CONFIG_DIR: config },
     });
@@ -170,11 +188,13 @@ describe("a refused token without a newer one", () => {
     expect(envelope).toMatchObject({
       error: {
         code: "USER_ACTION_REQUIRED",
-        message: expect.stringContaining(`Could not write ${lock}`) as unknown,
-        outcome: "unknown",
+        message: expect.stringContaining(`${said}Could not write ${lock}`) as unknown,
+        outcome,
+        recovery: { strategy },
       },
     });
     expect(provider.renewals()).toBe(0);
+    expect(tokens()).toEqual([ACCESS_TOKEN]);
   });
 });
 
@@ -223,6 +243,46 @@ describe("a request that gets no token", () => {
     expect(provider.renewals()).toBe(1);
     expect(tokens()).toEqual([]);
   });
+
+  test("needs a person and is not sent when an expired one cannot be renewed here", async () => {
+    const config = await tempDir();
+    const { send, provider, tokens } = await requesting(createShow, {
+      command,
+      env: { POD_YARD_CONFIG_DIR: config },
+    });
+    const lock = join(config, "sign-in-turns", "live.lock");
+    await chmod(lock, READ_ONLY_FILE);
+
+    const { envelope } = await send({ now: LONG_EXPIRED });
+    await chmod(lock, WRITABLE_FILE);
+
+    expect(envelope).toMatchObject({
+      error: {
+        code: "USER_ACTION_REQUIRED",
+        message: expect.stringContaining(`Could not write ${lock}`) as unknown,
+        outcome: "not_applied",
+        recovery: { strategy: "manual" },
+      },
+    });
+    expect(provider.renewals()).toBe(0);
+    expect(tokens()).toEqual([]);
+  });
+
+  test("needs a person when the variable names another server than that of the sign-in", async () => {
+    const { send, tokens } = await requesting(createShow, { command });
+    const elsewhere = "https://elsewhere.example";
+
+    const { envelope } = await send({ env: { POD_YARD_URL: elsewhere } });
+
+    expect(envelope).toMatchObject({
+      error: {
+        code: "USER_ACTION_REQUIRED",
+        message: expect.stringContaining(`POD_YARD_URL is ${elsewhere}, but`) as unknown,
+        outcome: "not_applied",
+      },
+    });
+    expect(tokens()).toEqual([]);
+  });
 });
 
 describe("a token of the app's own", () => {
@@ -259,39 +319,5 @@ describe("a token of the app's own", () => {
     expect(envelope).toMatchObject({ error: { code: "INTERNAL", outcome: "unknown" } });
     expect(stderr).toContain("The vault is closed");
     expect(tokens()).toEqual(["fixed"]);
-  });
-
-  test.each([
-    { which: "the first one", hangs: () => true, sent: [], said: "was stopped before it was sent" },
-    {
-      which: "a newer one",
-      hangs: (refused: string | undefined) => refused !== undefined,
-      sent: ["fixed"],
-      said: "The Run was stopped before the request was sent again",
-    },
-  ])("does not hold up a stopped Run while it waits for $which", async (row) => {
-    const { hangs, sent, said } = row;
-    const interrupts = Promise.withResolvers<(signal: Interrupt) => void>();
-    const { send, tokens } = await requesting(createShow, {
-      refused: ["fixed"],
-      client: {
-        token: async (options) => {
-          if (!hangs(options?.refused)) return "fixed";
-          (await interrupts.promise)("SIGINT");
-          return new Promise(() => undefined);
-        },
-      },
-    });
-
-    const { envelope } = await send({ interrupts: interrupts.resolve });
-
-    expect(envelope).toMatchObject({
-      error: {
-        code: "CANCELLED",
-        message: expect.stringContaining(said) as unknown,
-        outcome: "not_applied",
-      },
-    });
-    expect(tokens()).toEqual(sent);
   });
 });

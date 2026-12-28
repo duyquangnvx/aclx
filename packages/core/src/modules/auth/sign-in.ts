@@ -2,9 +2,8 @@ import type { Shape } from "../binding/binding.ts";
 import type { Secrets } from "../binding/secrets.ts";
 import type { AuthDeclaration, GiveToken } from "../definition/auth.ts";
 import type { Outlast } from "../definition/framework-command.ts";
-import { type Obstacle, Obstructed } from "../envelope/obstacle.ts";
+import { Obstructed, type SignInObstacle } from "../envelope/obstacle.ts";
 import type { Host } from "../host/host.ts";
-import { untilStopped } from "../host/pause.ts";
 import type { SourcedSetting } from "../settings/settings.ts";
 import { clockOf } from "./clock.ts";
 import { noRefusedTokens } from "./refused-tokens.ts";
@@ -12,7 +11,7 @@ import { type Access, openSignIns } from "./sign-ins.ts";
 
 /** The sign-in of one Run. `check` says why there is none, and `token`, for the app, then rejects with it. Both renew a token that has expired or is about to, and calls at the same time renew it once. A token that the app names as refused is given to nobody any more. */
 export type RunSignIn = {
-  readonly check: () => Promise<Obstacle | null>;
+  readonly check: () => Promise<SignInObstacle | null>;
   readonly token: GiveToken;
 };
 
@@ -34,6 +33,20 @@ function mayGoUnused<A extends readonly unknown[], T>(
     asked.catch(() => {});
     return asked;
   };
+}
+
+async function rejectingOnceStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  const { promise: stopped, reject } = Promise.withResolvers<never>();
+  const stop = (): void => {
+    reject(signal.reason);
+  };
+  signal.addEventListener("abort", stop, { once: true });
+  if (signal.aborted) stop();
+  try {
+    return await Promise.race([work, stopped]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
 }
 
 /** Signs a Run in with the token in the CLI's variable or else with the Sign-in of its Profile; the framework then writes that token nowhere. */
@@ -72,7 +85,7 @@ export function signIn(run: SigningIn): RunSignIn {
   const access = async (): Promise<Access> => {
     if (known !== null && lasts(known) && !isRefused(known)) return known;
     asked ??= ask();
-    const found = await untilStopped(asked, signal);
+    const found = await rejectingOnceStopped(asked, signal);
     return isRefused(found) ? access() : found;
   };
 
