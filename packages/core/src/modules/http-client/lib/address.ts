@@ -1,16 +1,16 @@
 /** An address without its credentials, query and fragment, any of which can hold a secret. */
 export function shownAddress({ origin, pathname }: URL): string {
-  return `${origin}${pathname.replace(/\/+$/u, "")}`;
+  return `${origin}${pathname}`;
 }
 
-/** Checks the address that every path is added to, and returns it as `shownAddress` does. */
+/** Checks the address that every path is added to, and returns it without a slash at its end. */
 export function baseAddress(url: string): string {
   const base = URL.parse(url);
   const isUsable =
     base !== null &&
     /^https?:$/u.test(base.protocol) &&
     [base.username, base.password, base.search, base.hash].every((part) => part === "");
-  if (isUsable) return shownAddress(base);
+  if (isUsable) return shownAddress(base).replace(/\/+$/u, "");
   throw new TypeError(
     "createHttpClient() expected url to be an http or https address without credentials, a query or a fragment",
   );

@@ -150,6 +150,25 @@ describe("the headers", () => {
     expect(received[0]?.headers).not.toHaveProperty("authorization");
   });
 
+  test.each([
+    { header: "authorization", client: { token: async () => "hunter2\nhunter3" } },
+    { header: "x-api-key", client: { headers: { "x-api-key": "hunter2\nhunter3" } } },
+  ])("name $header and not its value when that cannot be sent", async ({ header, client }) => {
+    const { url, received } = await startAnswering(200, "[]");
+
+    const { envelope, stderr, thrown } = await runRead(url, reading({}), {
+      client,
+      argv: ["--debug"],
+    });
+
+    expect(envelope).toMatchObject({ error: { code: "INTERNAL", outcome: "not_applied" } });
+    expect(String(thrown)).toBe(
+      `TypeError: A request expected its header '${header}' to be text that HTTP can send, without a line break inside`,
+    );
+    expect(stderr).not.toContain("hunter");
+    expect(received).toEqual([]);
+  });
+
   test("ask for a token for each request", async () => {
     const { url, received } = await startAnswering(200, "null");
     let asked = 0;

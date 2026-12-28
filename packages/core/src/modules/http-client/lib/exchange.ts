@@ -1,6 +1,9 @@
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import http, { type ClientRequest, type IncomingMessage } from "node:http";
 import https from "node:https";
+import { isIPv6, Socket } from "node:net";
 import { buffer } from "node:stream/consumers";
+import { TLSSocket } from "node:tls";
 import { getSystemErrorMap } from "node:util";
 
 import { z } from "zod";
@@ -11,20 +14,21 @@ export type HttpRequest = {
   readonly headers: Headers;
 };
 
+/** What the service answered. The `body` is why there is none when only the status and the headers arrived. */
 export type HttpReply = {
   readonly kind: "reply";
   readonly status: number;
   readonly headers: Headers;
-  readonly body: Uint8Array;
+  readonly body: Uint8Array | NoReply;
 };
 
-/** Why there is no reply to read. After `not-sent`, `not-connected` and `not-secure` the service cannot have seen the request, and after `not-secure` a repeat fails in the same way. */
+/** Why there is no reply to read. Nothing of the request was sent when `connected` is false, and after `not-connected` and `refused-by-proxy`. After `not-secure` a repeat fails in the same way. */
 export type NoReply =
-  | { readonly kind: "timeout" | "stopped" | "not-sent" }
-  | {
-      readonly kind: "not-connected" | "not-secure" | "connection-lost";
-      readonly code: string;
-    }
+  | { readonly kind: "timeout" | "stopped"; readonly connected: boolean }
+  | { readonly kind: "not-connected"; readonly reason: string }
+  | { readonly kind: "refused-by-proxy"; readonly status: number }
+  | { readonly kind: "not-secure"; readonly reason: string; readonly connected: boolean }
+  | { readonly kind: "connection-lost"; readonly reason: string }
   | { readonly kind: "not-http"; readonly error: unknown };
 
 export type Limits = { readonly timeoutMs: number; readonly signal: AbortSignal };
@@ -39,30 +43,69 @@ const NETWORK_ERRORS: ReadonlySet<string> = new Set([
   "ERR_SOCKET_CONNECTION_TIMEOUT",
 ]);
 const HTTP_PARSER_ERROR = /^HPE_/u;
+const TLS_ERROR = /^(?:EPROTO$|ERR_SSL_)/u;
 
-const codedErrorSchema = z.object({ code: z.string() });
+const peerSchema = z.object({ address: z.string(), port: z.number() });
 
-function connectionOf(sent: ClientRequest, secure: boolean): () => boolean {
+const nodeErrorSchema = z.object({
+  code: z.string(),
+  hostname: z.string().optional(),
+  statusCode: z.number().optional().catch(undefined),
+});
+
+class NoFinalReply extends Error {}
+
+const SOCKET_CHANNEL = "net.client.socket";
+const openedSchema = z.object({ socket: z.instanceof(Socket) });
+
+type Sent = { readonly request: ClientRequest; readonly opened: readonly Socket[] };
+
+function sending(start: () => ClientRequest): Sent {
+  const opened: Socket[] = [];
+  const note = (message: unknown): void => {
+    opened.push(openedSchema.parse(message).socket);
+  };
+  subscribe(SOCKET_CHANNEL, note);
+  try {
+    return { request: start(), opened };
+  } finally {
+    unsubscribe(SOCKET_CHANNEL, note);
+  }
+}
+
+function connectionOf(request: ClientRequest): () => boolean {
   let ready = false;
-  sent.once("socket", (socket) => {
+  request.once("socket", (socket) => {
     if (!socket.connecting) {
       ready = true;
       return;
     }
-    socket.once(secure ? "secureConnect" : "connect", () => {
+    socket.once(socket instanceof TLSSocket ? "secureConnect" : "connect", () => {
       ready = true;
     });
   });
   return () => ready;
 }
 
+function peerOf(error: unknown, hostname: string | undefined): string {
+  const peer = peerSchema.safeParse(error instanceof AggregateError ? error.errors[0] : error);
+  if (!peer.success) return hostname === undefined ? "" : ` for ${hostname}`;
+  const { address, port } = peer.data;
+  return ` at ${isIPv6(address) ? `[${address}]` : address}:${String(port)}`;
+}
+
 function withoutReply(error: unknown, connected: boolean): NoReply {
-  const coded = codedErrorSchema.safeParse(error);
-  if (!coded.success) throw error;
-  const { code } = coded.data;
+  if (error instanceof NoFinalReply) return { kind: "not-http", error };
+  const known = nodeErrorSchema.safeParse(error);
+  if (!known.success) throw error;
+  const { code, hostname, statusCode: status = 0 } = known.data;
   if (HTTP_PARSER_ERROR.test(code)) return { kind: "not-http", error };
-  if (connected) return { kind: "connection-lost", code };
-  return { kind: NETWORK_ERRORS.has(code) ? "not-connected" : "not-secure", code };
+  if (TLS_ERROR.test(code)) return { kind: "not-secure", reason: code, connected };
+  if (connected) return { kind: "connection-lost", reason: code };
+  if (status >= 400 && status < 500) return { kind: "refused-by-proxy", status };
+  return NETWORK_ERRORS.has(code)
+    ? { kind: "not-connected", reason: `${code}${peerOf(error, hostname)}` }
+    : { kind: "not-secure", reason: code, connected };
 }
 
 function headersOf({ rawHeaders }: IncomingMessage): Headers {
@@ -73,36 +116,59 @@ function headersOf({ rawHeaders }: IncomingMessage): Headers {
   return headers;
 }
 
-/** Sends one HTTP request exactly once, through `node:http` because `fetch` follows redirects and repeats a request that was answered with 421. Behind a proxy a request gets no socket before the handshake with the service is over, so the error code alone tells an insecure connection from none. */
+async function responseTo(request: ClientRequest): Promise<IncomingMessage> {
+  return new Promise((resolve, reject) => {
+    request
+      .on("response", resolve)
+      .on("error", reject)
+      .on("close", () => {
+        reject(
+          new NoFinalReply(
+            "Expected a final reply, but the exchange ended without one, as after a status 101",
+          ),
+        );
+      })
+      .end();
+  });
+}
+
+/** Sends one HTTP request exactly once, through `node:http` because `fetch` follows redirects and repeats a request that was answered with 421. Behind a proxy a request gets no socket before the handshake with the service is over, so its error code alone tells an insecure connection from none, and the sockets it opened have to be destroyed to end it. */
 export async function exchange(
   { method, address, headers }: HttpRequest,
   { timeoutMs, signal }: Limits,
 ): Promise<HttpReply | NoReply> {
-  if (signal.aborted) return { kind: "not-sent" };
+  if (signal.aborted) return { kind: "stopped", connected: false };
   const timeout = new AbortController();
-  const secure = address.protocol === "https:";
-  const sent = (secure ? https : http).request(address, {
-    method,
-    headers: Object.fromEntries(headers),
-    signal: AbortSignal.any([signal, timeout.signal]),
-  });
-  const connected = connectionOf(sent, secure);
+  const ending = AbortSignal.any([signal, timeout.signal]);
+  const { request, opened } = sending(() =>
+    (address.protocol === "https:" ? https : http).request(address, {
+      method,
+      headers: Object.fromEntries(headers),
+      signal: ending,
+    }),
+  );
+  const connected = connectionOf(request);
+  const end = (): void => {
+    for (const socket of opened) socket.destroy(new Error("The request was ended"));
+  };
+  ending.addEventListener("abort", end);
   const timer = setTimeout(() => {
     timeout.abort();
   }, timeoutMs);
-  try {
-    const response = await new Promise<IncomingMessage>((resolve, reject) => {
-      sent.on("response", resolve).on("error", reject);
-      sent.end();
-    });
-    const { statusCode: status = 0 } = response;
-    return { kind: "reply", status, headers: headersOf(response), body: await buffer(response) };
-  } catch (error) {
-    if (timeout.signal.aborted) return { kind: "timeout" };
-    if (signal.aborted) return { kind: "stopped" };
-    if (error instanceof TypeError) throw error;
+  const noReply = (error: unknown): NoReply => {
+    if (timeout.signal.aborted) return { kind: "timeout", connected: connected() };
+    if (signal.aborted) return { kind: "stopped", connected: connected() };
     return withoutReply(error, connected());
+  };
+  try {
+    const response = await responseTo(request);
+    const { statusCode: status = 0 } = response;
+    const body = await buffer(response).catch(noReply);
+    return { kind: "reply", status, headers: headersOf(response), body };
+  } catch (error) {
+    return noReply(error);
   } finally {
     clearTimeout(timer);
+    ending.removeEventListener("abort", end);
   }
 }

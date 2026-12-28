@@ -12,7 +12,7 @@ async function readShows(service: HttpClient) {
 }
 
 describe("a status that says why there is no reply", () => {
-  test.each([500, 502, 503, 599])("%i is UNAVAILABLE", async (status) => {
+  test.each([500, 502, 503, 599, 600, 799])("%i is UNAVAILABLE", async (status) => {
     const { url } = await startAnswering(status, "<h1>Oops</h1>");
 
     const { envelope, exitCode } = await runRead(url, readShows);
@@ -57,6 +57,63 @@ describe("a status that says why there is no reply", () => {
     });
     expect(exitCode).toBe(3);
     expect(received).toHaveLength(1);
+  });
+});
+
+test("408 is UNAVAILABLE, since the service did not get the whole request", async () => {
+  const { url } = await startAnswering(408);
+
+  const { envelope } = await runRead(url, readShows);
+
+  expect(envelope).toMatchObject({
+    error: {
+      code: "UNAVAILABLE",
+      message: "The Podcast service did not receive the whole request in time (status 408)",
+      outcome: "not_applied",
+      recovery: { strategy: "retry" },
+      details: { cause: "upstream" },
+    },
+  });
+});
+
+test("407 asks for a person, since a proxy wants credentials", async () => {
+  const { url } = await startAnswering(407);
+
+  const { envelope } = await runRead(url, readShows);
+
+  expect(envelope).toMatchObject({
+    error: {
+      code: "UNAVAILABLE",
+      message:
+        "A proxy did not let the request to the Podcast service through (status 407). Ask the user to check the proxy and what it allows",
+      outcome: "not_applied",
+      recovery: { strategy: "manual" },
+      details: { cause: "network" },
+    },
+  });
+});
+
+test.each([
+  { status: 302, code: "UNAVAILABLE", strategy: "manual" },
+  { status: 401, code: "AUTH_REQUIRED", strategy: "manual" },
+  { status: 407, code: "UNAVAILABLE", strategy: "manual" },
+  { status: 408, code: "UNAVAILABLE", strategy: "retry" },
+  { status: 429, code: "RATE_LIMITED", strategy: "retry" },
+  { status: 503, code: "UNAVAILABLE", strategy: "retry" },
+])("$status counts though the rest of the reply is lost", async ({ status, code, strategy }) => {
+  const { url } = await startService((request, response) => {
+    response.writeHead(status, { "content-length": "100" });
+    response.write("[", () => request.socket.destroy());
+  });
+
+  const { envelope } = await runRead(url, readShows);
+
+  expect(envelope).toMatchObject({
+    error: {
+      code,
+      message: expect.not.stringContaining("ECONNRESET") as unknown,
+      recovery: { strategy },
+    },
   });
 });
 
@@ -157,13 +214,13 @@ describe("a redirect", () => {
   );
 
   test("may name an address on the same server", async () => {
-    const { url, received } = await startAnswering(308, "", { location: "/v2/shows" });
+    const { url, received } = await startAnswering(308, "", { location: "/shows/" });
 
     const { envelope } = await runRead(url, readShows);
 
     expect(envelope).toMatchObject({
       error: {
-        message: expect.stringContaining(`redirect to ${url}/v2/shows (status 308)`) as unknown,
+        message: expect.stringContaining(`redirect to ${url}/shows/ (status 308)`) as unknown,
       },
     });
     expect(received).toHaveLength(1);
@@ -173,7 +230,7 @@ describe("a redirect", () => {
     { location: "no address", headers: {} },
     { location: "one that is no web address", headers: { location: "mailto:ana@example.com" } },
     { location: "one that cannot be read", headers: { location: "http://[" } },
-  ])("that names $location is reported too", async ({ headers }) => {
+  ])("to $location says that there is none", async ({ headers }) => {
     const { url } = await startAnswering(302, "", headers);
 
     const { envelope } = await runRead(url, readShows);
@@ -181,7 +238,7 @@ describe("a redirect", () => {
     expect(envelope).toMatchObject({
       error: {
         code: "UNAVAILABLE",
-        message: `The Podcast service answered with a redirect to no usable address (status 302), and none is followed. Ask the user to check the URL ${url}`,
+        message: `The Podcast service sent no result, and named no usable address for it (status 302). Ask the user to check the URL ${url}`,
         recovery: { strategy: "manual" },
       },
     });

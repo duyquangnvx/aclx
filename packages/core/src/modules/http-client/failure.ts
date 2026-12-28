@@ -11,8 +11,6 @@ type RefusalStatus =
   | 404
   | 405
   | 406
-  | 407
-  | 408
   | 409
   | 410
   | 411
@@ -32,7 +30,7 @@ type RefusalStatus =
   | 431
   | 451;
 
-/** A Refusal as a request lists it: by the name that the service gives it, or by its status, which is any registered client error but 401 and 429, since those mean the same for every request. */
+/** A Refusal as a request lists it: by the name that the service gives it, or by its status, which is any registered client error but 401, 407, 408 and 429, since those mean the same for every request. */
 export type Refusal = RefusalStatus | (string & {});
 
 type Failing = {

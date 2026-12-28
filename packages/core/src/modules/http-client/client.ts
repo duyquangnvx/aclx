@@ -9,6 +9,17 @@ import {
   readProblem,
 } from "./lib/meaning.ts";
 
+function setHeader(headers: Headers, name: string, value: string): void {
+  try {
+    headers.set(name, value);
+  } catch {
+    // oxlint-disable-next-line eslint/preserve-caught-error -- The message of the caught error repeats the value, which can be a token.
+    throw new TypeError(
+      `A request expected its header '${name}' to be text that HTTP can send, without a line break inside`,
+    );
+  }
+}
+
 const LONGEST_TIMEOUT_MS = 2 ** 31 - 1;
 
 type HttpClientOptions = {
@@ -41,7 +52,7 @@ function checkTimeout(timeoutMs: number): void {
   );
 }
 
-/** Makes an HTTP client for the Dependencies of an app, as `docs/http.md` of this package shows, and sends nothing yet. `service` is a name as it reads inside a sentence, such as `the Podcast service`, and `timeoutMs` limits the wait for a whole reply once the request is sent. */
+/** Makes an HTTP client for the Dependencies of an app, as `docs/http.md` of this package shows, and sends nothing yet. `service` is a name as it reads inside a sentence, such as `the Podcast service`, and `timeoutMs` limits one request, from its connection to the last byte of the reply. */
 export function createHttpClient(options: HttpClientOptions): HttpClient {
   const { service, token, headers: fixed = {}, timeoutMs, signal } = options;
   const url = baseAddress(options.url);
@@ -50,10 +61,10 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
 
   const headersWith = async (withToken: boolean): Promise<Headers | null> => {
     const headers = new Headers({ "accept-encoding": "identity" });
-    for (const [name, value] of Object.entries(fixed)) headers.set(name, value);
+    for (const [name, value] of Object.entries(fixed)) setHeader(headers, name, value);
     if (token === undefined || !withToken) return headers;
     try {
-      headers.set("authorization", `Bearer ${await token()}`);
+      setHeader(headers, "authorization", `Bearer ${await token()}`);
       return headers;
     } catch (error) {
       if (signal.aborted) return null;
@@ -66,7 +77,8 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
       const address = requestAddress(url, path, query);
       const headers = await headersWith(withToken);
       const asked = { method: "GET", address };
-      if (headers === null) return meaningOfNoReply({ kind: "not-sent" }, asked, told);
+      if (headers === null)
+        return meaningOfNoReply({ kind: "stopped", connected: false }, asked, told);
       const request = { ...asked, headers };
       const answer = await exchange(request, { timeoutMs, signal });
       return answer.kind === "reply"

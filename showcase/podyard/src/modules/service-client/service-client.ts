@@ -208,7 +208,7 @@ export function createServiceWriter({ url, token, ...limits }: Connection): Serv
         return { ...notApplied, reason: "unavailable", cause: "network", message };
       }
       case "not-secure": {
-        const message = `Cannot make a secure connection to the Podcast service at ${url} (${noReply.reason}). Ask the user to check the URL and the service's certificate`;
+        const message = `Cannot make a secure connection to the Podcast service at ${url} (${noReply.reason}). Ask the user to check the URL and the certificates`;
         return { ...notApplied, reason: "misconfigured", message };
       }
       case "not-http":

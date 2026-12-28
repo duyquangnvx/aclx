@@ -42,7 +42,9 @@ describe("without a connection", () => {
     const { envelope, exitCode } = await runRead("http://127.0.0.1:1/api", readShows);
 
     expect(envelope).toMatchObject(
-      unavailable("Cannot connect to the Podcast service at http://127.0.0.1:1/api (ECONNREFUSED)"),
+      unavailable(
+        "Cannot connect to the Podcast service at http://127.0.0.1:1/api (ECONNREFUSED at 127.0.0.1:1)",
+      ),
     );
     expect(exitCode).toBe(4);
   });
@@ -65,7 +67,7 @@ describe("without a connection", () => {
 
     expect(envelope).toMatchObject(
       unavailable(
-        `Cannot make a secure connection to the Podcast service at ${url} (EPROTO). Ask the user to check the URL and the service's certificate`,
+        `Cannot make a secure connection to the Podcast service at ${url} (EPROTO). Ask the user to check the URL and the certificates`,
         "manual",
       ),
     );
@@ -82,6 +84,19 @@ async function useProxy(tunnel: (socket: Socket) => void): Promise<void> {
 }
 
 describe("behind a proxy", () => {
+  test.each([403, 407])("asks for a person when the proxy refuses with %i", async (status) => {
+    await useProxy((socket) => socket.end(`HTTP/1.1 ${String(status)} No\r\n\r\n`));
+
+    const { envelope } = await runRead("https://podcasts.example.com", readShows);
+
+    expect(envelope).toMatchObject(
+      unavailable(
+        `A proxy did not let the request to the Podcast service through (status ${String(status)}). Ask the user to check the proxy and what it allows`,
+        "manual",
+      ),
+    );
+  });
+
   test("asks for a person when the service behind the tunnel does not speak TLS", async () => {
     const { url } = await startAnswering(200, "[]");
     const { port } = new URL(url);
@@ -97,7 +112,7 @@ describe("behind a proxy", () => {
 
     expect(envelope).toMatchObject(
       unavailable(
-        "Cannot make a secure connection to the Podcast service at https://podcasts.example.com (ERR_SSL_WRONG_VERSION_NUMBER). Ask the user to check the URL and the service's certificate",
+        "Cannot make a secure connection to the Podcast service at https://podcasts.example.com (ERR_SSL_WRONG_VERSION_NUMBER). Ask the user to check the URL and the certificates",
         "manual",
       ),
     );
@@ -143,7 +158,57 @@ test("many requests over one connection make Node write no warning", async () =>
   expect(warnings).toEqual([]);
 });
 
+test("a status below those of HTTP is UNAVAILABLE", async () => {
+  const url = `http://${await startTcp((socket) =>
+    socket.write("HTTP/1.1 099 Odd\r\nContent-Length: 2\r\n\r\n[]"),
+  )}`;
+
+  const { envelope } = await runRead(url, readShows);
+
+  expect(envelope).toMatchObject(
+    unavailable("The Podcast service cannot answer now (status 99)", "retry", "upstream"),
+  );
+});
+
 describe("a reply that does not come", () => {
+  test("ends in INTERNAL when the service changes the protocol instead", async () => {
+    const url = `http://${await startTcp((socket) =>
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\nConnection: upgrade\r\nUpgrade: websocket\r\n\r\n",
+      ),
+    )}`;
+
+    const { envelope, thrown } = await runRead(url, readShows);
+
+    expect(envelope).toMatchObject({ error: { code: "INTERNAL", outcome: "not_applied" } });
+    expect(String(thrown)).toBe(`Error: Cannot read the reply to GET ${url}/shows as HTTP`);
+  });
+
+  test("ends in INTERNAL when the service names no protocol that it changes to", async () => {
+    const url = `http://${await startTcp((socket) =>
+      socket.write("HTTP/1.1 101 Switching Protocols\r\n\r\n"),
+    )}`;
+
+    const { envelope, thrown } = await runRead(url, readShows);
+
+    expect(envelope).toMatchObject({ error: { code: "INTERNAL", outcome: "not_applied" } });
+    expect(String(thrown)).toContain("got status 101");
+  });
+
+  test("ends at the limit of the client while the connection is made secure", async () => {
+    const url = `https://${await startTcp(() => undefined)}`;
+
+    const { envelope } = await runRead(url, readShows, { client: { timeoutMs: 200 } });
+
+    expect(envelope).toMatchObject(
+      unavailable(
+        `There was no connection to the Podcast service at ${url} within 200 ms`,
+        "retry",
+        "timeout",
+      ),
+    );
+  });
+
   test("is lost when the connection closes before it", async () => {
     const { url } = await startService((request) => request.socket.destroy());
 

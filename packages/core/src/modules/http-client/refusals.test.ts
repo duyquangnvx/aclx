@@ -41,6 +41,12 @@ describe("a Refusal that the request lists", () => {
       error: { code: "CONFLICT", message: "409: Conflict" },
     },
     {
+      by: "its status, with an empty type and detail",
+      status: 404,
+      body: problem({ type: "", title: "Not Found", detail: "" }),
+      error: { code: "NOT_FOUND", message: "Not Found" },
+    },
+    {
       by: "its status, with JSON of another form",
       status: 404,
       body: problem({ error: "gone", detail: 7 }),
@@ -101,14 +107,6 @@ describe("a refusal that is unexpected ends in INTERNAL", () => {
     expect(String(thrown)).toBe(
       `Error: Cannot read the reply to GET ${url}/shows/show_tide, status 404. Expected a JSON object such as a problem document (RFC 9457); a wrong URL gives something else, and for a service that does too, give createHttpClient() a readError`,
     );
-  });
-
-  test("with a status outside those of HTTP", async () => {
-    const { url } = await startAnswering(799);
-
-    const { thrown } = await runRead(url, readShow);
-
-    expect(String(thrown)).toContain("got status 799");
   });
 });
 

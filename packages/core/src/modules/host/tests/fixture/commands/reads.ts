@@ -3,9 +3,10 @@ import { z } from "zod";
 import { createHttpClient, HTTP_ERRORS, httpFail } from "../../../../../http.ts";
 import { defineCommand } from "../../../../../index.ts";
 
-const TIMEOUT_MS = 10_000;
-
-export const input = { url: z.url() };
+export const input = {
+  url: z.url(),
+  timeoutMs: z.number().int().default(10_000),
+};
 
 export default defineCommand({
   input,
@@ -14,11 +15,11 @@ export default defineCommand({
   execution: { effect: "read" },
   errors: [...HTTP_ERRORS],
   cli: { positional: ["url"] },
-  run: async ({ input: { url }, signal }) => {
+  run: async ({ input: { url, timeoutMs }, signal }) => {
     const service = createHttpClient({
       service: "the service",
       url,
-      timeoutMs: TIMEOUT_MS,
+      timeoutMs,
       signal,
     });
     const read = await service.read({

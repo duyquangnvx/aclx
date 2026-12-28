@@ -59,7 +59,7 @@ describe("podyard when the connection cannot be made secure", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `Cannot make a secure connection to the Podcast service at ${url} (DEPTH_ZERO_SELF_SIGNED_CERT). Ask the user to check the URL and the service's certificate`,
+          message: `Cannot make a secure connection to the Podcast service at ${url} (DEPTH_ZERO_SELF_SIGNED_CERT). Ask the user to check the URL and the certificates`,
           outcome: "not_applied",
           recovery: { strategy: "manual" },
           details: { cause: "network" },
@@ -81,7 +81,7 @@ describe("podyard when the connection cannot be made secure", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: `Cannot make a secure connection to the Podcast service at ${url} (EPROTO). Ask the user to check the URL and the service's certificate`,
+        message: `Cannot make a secure connection to the Podcast service at ${url} (EPROTO). Ask the user to check the URL and the certificates`,
         outcome: "not_applied",
         recovery: { strategy: "manual" },
         details: { cause: "network" },

@@ -360,7 +360,7 @@ test("episode publish fails as not applied when the service refuses the connecti
     ok: false,
     error: {
       code: "UNAVAILABLE",
-      message: `Cannot connect to the Podcast service at ${service.url} (ECONNREFUSED)`,
+      message: `Cannot connect to the Podcast service at ${service.url} (ECONNREFUSED at ${new URL(service.url).host})`,
       outcome: "not_applied",
       recovery: { strategy: "retry" },
       details: { cause: "network" },
