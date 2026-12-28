@@ -132,6 +132,8 @@ A failure has `ok: false`, a `reason`, a `message` and an `outcome`, which after
 | 401                                                                 | `unauthorized`  | `AUTH_REQUIRED`                                                                |
 | Another refusal that the request lists                              | `refused`       | Nothing: it is a type error to pass it on, so the command decides              |
 
+On a CLI with `auth` the framework [adds to `AUTH_REQUIRED` how to sign in again](signing-in.md#when-the-service-refuses-the-token), so your command says nothing about it.
+
 After `--timeout` or Ctrl+C the framework [puts its own code](failures.md#a-write-that-was-cut-off) in the place of `UNAVAILABLE`, and keeps the message.
 
 A redirect is not followed, since that could carry the token to another server. The message names the new address without its query, so that a person can correct the URL.

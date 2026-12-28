@@ -1,17 +1,18 @@
 import type { Shape } from "../binding/binding.ts";
 import type { Secrets } from "../binding/secrets.ts";
-import type { AuthDeclaration } from "../definition/auth.ts";
+import type { AuthDeclaration, GiveToken } from "../definition/auth.ts";
 import type { Outlast } from "../definition/framework-command.ts";
 import { type Refusal, Refused } from "../envelope/refusal.ts";
 import type { Host } from "../host/host.ts";
 import type { SourcedSetting } from "../settings/settings.ts";
 import { clockOf } from "./clock.ts";
+import { noRefusedTokens } from "./refused-tokens.ts";
 import { type Access, openSignIns } from "./sign-ins.ts";
 
-/** The sign-in of one Run. `check` says why there is none, and `token`, for the app, then rejects with it. Both renew a token that has expired or is about to, and calls at the same time renew it once. */
+/** The sign-in of one Run. `check` says why there is none, and `token`, for the app, then rejects with it. Both renew a token that has expired or is about to, and calls at the same time renew it once. A token that the app names as refused is given to nobody any more. */
 export type RunSignIn = {
   readonly check: () => Promise<Refusal | null>;
-  readonly token: () => Promise<string>;
+  readonly token: GiveToken;
 };
 
 export type SigningIn = {
@@ -24,9 +25,11 @@ export type SigningIn = {
   readonly outlast: Outlast;
 };
 
-function mayGoUnused<T>(ask: () => Promise<T>): () => Promise<T> {
-  return () => {
-    const asked = ask();
+function mayGoUnused<A extends readonly unknown[], T>(
+  ask: (...args: A) => Promise<T>,
+): (...args: A) => Promise<T> {
+  return (...args) => {
+    const asked = ask(...args);
     asked.catch(() => {});
     return asked;
   };
@@ -52,6 +55,7 @@ export function signIn(run: SigningIn): RunSignIn {
   const clock = clockOf(host);
   const signIns = openSignIns(cli, host, clock);
   secrets.note(host.env[signIns.variable]);
+  const refusedTokens = noRefusedTokens();
   let known: Access | null = null;
   let asked: Promise<Access> | null = null;
 
@@ -64,6 +68,7 @@ export function signIn(run: SigningIn): RunSignIn {
         secrets,
         signal,
         outlast,
+        refusedTokens,
       });
       return known;
     } finally {
@@ -71,10 +76,17 @@ export function signIn(run: SigningIn): RunSignIn {
     }
   };
 
+  const isRefused = (found: Access): boolean =>
+    found.kind === "live" && refusedTokens.has(found.token);
+
+  const lasts = (found: Access): boolean =>
+    found.kind === "live" && (found.renewAt === null || clock() < found.renewAt);
+
   const access = async (): Promise<Access> => {
-    if (known?.kind === "live" && (known.renewAt === null || clock() < known.renewAt)) return known;
+    if (known !== null && lasts(known) && !isRefused(known)) return known;
     asked ??= ask();
-    return rejectingOnceStopped(asked, signal);
+    const found = await rejectingOnceStopped(asked, signal);
+    return isRefused(found) ? access() : found;
   };
 
   return {
@@ -82,7 +94,8 @@ export function signIn(run: SigningIn): RunSignIn {
       const found = await access();
       return found.kind === "refused" ? found.refusal : null;
     },
-    token: mayGoUnused(async () => {
+    token: mayGoUnused(async (options?: { readonly refused: string }) => {
+      if (options !== undefined) refusedTokens.add(options.refused);
       const found = await access();
       if (found.kind === "refused") throw new Refused(found.refusal);
       return found.token;

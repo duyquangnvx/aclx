@@ -64,11 +64,7 @@ export function serviceFailure<O extends Outcome, P extends "partial" = never>(
     case "unauthorized":
       return fail(
         "AUTH_REQUIRED",
-        told(
-          "The Podcast service does not accept the account's token. Ask the user for a valid one",
-          failure.outcome,
-          options,
-        ),
+        told("The Podcast service does not accept the account's token", failure.outcome, options),
       );
   }
 }

@@ -387,7 +387,7 @@ describe("episode publish when something else changes while it runs", () => {
       ok: false,
       error: {
         code: "AUTH_REQUIRED",
-        message: `Created the Draft episode_new. Not known to be done: set the cover, add the Episode to the Show. ${FINISH} The Podcast service does not accept the account's token. Ask the user for a valid one`,
+        message: `Created the Draft episode_new. Not known to be done: set the cover, add the Episode to the Show. ${FINISH} The Podcast service does not accept the account's token`,
         outcome: "partial",
         recovery: lookAt("episode_new"),
       },

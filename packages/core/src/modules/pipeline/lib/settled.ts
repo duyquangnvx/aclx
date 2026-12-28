@@ -21,7 +21,7 @@ import {
   suggesting,
   type Warning,
 } from "../../envelope/envelope.ts";
-import type { AnyInvalidInput, JudgedFlag, ReturnedFailure } from "../../envelope/fail.ts";
+import type { AnyInvalidInput, Failed, JudgedFlag, ReturnedFailure } from "../../envelope/fail.ts";
 import { type Refusal, refusalIn } from "../../envelope/refusal.ts";
 import type { Suggestion } from "../../envelope/suggestion.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
@@ -73,7 +73,7 @@ export type Started = {
   readonly cancellation: Cancellation;
 };
 
-/** `commands` is the tree that holds the command: the app's or the framework's own. */
+/** `commands` is the tree that holds the command: the app's or the framework's own. `tokenVariable` is the variable that signs the Run in, or null when its Profile does. */
 export type Running = Started & {
   readonly cli: Cli;
   readonly commands: Commands;
@@ -83,6 +83,7 @@ export type Running = Started & {
   readonly idempotencyKey: IdempotencyKey | undefined;
   readonly verbose: boolean;
   readonly profile: string | null;
+  readonly tokenVariable: string | null;
 };
 
 export function standingIn(running: Running, stage: Stage): Standing {
@@ -205,6 +206,24 @@ export async function withNext(
   return next === undefined ? settled : { ...settled, result: { ...settled.result, next } };
 }
 
+/** Tells the caller of an `AUTH_REQUIRED` that the app `failed` with how to get another token, unless the app named a command or advises something else. */
+export async function withRemedy(
+  { cli: { name, auth }, profile, tokenVariable: variable }: Running,
+  error: CatalogError,
+  failed: Failed,
+): Promise<CatalogError> {
+  const isOpen = error.recovery.strategy === "manual" && failed.command === undefined;
+  if (error.code !== "AUTH_REQUIRED" || !isOpen || auth === undefined) return error;
+  const { remedyFor } = await import("../../auth/remedy.ts");
+  const { advice, command } = remedyFor({ name, auth }, { profile, variable });
+  const advised = advice === null ? error : { ...error, message: sentences(error.message, advice) };
+  return command === null ? advised : suggesting(advised, command);
+}
+
+function sentences(first: string, second: string): string {
+  return `${first}${/[.!?]$/v.test(first) ? "" : "."} ${second}`;
+}
+
 /** Settles a failure `plan` or `run` returned; `flags` are the Framework flags whose value the caller gave to that call. */
 export async function returnedFailure(
   running: Running,
@@ -226,7 +245,10 @@ export async function returnedFailure(
       details,
     }),
   };
-  const suggested = command === undefined ? undefined : await rendered(running, command);
+  if (command === undefined) {
+    return { ...decided, error: await withRemedy(running, decided.error, failed) };
+  }
+  const suggested = await rendered(running, command);
   return suggested === undefined
     ? decided
     : { ...decided, error: suggesting(decided.error, suggested) };

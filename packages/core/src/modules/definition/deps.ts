@@ -6,7 +6,7 @@ import {
 } from "../envelope/catalog.ts";
 import type { AnyInvalidInput, Failed, ReturnedFailure } from "../envelope/fail.ts";
 import type { Shape } from "../binding/binding.ts";
-import type { AuthDeclaration } from "./auth.ts";
+import type { AuthDeclaration, GiveToken } from "./auth.ts";
 import type { SettingsOf } from "../settings/settings.ts";
 import type { Dirs } from "../workspace/dirs.ts";
 
@@ -23,9 +23,9 @@ export type HostView<S extends Shape = never> = [S] extends [never]
   ? HostFacts
   : HostFacts & { readonly settings: SettingsOf<S> };
 
-/** What the factory of a CLI with `auth` receives, as `SignedInView<typeof settings>`: `token()` gives the access token of the sign-in. A command with `auth: false` may run without one, and `token()` then rejects. */
+/** What the factory of a CLI with `auth` receives, as `SignedInView<typeof settings>`: `token()` gives the access token of the sign-in, and `token({ refused })` a newer one after the service answered the token `refused` with 401, or it rejects when there is none. A command with `auth: false` may run without one, and `token()` then rejects. */
 export type SignedInView<S extends Shape> = HostView<S> & {
-  readonly token: () => Promise<string>;
+  readonly token: GiveToken;
 };
 
 /** What the factory of a CLI with these declarations receives. */
