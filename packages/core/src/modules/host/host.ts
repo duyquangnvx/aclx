@@ -34,7 +34,9 @@ export const INTERRUPTS = ["SIGINT", "SIGTERM"] as const;
 /** A process signal by which whoever runs the CLI asks a Run to stop. */
 export type Interrupt = (typeof INTERRUPTS)[number];
 
-/** Everything a Run reads from or writes to outside the CLI's own code. `useProxy` sends the later requests of the process through the proxy that `env` names, tells `note` its credentials, and gives the name of a variable whose address cannot be used, or the names joined by "or" when only Node knows which one. `end` ends the process with the exit code that was set, once `stdout` and `stderr` have been written out; disposing what `onInterrupt` returned leaves Interrupts to Node again at that moment too, or a little later when a reader does not take the output. */
+type UnusableProxyVariable = string;
+
+/** Everything a Run reads from or writes to outside the CLI's own code. `end` ends the process with the exit code that was set, once `stdout` and `stderr` have been written out; disposing what `onInterrupt` returned leaves Interrupts to Node again at that moment too, or a little later when a reader does not take the output. */
 export interface Host {
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -52,6 +54,6 @@ export interface Host {
   setExitCode(code: number): void;
   onInterrupt(listener: (signal: Interrupt) => void): Disposable;
   end(): Promise<void>;
-  useProxy(note: Secrets["noteForInspect"]): Promise<string | null>;
+  useProxy(note: Secrets["noteForInspect"]): Promise<UnusableProxyVariable | null>;
   runHandler<T>(run: () => Promise<T> | T): Promise<T>;
 }

@@ -111,9 +111,11 @@ async function execute(
   let spec: CollectionSpec | undefined;
   let choice: Choice = { kind: "none" };
   let own: FrameworkCommand | null;
-  let refusedProxy: string | null;
+  let unusableProxyVariable: string | null;
   try {
-    refusedProxy = await cancellation.wait(async () => host.useProxy(secrets.noteForInspect));
+    unusableProxyVariable = await cancellation.wait(async () =>
+      host.useProxy(secrets.noteForInspect),
+    );
     const { default: exported } = await cancellation.wait(resolution.load);
     own = framework ? frameworkCommand(path, exported) : null;
     command = loadedCommand(path, exported);
@@ -172,7 +174,7 @@ async function execute(
     input,
     yes,
     choice,
-    refusedProxy: own?.sendsRequests === false ? null : refusedProxy,
+    unusableProxyVariable: own?.sendsRequests === false ? null : unusableProxyVariable,
   });
   return { settled, debug, profile };
 }
@@ -187,12 +189,12 @@ type BoundInput = {
   readonly input: HandlerArgs["input"];
   readonly yes: boolean;
   readonly choice: Choice;
-  readonly refusedProxy: string | null;
+  readonly unusableProxyVariable: string | null;
 };
 
 async function runBound(
   handling: Handling,
-  { use, input, yes, choice, refusedProxy }: BoundInput,
+  { use, input, yes, choice, unusableProxyVariable }: BoundInput,
 ): Promise<Settled> {
   const { cli, host, running, dryRun, listing } = handling;
   const { path, command, cancellation, report } = running;
@@ -201,8 +203,11 @@ async function runBound(
   if ("problem" in choice && use !== "shown") {
     return { kind: "failure", error: obstructed(running, "prepare", choice.problem) };
   }
-  if (refusedProxy !== null) {
-    return { kind: "failure", error: obstructed(running, "prepare", unusableProxy(refusedProxy)) };
+  if (unusableProxyVariable !== null) {
+    return {
+      kind: "failure",
+      error: obstructed(running, "prepare", unusableProxy(unusableProxyVariable)),
+    };
   }
   if (!dryRun) {
     let needed: boolean;

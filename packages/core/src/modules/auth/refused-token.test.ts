@@ -310,7 +310,7 @@ describe("a refused token that cannot be replaced", () => {
 
     const { envelope } = await client.run(["cmd"], ABOUT_TO_EXPIRE);
 
-    const noAnswer = `The sign-in server at ${provider.url} could not be reached`;
+    const noAnswer = `The connection to the sign-in server at ${provider.url} closed before its reply arrived (ECONNRESET)`;
     expect(envelope).toMatchObject({ data: [noAnswer, noAnswer] });
   });
 

@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import type { ClientRequest } from "node:http";
 
-import type { Content } from "./body.ts";
+import type { Content } from "../content.ts";
 import { readPastFailedWrites } from "./failed-writes.ts";
 
 /** The sending of a body. `over` settles when all of it is handed over or no more is sent, and `throwIfUnreadable` then throws what made the body unreadable. */

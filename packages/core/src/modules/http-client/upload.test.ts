@@ -9,15 +9,9 @@ import { describe, expect, test } from "vitest";
 
 import { type HttpClient, httpFail } from "../../http.ts";
 import { fail } from "../../index.ts";
+import { hurryTheClock } from "../../tests/clock.ts";
 import { temporaryFile } from "./tests/files.ts";
-import {
-  hurryTheClock,
-  type Interrupt,
-  runWrite,
-  startServer,
-  startService,
-  startTcp,
-} from "./tests/service.ts";
+import { type Interrupt, runWrite, startServer, startService, startTcp } from "./tests/service.ts";
 
 const LARGE = 30_000_000;
 const MORE_THAN_IS_SENT_AT_ONCE = 300_000_000;

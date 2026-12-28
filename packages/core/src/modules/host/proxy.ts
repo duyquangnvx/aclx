@@ -77,7 +77,7 @@ function withoutBlankOnes(env: Env, install: () => void): void {
   }
 }
 
-/** Sends the later requests of this process through the proxies that `env`, its environment, names, except those to a loopback address. `note` gets the credentials in each address. Gives the name of a variable whose address cannot be used, and then uses none. */
+/** Sends the later requests of this process through the proxies that `env`, its environment, names, except those to a loopback address, and gives `note` their credentials. Uses none when an address cannot be used, and returns the name of its variable, or the names joined by "or" when only Node knows which one. */
 export function useProxy(env: Env, note: Secrets["noteForInspect"]): string | null {
   for (const { value } of PROXIES.flatMap((name) => filledWinnerFirst(env, name)))
     noteCredentials(value, note);

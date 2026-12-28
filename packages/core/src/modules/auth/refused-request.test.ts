@@ -2,18 +2,11 @@ import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import { httpFail } from "../../http.ts";
+import { type Handler, NEW_SHOW, writing } from "../../tests/client-cli.ts";
+import { holdTheClock, hurryTheClock } from "../../tests/clock.ts";
 import type { Interrupt } from "../host/host.ts";
 import { ACCESS_TOKEN, type Answer, granted } from "./tests/provider.ts";
-import {
-  BUSY,
-  holdTheClock,
-  type Handler,
-  hurryTheClock,
-  OK,
-  requesting,
-  UNAUTHORIZED,
-  writing,
-} from "./tests/requests.ts";
+import { BUSY, OK, requesting, UNAUTHORIZED } from "./tests/requests.ts";
 
 const SECOND_TOKEN = `${ACCESS_TOKEN}-1`;
 const NOT_ACCEPTED =
@@ -25,13 +18,13 @@ const SIGN_IN_AGAIN = {
 };
 const NOT_FOUND: Answer = { status: 404, body: {} };
 
-const NEW_SHOW = '{"title":"Night Trains"}';
-const createShow = writing();
+const SENT_SHOW = '{"title":"Night Trains"}';
+const createShow = writing(NEW_SHOW);
 const readShows: Handler = async (service) => {
   const found = await service.read({ path: ["shows"], reply: z.json() });
   return found.ok ? found.value : httpFail(found);
 };
-const replaceShow = writing({ method: "PUT" });
+const replaceShow = writing({ ...NEW_SHOW, method: "PUT" });
 
 describe("a request whose token the service refuses", () => {
   test("is sent once more with a newer one", async () => {
@@ -53,14 +46,14 @@ describe("a request whose token the service refuses", () => {
 
     expect(envelope).toMatchObject({ ok: true });
     expect(tokens()).toEqual([ACCESS_TOKEN, SECOND_TOKEN]);
-    expect(bodies()).toEqual([NEW_SHOW, NEW_SHOW]);
-    expect(applied()).toEqual([NEW_SHOW]);
+    expect(bodies()).toEqual([SENT_SHOW, SENT_SHOW]);
+    expect(applied()).toEqual([SENT_SHOW]);
   });
 
   test("sends the files of a form again", async () => {
     const form = new FormData();
     form.set("cover", new Blob(["pixels"], { type: "image/png" }), "cover.png");
-    const { send, bodies, applied } = await requesting(writing({ body: form }), {
+    const { send, bodies, applied } = await requesting(writing({ ...NEW_SHOW, body: form }), {
       refused: [ACCESS_TOKEN],
     });
 
@@ -205,7 +198,7 @@ describe("a newer token beside the resends", () => {
       error: {
         code: "UNAVAILABLE",
         message: expect.stringMatching(
-          /^The sign-in server at \S+ could not be reached\. The request was tried 2 times, and an earlier try may have been carried out$/v,
+          /^The connection to the sign-in server at \S+ closed before its reply arrived \(ECONNRESET\)\. The request was tried 2 times, and an earlier try may have been carried out$/v,
         ) as unknown,
       },
       tries: 2,

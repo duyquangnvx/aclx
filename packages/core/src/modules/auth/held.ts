@@ -101,10 +101,13 @@ function noteTokens({ token, grant }: SignIn, secrets: Secrets): void {
   secrets.note(grant?.refreshToken);
 }
 
-async function isEnded(signIn: SignIn | null, signal: AbortSignal): Promise<boolean> {
-  if (signIn === null || signIn.grant === null) return true;
+async function endAtServer(signIn: SignIn | null, signal: AbortSignal): Promise<Warning | null> {
+  if (signIn === null || signIn.grant === null) return null;
   const { provider, refreshToken: refresh } = signIn.grant;
-  return revoke(provider, { access: signIn.token, refresh }, signal);
+  const problem = await revoke(provider, { access: signIn.token, refresh }, signal);
+  return problem === null
+    ? null
+    : { ...NOT_REVOKED, message: `${NOT_REVOKED.message}. ${problem.message}` };
 }
 
 /** Opens what the Profiles of a CLI hold without touching the disk. */
@@ -150,10 +153,9 @@ export function openHeld(cliName: string, host: Surroundings, clock: Clock): Hel
         const stopped = await waiting.forget();
         if (!stopped.ok) return stopped;
         const before = await files.read(profile);
-        const ended = before.ok ? await isEnded(before.value, signal) : false;
+        const warning = before.ok ? await endAtServer(before.value, signal) : NOT_REVOKED;
         const removed = await files.remove(profile);
         if (!removed.ok) return removed;
-        const warning = ended ? null : NOT_REVOKED;
         return { ok: true, value: { removed: removed.value, warning } };
       },
       drop: async ({ from }) => {

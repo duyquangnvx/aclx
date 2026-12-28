@@ -1,9 +1,11 @@
 import { stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { platform } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
 
+import { listen } from "../../tests/loopback.ts";
 import { filesIn, tempDir } from "./tests/files.ts";
 import {
   type Answer,
@@ -312,6 +314,26 @@ describe("a server that does not help", () => {
     const { envelope } = await client.run(LOGIN);
 
     expect(envelope).toMatchObject({ error: { code, outcome: "not_applied" } });
+  });
+
+  test("is USER_ACTION_REQUIRED when what it says is no HTTP", async () => {
+    const provider = await startProvider();
+    const server = createServer((socket) => {
+      socket.on("error", () => socket.destroy()).write("SSH-2.0-OpenSSH_9\r\n");
+    });
+    const url = `http://${(await listen(server)).address}`;
+    const client = await deviceClient({ ...provider, url });
+
+    const { envelope } = await client.run(LOGIN);
+
+    expect(envelope).toMatchObject({
+      error: {
+        code: "USER_ACTION_REQUIRED",
+        message: `${url} did not answer the sign-in with HTTP. Ask the user whether the CLI has the right server`,
+        outcome: "not_applied",
+        recovery: { strategy: "manual" },
+      },
+    });
   });
 
   test("is USER_ACTION_REQUIRED when it does not know the client, or has no device codes", async () => {

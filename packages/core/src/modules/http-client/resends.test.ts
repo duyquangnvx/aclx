@@ -5,19 +5,18 @@ import { z } from "zod";
 
 import { type HttpClient, httpFail } from "../../http.ts";
 import { fail } from "../../index.ts";
+import { hurryTheClock } from "../../tests/clock.ts";
+import { NEW_SHOW, writing } from "../../tests/client-cli.ts";
 import {
   answering,
   breakOff,
   drop,
   inTurn,
-  NEW_SHOW,
   readShows,
   reported,
   SAME_SHOW,
-  writing,
 } from "./tests/answers.ts";
 import {
-  hurryTheClock,
   runRead,
   runWrite,
   SECURE_URL,

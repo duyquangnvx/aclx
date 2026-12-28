@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 import { type HttpClient, httpFail } from "../../http.ts";
+import { NEW_SHOW, writing } from "../../tests/client-cli.ts";
 import { tempDir } from "./tests/files.ts";
 import { ACCESS_TOKEN, granted, oauthError, type Script } from "./tests/provider.ts";
-import { requesting, writing } from "./tests/requests.ts";
+import { requesting } from "./tests/requests.ts";
 
 const NOT_ACCEPTED =
   "The Podcast service does not accept the credentials of this request (status 401)";
@@ -24,7 +25,7 @@ const LONG_EXPIRED = Date.UTC(2100, 0, 1);
 const READ_ONLY_FILE = 0o400;
 const WRITABLE_FILE = 0o600;
 
-const createShow = writing();
+const createShow = writing(NEW_SHOW);
 
 describe("a refused token without a newer one", () => {
   test.each<{
@@ -141,9 +142,7 @@ describe("a refused token without a newer one", () => {
       expect(envelope).toMatchObject({
         error: {
           code: "UNAVAILABLE",
-          message: expect.stringContaining(
-            `The sign-in server at ${provider.url} could not`,
-          ) as unknown,
+          message: expect.stringContaining(`he sign-in server at ${provider.url} `) as unknown,
           outcome: "not_applied",
           recovery: { strategy: "retry" },
           details: { cause },

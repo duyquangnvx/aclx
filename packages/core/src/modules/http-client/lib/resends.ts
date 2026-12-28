@@ -57,7 +57,7 @@ function limitOf(timeoutMs: number) {
   };
 }
 
-/** Sends a request with `sendOnce`, which gets the token and the rest of `timeoutMs`. It sends the request again while that cannot make a change twice, may help and fits into the time, and once more with a newer token when the service refuses the first one. Why it follows these rules is in `docs/adr/0023`. */
+/** Sends a request, again while that cannot make a change twice, may help and fits into `timeoutMs`, and once more with a newer token when the service refuses the first one. Why it follows these rules is in `docs/adr/0023`. */
 export async function withResends<T, R extends Refusal>(
   sendOnce: (msLeft: number, token: string | undefined) => Promise<Verdict<T, R>>,
   { giveToken, isIdempotent, timeoutMs, signal }: Rules,

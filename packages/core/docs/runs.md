@@ -216,7 +216,7 @@ $ HTTPS_PROXY=proxy.example.com:8080 shop order get order_7
 {"ok":false,"error":{"code":"USER_ACTION_REQUIRED","message":"The address of the proxy in HTTPS_PROXY cannot be used. Ask the user to correct it (expected: such as http://proxy.example.com:8080), or to unset the variable","outcome":"not_started","recovery":{"strategy":"manual"}},"meta":{...}}
 ```
 
-When there is no connection, the message of [the HTTP client](http.md) names the address or the host that did not answer, which is then the proxy. For an `https:` address the proxy opens a tunnel, and `ERR_PROXY_TUNNEL` in the message says that it did not. For an `http:` address the proxy answers in the place of the service, so a 403 of the proxy reads as one of the service.
+When there is no connection, the message of [the HTTP client](http.md) names the address or the host that did not answer, which is then the proxy. For an `https:` address the proxy opens a tunnel. When it refuses with a 4xx, such as a 403 or a 407, the message says that a proxy did not let the request through, with the status, and the strategy is `manual`. `ERR_PROXY_TUNNEL` in the message says that the proxy could not reach the host, such as for a 502. The commands of [the sign-in](signing-in.md) say the same about its server. For an `http:` address the proxy answers in the place of the service, so a 403 of the proxy reads as one of the service.
 
 `--help` and the other flags that describe the CLI do not look at these variables. Neither does [`testCli`](testing.md): a test sends its requests as the test runner does.
 

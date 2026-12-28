@@ -209,3 +209,56 @@ This is for a value the caller typed wrong. For an ID that is well formed and le
 ## Failures from a helper
 
 Let TypeScript infer what a function that calls `fail()` returns. When you have to write the type down, use `Failed<Code, Outcome>` and `InvalidInput<Field>` from [fail.d.ts](../dist/modules/envelope/fail.d.ts).
+
+## Several changes over HTTP
+
+A request of [the HTTP client](http.md#after-a-change) that fails after another one has changed something is `partial` when a part of the change is missing. The text names what was made and says what is left to do:
+
+```ts
+// src/attach-form.ts
+import { fail, next } from "@aclx/core";
+import { type HttpClient, httpFail } from "@aclx/core/http";
+
+import { orderSchema } from "./shop.js";
+
+export async function attachForm(service: HttpClient, id: string, form: Blob) {
+  const attached = await service.write({
+    method: "PUT",
+    path: ["orders", id, "form"],
+    body: form,
+    reply: orderSchema,
+    refusals: [413],
+  });
+  if (attached.ok) return attached.value;
+
+  const partial = `Placed the order ${id}. Its form is not known to be attached.`;
+  const command = next("order get", { id });
+  if (attached.reason !== "refused") return httpFail(attached, { partial, command });
+  const message = `${partial} ${attached.message}`;
+  return fail("CONFLICT", { message, outcome: "partial", command });
+}
+```
+
+- **List every refusal that the service documents** for a request after a change. One that is not listed [ends in `INTERNAL`](http.md#failures), which cannot name what was made.
+- **Write the `outcome` of such a refusal yourself**, as above. The one of the failure is about that request alone, so it is `not_applied`.
+- **Call a step done only when its request was `ok`.** The message of the failure says whether the last one may have been carried out.
+- **Read the files before the first request** when they fit in memory. When one cannot be read later, the Run ends in `INTERNAL` too.
+- **In a loop**, `undefined` stands for nothing changed yet: `partial: made.length === 0 ? undefined : "Placed the orders " + made.join(", ") + "."`.
+
+## Errors of another form
+
+The HTTP client reads the errors of a service as [problem documents](http.md#refusals). For any other form give it a `readError`, which gets the bytes and the headers of a refusal, and returns its `name` and its `message`, each of them optional. Without a name the status counts. When the body has another form than you expect, let it throw.
+
+```ts
+// src/errors.ts
+import { z } from "zod";
+
+const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
+
+export function readError(body: Uint8Array): { readonly name: string; readonly message: string } {
+  const { error } = errorSchema.parse(JSON.parse(new TextDecoder().decode(body)));
+  return { name: error.code, message: error.message };
+}
+```
+
+With `createHttpClient({ readError, ... })` a request lists `refusals: ["out_of_stock"]`.

@@ -53,8 +53,10 @@ function isYaml(url: string): boolean {
 }
 
 function httpModules(urls: readonly string[]): string[] {
-  const http = pathToFileURL(join(realpathSync(built), "modules", "http-client"));
-  return urls.filter((url) => url.startsWith(`${http.href}/`));
+  const modules = pathToFileURL(join(realpathSync(built), "modules"));
+  return urls.filter((url) =>
+    ["http-client", "exchange"].some((name) => url.startsWith(`${modules.href}/${name}/`)),
+  );
 }
 
 const RECORD_MODULES = `

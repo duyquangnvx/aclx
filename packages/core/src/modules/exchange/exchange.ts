@@ -8,8 +8,8 @@ import { getSystemErrorMap } from "node:util";
 
 import { z } from "zod";
 
-import type { Content } from "./body.ts";
-import { startUpload } from "./upload.ts";
+import type { Content } from "./content.ts";
+import { startUpload } from "./lib/upload.ts";
 
 export type HttpRequest = {
   readonly method: string;
@@ -26,16 +26,19 @@ export type HttpReply = {
   readonly body: Uint8Array | NoReply;
 };
 
-/** Why there is no reply to read. The service has not handled the request when `reached` is false, and after `not-connected` and `refused-by-proxy`. After `not-secure` a repeat fails in the same way. */
+/** Why there is no reply to read. The service has not handled the request when `reached` is false, and after `not-connected` and `refused-by-proxy`. */
 export type NoReply =
   | { readonly kind: "timeout" | "stopped"; readonly reached: boolean }
-  | { readonly kind: "not-connected"; readonly reason: string }
+  | { readonly kind: "not-connected"; readonly reason: string; readonly peer: string }
   | { readonly kind: "refused-by-proxy"; readonly status: number }
   | { readonly kind: "not-secure"; readonly reason: string; readonly reached: boolean }
   | { readonly kind: "connection-lost"; readonly reason: string }
   | { readonly kind: "not-http"; readonly error: unknown };
 
-export type Limits = { readonly timeoutMs: number; readonly signal: AbortSignal };
+export type Limits = {
+  readonly timeoutMs: number;
+  readonly signal?: AbortSignal | undefined;
+};
 
 const TLS_PROTOCOL_ERROR = "EPROTO";
 const NETWORK_ERRORS: ReadonlySet<string> = new Set([
@@ -59,6 +62,9 @@ const nodeErrorSchema = z.object({
 });
 
 class NoFinalReply extends Error {}
+
+const UNCOMPRESSED = { "accept-encoding": "identity" };
+const NEVER_ABORTED = new AbortController().signal;
 
 const SOCKET_CHANNEL = "net.client.socket";
 const openedSchema = z.object({ socket: z.instanceof(Socket) });
@@ -110,7 +116,7 @@ function withoutReply(error: unknown, connected: boolean): NoReply {
   if (connected) return { kind: "connection-lost", reason: code };
   if (status >= 400 && status < 500) return { kind: "refused-by-proxy", status };
   return NETWORK_ERRORS.has(code)
-    ? { kind: "not-connected", reason: `${code}${peerOf(error, hostname)}` }
+    ? { kind: "not-connected", reason: code, peer: peerOf(error, hostname) }
     : { kind: "not-secure", reason: code, reached: connected };
 }
 
@@ -152,7 +158,7 @@ function keepOpenUntilSent(request: ClientRequest): void {
 /** Sends one HTTP request exactly once, and throws when its body cannot be read, of which the service then has not got the end. Why it works around Node as it does is in `docs/adr/0023`. */
 export async function exchange(
   { method, address, headers, body }: HttpRequest,
-  { timeoutMs, signal }: Limits,
+  { timeoutMs, signal = NEVER_ABORTED }: Limits,
 ): Promise<HttpReply | NoReply> {
   if (signal.aborted) return { kind: "stopped", reached: false };
   const timeout = new AbortController();
@@ -160,7 +166,7 @@ export async function exchange(
   const { request, opened } = sending(() =>
     (address.protocol === "https:" ? https : http).request(address, {
       method,
-      headers: { ...Object.fromEntries(headers), ...lengthOf(body) },
+      headers: { ...UNCOMPRESSED, ...Object.fromEntries(headers), ...lengthOf(body) },
       signal: ending,
     }),
   );

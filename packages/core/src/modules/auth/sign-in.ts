@@ -9,7 +9,7 @@ import { clockOf } from "./clock.ts";
 import { noRefusedTokens } from "./refused-tokens.ts";
 import { type Access, openSignIns } from "./sign-ins.ts";
 
-/** The sign-in of one Run. `check` says why there is none, and `token`, for the app, then rejects with it. Both renew a token that has expired or is about to, and calls at the same time renew it once. A token that the app names as refused is given to nobody any more. */
+/** The sign-in of one Run: `check` says why there is none, and `token`, for the app, then rejects with it. Both renew a token that has expired or is about to, once for all calls at the same time, and give none that the app has named as refused. */
 export type RunSignIn = {
   readonly check: () => Promise<SignInObstacle | null>;
   readonly token: GiveToken;

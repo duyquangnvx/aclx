@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { buildFixture } from "./tests/build-fixture.ts";
-import { listen } from "./tests/proxy-server.ts";
+import { listen } from "../../tests/loopback.ts";
 import { FINISH, waitingCli } from "./tests/sign-in-cli.ts";
 import { startSignInServer } from "./tests/sign-in-server.ts";
 import { ROOM_FOR_A_LOADED_MACHINE } from "./tests/start-fixture.ts";
@@ -25,12 +25,9 @@ afterAll(() => {
   rmSync(built, { recursive: true, force: true });
 });
 
-async function startResetting(port?: number): Promise<number> {
-  return listen(
-    createServer((socket: Socket) => socket.resetAndDestroy()),
-    undefined,
-    port,
-  );
+async function startResetting(port?: number): Promise<string> {
+  const server = createServer((socket: Socket) => socket.resetAndDestroy());
+  return (await listen(server, { port })).address;
 }
 
 describe("a connection that is reset at once", ROOM_FOR_A_LOADED_MACHINE, () => {
@@ -52,7 +49,7 @@ describe("a connection that is reset at once", ROOM_FOR_A_LOADED_MACHINE, () => 
   });
 
   test("tells login that the sign-in server could not be reached", async () => {
-    const url = `http://127.0.0.1:${await startResetting()}`;
+    const url = `http://${await startResetting()}`;
     const { run } = await waitingCli(built, { url }, undefined, IN_THE_BROWSER);
 
     const { envelope } = await run(LOGIN);
@@ -60,7 +57,9 @@ describe("a connection that is reset at once", ROOM_FOR_A_LOADED_MACHINE, () => 
     expect(envelope).toMatchObject({
       error: {
         code: "UNAVAILABLE",
-        message: `The sign-in server at ${url} could not be reached`,
+        message: expect.stringMatching(
+          new RegExp(`sign-in server at ${url} .*\\(E[A-Z]+[^)]*\\)$`, "u"),
+        ) as unknown,
         details: { cause: "network" },
         recovery: { strategy: "retry" },
       },

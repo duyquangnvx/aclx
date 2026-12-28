@@ -26,7 +26,7 @@ export type FrameworkGiven = {
   readonly outlast: Outlast;
 };
 
-/** A command under `self`. `obstacle` ends the Run before the input is read, and is null when nothing stands in its way. One that sends no requests runs also when the proxy of the environment cannot be used. */
+/** A command under `self`. `obstacle` ends the Run before the input is read, and is null when nothing stands in its way. */
 export type FrameworkCommand = Omit<LoadedCommand, "auth" | "run"> & {
   readonly profile: ProfileUse;
   readonly obstacle: Obstacle | null;

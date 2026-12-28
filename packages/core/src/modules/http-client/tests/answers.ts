@@ -3,16 +3,8 @@ import type { RequestListener } from "node:http";
 import { z } from "zod";
 
 import { type HttpClient, type HttpResult, httpFail } from "../../../http.ts";
-import { fail } from "../../../index.ts";
 import { type Service, startService } from "./service.ts";
 
-type Write = Parameters<HttpClient["write"]>[0];
-
-export const NEW_SHOW = {
-  method: "POST",
-  path: ["shows"],
-  body: { title: "Night Trains" },
-} as const;
 export const SAME_SHOW = {
   method: "PUT",
   path: ["shows", "1"],
@@ -51,13 +43,4 @@ export async function reported(sent: Promise<HttpResult<z.core.util.JSONType>>) 
 
 export async function readShows(service: HttpClient) {
   return reported(service.read({ path: ["shows"], reply: z.json() }));
-}
-
-export function writing(request: Omit<Write, "reply" | "refusals">) {
-  return async (service: HttpClient) => {
-    const written = await service.write({ ...request, reply: z.json(), refusals: [404] });
-    if (written.ok) return written.value;
-    if (written.reason === "refused") return fail("NOT_FOUND", { message: written.message });
-    return httpFail(written);
-  };
 }

@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { type HttpClient, httpFail } from "../../http.ts";
-import { hurryTheClock, runRead, startAnswering, startService } from "./tests/service.ts";
+import { hurryTheClock } from "../../tests/clock.ts";
+import { runRead, startAnswering, startService } from "./tests/service.ts";
 
 beforeEach(() => {
   hurryTheClock();
@@ -89,8 +90,7 @@ test("407 asks for a person, since a proxy wants credentials", async () => {
   expect(envelope).toMatchObject({
     error: {
       code: "UNAVAILABLE",
-      message:
-        "A proxy did not let the request to the Podcast service through (status 407). Ask the user to check the proxy and what it allows",
+      message: `A proxy did not let the request to the Podcast service at ${url} through (status 407). Ask the user to check the proxy and what it allows`,
       outcome: "not_applied",
       recovery: { strategy: "manual" },
       details: { cause: "network" },

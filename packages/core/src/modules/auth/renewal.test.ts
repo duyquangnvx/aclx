@@ -215,7 +215,7 @@ describe("a renewal that fails", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: expect.stringContaining(`The sign-in server at ${provider.url}`) as unknown,
+        message: expect.stringContaining(`he sign-in server at ${provider.url} `) as unknown,
         outcome: "not_started",
         recovery: RETRY,
         details: { cause },

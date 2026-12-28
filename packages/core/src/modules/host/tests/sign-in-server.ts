@@ -1,10 +1,10 @@
-import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
 
 import { onTestFinished } from "vitest";
 
-const LOOPBACK = "127.0.0.1";
+import { listen } from "../../../tests/loopback.ts";
+
 const OK = 200;
 const BAD_REQUEST = 400;
 
@@ -14,7 +14,7 @@ type Poll =
 
 const HOUR_IN_SECONDS = 3600;
 
-/** An authorization server for device codes on a loopback port, which answers each poll as the test decides, once it has: with an error, or with tokens after a while. It counts the renewals and replies to each when what `reply` returns for it resolves. A refresh token works once. With `address` it says that it is there, for a test that reaches it through a proxy, and `port` is where it listens. A concurrent test passes `onTestFinished` of its own context, which stops the server. */
+/** An authorization server for device codes on a loopback port, which answers each poll as the test decides, and each renewal once what `reply` returns resolves. With `address` it says that it is there, for a test that reaches it through a proxy, and `port` is where it listens. */
 export type SignInServer = {
   readonly url: string;
   readonly port: number;
@@ -65,6 +65,7 @@ export async function startSignInServer(
         authorization_endpoint: `${url}/authorize`,
         token_endpoint: `${url}/token`,
         device_authorization_endpoint: `${url}/device_authorization`,
+        revocation_endpoint: `${url}/revoke`,
       });
       return;
     }
@@ -76,6 +77,10 @@ export async function startSignInServer(
         expires_in: 600,
         interval: 0,
       });
+      return;
+    }
+    if (request.url === "/revoke") {
+      send(OK, {});
       return;
     }
     if (request.url === "/renewal-arrived") {
@@ -103,16 +108,7 @@ export async function startSignInServer(
     }, poll.afterMs);
   };
   const server = createServer((request, response) => void answered(request, response));
-  server.listen(0, LOOPBACK);
-  await once(server, "listening");
-  onFinished(async () => {
-    server.closeAllConnections();
-    server.close();
-    await once(server, "close");
-  });
-  const bound = server.address();
-  if (bound === null || typeof bound === "string") throw new Error("Expected a TCP port");
-  const { port } = bound;
-  url = address ?? `http://${LOOPBACK}:${String(port)}`;
+  const { port, address: here } = await listen(server, { onFinished });
+  url = address ?? `http://${here}`;
   return { url, port, polls: () => polls, renewals: () => renewals };
 }

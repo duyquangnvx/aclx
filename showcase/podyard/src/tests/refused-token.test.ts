@@ -148,7 +148,7 @@ describe("podyard when no renewed token helps", () => {
     expect(lost.envelope).toMatchObject({
       error: {
         code: "UNAVAILABLE",
-        message: `The sign-in server at ${service.url} could not be reached`,
+        message: `The connection to the sign-in server at ${service.url} closed before its reply arrived (ECONNRESET)`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
       },

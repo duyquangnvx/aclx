@@ -4,15 +4,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { z } from "zod";
 
-import { answering, drop, inTurn, readShows, SAME_SHOW, writing } from "./tests/answers.ts";
-import {
-  holdTheClock,
-  hurryTheClock,
-  type Interrupt,
-  runRead,
-  runWrite,
-  startService,
-} from "./tests/service.ts";
+import { holdTheClock, hurryTheClock } from "../../tests/clock.ts";
+import { writing } from "../../tests/client-cli.ts";
+import { answering, drop, inTurn, readShows, SAME_SHOW } from "./tests/answers.ts";
+import { type Interrupt, runRead, runWrite, startService } from "./tests/service.ts";
 
 function timesOf(answer: RequestListener) {
   const times: number[] = [];

@@ -3,11 +3,11 @@ import { once } from "node:events";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
 import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
+import { exchange } from "../exchange/exchange.ts";
 import { pause } from "../host/pause.ts";
 import { because } from "../settings/store.ts";
 import { approved, DENIED, NOT_STORED, NOT_TAKEN, NOTHING_HERE, type Page, show } from "./pages.ts";
 import type { Issuer, ProviderProblem } from "./provider.ts";
-import { send } from "./send.ts";
 
 const LOOPBACK = "127.0.0.1";
 const ANY_PORT = 0;
@@ -127,15 +127,15 @@ function proofOf({ verifier }: Expected, nonce: string): string {
 
 async function isAnotherFinish(expected: Expected, signal: AbortSignal): Promise<boolean> {
   const nonce = randomUUID();
-  try {
-    const { origin } = new URL(expected.redirectUri);
-    const limit = AbortSignal.any([signal, AbortSignal.timeout(TIME_TO_PROVE_MS)]);
-    const response = await send(`${origin}/`, { headers: { [NONCE_HEADER]: nonce } }, limit);
-    response.destroy();
-    return response.headers[PROOF_HEADER] === proofOf(expected, nonce);
-  } catch {
-    return false;
-  }
+  const answer = await exchange(
+    {
+      method: "GET",
+      address: new URL("/", expected.redirectUri),
+      headers: new Headers({ [NONCE_HEADER]: nonce, connection: "close" }),
+    },
+    { timeoutMs: TIME_TO_PROVE_MS, signal },
+  );
+  return answer.kind === "reply" && answer.headers.get(PROOF_HEADER) === proofOf(expected, nonce);
 }
 
 type Kept = Attempt<"kept" | "over", ProviderProblem>;
