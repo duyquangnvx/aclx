@@ -44,7 +44,7 @@ export default defineCommand({
           cause: "network",
           message: "The connection closed before the shop replied",
           outcome: "unknown",
-          command: idempotencyKey === undefined ? next("order get", { id }) : undefined,
+          command: next("order get", { id }),
         });
     }
   },
@@ -57,7 +57,7 @@ When the reply is lost and the caller gave no key, stderr holds:
 {"ok":false,"error":{"code":"UNAVAILABLE","message":"The connection closed before the shop replied","outcome":"unknown","recovery":{"strategy":"reconcile","command":"shop order get order_7","argv":["shop","order","get","order_7"]},"details":{"cause":"network"}},"meta":{...}}
 ```
 
-With a key, `recovery` is `{"strategy":"retry_same_key"}`.
+With a key, `recovery` is `{"strategy":"retry_same_key"}`: the next call is the same one, so the framework leaves out your `command`.
 
 `plan` and the [Dependencies factory](dependencies.md) return `fail()` too. The factory declares its codes in `defineCli`, and a handler may return those without declaring them again.
 
@@ -139,7 +139,7 @@ For `DEADLINE_EXCEEDED` the code's own strategy is `retry`: repeat the call, wit
 - `manual` means: a person has to act.
 - `none` means: repeating the call does not help. Go by the message and `outcome`.
 
-Pass `strategy` when you know better, as `refund` does for a `CONFLICT` that a smaller amount solves. `retry` is a type error when something may have changed and the Idempotency is not `natural`.
+Pass `strategy` when you know better, as `refund` does for a `CONFLICT` that a smaller amount solves. `retry` is a type error when something may have changed and the Idempotency is not `natural`. `manual` does not replace `retry_same_key`, because a caller that drops its key could make the change twice. Say in the message what a person has to do.
 
 Pass `command: next(path, input)` to name the exact command to run next. The path and the input are typed by the CLI you registered in [Register](../README.md#a-first-cli). The framework renders it as a shell line and as `argv`, and never runs it. When it cannot render it, the failure stays, without the command and with a `NEXT_FAILED` warning.
 

@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS } from "./episodes.ts";
 import { LOST, MAYBE, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import { startStandIn } from "./stand-in.ts";
 import { META, start } from "./start.ts";
 
 const HELLO = { show: "show_tide", message: 'Season two starts on "Monday".\nÀ bientôt!' };
@@ -87,6 +88,33 @@ describe.each([
       expect(service.writes()).toHaveLength(1);
     },
   );
+});
+
+describe("show announce when the service answers with a redirect", () => {
+  test.each([
+    { given: "a key", call: KEYED, strategy: "retry_same_key" },
+    { given: "no key", call: YES, strategy: "manual" },
+  ])("advises $strategy with $given, since it may have been sent", async ({ call, strategy }) => {
+    const url = await startStandIn((_request, response) => {
+      response.writeHead(302, { location: "/v2" }).end();
+    });
+    const { podyard } = await start({ env: { PODYARD_URL: url } });
+
+    const { envelope, exitCode } = await podyard.run("show announce", HELLO, call);
+
+    expect(envelope).toEqual({
+      ok: false,
+      error: {
+        code: "UNAVAILABLE",
+        message: `The Podcast service answered with a redirect to ${url}/v2 (status 302), and none is followed${MAYBE}. Ask the user to check the URL ${url}`,
+        outcome: "unknown",
+        recovery: { strategy },
+        details: { cause: "upstream" },
+      },
+      meta: META,
+    });
+    expect(exitCode).toBe(4);
+  });
 });
 
 describe("show announce repeated after a lost reply", () => {

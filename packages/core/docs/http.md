@@ -176,7 +176,7 @@ When the connection closes before the reply, stderr holds:
 
 `httpFail` takes these options:
 
-- **`command`** is the check to suggest. It is left out when the `outcome` is `not_applied`, so you need no branch for it.
+- **`command`** is the check to suggest. It is left out when the `outcome` is `not_applied`, and when the caller gave [an Idempotency key](failures.md#recovery) to repeat the call with, so you need no branch for it.
 - **`applied`** or **`partial`** says what [an earlier request](#after-a-change) of the command has changed.
 - **`message`** takes the place of the client's, for a command that knows more and has changed nothing before. Put `created.message` into it, which says what went wrong.
 
