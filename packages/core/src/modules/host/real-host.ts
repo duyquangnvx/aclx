@@ -176,6 +176,10 @@ export function createRealHost(): Host {
       await Promise.all([queueEmptied(process.stdout), queueEmptied(process.stderr)]);
       exitEvenIfAnExitListenerThrows();
     },
+    useProxy: async (note) => {
+      const { useProxy } = await import("./proxy.ts");
+      return useProxy(process.env, note);
+    },
     runHandler: async (run) => run(),
   };
 }

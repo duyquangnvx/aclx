@@ -14,9 +14,10 @@ type Poll =
 
 const HOUR_IN_SECONDS = 3600;
 
-/** An authorization server for device codes on a loopback port, which answers each poll as the test decides, once it has: with an error, or with tokens after a while. It counts the renewals and replies to each when what `reply` returns for it resolves. A refresh token works once. A concurrent test passes `onTestFinished` of its own context, which stops the server. */
+/** An authorization server for device codes on a loopback port, which answers each poll as the test decides, once it has: with an error, or with tokens after a while. It counts the renewals and replies to each when what `reply` returns for it resolves. A refresh token works once. With `address` it says that it is there, for a test that reaches it through a proxy, and `port` is where it listens. A concurrent test passes `onTestFinished` of its own context, which stops the server. */
 export type SignInServer = {
   readonly url: string;
+  readonly port: number;
   readonly polls: () => number;
   readonly renewals: () => number;
 };
@@ -25,6 +26,7 @@ export async function startSignInServer(
   answer: (poll: number) => Poll | Promise<Poll>,
   reply: (renewal: number) => Promise<void> = async () => {},
   onFinished: typeof onTestFinished = onTestFinished,
+  address?: string,
 ): Promise<SignInServer> {
   let polls = 0;
   let renewals = 0;
@@ -60,6 +62,7 @@ export async function startSignInServer(
     if (request.url === "/.well-known/oauth-authorization-server") {
       send(OK, {
         issuer: url,
+        authorization_endpoint: `${url}/authorize`,
         token_endpoint: `${url}/token`,
         device_authorization_endpoint: `${url}/device_authorization`,
       });
@@ -107,8 +110,9 @@ export async function startSignInServer(
     server.close();
     await once(server, "close");
   });
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("Expected a TCP port");
-  url = `http://${LOOPBACK}:${String(address.port)}`;
-  return { url, polls: () => polls, renewals: () => renewals };
+  const bound = server.address();
+  if (bound === null || typeof bound === "string") throw new Error("Expected a TCP port");
+  const { port } = bound;
+  url = address ?? `http://${LOOPBACK}:${String(port)}`;
+  return { url, port, polls: () => polls, renewals: () => renewals };
 }

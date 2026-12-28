@@ -1,6 +1,6 @@
 ---
 title: What happens in a Run
-description: The order in which the framework calls your code, where the output goes, what a thrown error becomes, how --timeout and Ctrl+C stop a Run, and when the process ends.
+description: The order in which the framework calls your code, where the output goes, what a thrown error becomes, how --timeout and Ctrl+C stop a Run, which proxy its requests use, and when the process ends.
 ---
 
 # What happens in a Run
@@ -12,15 +12,16 @@ A **Run** is one invocation of a command. The framework goes through these steps
 | 1. Find the command and load its module                                            | `UNKNOWN_COMMAND`, or `INTERNAL` when the module throws                                                                                                                                                               | `not_started`                                |
 | 2. Read and check the input and the flags                                          | `INVALID_INPUT` with every problem found                                                                                                                                                                              | `not_started`                                |
 | 3. Choose the [Profile](settings.md#choose-the-profile), when the CLI has Settings | `AMBIGUOUS`, `NOT_FOUND`, or `USER_ACTION_REQUIRED` when the Profiles cannot be read or [a token](signing-in.md#a-token-for-one-call) is set beside one                                                               | `not_started`                                |
-| 4. Check for `--yes`; skipped with `--dry-run`                                     | `CONFIRMATION_REQUIRED`                                                                                                                                                                                               | `not_started`                                |
-| 5. Read the [Settings](settings.md)                                                | `USER_ACTION_REQUIRED` with every problem found                                                                                                                                                                       | `not_started`                                |
-| 6. Check [the sign-in](signing-in.md)                                              | `AUTH_REQUIRED`, or `USER_ACTION_REQUIRED` when the token is [for another server](signing-in.md#the-token-goes-to-one-server). Also `UNAVAILABLE` when [it cannot be renewed](signing-in.md#how-long-a-sign-in-lasts) | `not_started`                                |
-| 7. Build the [Dependencies](dependencies.md)                                       | The code its factory returns, or `INTERNAL` when it throws                                                                                                                                                            | `not_started`                                |
-| 8. Call `plan`, when the command has one                                           | The code it returns, or `INTERNAL` when it throws                                                                                                                                                                     | `not_applied`                                |
-| 9. Call `run`; skipped with `--dry-run`                                            | The code it returns, or `INTERNAL` when it throws                                                                                                                                                                     | As returned; after a throw, see below        |
-| 10. Check the result against `output`                                              | `INTERNAL`                                                                                                                                                                                                            | `applied`; `not_applied` on a `read` command |
-| 11. Write the [files](files.md) the result holds                                   | `ARTIFACT_WRITE_FAILED`                                                                                                                                                                                               | `applied`; `not_applied` on a `read` command |
-| 12. Dispose the Dependencies, write the Envelope                                   | `OUTPUT_LIMIT_EXCEEDED` when it is [too large](collections.md#the-size-limit)                                                                                                                                         | `applied`; `not_applied` on a `read` command |
+| 4. Read the [proxy](#behind-a-proxy) in the environment                            | `USER_ACTION_REQUIRED` when its address cannot be used                                                                                                                                                                | `not_started`                                |
+| 5. Check for `--yes`; skipped with `--dry-run`                                     | `CONFIRMATION_REQUIRED`                                                                                                                                                                                               | `not_started`                                |
+| 6. Read the [Settings](settings.md)                                                | `USER_ACTION_REQUIRED` with every problem found                                                                                                                                                                       | `not_started`                                |
+| 7. Check [the sign-in](signing-in.md)                                              | `AUTH_REQUIRED`, or `USER_ACTION_REQUIRED` when the token is [for another server](signing-in.md#the-token-goes-to-one-server). Also `UNAVAILABLE` when [it cannot be renewed](signing-in.md#how-long-a-sign-in-lasts) | `not_started`                                |
+| 8. Build the [Dependencies](dependencies.md)                                       | The code its factory returns, or `INTERNAL` when it throws                                                                                                                                                            | `not_started`                                |
+| 9. Call `plan`, when the command has one                                           | The code it returns, or `INTERNAL` when it throws                                                                                                                                                                     | `not_applied`                                |
+| 10. Call `run`; skipped with `--dry-run`                                           | The code it returns, or `INTERNAL` when it throws                                                                                                                                                                     | As returned; after a throw, see below        |
+| 11. Check the result against `output`                                              | `INTERNAL`                                                                                                                                                                                                            | `applied`; `not_applied` on a `read` command |
+| 12. Write the [files](files.md) the result holds                                   | `ARTIFACT_WRITE_FAILED`                                                                                                                                                                                               | `applied`; `not_applied` on a `read` command |
+| 13. Dispose the Dependencies, write the Envelope                                   | `OUTPUT_LIMIT_EXCEEDED` when it is [too large](collections.md#the-size-limit)                                                                                                                                         | `applied`; `not_applied` on a `read` command |
 
 `--help`, `--schema`, `--context` and `--version` are answered before step 1 and call none of your handlers. At any step a Run can also be stopped: by its [`--timeout`](#limit-a-run-with---timeout) with `DEADLINE_EXCEEDED`, by [Ctrl+C or SIGTERM](#ctrlc-and-sigterm) with `CANCELLED`, or by [an error that nobody handles](#an-error-that-nobody-handles) with `INTERNAL`.
 
@@ -194,6 +195,28 @@ $ shop order export-wait export_3
 - `--help`, `--schema`, `--context` and `--version` do not catch them, and no Run catches SIGHUP, SIGQUIT or SIGBREAK.
 
 **On Windows only Ctrl+C reaches a program.** Whatever stops a process there in another way ends it at once, without an Envelope: `kill()` in Node, `taskkill /F`, an agent harness that gives up. Ctrl+Break and closing the window do so too. Nothing in the process can prevent it, so a caller that needs an answer passes `--timeout`.
+
+## Behind a proxy
+
+A CLI uses the proxy that its environment names, and you declare nothing for it. That covers the sign-in, every `fetch`, and what your code sends with Node's `http` and `https`. A client that brings an agent of its own, as some SDKs do, needs the proxy in its own options. A proxy also replaces the global agent of `http` and `https`, and the global dispatcher of `fetch`, that your code has set before `run(cli)`: set yours in the module of the [Dependencies](dependencies.md), which loads later.
+
+| Variable      | What it holds                                                                                      |
+| ------------- | -------------------------------------------------------------------------------------------------- |
+| `HTTP_PROXY`  | The proxy for `http:` addresses, such as `http://proxy.example.com:8080`                           |
+| `HTTPS_PROXY` | The proxy for `https:` addresses, in the same form                                                 |
+| `NO_PROXY`    | Hosts that are reached without it, such as `git.example.com,.internal.example.com`, or `*` for all |
+
+- The lower-case form of a name works too, and wins when both are set. `ALL_PROXY` is not read.
+- **Requests to this machine do not go through the proxy**, without a word in `NO_PROXY`: those to `localhost` and the names under it, `127.0.0.1` and `[::1]`. Other ways to write a loopback address, such as `127.0.0.2`, are not covered for `fetch`.
+- A variable that is empty or blank counts as not set.
+- An address has to start with `http://` or `https://`. With any other, each command of your app fails before it starts. The message does not repeat the address, which can hold a password, and `--debug` prints `***` for that password. With `*` in `NO_PROXY` no address is looked at:
+
+```text
+$ HTTPS_PROXY=proxy.example.com:8080 shop order get order_7
+{"ok":false,"error":{"code":"USER_ACTION_REQUIRED","message":"The address of the proxy in HTTPS_PROXY cannot be used. Ask the user to correct it (expected: such as http://proxy.example.com:8080), or to unset the variable","outcome":"not_started","recovery":{"strategy":"manual"}},"meta":{...}}
+```
+
+`--help` and the other flags that describe the CLI do not look at these variables. Neither does [`testCli`](testing.md): a test sends its requests as the test runner does.
 
 ## After a Run is stopped
 
