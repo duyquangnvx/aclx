@@ -1,4 +1,4 @@
-import { pause } from "../../auth/clock.ts";
+import { pause } from "../../host/pause.ts";
 import type { Refusal } from "../failure.ts";
 import type { NoResult, Verdict } from "./meaning.ts";
 

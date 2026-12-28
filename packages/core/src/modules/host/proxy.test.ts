@@ -235,7 +235,7 @@ describe("the HTTP client behind a proxy", ROOM_FOR_A_LOADED_MACHINE, () => {
     expect(envelope).toMatchObject({
       error: {
         code: "UNAVAILABLE",
-        message: `Cannot connect to the service at ${scheme}://service.example (ECONNREFUSED at 127.0.0.1:1)`,
+        message: `Cannot connect to the service at ${scheme}://service.example (ECONNREFUSED at 127.0.0.1:1). The request was tried 3 times`,
         recovery: { strategy: "retry" },
       },
     });
@@ -249,7 +249,7 @@ describe("the HTTP client behind a proxy", ROOM_FOR_A_LOADED_MACHINE, () => {
     expect(envelope).toMatchObject({
       error: {
         message: expect.stringMatching(
-          /\((?:ENOTFOUND|EAI_AGAIN) for proxy\.invalid\)$/v,
+          /\((?:ENOTFOUND|EAI_AGAIN) for proxy\.invalid\)\. The request was tried 3 times$/v,
         ) as unknown,
       },
     });

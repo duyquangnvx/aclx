@@ -5,8 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 
 import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
+import { pause } from "../host/pause.ts";
 import { couldNotWrite, DIRECTORY_MODE } from "../workspace/workspace.ts";
-import { pause } from "./clock.ts";
 
 const EXTENSION = ".lock";
 const TRY_AGAIN_MS = 50;

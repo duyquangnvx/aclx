@@ -3,8 +3,8 @@ import { once } from "node:events";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
 import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
+import { pause } from "../host/pause.ts";
 import { because } from "../settings/store.ts";
-import { pause } from "./clock.ts";
 import { approved, DENIED, NOT_STORED, NOT_TAKEN, NOTHING_HERE, type Page, show } from "./pages.ts";
 import type { Issuer, ProviderProblem } from "./provider.ts";
 import { send } from "./send.ts";
