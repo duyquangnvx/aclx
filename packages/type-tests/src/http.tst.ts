@@ -97,6 +97,16 @@ describe("read", () => {
     expect(service.read).type.not.toBeCallableWith({
       path: [],
       reply: showSchema,
+      refusals: [407],
+    });
+    expect(service.read).type.not.toBeCallableWith({
+      path: [],
+      reply: showSchema,
+      refusals: [408],
+    });
+    expect(service.read).type.not.toBeCallableWith({
+      path: [],
+      reply: showSchema,
       refusals: [429],
     });
     expect(service.read).type.not.toBeCallableWith({

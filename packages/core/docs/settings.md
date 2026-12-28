@@ -12,15 +12,20 @@ A **Setting** says where and how your CLI works, such as the address of a servic
 import { z } from "zod";
 
 export const settings = {
-  url: z.url().describe("The address of the shop, such as https://shop.example.com"),
+  url: z
+    .url({ protocol: /^https?$/u, error: "Expected an http or https URL" })
+    .describe("The address of the shop, such as https://shop.example.com"),
   timeoutMs: z
     .number()
     .int()
     .min(1)
+    .max(120_000)
     .default(10_000)
     .describe("How long to wait for a reply, in milliseconds"),
 };
 ```
+
+`z.url()` alone also takes `ftp:` and `mailto:`. [The HTTP client](http.md#the-client) refuses those, and an address with credentials, a query or a fragment.
 
 Pass it to `defineCli({ settings })`, as [the CLI of these examples](dependencies.md) does. Its factory takes a `HostView<typeof settings>`, or a [`SignedInView<typeof settings>`](signing-in.md#use-the-token) when the CLI declares `auth`. In both, `settings` is `{ url: string; timeoutMs: number }`.
 

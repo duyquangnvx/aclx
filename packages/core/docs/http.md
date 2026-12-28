@@ -61,7 +61,7 @@ export default defineCommand({
 When the shop cannot be reached, stderr holds:
 
 ```text
-{"ok":false,"error":{"code":"UNAVAILABLE","message":"Cannot connect to the shop at https://shop.example.com (ECONNREFUSED)","outcome":"not_applied","recovery":{"strategy":"retry"},"details":{"cause":"network"}},"meta":{...}}
+{"ok":false,"error":{"code":"UNAVAILABLE","message":"Cannot connect to the shop at https://shop.example.com (ECONNREFUSED at 192.0.2.7:443)","outcome":"not_applied","recovery":{"strategy":"retry"},"details":{"cause":"network"}},"meta":{...}}
 ```
 
 `HTTP_ERRORS` holds the three codes that `httpFail` returns: `AUTH_REQUIRED`, `UNAVAILABLE` and `RATE_LIMITED`. A command that returns `httpFail` without them in its `errors` is a type error.
@@ -71,10 +71,10 @@ The client sends each request once, reads the reply whole and follows no redirec
 ## The client
 
 - **`service`** is the service's name in the messages, as it reads inside a sentence: `the shop`, `GitHub`.
-- **`url`** is the http or https address that every path is added to, so it may have a path of its own, such as `https://example.com/api`. One with credentials, a query or a fragment throws. Check it in [the Setting](settings.md), so that a wrong one is `USER_ACTION_REQUIRED` and not `INTERNAL`.
+- **`url`** is the http or https address that every path is added to, so it may have a path of its own, such as `https://example.com/api`. Another protocol, credentials, a query or a fragment throw, and the Run ends in `INTERNAL`. Check the protocol in [the Setting](settings.md), so that a wrong one is `USER_ACTION_REQUIRED`. A `.refine()` there can check the rest.
 - **`token`** is optional. It is called for each request, and what it gives is sent as `Authorization: Bearer`. Pass [the `token` of the factory](signing-in.md#use-the-token).
 - **`headers`** go with every request. An API key goes here, and so does a `User-Agent`, which some services insist on and the client does not send by itself.
-- **`timeoutMs`** is how long one request may take, from sending it to the last byte of its reply.
+- **`timeoutMs`** is how long one request may take, from opening its connection to the last byte of its reply, in whole milliseconds from 1. The time that `token` takes does not count.
 - **`signal`** is that of the factory. It ends the request when [the Run is stopped](runs.md#after-a-run-is-stopped).
 - **`readError`** is for a service whose [errors have a form of their own](#errors-of-another-form).
 
@@ -124,9 +124,11 @@ A failure has `ok: false`, a `reason`, a `message` and an `outcome`, which after
 | What happened                                                       | `reason`        | What `httpFail` returns                                                        |
 | ------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------ |
 | No connection, or it closed before the whole reply                  | `unavailable`   | `UNAVAILABLE` with the cause `network`                                         |
+| 408: the service did not get the whole request                      | `unavailable`   | `UNAVAILABLE` with the cause `upstream`                                        |
 | No reply within `timeoutMs`, or the Run was stopped                 | `unavailable`   | `UNAVAILABLE` with the cause `timeout`                                         |
 | A status of 500 or more                                             | `unavailable`   | `UNAVAILABLE` with the cause `upstream`                                        |
 | The connection cannot be made secure, such as for a bad certificate | `misconfigured` | `UNAVAILABLE` with the cause `network` and the strategy `manual`               |
+| A proxy refuses: 407, or any 4xx for a tunnel                       | `misconfigured` | `UNAVAILABLE` with the cause `network` and the strategy `manual`               |
 | A redirect                                                          | `misconfigured` | `UNAVAILABLE` with the cause `upstream` and the strategy `manual`              |
 | 429                                                                 | `rate-limited`  | `RATE_LIMITED`; `retryAfterMs` is `null` when the service named no usable time |
 | 401                                                                 | `unauthorized`  | `AUTH_REQUIRED`                                                                |
@@ -136,9 +138,9 @@ On a CLI with `auth` the framework [adds to `AUTH_REQUIRED` how to sign in again
 
 After `--timeout` or Ctrl+C the framework [puts its own code](failures.md#a-write-that-was-cut-off) in the place of `UNAVAILABLE`, and keeps the message.
 
-Behind [a proxy](runs.md#behind-a-proxy), no connection can also mean that the proxy did not answer or did not let the request through. `ERR_PROXY_TUNNEL` in the message says the latter.
+When there is no connection, the message names the address or the host that did not answer. Behind [a proxy](runs.md#behind-a-proxy) that is the proxy. For an `https:` address the proxy opens a tunnel, and `ERR_PROXY_TUNNEL` in the message says that it did not. For an `http:` address the proxy answers in the place of the service, so a 403 of the proxy reads as one of the service.
 
-A redirect is not followed, since that could carry the token to another server. The message names the new address without its query, so that a person can correct the URL.
+A redirect is not followed, since that could carry the token to another server. The message names the new address without its query, so that a person can correct the URL. A 3xx without an address, such as 304, is reported in the same way.
 
 What nobody expects throws, and the Run ends in `INTERNAL`: a reply that cannot be read, and a refusal that the request does not list. So a wrong URL is not reported as a product that does not exist. `--debug` prints what was thrown.
 
@@ -146,7 +148,7 @@ What nobody expects throws, and the Run ends in `INTERNAL`: a reply that cannot 
 
 A **refusal** is an answer by which the service declines the request and which your command expects. List it in `refusals` by its status or by its name, and the failure has it as `refusal`, typed by your list. Choose the Error code from it, as `product get` does. `message` is what the service says about it.
 
-A status is any 4xx but 401 and 429, which mean the same for every request. The name is what the service calls its error. By default that is the `type` of a problem document ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html)), and the message is its `detail`. An address such as `https://example.com/errors/out-of-stock` then stands in the list as it is.
+A status is any 4xx but 401, 407, 408 and 429, which mean [the same for every request](#failures). The name is what the service calls its error. By default that is the `type` of a problem document ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html)), and the message is its `detail`. An address such as `https://example.com/errors/out-of-stock` then stands in the list as it is.
 
 - **A name wins over the status.** When the reply names its error and the name is not listed, it ends in `INTERNAL`, though its status is listed. A name says which kind of 409 it is, and your command was not written for this one. Some frameworks name every error, such as ASP.NET Core with a `type` for each status. List those names, or give the client a `readError` that returns no name for them.
 - **The body has to be a JSON object**, also when you list the status. A page in HTML or an empty body is what a wrong URL gives, so it ends in `INTERNAL`. For a service that refuses with an empty body, pass `readError: () => ({})`.
