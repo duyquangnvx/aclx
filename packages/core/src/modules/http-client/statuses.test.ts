@@ -1,8 +1,12 @@
-import { describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { type HttpClient, httpFail } from "../../http.ts";
-import { runRead, startAnswering, startService } from "./tests/service.ts";
+import { hurryTheClock, runRead, startAnswering, startService } from "./tests/service.ts";
+
+beforeEach(() => {
+  hurryTheClock();
+});
 
 const HTTP_DATE = "Sun, 06 Nov 1994 08:49:37 GMT";
 
@@ -21,7 +25,7 @@ describe("a status that says why there is no reply", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: `The Podcast service cannot answer now (status ${String(status)})`,
+        message: `The Podcast service cannot answer now (status ${String(status)}). The request was tried 3 times`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "upstream" },
@@ -68,7 +72,8 @@ test("408 is UNAVAILABLE, since the service did not get the whole request", asyn
   expect(envelope).toMatchObject({
     error: {
       code: "UNAVAILABLE",
-      message: "The Podcast service did not receive the whole request in time (status 408)",
+      message:
+        "The Podcast service did not receive the whole request in time (status 408). The request was tried 3 times",
       outcome: "not_applied",
       recovery: { strategy: "retry" },
       details: { cause: "upstream" },
@@ -150,7 +155,9 @@ describe("429", () => {
       ok: false,
       error: {
         code: "RATE_LIMITED",
-        message: "The Podcast service is limiting requests and did not carry this one out",
+        message: expect.stringMatching(
+          /^The Podcast service is limiting requests and did not carry this one out/u,
+        ) as unknown,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { retryAfterMs },
@@ -250,5 +257,7 @@ test("names the service as it was given, which only gets a capital 'The'", async
 
   const { envelope } = await runRead(url, readShows, { client: { service: "iTunes" } });
 
-  expect(envelope).toMatchObject({ error: { message: "iTunes cannot answer now (status 503)" } });
+  expect(envelope).toMatchObject({
+    error: { message: "iTunes cannot answer now (status 503). The request was tried 3 times" },
+  });
 });

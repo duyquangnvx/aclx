@@ -6,7 +6,17 @@ import { assertOk } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
 
 import { temporaryFolder } from "./episodes.ts";
-import { CLOSED, HOLD_MS, MAYBE, SILENT, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import {
+  CLOSED,
+  everyTry,
+  HOLD_MS,
+  hurryTheClock,
+  MAYBE,
+  SILENT,
+  SLOW_TEST_MS,
+  TIMEOUT_ENV,
+  TRIED,
+} from "./faults.ts";
 import { META, start, TOKEN } from "./start.ts";
 
 const NIGHT_TRAINS = { title: "Night Trains", description: "Stories from sleeper cars" };
@@ -225,7 +235,7 @@ describe("show create", () => {
 
   test("fails as not applied when the service is unavailable", async () => {
     const { service, podyard } = await start({
-      faults: [{ operation: "createShow", call: 1, kind: "be-unavailable" }],
+      faults: everyTry({ operation: "createShow", call: 1, kind: "be-unavailable" }),
     });
 
     const { envelope, exitCode } = await podyard.run("show create", NIGHT_TRAINS);
@@ -234,7 +244,7 @@ describe("show create", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: "The Podcast service cannot answer now (status 503)",
+        message: `The Podcast service cannot answer now (status 503)${TRIED}`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "upstream" },
@@ -248,6 +258,7 @@ describe("show create", () => {
   test.each(["127.0.0.1", "localhost"])(
     "fails as not applied when %s refuses the connection",
     async (host) => {
+      hurryTheClock();
       const { service, podyard } = await start();
       await service.stop();
       const url = service.url.replace("127.0.0.1", host);
@@ -262,7 +273,7 @@ describe("show create", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `Cannot connect to the Podcast service at ${url} (ECONNREFUSED at ${tried})`,
+          message: `Cannot connect to the Podcast service at ${url} (ECONNREFUSED at ${tried})${TRIED}`,
           outcome: "not_applied",
           recovery: { strategy: "retry" },
           details: { cause: "network" },

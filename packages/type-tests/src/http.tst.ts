@@ -163,6 +163,21 @@ describe("write", () => {
     expect(written.outcome).type.toBe<"not_applied" | "unknown">();
   });
 
+  test("says of a Refusal that nothing was changed", async () => {
+    const written = await service.write({ ...request, refusals: [409] });
+    if (written.ok) return;
+    if (written.reason === "refused") expect(written.outcome).type.toBe<"not_applied">();
+    if (written.reason !== "unavailable") return;
+    expect(written.outcome).type.toBe<RequestOutcome>();
+    expect(written.refusal).type.toBe<number | string | undefined>();
+  });
+
+  test("lets a request say whether it is idempotent, as a read does", () => {
+    expect(service.write).type.toBeCallableWith({ ...request, idempotent: true });
+    expect(service.write).type.toBeCallableWith({ ...request, method: "PUT", idempotent: false });
+    expect(service.read).type.toBeCallableWith({ path: [], reply: showSchema, idempotent: false });
+  });
+
   test("needs a method that changes something", () => {
     expect(service.write).type.not.toBeCallableWith({ path: [], reply: showSchema });
     expect(service.write).type.not.toBeCallableWith({ ...request, method: "GET" });

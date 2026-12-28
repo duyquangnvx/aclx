@@ -5,7 +5,7 @@ import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { describe, expect, onTestFinished, test } from "vitest";
 
 import { selfSignedCertificate } from "./certificate.ts";
-import { CLOSED, MAYBE, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import { CLOSED, hurryTheClock, MAYBE, SLOW_TEST_MS, TIMEOUT_ENV, TRIED } from "./faults.ts";
 import { listenLocally, startStandIn } from "./stand-in.ts";
 import { META, start } from "./start.ts";
 
@@ -91,6 +91,7 @@ describe("podyard when the connection cannot be made secure", () => {
   });
 
   test("is not applied and advises a retry when the connection closes during the handshake", async () => {
+    hurryTheClock();
     const address = await startTcp((socket) => socket.once("data", () => socket.destroy()));
     const { podyard } = await start({ env: { PODYARD_URL: `https://${address}` } });
 
@@ -100,7 +101,7 @@ describe("podyard when the connection cannot be made secure", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: `Cannot connect to the Podcast service at https://${address} (ECONNRESET)`,
+        message: `Cannot connect to the Podcast service at https://${address} (ECONNRESET)${TRIED}`,
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "network" },
@@ -192,6 +193,7 @@ describe("podyard over a secure connection to a service whose certificate is tru
 });
 
 test("a read is not applied when its reply is lost on a secure connection", async () => {
+  hurryTheClock();
   const certificate = selfSignedCertificate();
   trust(certificate.cert);
   const server = https.createServer(certificate, (request) => request.socket.destroy());
@@ -202,7 +204,7 @@ test("a read is not applied when its reply is lost on a secure connection", asyn
   const { envelope } = await podyard.run("show list");
 
   expect(envelope).toMatchObject({
-    error: { code: "UNAVAILABLE", message: CLOSED, outcome: "not_applied" },
+    error: { code: "UNAVAILABLE", message: `${CLOSED}${TRIED}`, outcome: "not_applied" },
   });
 });
 

@@ -37,25 +37,26 @@ export type Refusal = RefusalStatus | (string & {});
 /** What a failed request may have changed. */
 export type RequestOutcome = "not_applied" | "unknown";
 
-type RefusedAs<R extends Refusal> = R extends unknown
-  ? { readonly reason: "refused"; readonly refusal: R }
+export type RefusedAs<R extends Refusal> = R extends unknown
+  ? { readonly reason: "refused"; readonly refusal: R; readonly outcome: "not_applied" }
   : never;
 
-/** What went wrong with a request, whatever it was to do. */
-export type Reason<R extends Refusal = never> =
-  | ({ readonly reason: "unavailable" } & Details<"UNAVAILABLE">)
+/** Why a request has no result, other than a Refusal. */
+export type Unanswered =
+  | ({
+      readonly reason: "unavailable";
+      readonly refusal?: number | string;
+    } & Details<"UNAVAILABLE">)
   | { readonly reason: "misconfigured"; readonly cause: "network" | "upstream" }
   | ({ readonly reason: "rate-limited" } & Details<"RATE_LIMITED">)
-  | { readonly reason: "unauthorized" }
-  | RefusedAs<R>;
+  | { readonly reason: "unauthorized" };
 
-/** Why a request has no result, and in `outcome` what that says about the change it asked for: `O` is `"unknown"` for a `write`. `R` holds the Refusals that the request lists; `httpFail` reports every other failure. */
-export type HttpFailure<
-  R extends Refusal = never,
-  O extends RequestOutcome = "not_applied",
-> = Reason<R> & {
+/** Why a request has no result, and in `outcome` what that says about the change it asked for: `O` is `"unknown"` for a `write`. `R` holds the Refusals that the request lists; `httpFail` reports every other failure. A Refusal says that nothing was changed. One that answers a `write` after a try that may have been carried out does not, so it is the `refusal` of an `unavailable` failure, whether the request lists it or not. */
+export type HttpFailure<R extends Refusal = never, O extends RequestOutcome = "not_applied"> = (
+  | RefusedAs<R>
+  | (Unanswered & { readonly outcome: O | "not_applied" })
+) & {
   readonly ok: false;
-  readonly outcome: O | "not_applied";
   readonly message: string;
 };
 

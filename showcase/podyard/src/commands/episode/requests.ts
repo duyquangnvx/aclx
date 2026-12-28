@@ -44,6 +44,7 @@ export async function changeEpisode(
     method: "PATCH",
     path: ["episodes", id],
     body: changes,
+    idempotent: true,
     reply: episodeSchema,
     refusals: [403, 404, 409, 410],
   });

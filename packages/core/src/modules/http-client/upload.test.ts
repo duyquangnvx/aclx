@@ -10,7 +10,14 @@ import { describe, expect, test } from "vitest";
 import { type HttpClient, httpFail } from "../../http.ts";
 import { fail } from "../../index.ts";
 import { temporaryFile } from "./tests/files.ts";
-import { type Interrupt, runWrite, startServer, startService, startTcp } from "./tests/service.ts";
+import {
+  hurryTheClock,
+  type Interrupt,
+  runWrite,
+  startServer,
+  startService,
+  startTcp,
+} from "./tests/service.ts";
 
 const LARGE = 30_000_000;
 const MORE_THAN_IS_SENT_AT_ONCE = 300_000_000;
@@ -387,6 +394,7 @@ describe("a client", () => {
 });
 
 test("an upload is unknown when the connection closes in the middle of it", async () => {
+  hurryTheClock();
   const url = await startServer((request) => {
     request.once("data", () => request.socket.destroy());
   });
@@ -396,7 +404,7 @@ test("an upload is unknown when the connection closes in the middle of it", asyn
   expect(envelope).toMatchObject({
     error: {
       code: "UNAVAILABLE",
-      message: `The connection to the Podcast service closed before its reply arrived (ECONNRESET), ${DOUBT}`,
+      message: `The connection to the Podcast service closed before its reply arrived (ECONNRESET). The request was tried 3 times, and may or may not have been carried out`,
       outcome: "unknown",
       details: { cause: "network" },
     },

@@ -3,7 +3,14 @@ import type { ServerResponse } from "node:http";
 import type { PodcastService } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
-import { LOST, MAYBE, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import {
+  everyTry,
+  FAILED_READS,
+  hurryTheClock,
+  LOST_REPEATED_WRITES,
+  REFUSED,
+  SLOW_TEST_MS,
+} from "./faults.ts";
 import { deleteFerry, WITH_FERRY } from "./ferry.ts";
 import { startStandIn } from "./stand-in.ts";
 import { META, start, TOKEN } from "./start.ts";
@@ -186,21 +193,13 @@ describe.each([
     expect(service.writes()).toEqual([]);
   });
 
-  test.each([
-    ...LOST.map(({ fault, cause, message }) => ({
-      fault,
-      code: "UNAVAILABLE",
-      message,
-      details: { cause },
-    })),
-    ...REFUSED,
-  ])(
+  test.each(FAILED_READS)(
     "deletes nothing and advises a retry when the lookup meets $fault.kind",
-    async ({ fault, ...failure }) => {
+    async ({ fault, env, ...failure }) => {
       const { service, podyard } = await start({
         accounts: WITH_FERRY,
-        env: TIMEOUT_ENV,
-        faults: [{ operation: "getEpisode", call: 1, ...fault }],
+        env,
+        faults: everyTry({ operation: "getEpisode", call: 1, ...fault }),
       });
 
       const { envelope, exitCode } = await podyard.run("episode delete", DELETE, { flags });
@@ -240,13 +239,13 @@ describe.each([
 });
 
 describe("episode delete when the delete itself goes wrong", () => {
-  test.each(LOST)(
+  test.each(LOST_REPEATED_WRITES)(
     "is unknown after $fault.kind with $applied write applied, and a retry succeeds",
-    async ({ fault, applied, cause, message }) => {
+    async ({ fault, env, applied, cause, message }) => {
       const { service, podyard } = await start({
         accounts: WITH_FERRY,
-        env: TIMEOUT_ENV,
-        faults: [{ operation: "deleteEpisode", call: 1, ...fault }],
+        env,
+        faults: everyTry({ operation: "deleteEpisode", call: 1, ...fault }),
       });
 
       const lost = await podyard.run("episode delete", DELETE, YES);
@@ -257,7 +256,7 @@ describe("episode delete when the delete itself goes wrong", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `${message}${MAYBE}`,
+          message,
           outcome: "unknown",
           recovery: { strategy: "retry" },
           details: { cause },
@@ -276,10 +275,27 @@ describe("episode delete when the delete itself goes wrong", () => {
     SLOW_TEST_MS,
   );
 
+  test("succeeds and has not found it deleted when only its own first try can have deleted it", async () => {
+    hurryTheClock();
+    const { service, podyard } = await start({
+      accounts: WITH_FERRY,
+      faults: [{ operation: "deleteEpisode", call: 1, kind: "drop-reply" }],
+    });
+
+    const { envelope } = await podyard.run("episode delete", DELETE, YES);
+
+    expect(envelope).toEqual({
+      ok: true,
+      data: { id: "episode_ferry", alreadyDeleted: false },
+      meta: META,
+    });
+    expect(service.writes()).toHaveLength(1);
+  });
+
   test.each(REFUSED)("deletes nothing after $fault.kind", async ({ fault, ...failure }) => {
     const { service, podyard } = await start({
       accounts: WITH_FERRY,
-      faults: [{ operation: "deleteEpisode", call: 1, ...fault }],
+      faults: everyTry({ operation: "deleteEpisode", call: 1, ...fault }),
     });
 
     const { envelope, exitCode } = await podyard.run("episode delete", DELETE, YES);

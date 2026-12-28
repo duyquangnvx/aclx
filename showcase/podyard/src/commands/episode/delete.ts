@@ -41,6 +41,9 @@ export default defineCommand({
     if (deleted.reason === "refused" && deleted.refusal === 410) {
       return { id: episode, alreadyDeleted: true };
     }
+    if (deleted.reason === "unavailable" && deleted.refusal === 410) {
+      return { id: episode, alreadyDeleted: false };
+    }
     return resourceFailure(deleted);
   },
 });

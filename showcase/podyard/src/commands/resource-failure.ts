@@ -12,8 +12,8 @@ export function resourceFailure<O extends RequestOutcome = "not_applied">(
   failure: HttpFailure<CommonRefusal, O>,
 ) {
   if (failure.reason !== "refused") return httpFail(failure);
-  const { refusal, message, outcome } = failure;
-  return fail(codeOf(refusal), { message, outcome });
+  const { refusal, message } = failure;
+  return fail(codeOf(refusal), { message });
 }
 
 /** Reports what `resourceFailure` does for a command that has already changed something: `partial` says what. */

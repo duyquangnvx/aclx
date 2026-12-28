@@ -56,7 +56,6 @@ export default defineCommand({
         return fail("USER_ACTION_REQUIRED", {
           message:
             "The account's owner must verify the sender email before it can send an Announcement, a test included. Ask the user to do it",
-          outcome: sent.outcome,
         });
       case KEY_IN_PROGRESS:
         return fail("CONFLICT", {
@@ -68,7 +67,6 @@ export default defineCommand({
         return fail("CONFLICT", {
           message:
             "The Idempotency key was already used with another Show, message or --test, so this Announcement was not sent. Give it a new key",
-          outcome: sent.outcome,
           strategy: "correct_input",
         });
       case 403:
