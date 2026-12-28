@@ -3,6 +3,7 @@ import { openAsBlob } from "node:fs";
 import { appendFile, truncate } from "node:fs/promises";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import type { Socket } from "node:net";
+import { platform } from "node:os";
 
 import { describe, expect, test } from "vitest";
 
@@ -11,7 +12,8 @@ import { fail } from "../../index.ts";
 import { temporaryFile } from "./tests/files.ts";
 import { type Interrupt, runWrite, startServer, startService, startTcp } from "./tests/service.ts";
 
-const MORE_THAN_A_CONNECTION_HOLDS = 30_000_000;
+const LARGE = 30_000_000;
+const MORE_THAN_IS_SENT_AT_ONCE = 300_000_000;
 const DOUBT = "so the request may or may not have been carried out";
 const UNREADABLE = "Error: Cannot read a part of the request while sending it";
 
@@ -31,7 +33,7 @@ function uploading(body: Blob | FormData) {
 }
 
 function large(): Blob {
-  return new Blob([Buffer.alloc(MORE_THAN_A_CONNECTION_HOLDS)]);
+  return new Blob([Buffer.alloc(LARGE)]);
 }
 
 function inAForm(file: Blob): FormData {
@@ -64,7 +66,8 @@ describe("a file that changes while it is sent", () => {
   ])(
     "and $change ends the Run in INTERNAL, and does not arrive whole in $as",
     async ({ as, apply }) => {
-      const path = await temporaryFile(Buffer.alloc(MORE_THAN_A_CONNECTION_HOLDS));
+      const path = await temporaryFile(Buffer.from("tide tables"));
+      await truncate(path, MORE_THAN_IS_SENT_AT_ONCE);
       const arrived = Promise.withResolvers<Arrived>();
       const url = await startServer((request) => {
         void apply(path).then(async () => arrived.resolve(await arrivalOf(request)));
@@ -80,7 +83,7 @@ describe("a file that changes while it is sent", () => {
       expect(String(thrown)).toBe(UNREADABLE);
       const { bytes, isComplete } = await arrived.promise;
       expect(isComplete).toBe(false);
-      expect(bytes).toBeLessThan(MORE_THAN_A_CONNECTION_HOLDS);
+      expect(bytes).toBeLessThan(MORE_THAN_IS_SENT_AT_ONCE);
     },
   );
 
@@ -160,41 +163,66 @@ const REFUSED = {
 };
 const UPLOADS_IN_A_ROW = 10;
 
+const SUCCESS = "HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n";
+const ON_WINDOWS = platform() === "win32";
+
+async function startAnsweringAfter(
+  bytes: number,
+  reply: string,
+  close: (socket: Socket) => void,
+): Promise<string> {
+  const address = await startTcp((socket) => {
+    let read = 0;
+    const count = (chunk: Buffer): void => {
+      read += chunk.byteLength;
+      if (read < bytes) return;
+      socket.off("data", count);
+      socket.write(reply, () => {
+        close(socket);
+      });
+    };
+    socket.on("data", count);
+  });
+  return `http://${address}`;
+}
+
 describe("a service that answers during the upload", () => {
-  test.each([
+  const closings = [
     { when: "at once", after: 1 },
     { when: "in the middle", after: 3_000_000 },
-  ])("$when and closes the connection is heard", async ({ after }) => {
-    const answer = (socket: Socket) => {
-      let read = 0;
-      const count = (chunk: Buffer): void => {
-        read += chunk.byteLength;
-        if (read < after) return;
-        socket.off("data", count);
-        socket.write(REFUSAL, () => socket.destroy());
-      };
-      socket.on("data", count);
-    };
-    const url = `http://${await startTcp(answer)}`;
-    const body = large();
+  ];
 
-    for (let sent = 0; sent < UPLOADS_IN_A_ROW; sent += 1) {
-      const { envelope } = await runWrite(url, uploading(body));
-      expect(envelope).toMatchObject(REFUSED);
-    }
-  });
-
-  test("with a success and closes the connection is heard", async () => {
-    const url = `http://${await startTcp((socket) => {
-      socket.once("data", () => {
-        socket.write("HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n", () => socket.destroy());
-      });
-    })}`;
+  test.each(closings)("$when and then closes in order is heard", async ({ after }) => {
+    const url = await startAnsweringAfter(after, REFUSAL, (socket) => socket.end().resume());
 
     const { envelope } = await runWrite(url, uploading(large()));
 
-    expect(envelope).toMatchObject({ ok: true, data: "stored" });
+    expect(envelope).toMatchObject(REFUSED);
   });
+
+  test.skipIf(ON_WINDOWS).each(closings)(
+    "$when and breaks the connection is heard where the system keeps the answer",
+    async ({ after }) => {
+      const url = await startAnsweringAfter(after, REFUSAL, (socket) => socket.destroy());
+      const body = large();
+
+      for (let sent = 0; sent < UPLOADS_IN_A_ROW; sent += 1) {
+        const { envelope } = await runWrite(url, uploading(body));
+        expect(envelope).toMatchObject(REFUSED);
+      }
+    },
+  );
+
+  test.skipIf(ON_WINDOWS)(
+    "with a success and breaks the connection is heard where the system keeps the answer",
+    async () => {
+      const url = await startAnsweringAfter(1, SUCCESS, (socket) => socket.destroy());
+
+      const { envelope } = await runWrite(url, uploading(large()));
+
+      expect(envelope).toMatchObject({ ok: true, data: "stored" });
+    },
+  );
 
   test("with a refusal and reads no more is heard at once", async () => {
     const url = await startServer((_request, response) => {
@@ -217,7 +245,7 @@ describe("a service that answers during the upload", () => {
 
     expect(envelope).toMatchObject({ ok: true, data: "stored" });
     expect(await arrived.promise).toEqual({
-      bytes: MORE_THAN_A_CONNECTION_HOLDS,
+      bytes: LARGE,
       isComplete: true,
     });
   });
@@ -261,7 +289,7 @@ describe("an upload that nobody waits for any more", () => {
     });
   });
 
-  test("ends at an Interrupt", async () => {
+  test("ends at an Interrupt, and does not arrive whole", async () => {
     const interrupts = Promise.withResolvers<Interrupt>();
     const arrived = Promise.withResolvers<Arrived>();
     const url = await startServer((request) => {
@@ -271,9 +299,13 @@ describe("an upload that nobody waits for any more", () => {
       });
     });
 
-    const { envelope } = await runWrite(url, uploading(large()), {
-      interrupts: interrupts.resolve,
+    let hasGivenAPart = false;
+    const body = new OddBlob((controller) => {
+      if (!hasGivenAPart) controller.enqueue(Uint8Array.of(1));
+      hasGivenAPart = true;
     });
+
+    const { envelope } = await runWrite(url, uploading(body), { interrupts: interrupts.resolve });
 
     expect(envelope).toMatchObject({ error: { code: "CANCELLED", outcome: "unknown" } });
     expect(await arrived.promise).toMatchObject({ isComplete: false });

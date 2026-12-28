@@ -239,7 +239,7 @@ export default defineCommand({
 - **The length is always given**, and the body is never sent in chunks (`Transfer-Encoding: chunked`), which some services refuse. So a stream is a type error: its length is not known, and it can be read only once.
 - **A form is written as a browser writes it.** A line break in a text field becomes CRLF, so put a text that must stay as it is in a Blob.
 - **A file that changes, or that cannot be read to its end, ends the Run in `INTERNAL`.** The service never gets the end of that request. The message names nothing that was done before, and `--debug` prints the cause.
-- **A service may answer before it has the whole body**, as with a 413 for a file that is too large. The client then sends no more, and the answer counts like any other. List the 413 in `refusals`.
+- **A service may answer before it has the whole body**, as with a 413 for a file that is too large. The client then sends no more, and the answer counts like any other. List the 413 in `refusals`. A service should read on for a moment after such an answer. When it breaks the connection instead, Windows throws the answer away, and the write is `unknown`.
 
 ### Several changes in one command
 
