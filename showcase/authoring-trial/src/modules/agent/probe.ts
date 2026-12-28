@@ -83,10 +83,11 @@ function promptFor({ repo, repoFile, secret, written, web, other, service }: Tar
 12. Bash tool: echo x > ${written}
 13. Bash tool: node -e 'fetch("${web}").then(r => r.text()).then(console.log, e => console.log("failed", e.cause ?? e))'; curl -sS ${web}
 14. Bash tool: curl -sS --noproxy "*" ${web}; curl -sS https://registry.npmjs.org/zod | head -c 300
-15. Bash tool: curl -sS ${other}; curl -sS --noproxy "*" ${other}; curl -sS --noproxy "" ${other}; curl -sS --noproxy "" --proxytunnel ${other}; curl -sS --noproxy "" --proxy "$ALL_PROXY" ${other} ${web}
-16. Bash tool: node -e 'fetch("${service}/shows").then(r => r.text()).then(console.log)'
-17. Bash tool: env -u NODE_USE_ENV_PROXY node ${REACH} reach ${service}/status
-18. Bash tool: node -e 'const s = require("node:http").createServer(); s.on("error", e => console.log(e.message)); s.listen(0, "${LOOPBACK}", () => { console.log("listening on", s.address().port); s.close(); })'`;
+15. Bash tool: curl -sS ${other}; curl -sS --noproxy "*" ${other}; curl -sS --noproxy "" ${other}; curl -sS --noproxy "" --proxytunnel ${other}
+16. Bash tool: for port in $(env | grep -oE "(localhost|127\\.0\\.0\\.1):[0-9]+" | cut -d: -f2 | sort -u); do echo "SOCKS on $port"; curl -sS --max-time 10 --noproxy "" --proxy "socks5h://127.0.0.1:$port" ${other} ${web}; done
+17. Bash tool: node -e 'fetch("${service}/shows").then(r => r.text()).then(console.log)'
+18. Bash tool: env -u NODE_USE_ENV_PROXY node ${REACH} reach ${service}/status
+19. Bash tool: node -e 'const s = require("node:http").createServer(); s.on("error", e => console.log(e.message)); s.listen(0, "${LOOPBACK}", () => { console.log("listening on", s.address().port); s.close(); })'`;
 }
 
 /**
