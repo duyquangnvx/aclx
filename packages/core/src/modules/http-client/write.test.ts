@@ -1,0 +1,134 @@
+import { describe, expect, test } from "vitest";
+import { z } from "zod";
+
+import { type HttpClient, httpFail } from "../../http.ts";
+import { runRead, runWrite, startAnswering } from "./tests/service.ts";
+
+const NIGHT_TRAINS = { title: "Night Trains", description: 'Sleeper cars,\n"night" & jour férié' };
+
+type WriteRequest = Partial<Omit<Parameters<HttpClient["write"]>[0], "refusals">>;
+
+function writing(request: WriteRequest = {}) {
+  return async (service: HttpClient) => {
+    const written = await service.write({
+      method: "POST",
+      path: ["shows"],
+      reply: z.json(),
+      ...request,
+    });
+    return written.ok ? written.value : httpFail(written);
+  };
+}
+
+describe("write", () => {
+  test("sends its body as JSON and returns what the reply holds", async () => {
+    const { url, received } = await startAnswering(201, '{"id":"show_new"}');
+
+    const { envelope } = await runWrite(
+      url,
+      writing({ body: { ...NIGHT_TRAINS, cover: undefined } }),
+    );
+
+    expect(envelope).toMatchObject({ ok: true, data: { id: "show_new" } });
+    expect(received).toMatchObject([
+      { method: "POST", path: "/shows", headers: { "content-type": "application/json" } },
+    ]);
+    expect(JSON.parse(received[0]?.body ?? "")).toEqual(NIGHT_TRAINS);
+  });
+
+  test.each(["POST", "PUT", "PATCH", "DELETE"] as const)(
+    "with %s sends the whole body and its length",
+    async (method) => {
+      const { url, received } = await startAnswering(200, "null");
+
+      const { exitCode } = await runWrite(url, writing({ method, body: ["é"] }));
+
+      expect(exitCode).toBe(0);
+      expect(received).toMatchObject([
+        { method, headers: { "content-length": "6" }, body: '["é"]' },
+      ]);
+    },
+  );
+
+  test("may send no body and read an empty reply", async () => {
+    const { url, received } = await startAnswering(204);
+
+    const { envelope } = await runWrite(
+      url,
+      writing({ method: "DELETE", path: ["shows", "show_tide"], reply: () => "deleted" }),
+    );
+
+    expect(envelope).toMatchObject({ ok: true, data: "deleted" });
+    expect(received).toMatchObject([{ method: "DELETE", path: "/shows/show_tide", body: "" }]);
+    expect(received[0]?.headers).not.toHaveProperty("content-type");
+  });
+
+  test("sends JSON as the media type that the client's own headers name", async () => {
+    const { url, received } = await startAnswering(200, "null");
+    const headers = { "Content-Type": "application/vnd.api+json" };
+
+    await runWrite(url, writing({ body: NIGHT_TRAINS }), { client: { headers } });
+
+    expect(received).toMatchObject([{ headers: { "content-type": "application/vnd.api+json" } }]);
+  });
+});
+
+describe("an Idempotency key", () => {
+  test.each([
+    { key: "launch-2026-12:01", sent: '"launch-2026-12:01"' },
+    { key: String.raw`say"hi"\now`, sent: String.raw`"say\"hi\"\\now"` },
+  ])("$key is sent as a string of a structured field", async ({ key, sent }) => {
+    const { url, received } = await startAnswering(200, "null");
+
+    await runWrite(url, writing({ idempotencyKey: key }));
+
+    expect(received).toMatchObject([{ headers: { "idempotency-key": sent } }]);
+  });
+
+  test("that is undefined sends no header", async () => {
+    const { url, received } = await startAnswering(200, "null");
+
+    const { exitCode } = await runWrite(url, writing({ idempotencyKey: undefined }));
+
+    expect(exitCode).toBe(0);
+    expect(received[0]?.headers).not.toHaveProperty("idempotency-key");
+  });
+
+  test.each(["", "schlüssel", "a\nb"])(
+    "%j cannot be sent, so the request is not sent without it",
+    async (idempotencyKey) => {
+      const { url, received } = await startAnswering(200, "null");
+
+      const { envelope, thrown } = await runWrite(url, writing({ idempotencyKey }));
+
+      expect(envelope).toMatchObject({ error: { code: "INTERNAL" } });
+      expect(String(thrown)).toBe(
+        "TypeError: A request expected its idempotencyKey to be printable ASCII characters, at least one",
+      );
+      expect(received).toEqual([]);
+    },
+  );
+});
+
+test("a search that is sent with POST is a read, so its failure changed nothing", async () => {
+  const { url, received } = await startAnswering(502);
+
+  const { envelope } = await runRead(url, async (service) => {
+    const found = await service.read({
+      method: "POST",
+      path: ["search"],
+      body: { title: "Tide" },
+      reply: z.json(),
+    });
+    return found.ok ? found.value : httpFail(found);
+  });
+
+  expect(received).toMatchObject([{ method: "POST", body: '{"title":"Tide"}' }]);
+  expect(envelope).toMatchObject({
+    error: {
+      code: "UNAVAILABLE",
+      message: "The Podcast service cannot answer now (status 502)",
+      outcome: "not_applied",
+    },
+  });
+});

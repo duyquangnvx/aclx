@@ -1,4 +1,4 @@
-import { defineCommand, fail } from "@aclx/core";
+import { defineCommand, fail, type Suggestion } from "@aclx/core";
 import {
   createHttpClient,
   HTTP_ERRORS,
@@ -11,6 +11,7 @@ import { describe, expect, test } from "tstyche";
 import { z } from "zod";
 
 declare const service: HttpClient;
+declare const look: Suggestion;
 
 const showSchema = z.object({
   id: z.string(),
@@ -117,9 +118,77 @@ describe("read", () => {
   });
 });
 
+describe("read with a body", () => {
+  test("sends it with POST alone", () => {
+    const request = { path: [], reply: showSchema } as const;
+    expect(service.read).type.toBeCallableWith({ ...request, method: "POST", body: { q: "a" } });
+    expect(service.read).type.not.toBeCallableWith({ ...request, body: { q: "a" } });
+    expect(service.read).type.not.toBeCallableWith({ ...request, method: "PUT" });
+  });
+});
+
+describe("write", () => {
+  const request = { method: "POST", path: ["shows"], reply: showSchema } as const;
+
+  test("says in outcome whether the change was made", async () => {
+    const written = await service.write({ ...request, refusals: [409] });
+    if (written.ok) {
+      expect(written.value).type.toBe<Show>();
+      return;
+    }
+    expect(written).type.toBe<HttpFailure<409, "unknown">>();
+    expect(written.outcome).type.toBe<"not_applied" | "unknown">();
+  });
+
+  test("needs a method that changes something", () => {
+    expect(service.write).type.not.toBeCallableWith({ path: [], reply: showSchema });
+    expect(service.write).type.not.toBeCallableWith({ ...request, method: "GET" });
+  });
+
+  test("takes a body that JSON can hold, and members that are undefined", () => {
+    const input: { title: string; tags: readonly string[]; cover?: string | undefined } = {
+      title: "Tide",
+      tags: [],
+    };
+    expect(service.write).type.toBeCallableWith({ ...request, body: input });
+    expect(service.write).type.toBeCallableWith({ ...request, body: [1, null, { a: true }] });
+    expect(service.write).type.not.toBeCallableWith({ ...request, body: JSON.stringify(input) });
+    expect(service.write).type.not.toBeCallableWith({ ...request, body: { at: new Date() } });
+    expect(service.write).type.not.toBeCallableWith({ ...request, body: new Uint8Array() });
+    expect(service.write).type.not.toBeCallableWith({ ...request, body: new Blob() });
+    expect(service.write).type.not.toBeCallableWith({ ...request, body: new Map() });
+  });
+
+  test("takes the Idempotency key of a command, which may be undefined", () => {
+    const idempotencyKey: string | undefined = undefined;
+    expect(service.write).type.toBeCallableWith({ ...request, idempotencyKey });
+  });
+
+  test("lets a client declare only server errors as not applied", () => {
+    const options = {
+      service: "GitHub",
+      url: "",
+      timeoutMs: 1,
+      signal: new AbortController().signal,
+    };
+    expect(createHttpClient).type.toBeCallableWith({ ...options, notAppliedStatuses: [503] });
+    expect(createHttpClient).type.not.toBeCallableWith({ ...options, notAppliedStatuses: [200] });
+  });
+});
+
 async function readAny() {
   const found = await service.read({ path: [], reply: showSchema });
   return found.ok ? found.value : httpFail(found);
+}
+
+async function writeAny() {
+  const written = await service.write({ method: "POST", path: [], reply: showSchema });
+  return written.ok ? written.value : httpFail(written, { command: look });
+}
+
+function writeFailure(failure: HttpFailure<403 | 404, "unknown">) {
+  if (failure.reason !== "refused") return httpFail(failure, { message: "No." });
+  return fail("NOT_FOUND", { message: failure.message, outcome: failure.outcome });
 }
 
 describe("httpFail", () => {
@@ -164,5 +233,20 @@ describe("httpFail", () => {
       run: readAny,
     });
     expect(defineCommand).type.toBeCallableWith({ ...reading, errors: HTTP_ERRORS, run: readAny });
+  });
+
+  test("reports a write from every command that changes something, and from no read", () => {
+    const writing = { ...reading, errors: HTTP_ERRORS, run: writeAny } as const;
+    for (const idempotency of ["none", "natural", "keyed"] as const) {
+      expect(defineCommand).type.toBeCallableWith({
+        ...writing,
+        execution: { effect: "write", idempotency },
+      });
+    }
+    expect(defineCommand).type.not.toBeCallableWith(writing);
+  });
+
+  test("keeps the outcome of a write in what a helper returns", () => {
+    expect<ReturnType<typeof writeFailure>["outcome"]>().type.toBe<"not_applied" | "unknown">();
   });
 });

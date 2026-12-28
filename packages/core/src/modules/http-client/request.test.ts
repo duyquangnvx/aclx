@@ -9,7 +9,7 @@ import { runRead, startAnswering } from "./tests/service.ts";
 const TIDE = { id: "show_tide", title: "Tide Tables" };
 const showSchema = z.object({ id: z.string(), title: z.string() });
 
-type ReadRequest = Partial<Omit<Parameters<HttpClient["read"]>[0], "refusals">>;
+type ReadRequest = Partial<Omit<Parameters<HttpClient["read"]>[0], "refusals" | "method" | "body">>;
 
 function reading(request: ReadRequest) {
   return async (service: HttpClient) => {
