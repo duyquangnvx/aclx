@@ -163,6 +163,7 @@ function showCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
     errors: ["NOT_FOUND", "USER_ACTION_REQUIRED"],
     profile: "shown",
     obstacle: null,
+    sendsRequests: false,
     run: async ({ profile: choice, secrets }): Promise<Shown | Failed> => {
       if (choice.kind === "undecided" && choice.problem.code === "USER_ACTION_REQUIRED") {
         return failedBy(choice.problem);
@@ -250,6 +251,7 @@ function deleteCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
     ],
     profile: "argument",
     obstacle: null,
+    sendsRequests: auth !== null,
     run: async ({ input, signal, report }): Promise<z.output<typeof deleted> | Failed> => {
       const { profile } = z.object(deleteInput).parse(input);
       let signedOut = false;

@@ -88,6 +88,7 @@ export function createFakeHost({
       return { [Symbol.dispose]: () => {} };
     },
     end: async () => {},
+    useProxy: async () => null,
     runHandler: catchStrayOutput,
     stdoutText: () => Buffer.concat(stdout).toString("utf8"),
     stderrText: () => Buffer.concat(stderr).toString("utf8"),

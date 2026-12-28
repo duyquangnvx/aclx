@@ -114,6 +114,7 @@ export function loginCommand(scope: AuthScope): FrameworkCommand {
     errors: ["AMBIGUOUS", "NOT_FOUND", "USER_ACTION_REQUIRED", "UNAVAILABLE"],
     profile: "stored",
     obstacle,
+    sendsRequests: true,
     run: async (args): Promise<SignedIn | WaitsForPerson | Failed | AnyInvalidInput> => {
       const { input, profile: choice, signal, report, secrets } = args;
       const { token, method: chosen } = inputSchema.parse(input);

@@ -336,6 +336,18 @@ describe("--context on a real process", () => {
     expect(authModules(urls)).toEqual([]);
   });
 
+  test.each([[["--help"]], [["--context"]], [["--version"]], [["greet", "--schema"]]])(
+    "answers %j with a proxy address that cannot be used, and loads no more for a proxy",
+    (argv) => {
+      const without = loadedModules(argv, { HTTPS_PROXY: "" });
+      const { result, urls } = loadedModules(argv, { HTTPS_PROXY: "not a url" });
+
+      expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: "" });
+      expect(urls).toEqual(without.urls);
+      expect(urls.filter((url) => url.endsWith("/host/proxy.js"))).toEqual([]);
+    },
+  );
+
   test("the module record sees the auth Module when a command of a CLI with auth runs", () => {
     const { result, urls } = loadedModules(["greet"], {
       FIXTURE_AUTH: "is declared",
@@ -360,7 +372,7 @@ describe("--context on a real process", () => {
   });
 
   test("the module record sees the HTTP client when a command that imports it runs", () => {
-    const { result, urls } = loadedModules(["asks"]);
+    const { result, urls } = loadedModules(["reads", "http://127.0.0.1:1"]);
 
     expect(JSON.parse(result.stderr)).toMatchObject({ error: { code: "UNAVAILABLE" } });
     expect(httpModules(urls)).not.toEqual([]);

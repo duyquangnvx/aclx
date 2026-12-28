@@ -2,6 +2,7 @@ import { type GiveToken, tokenInUse } from "../../definition/auth.ts";
 import type { Cli } from "../../definition/define.ts";
 import type { ProfileUse } from "../../definition/framework-command.ts";
 import type { CatalogError } from "../../envelope/catalog.ts";
+import { needsPerson, type Unusable } from "../../envelope/attempt.ts";
 import type { Obstacle } from "../../envelope/obstacle.ts";
 import type { Host } from "../../host/host.ts";
 import { type Choice, chosenProfile, openProfiles } from "../../settings/profiles.ts";
@@ -15,6 +16,13 @@ export type Configured =
   | { readonly ok: false; readonly error: CatalogError };
 
 const NO_PROFILE: Choice = { kind: "none" };
+
+/** Why a Run that may send a request cannot go on when the address of the proxy in this variable cannot be used. */
+export function unusableProxy(variable: string): Unusable {
+  return needsPerson(
+    `The address of the proxy in ${variable} cannot be used. Ask the user to correct it (expected: such as http://proxy.example.com:8080), or to unset the variable`,
+  );
+}
 
 /** Decides the Profile of a Run whose `--profile` is `named`; a CLI without Settings has none. A command of the framework that uses no Profile gets none, and only a name that the caller gave is looked up for it. */
 export async function chooseProfile(

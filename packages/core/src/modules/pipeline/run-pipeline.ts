@@ -54,7 +54,7 @@ import {
 import { callApp } from "./lib/app-code.ts";
 import { type Cancellation, cancellationSince } from "./lib/cancellation.ts";
 import { interruptedBy, UNCAUGHT_ERROR } from "./lib/cause.ts";
-import { chooseProfile, type Configured, configure } from "./lib/configuration.ts";
+import { chooseProfile, type Configured, configure, unusableProxy } from "./lib/configuration.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
 import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
 
@@ -111,7 +111,9 @@ async function execute(
   let spec: CollectionSpec | undefined;
   let choice: Choice = { kind: "none" };
   let own: FrameworkCommand | null;
+  let refusedProxy: string | null;
   try {
+    refusedProxy = await cancellation.wait(async () => host.useProxy(secrets.noteForInspect));
     const { default: exported } = await cancellation.wait(resolution.load);
     own = framework ? frameworkCommand(path, exported) : null;
     command = loadedCommand(path, exported);
@@ -170,6 +172,7 @@ async function execute(
     input,
     yes,
     choice,
+    refusedProxy: own?.sendsRequests === false ? null : refusedProxy,
   });
   return { settled, debug, profile };
 }
@@ -184,11 +187,12 @@ type BoundInput = {
   readonly input: HandlerArgs["input"];
   readonly yes: boolean;
   readonly choice: Choice;
+  readonly refusedProxy: string | null;
 };
 
 async function runBound(
   handling: Handling,
-  { use, input, yes, choice }: BoundInput,
+  { use, input, yes, choice, refusedProxy }: BoundInput,
 ): Promise<Settled> {
   const { cli, host, running, dryRun, listing } = handling;
   const { path, command, cancellation, report } = running;
@@ -196,6 +200,9 @@ async function runBound(
   if (stop !== null) return stop;
   if ("problem" in choice && use !== "shown") {
     return { kind: "failure", error: obstructed(running, "prepare", choice.problem) };
+  }
+  if (refusedProxy !== null) {
+    return { kind: "failure", error: obstructed(running, "prepare", unusableProxy(refusedProxy)) };
   }
   if (!dryRun) {
     let needed: boolean;

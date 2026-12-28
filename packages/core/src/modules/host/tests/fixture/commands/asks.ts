@@ -1,24 +1,55 @@
+import { Buffer } from "node:buffer";
+import { once } from "node:events";
+import http from "node:http";
+import https from "node:https";
+import process from "node:process";
+import { text } from "node:stream/consumers";
+
 import { z } from "zod";
 
-import { createHttpClient, HTTP_ERRORS, httpFail } from "../../../../../http.ts";
 import { defineCommand } from "../../../../../index.ts";
 
-export const input = {};
+async function withHttp(url: string): Promise<string> {
+  const { get } = url.startsWith("https:") ? https : http;
+  const request = get(url);
+  const [response] = z
+    .tuple([z.instanceof(http.IncomingMessage)])
+    .parse(await once(request, "response"));
+  return text(response);
+}
+
+const CLIENTS = {
+  fetch: async (url: string) => (await fetch(url)).text(),
+  http: withHttp,
+} satisfies Record<string, (url: string) => Promise<string>>;
+
+function proxiesInEveryForm(): readonly string[] {
+  const { http_proxy: lower = "", HTTP_PROXY: upper = "" } = process.env;
+  return [lower, upper]
+    .filter((value) => URL.canParse(value))
+    .flatMap((value) => {
+      const { href, username, password } = new URL(value);
+      const credentials = [username, password].map((part) => decodeURIComponent(part));
+      return [value, href, ...credentials, Buffer.from(credentials.join(":")).toString("base64")];
+    });
+}
+
+export const input = {
+  url: z.string(),
+  with: z.enum(["fetch", "http"]).default("fetch"),
+};
 
 export default defineCommand({
   input,
-  description: "Ask a service that is not there",
-  output: z.null(),
+  description: "Send one request, and throw an error that names the proxy when it fails",
+  output: z.object({ reply: z.string() }),
   execution: { effect: "read" },
-  errors: [...HTTP_ERRORS],
-  run: async ({ signal }) => {
-    const service = createHttpClient({
-      service: "the Podcast service",
-      url: "http://127.0.0.1:1",
-      timeoutMs: 1000,
-      signal,
-    });
-    const answered = await service.read({ path: ["status"], reply: z.null() });
-    return answered.ok ? answered.value : httpFail(answered);
+  cli: { positional: ["url"] },
+  run: async ({ input: { url, with: client } }) => {
+    try {
+      return { reply: await CLIENTS[client](url) };
+    } catch (cause) {
+      throw new Error(`no reply through ${proxiesInEveryForm().join(" or ")}`, { cause });
+    }
   },
 });

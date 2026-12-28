@@ -105,6 +105,7 @@ describe("leaf --schema", () => {
       errors: [
         "NOT_FOUND",
         "CONFLICT",
+        "USER_ACTION_REQUIRED",
         "INVALID_INPUT",
         "CONFIRMATION_REQUIRED",
         "OUTPUT_LIMIT_EXCEEDED",
@@ -133,6 +134,7 @@ describe("leaf --schema", () => {
     expect(await schema(["status", "--schema"])).toMatchObject({
       execution: { effect: "read", idempotency: null, confirm: "never", dryRun: false },
       errors: [
+        "USER_ACTION_REQUIRED",
         "INVALID_INPUT",
         "OUTPUT_LIMIT_EXCEEDED",
         "DEADLINE_EXCEEDED",
@@ -157,6 +159,7 @@ describe("leaf --schema", () => {
           "NOT_FOUND",
           "CONFLICT",
           "AUTH_REQUIRED",
+          "USER_ACTION_REQUIRED",
           "INVALID_INPUT",
           "CONFIRMATION_REQUIRED",
           "OUTPUT_LIMIT_EXCEEDED",

@@ -23,7 +23,7 @@ export type StartedCli = {
 /** The fixture CLI with a sign-in that waits for the server's approval. */
 export async function waitingCli(
   built: string,
-  { url }: SignInServer,
+  { url }: Pick<SignInServer, "url">,
   onFinished: typeof onTestFinished = onTestFinished,
   variables: Readonly<Record<string, string>> = {},
 ): Promise<StartedCli> {
