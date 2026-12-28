@@ -169,7 +169,7 @@ describe("write", () => {
     if (written.reason === "refused") expect(written.outcome).type.toBe<"not_applied">();
     if (written.reason !== "unavailable") return;
     expect(written.outcome).type.toBe<RequestOutcome>();
-    expect(written.refusal).type.toBeAssignableFrom<404 | "out_of_stock" | undefined>();
+    expect(written.refusal).type.toBe<number | string | undefined>();
   });
 
   test("lets a request say whether it is idempotent, as a read does", () => {

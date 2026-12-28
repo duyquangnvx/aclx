@@ -344,24 +344,20 @@ A failure has `ok: false`, a `reason`, a `message` and an `outcome`. After `read
 
 So `not_applied` is certain, and where the client cannot tell, it is `unknown`. List a status in `notAppliedStatuses` only when the service documents it. A gateway in front of the service sends the same statuses, also after the service did its work.
 
-What nobody expects throws, so that a wrong URL is not reported as a product that does not exist. `INTERNAL` names nothing that your command did before, and `--debug` prints what was thrown.
+On a CLI with `auth` the framework [adds to `AUTH_REQUIRED` how to sign in again](signing-in.md#when-the-service-refuses-the-token), so your command says nothing about it. After `--timeout` or Ctrl+C it [puts its own code](failures.md#a-write-that-was-cut-off) in the place of `UNAVAILABLE` or `RATE_LIMITED`, and keeps the message, the `outcome` and the `command`.
 
-On a CLI with `auth` the framework [adds to `AUTH_REQUIRED` how to sign in again](signing-in.md#when-the-service-refuses-the-token), so your command says nothing about it. After `--timeout` or Ctrl+C it [puts its own code](failures.md#a-write-that-was-cut-off) in the place of `UNAVAILABLE`, and keeps the message, the `outcome` and the `command`.
-
-When there is no connection, the message names the address or the host that did not answer. Behind [a proxy](runs.md#behind-a-proxy) that is the proxy. For an `https:` address the proxy opens a tunnel, and `ERR_PROXY_TUNNEL` in the message says that it did not. For an `http:` address the proxy answers in the place of the service, so a 403 of the proxy reads as one of the service.
-
-A redirect is not followed, since that could carry the token to another server. The message names the new address without its query, so that a person can correct the URL. A 3xx without an address, such as 304, is reported in the same way.
+The message about a redirect names the new address, without its query. One about a connection can name [the proxy](runs.md#behind-a-proxy) instead of the service. After `INTERNAL`, `--debug` prints what was thrown.
 
 ### When a request is sent again
 
-A request that fails for a moment is sent up to 3 times: again after a quarter of a second and then after one second, or when `Retry-After` says. All waits together take 5 seconds at most and count towards `timeoutMs`. A success says nothing about it, and a failure says in its message how often the request was tried, unless it is a [refusal](#refusals).
+A request that fails for a moment is sent up to 3 times: again after a quarter of a second and then after one second, or when `Retry-After` says. All waits together take 5 seconds at most and count towards `timeoutMs`. A success says nothing about it, and a failure says in its message how often the request was tried, unless it is a [refusal](#refusals). When the next wait or try does not fit into the time, the failure is returned at once.
 
-After a lost reply or a server error the service may have carried the request out. It is then sent again only when it is **idempotent**, so that a second one changes nothing more. That is every `read`, `PUT` and `DELETE`, and a `write` with an `idempotencyKey`. Where your service differs, say so on the request:
+A request is **idempotent** when a second one changes nothing more. That is every `read`, `PUT` and `DELETE`, and a `write` with an `idempotencyKey`. Where your service differs, say so on the request:
 
 - **`idempotent: true`** for a `PATCH` or a `POST` that its documentation calls safe to repeat, such as one that sets fields to fixed values.
 - **`idempotent: false`** for a `PUT` or a `DELETE` that does more on each call, and for a `read` that takes something away, such as the next item of a queue.
 
-**A refusal after such a try can be the effect of your own request**: a `DELETE` whose reply was lost gets a 404 the next time. The failure of the `write` is then not `refused` but `unavailable`, with the `outcome` `unknown`, and `httpFail` reports it. The answer is in its `refusal`, for a command that can do better. For one that deletes, the thing is gone either way: `if (deleted.reason === "unavailable" && deleted.refusal === 404) return { id };`.
+**A refusal after a lost reply or a server error can be the effect of your own request**: a `DELETE` whose reply was lost gets a 404 the next time. The failure of the `write` is then not `refused` but `unavailable`, with the `outcome` `unknown`, and `httpFail` reports it. The answer is in its `refusal`, which holds any status or name, also one that the request does not list. It is for a command that knows more, such as one that has just read what it deletes.
 
 ## Refusals
 

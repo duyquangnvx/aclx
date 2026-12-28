@@ -1,15 +1,21 @@
 import { pause } from "../../host/pause.ts";
-import type { Refusal } from "../failure.ts";
+import type { Refusal, Unanswered } from "../failure.ts";
 import type { NoResult, Verdict } from "./meaning.ts";
 
 const USUAL_WAITS_MS = [250, 1000] as const;
 const VARIATION = 0.2;
 const LONGEST_WAITING_MS = 5000;
 
-/** The tries of one request that got no result, in order. The Run was stopped before the next one when `isStopped`. */
+type Doubtful = {
+  readonly reason: Extract<Unanswered, { readonly reason: "unavailable" }>;
+  readonly what: string;
+};
+
+/** What the tries of one request came to without a result. `doubtful` is the latest try before the `last` that may have been carried out, and the Run was stopped before the next one when `isStopped`. */
 export type Failed<R extends Refusal> = {
   readonly ok: false;
-  readonly earlier: readonly NoResult<R>[];
+  readonly tries: number;
+  readonly doubtful: Doubtful | undefined;
   readonly last: NoResult<R>;
   readonly isStopped: boolean;
 };
@@ -22,17 +28,6 @@ type Rules = {
   readonly signal: AbortSignal;
 };
 
-function isSafeAndMayHelp(
-  { reason, mayHaveChanged }: NoResult<Refusal>,
-  isIdempotent: boolean,
-): boolean {
-  if (mayHaveChanged && !isIdempotent) return false;
-  return (
-    reason.reason === "rate-limited" ||
-    (reason.reason === "unavailable" && reason.cause !== "timeout")
-  );
-}
-
 function varied(ms: number): number {
   return ms * (1 - VARIATION + 2 * VARIATION * Math.random());
 }
@@ -44,20 +39,30 @@ export async function withResends<T, R extends Refusal>(
 ): Promise<Answered<T, R>> {
   const endsAt = performance.now() + timeoutMs;
   const msLeft = (): number => Math.ceil(endsAt - performance.now());
-  const earlier: NoResult<R>[] = [];
+  let doubtful: Doubtful | undefined;
   let waitedMs = 0;
-  for (;;) {
+  for (let tries = 1; ; tries += 1) {
+    const startedAt = performance.now();
     const last = await sendOnce(msLeft());
+    const tookMs = performance.now() - startedAt;
     if (last.ok) return last;
-    const failed = { ok: false, earlier, last, isStopped: false } as const;
-    const usualWaitMs = USUAL_WAITS_MS[earlier.length];
-    if (usualWaitMs === undefined || !isSafeAndMayHelp(last, isIdempotent)) return failed;
+    const failed = { ok: false, tries, doubtful, last, isStopped: false } as const;
+    const usualWaitMs = USUAL_WAITS_MS[tries - 1];
+    if (usualWaitMs === undefined || last.refusal !== undefined) return failed;
+    const { reason, what, mayHaveChanged } = last;
+    if (mayHaveChanged) {
+      if (!isIdempotent || reason.reason !== "unavailable") return failed;
+      doubtful = { reason, what };
+    }
+    const mayPass =
+      reason.reason === "rate-limited" ||
+      (reason.reason === "unavailable" && reason.cause !== "timeout");
+    if (!mayPass) return failed;
     const waitMs = last.retryAfterMs ?? varied(usualWaitMs);
     waitedMs += waitMs;
-    if (waitedMs > LONGEST_WAITING_MS || waitMs >= msLeft()) return failed;
+    if (waitedMs > LONGEST_WAITING_MS || msLeft() - waitMs <= tookMs) return failed;
     await pause(waitMs, signal);
     if (signal.aborted) return { ...failed, isStopped: true };
-    if (msLeft() <= 0) return failed;
-    earlier.push(last);
+    if (msLeft() <= tookMs) return failed;
   }
 }

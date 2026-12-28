@@ -121,10 +121,10 @@ describe("the time limit of a request", () => {
     hurryTheClock(1);
     const { url, received } = await inTurn(
       (request, response) => {
-        vi.advanceTimersByTime(1500);
+        vi.advanceTimersByTime(600);
         answering(500)(request, response);
       },
-      () => vi.advanceTimersByTime(500),
+      () => vi.advanceTimersByTime(1400),
     );
 
     const { envelope } = await runWrite(url, writing(SAME_SHOW), { client });
@@ -148,6 +148,26 @@ describe("the time limit of a request", () => {
 
     expect(envelope).toMatchObject({
       error: { message: "The Podcast service cannot answer now (status 503)" },
+    });
+    expect(received).toHaveLength(1);
+  });
+
+  test("returns the failure at once when it leaves less than the try before took", async () => {
+    hurryTheClock(1);
+    const { url, received } = await startService((request, response) => {
+      vi.advanceTimersByTime(1100);
+      answering(503)(request, response);
+    });
+
+    const { envelope } = await runWrite(url, writing(SAME_SHOW), {
+      client: { ...client, notAppliedStatuses: [503] },
+    });
+
+    expect(envelope).toMatchObject({
+      error: {
+        message: "The Podcast service cannot answer now (status 503)",
+        outcome: "not_applied",
+      },
     });
     expect(received).toHaveLength(1);
   });

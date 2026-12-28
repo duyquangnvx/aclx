@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { Reason, Refusal } from "../failure.ts";
+import type { Refusal, RefusedAs, Unanswered } from "../failure.ts";
 import { shownAddress } from "./address.ts";
 import type { HttpReply, HttpRequest, NoReply } from "./exchange.ts";
 import { retryAfterMsOf } from "./retry-after.ts";
@@ -27,15 +27,26 @@ export type Told = {
   readonly notAppliedStatuses: readonly number[];
 };
 
-/** What a request that was sent once came to without a result. `mayHaveChanged` says whether the service can have carried it out when it changes something, `advice` is a sentence for a person, and `retryAfterMs` is the wait that the service asks for. */
-export type NoResult<R extends Refusal = never> = {
+/** What a request that was sent once came to without a result or a refusal. `mayHaveChanged` says whether the service can have carried it out when it changes something, `advice` is a sentence for a person, and `retryAfterMs` is the wait that the service asks for. */
+export type NoAnswer = {
   readonly ok: false;
-  readonly reason: Reason<R>;
+  readonly reason: Unanswered;
   readonly mayHaveChanged: boolean;
   readonly what: string;
   readonly advice?: string;
   readonly retryAfterMs?: number | null;
+  readonly refusal?: undefined;
 };
+
+type Declined<R extends Refusal> = {
+  readonly ok: false;
+  readonly refusal: number | string;
+  readonly reason: RefusedAs<R> | { readonly reason: "unexpected"; readonly error: Error };
+  readonly what: string;
+};
+
+/** What a request that was sent once came to without a result. When it was declined, it has a `refusal`, whose `error` is to be thrown if nobody expected it, unless an earlier try can be the cause. */
+export type NoResult<R extends Refusal> = NoAnswer | Declined<R>;
 
 /** What sending a request once came to. */
 export type Verdict<T, R extends Refusal> = { readonly ok: true; readonly value: T } | NoResult<R>;
@@ -79,16 +90,12 @@ function nameOf({ method, address }: Asked): string {
   return `${method} ${shownAddress(address)}`;
 }
 
-function reading<T>(what: string, read: () => T): T {
-  try {
-    return read();
-  } catch (cause) {
-    const advice = cause instanceof NotAnError ? `. ${cause.message}` : "";
-    throw new Error(`Cannot read the reply to ${what}${advice}`, { cause });
-  }
+function unreadable(what: string, cause: unknown): Error {
+  const advice = cause instanceof NotAnError ? `. ${cause.message}` : "";
+  return new Error(`Cannot read the reply to ${what}${advice}`, { cause });
 }
 
-function refusedByProxy(status: number, service: string): NoResult {
+function refusedByProxy(status: number, service: string): NoAnswer {
   return {
     ok: false,
     reason: { reason: "misconfigured", cause: "network" },
@@ -103,7 +110,7 @@ export function meaningOfNoReply(
   noReply: NoReply,
   asked: Asked,
   { service, url, timeoutMs }: Told,
-): NoResult {
+): NoAnswer {
   switch (noReply.kind) {
     case "timeout": {
       const within = `within ${String(timeoutMs)} ms`;
@@ -150,7 +157,7 @@ function redirected(
   { status, headers }: HttpReply,
   { address }: HttpRequest,
   { service, url }: Told,
-): NoResult {
+): NoAnswer {
   const target = URL.parse(headers.get("location") ?? "", address);
   const isUsable = headers.has("location") && target !== null && /^https?:$/u.test(target.protocol);
   const answered = isUsable
@@ -165,18 +172,12 @@ function redirected(
   };
 }
 
-function unauthorized({ headers }: HttpRequest, { service }: Told): NoResult {
+function unauthorized({ headers }: HttpRequest, { service }: Told): NoAnswer {
   const what = headers.has("authorization")
     ? `${service} does not accept the credentials of this request (status 401)`
     : `${service} wants credentials, and this request had none (status 401)`;
   const reason = { reason: "unauthorized" } as const;
   return { ok: false, reason, mayHaveChanged: false, what: starting(what) };
-}
-
-function refusedWith<R extends Refusal>(refusal: R, what: string): NoResult<R> {
-  const reason = { reason: "refused", refusal, outcome: "not_applied" } as const;
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `Reason` distributes over the listed Refusals, which TypeScript cannot follow for a type parameter.
-  return { ok: false, reason: reason as Reason<R>, mayHaveChanged: false, what };
 }
 
 function unexpected(what: string, status: number, named = ""): Error {
@@ -187,29 +188,44 @@ function unexpected(what: string, status: number, named = ""): Error {
 
 type WholeReply = Omit<HttpReply, "body"> & { readonly body: Uint8Array };
 
-function listed<R extends Refusal>(
+function refusedAs<R extends Refusal>(refusal: R): RefusedAs<R> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `RefusedAs` distributes over the listed Refusals, which TypeScript cannot follow for a type parameter.
+  return { reason: "refused", refusal, outcome: "not_applied" } as RefusedAs<R>;
+}
+
+function declined<R extends Refusal>(
   { status, headers, body }: WholeReply,
   request: HttpRequest,
   refusals: readonly R[],
   { service, readError }: Told,
-): NoResult<R> {
-  const what = nameOf(request);
-  const { name, message } = reading(`${what}, status ${String(status)}`, () =>
-    readError(body, headers),
-  );
-  const refusal = refusals.find((each) => each === (name ?? status));
-  if (refusal !== undefined) {
-    const unexplained = starting(`${service} refused the request (status ${String(status)})`);
-    return refusedWith(refusal, message ?? unexplained);
+): Declined<R> {
+  const asked = nameOf(request);
+  const unexplained = starting(`${service} refused the request (status ${String(status)})`);
+  let problem: ReturnType<ErrorReader>;
+  try {
+    problem = readError(body, headers);
+  } catch (cause) {
+    const error = unreadable(`${asked}, status ${String(status)}`, cause);
+    return {
+      ok: false,
+      refusal: status,
+      reason: { reason: "unexpected", error },
+      what: unexplained,
+    };
   }
+  const { name, message: what = unexplained } = problem;
+  const refusal = name ?? status;
+  const expected = refusals.find((each) => each === refusal);
+  if (expected !== undefined) return { ok: false, refusal, reason: refusedAs(expected), what };
   const named =
     name === undefined
       ? ""
       : ` with the name ${JSON.stringify(name)}. A named error goes by its name alone: list the name in refusals, or give createHttpClient() a readError that returns no name for it`;
-  throw unexpected(what, status, named);
+  const error = unexpected(asked, status, named);
+  return { ok: false, refusal, reason: { reason: "unexpected", error }, what };
 }
 
-function meaningOfStatus(answer: HttpReply, request: HttpRequest, told: Told): NoResult | null {
+function meaningOfStatus(answer: HttpReply, request: HttpRequest, told: Told): NoAnswer | null {
   const { status, headers } = answer;
   const { service, notAppliedStatuses } = told;
   const unavailable = { reason: "unavailable", cause: "upstream" } as const;
@@ -237,7 +253,7 @@ function meaningOfStatus(answer: HttpReply, request: HttpRequest, told: Told): N
   return { ok: false, reason: unavailable, mayHaveChanged, what };
 }
 
-/** Says what a reply means for the request. One that cannot be read, or that nobody expects, is thrown. */
+/** Says what a reply means for the request. A result that cannot be read is thrown. */
 export function meaningOf<T, R extends Refusal>(
   answer: HttpReply,
   request: HttpRequest,
@@ -251,9 +267,11 @@ export function meaningOf<T, R extends Refusal>(
     return { ...meaningOfNoReply(body, request, told), mayHaveChanged: true };
   }
   if (status < 200) throw unexpected(nameOf(request), status);
-  if (status >= 400) return listed({ ...answer, body }, request, refusals, told);
-  const value = reading(`${nameOf(request)}, status ${String(status)}`, () =>
-    typeof reply === "function" ? reply(body, headers) : z.parse(reply, jsonIn(body)),
-  );
-  return { ok: true, value };
+  if (status >= 400) return declined({ ...answer, body }, request, refusals, told);
+  try {
+    const value = typeof reply === "function" ? reply(body, headers) : z.parse(reply, jsonIn(body));
+    return { ok: true, value };
+  } catch (cause) {
+    throw unreadable(`${nameOf(request)}, status ${String(status)}`, cause);
+  }
 }

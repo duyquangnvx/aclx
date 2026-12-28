@@ -1,15 +1,15 @@
 import type { HttpFailure, Refusal, RequestOutcome } from "../failure.ts";
+import type { NoAnswer } from "./meaning.ts";
 import type { Failed } from "./resends.ts";
 
 const EARLIER_TRY = ", and an earlier try may have been carried out";
 
-function triesOf({ earlier }: Failed<Refusal>): string {
-  return `The request was tried ${String(earlier.length + 1)} times`;
+function triesOf({ tries }: Failed<Refusal>): string {
+  return `The request was tried ${String(tries)} times`;
 }
 
-function messageOf(failed: Failed<Refusal>, isUnknown: boolean): string {
-  const { earlier, last, isStopped } = failed;
-  const isFirst = earlier.length === 0;
+function messageOf(failed: Failed<Refusal>, last: NoAnswer, isUnknown: boolean): string {
+  const isFirst = failed.tries === 1;
   const lastTry = isFirst
     ? ", so the request may or may not have been carried out"
     : ", and may or may not have been carried out";
@@ -17,30 +17,31 @@ function messageOf(failed: Failed<Refusal>, isUnknown: boolean): string {
   const said = isFirst ? last.what : `${last.what}. ${triesOf(failed)}`;
   return [
     isUnknown ? `${said}${doubt}` : said,
-    isStopped ? "The Run was stopped before the request was sent again" : undefined,
+    failed.isStopped ? "The Run was stopped before the request was sent again" : undefined,
     last.advice,
   ]
     .filter((sentence) => sentence !== undefined)
     .join(". ");
 }
 
-/** Says what a request without a result means to its caller. `ifCarriedOut` is the outcome when the service can have carried it out, which changes nothing for a `read`. */
+/** Says what a request without a result means to its caller, or throws the refusal that nobody expected. `ifCarriedOut` is the outcome when the service can have carried it out, which changes nothing for a `read`. */
 export function failureOf<R extends Refusal, O extends RequestOutcome>(
   failed: Failed<R>,
   ifCarriedOut: O,
 ): HttpFailure<R, O> {
-  const { earlier, last } = failed;
-  const { reason } = last;
-  const doubted = earlier.findLast(({ mayHaveChanged }) => mayHaveChanged);
-  const mayHaveChanged = last.mayHaveChanged || doubted !== undefined;
-  const outcome = mayHaveChanged ? ifCarriedOut : "not_applied";
-  const isUnknown = outcome === "unknown";
-  if (reason.reason !== "refused") {
-    return { ...reason, ok: false, outcome, message: messageOf(failed, isUnknown) };
+  const { doubtful, last } = failed;
+  const changes = ifCarriedOut === "unknown";
+  if (last.refusal === undefined) {
+    const mayHaveChanged = last.mayHaveChanged || doubtful !== undefined;
+    const outcome = mayHaveChanged ? ifCarriedOut : "not_applied";
+    const message = messageOf(failed, last, changes && mayHaveChanged);
+    return { ...last.reason, ok: false, outcome, message };
   }
-  if (!isUnknown || doubted?.reason.reason !== "unavailable") {
-    return { ...reason, ok: false, message: last.what };
+  const { refusal, reason, what } = last;
+  if (changes && doubtful !== undefined) {
+    const message = `${doubtful.what}. ${triesOf(failed)}${EARLIER_TRY}, which can be why the last one was refused: ${what}`;
+    return { ...doubtful.reason, refusal, ok: false, outcome: ifCarriedOut, message };
   }
-  const message = `${doubted.what}. ${triesOf(failed)}${EARLIER_TRY}, which can be why the last one was refused: ${last.what}`;
-  return { ...doubted.reason, refusal: reason.refusal, ok: false, outcome, message };
+  if (reason.reason === "unexpected") throw reason.error;
+  return { ...reason, ok: false, message: what };
 }

@@ -209,6 +209,8 @@ async function deleteShow(service: HttpClient) {
   return httpFail(deleted);
 }
 
+const startsAPage: RequestListener = (_request, response) => response.end("<html>");
+
 const gone: RequestListener = (_request, response) =>
   response.writeHead(404).end('{"detail":"No Show has the ID 1."}');
 
@@ -229,6 +231,81 @@ describe("a write after a try that may have been carried out", () => {
         details: { cause: "network" },
       },
     });
+    expect(received).toHaveLength(2);
+  });
+
+  const UNEXPLAINED = "The Podcast service refused the request (status 409)";
+
+  test.each([
+    {
+      refusal: "a status that nobody listed",
+      body: '{"detail":"Still processing."}',
+      refusedAs: 409,
+      said: "Still processing.",
+    },
+    {
+      refusal: "a name that nobody listed",
+      body: '{"type":"processing","detail":"Still processing."}',
+      refusedAs: "processing",
+      said: "Still processing.",
+    },
+    {
+      refusal: "a body that cannot be read",
+      body: "<html>",
+      refusedAs: 409,
+      said: UNEXPLAINED,
+    },
+  ])("is unknown when it is then refused with $refusal", async ({ body, refusedAs, said }) => {
+    hurryTheClock();
+    const { url, received } = await inTurn(drop, (_request, response) =>
+      response.writeHead(409).end(body),
+    );
+    const refusals: unknown[] = [];
+
+    const { envelope } = await runWrite(url, async (service) => {
+      const written = await service.write({ ...SAME_SHOW, reply: z.json(), refusals: [404] });
+      if (written.ok || written.reason === "refused") return null;
+      if (written.reason === "unavailable") refusals.push(written.refusal);
+      return httpFail(written);
+    });
+
+    expect(envelope).toMatchObject({
+      error: {
+        code: "UNAVAILABLE",
+        message: `${LOST}. ${TWICE}, which can be why the last one was refused: ${said}`,
+        outcome: "unknown",
+      },
+    });
+    expect(refusals).toEqual([refusedAs]);
+    expect(received).toHaveLength(2);
+  });
+
+  test.each([
+    {
+      what: "a refusal that nobody listed, when nothing was carried out before",
+      first: answering(429),
+      second: answering(409),
+      handler: writing(SAME_SHOW),
+    },
+    {
+      what: "a refusal of a read that nobody listed",
+      first: drop,
+      second: answering(409),
+      handler: readShows,
+    },
+    {
+      what: "a good reply that cannot be read",
+      first: drop,
+      second: startsAPage,
+      handler: writing(SAME_SHOW),
+    },
+  ])("is INTERNAL after $what", async ({ first, second, handler }) => {
+    hurryTheClock();
+    const { url, received } = await inTurn(first, second);
+
+    const { envelope } = await runWrite(url, handler);
+
+    expect(envelope).toMatchObject({ error: { code: "INTERNAL" } });
     expect(received).toHaveLength(2);
   });
 
