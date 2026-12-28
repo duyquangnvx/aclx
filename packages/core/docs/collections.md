@@ -57,6 +57,37 @@ With `pagination`, the caller gets `--limit`, `--cursor` and `--all`, and `run` 
 
 Without `pagination`, `run` gets no `paging`, and `page(items)` holds the whole list.
 
+### A next page in a header
+
+For a service that names the next page in a header, give [the HTTP client](http.md#a-request) a function as the `reply`:
+
+```ts
+// src/products.ts
+import type { HttpClient, HttpResult } from "@aclx/core/http";
+import { z } from "zod";
+
+const namesSchema = z.array(z.string());
+
+export interface NamePage {
+  readonly names: readonly string[];
+  readonly link: string | null;
+}
+
+export async function productNames(
+  service: HttpClient,
+  cursor: string | undefined,
+): Promise<HttpResult<NamePage>> {
+  return service.read({
+    path: ["products", "names"],
+    query: { cursor, limit: 100 },
+    reply: (body, headers) => ({
+      names: namesSchema.parse(JSON.parse(new TextDecoder().decode(body))),
+      link: headers.get("link"),
+    }),
+  });
+}
+```
+
 ## Fields
 
 `--fields id,status` picks top-level fields of the item. `fields.default` lists those the caller gets without it, or all of them when you leave it out. `--value` does not work with a list, not even for one item. Return whole items: the framework drops the rest, then checks what is left. `run` also receives `fields`, in case your source can send less.

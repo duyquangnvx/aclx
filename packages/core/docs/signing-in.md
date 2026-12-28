@@ -10,6 +10,7 @@ Declare `auth` in `defineCli` when your commands act on somebody's account. The 
 ```ts
 // src/auth.ts
 import type { AuthOptions, SettingsOf } from "@aclx/core";
+import { createHttpClient } from "@aclx/core/http";
 import { z } from "zod";
 
 import type { settings } from "./settings.js";
@@ -18,16 +19,23 @@ const accountSchema = z.object({ id: z.string(), name: z.string() });
 
 export default function createAuth({
   url,
+  timeoutMs,
 }: SettingsOf<typeof settings>): AuthOptions<"browser" | "device" | "token"> {
   return {
     issuer: new URL(url).origin,
     clientId: "shop-cli",
     scopes: ["orders", "products"],
     identify: async (token, signal) => {
-      const headers = { authorization: `Bearer ${token}` };
-      const response = await fetch(new URL("/account", url), { headers, signal });
-      if (!response.ok) throw new Error(`The shop answered ${response.status}`);
-      return accountSchema.parse(await response.json());
+      const service = createHttpClient({
+        service: "the shop",
+        url,
+        token: async () => token,
+        timeoutMs,
+        signal,
+      });
+      const account = await service.read({ path: ["account"], reply: accountSchema });
+      if (account.ok) return account.value;
+      throw new Error(account.message);
     },
   };
 }
@@ -43,7 +51,7 @@ The declaration is `auth: { server: "url", methods: ["browser", "device", "token
 - **`issuer`** is the address of the authorization server, and `browser` and `device` need it. The framework reads the endpoints from the server's metadata ([RFC 8414](https://www.rfc-editor.org/rfc/rfc8414.html)), which has to name exactly this `issuer`. A slash at the end counts. For a server without metadata, give [`endpoints`](#a-server-without-metadata) instead.
 - **`clientId`** is the name under which the server knows your CLI, and **`scopes`** is what it asks for.
 - **`clientSecret`** is only for a server that insists on one. It ships with your CLI, so anyone can read it: it is not confidential, and the server must not trust it.
-- **`identify`** is optional. It asks the service whose token it is and returns `{ id, name }`, which the commands below show. When it throws or returns something else, the sign-in is stored all the same, without an account and with the warning `IDENTIFY_FAILED`. The warning does not repeat what it threw.
+- **`identify`** is optional. It asks the service whose token it is, here with [the HTTP client](http.md), and returns `{ id, name }`, which the commands below show. When it throws or returns something else, the sign-in is stored all the same, without an account and with the warning `IDENTIFY_FAILED`. The warning does not repeat what it threw.
 
 ### Choose the methods
 

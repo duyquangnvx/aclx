@@ -1,6 +1,6 @@
 ---
 title: Call an HTTP service
-description: Send requests with the client of @aclx/core/http, read the reply with a schema, upload files, list the refusals a command expects, and turn every other failure into the right fail(), which says whether a write was made. A request is sent again when that is safe.
+description: Send requests with the client of @aclx/core/http, read the reply with a schema, list the refusals a command expects, and turn every other failure into the right fail(), which says whether a write was made. A request is sent again when that is safe.
 ---
 
 # Call an HTTP service
@@ -74,9 +74,9 @@ The client reads a reply whole, follows no redirect, and [sends a request again]
 - **`url`** is the http or https address that every path is added to, so it may have a path of its own, such as `https://example.com/api`. Another protocol, credentials, a query or a fragment throw, and the Run ends in `INTERNAL`. Check the protocol in [the Setting](settings.md), so that a wrong one is `USER_ACTION_REQUIRED`. A `.refine()` there can check the rest.
 - **`token`** is optional. It is called for each request, and what it gives is sent as `Authorization: Bearer`. Pass [the `token` of the factory](signing-in.md#use-the-token) itself and not a function around it, since the client calls it again with [the token that the service refused](#after-a-401). A function of your own that gets the token elsewhere has to end when `signal` is aborted, or a stopped `write` is `unknown`. It must not put the token into the message of an error, because `--debug` prints it.
 - **`headers`** go with every request. An API key goes here, and so does a `User-Agent`, which some services insist on and the client does not send by itself.
-- **`timeoutMs`** is how long one request may take, from opening its connection to the last byte of its reply, in whole milliseconds from 1. When it is sent again, all tries and the waits between them count. An upload counts too, so leave room for the largest file. The time that `token` takes does not count.
+- **`timeoutMs`** is how long one request may take, from opening its connection to the last byte of its reply, in whole milliseconds from 1 to 2147483647. More throws, so let the schema of [the Setting](settings.md) check it. When it is sent again, all tries and the waits between them count. An upload counts too, so leave room for the largest file. The time that `token` takes does not count.
 - **`signal`** is that of the factory. It ends the request when [the Run is stopped](runs.md#after-a-run-is-stopped).
-- **`readError`** is for a service whose [errors have a form of their own](#errors-of-another-form).
+- **`readError`** is for a service whose [errors have a form of their own](failures.md#errors-of-another-form).
 - **`notAppliedStatuses`** lists the server errors, such as `[503]`, after which the service promises that it [changed nothing](#failures). Leave it out when its documentation says nothing of the kind.
 
 ## A request
@@ -84,41 +84,12 @@ The client reads a reply whole, follows no redirect, and [sends a request again]
 - **`path`** has one text for each segment, and each is encoded: `["products", "a/b"]` is `/products/a%2Fb`. An empty segment, `.` and `..` throw before anything is sent, because they would lead to another address. Give an ID its form in the input schema, as above. A bad one is then `INVALID_INPUT`, which the caller can correct, and not `INTERNAL`.
 - **`query`** takes texts and numbers, and leaves out what is `undefined`. Pass an optional `cursor` as it is.
 - **`token: false`** sends the request without the token. Use it in a command with [`auth: false`](signing-in.md).
-- **`reply`** is a zod schema for JSON, or a function of the bytes and the headers for everything else. A reply that does not fit the schema, or a function that throws, [ends in `INTERNAL`](#failures).
+- **`reply`** is a zod schema for JSON, or a function of the bytes and the [`Headers`](https://developer.mozilla.org/en-US/docs/Web/API/Headers) for everything else, such as [a next page that a header names](collections.md#a-next-page-in-a-header). A reply that does not fit the schema, or a function that throws, [ends in `INTERNAL`](#failures).
 - **`refusals`** lists [the refusals the command expects](#refusals).
 - **`idempotent`** says whether [the request may be sent again](#when-a-request-is-sent-again) though the service may have carried it out, where the usual answer is wrong.
 - **`method: "POST"`** makes `read` send a `body`, for a service that searches that way. It stays a request that changes nothing.
 
-The function gets a [`Headers`](https://developer.mozilla.org/en-US/docs/Web/API/Headers) object, for a service that names the next page there:
-
-```ts
-// src/products.ts
-import type { HttpClient, HttpResult } from "@aclx/core/http";
-import { z } from "zod";
-
-const namesSchema = z.array(z.string());
-
-export interface NamePage {
-  readonly names: readonly string[];
-  readonly link: string | null;
-}
-
-export async function productNames(
-  service: HttpClient,
-  cursor: string | undefined,
-): Promise<HttpResult<NamePage>> {
-  return service.read({
-    path: ["products", "names"],
-    query: { cursor, limit: 100 },
-    reply: (body, headers) => ({
-      names: namesSchema.parse(JSON.parse(new TextDecoder().decode(body))),
-      link: headers.get("link"),
-    }),
-  });
-}
-```
-
-`HttpResult<T, 403 | 404>` is the type of a result whose request lists these refusals, and `HttpFailure<403 | 404>` that of its failures. For a `write` they are `HttpResult<T, 403 | 404, "unknown">` and `HttpFailure<403 | 404, "unknown">`. A helper for both takes `HttpFailure<403 | 404, O>`, where `O` extends `RequestOutcome`.
+`HttpResult<T, 403 | 404>` is the type of a result whose request lists these refusals, and `HttpFailure<403 | 404>` that of its failures. Those of a `write` are in [failure.d.ts](../dist/modules/http-client/failure.d.ts).
 
 ## A request that changes something
 
@@ -170,7 +141,7 @@ When the connection closes before the reply, stderr holds:
 {"ok":false,"error":{"code":"UNAVAILABLE","message":"The connection to the shop closed before its reply arrived (ECONNRESET), so the request may or may not have been carried out","outcome":"unknown","recovery":{"strategy":"reconcile","command":"shop order list --customer Ana","argv":["shop","order","list","--customer","Ana"]},"details":{"cause":"network"}},"meta":{...}}
 ```
 
-- **`body`** is an object or an array, sent as JSON without what is `undefined`, or [bytes, a file or a form](#a-body-that-is-no-json). For a service that wants another media type than `application/json`, such as `application/vnd.api+json`, name it as `content-type` in the `headers` of the client.
+- **`body`** is an object or an array, sent as JSON without what is `undefined`, or [bytes, a file or a form](uploads.md). For a service that wants another media type than `application/json`, such as `application/vnd.api+json`, name it as `content-type` in the `headers` of the client.
 - **`idempotencyKey`** is sent as `Idempotency-Key`, in double quotes, as [the draft of that header](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) has it. Pass [the `idempotencyKey` of a `keyed` command](runs.md#execution) as it is: without a key no header is sent.
 - **`reply`** is needed here too. For an empty one, such as after a `DELETE`, pass `() => null`.
 
@@ -187,7 +158,7 @@ In a command with the effect `read`, a failure of `write` is a type error.
 Once a request of your command has changed something, tell `httpFail` so for every later one, a `read` included. Otherwise a failure after the change can say `not_applied`, and the caller makes the change a second time.
 
 - **`applied`** when the whole change was made, and only something after it failed.
-- **`partial`** when a part of the change was made.
+- **`partial`** when a part of the change was made. The text then also says what is left to do, as in [a command with several changes](failures.md#several-changes-over-http).
 
 ```ts
 // src/place-order.ts
@@ -222,103 +193,6 @@ The text names what was made, with its ID, and the message of the failure follow
 {"ok":false,"error":{"code":"UNAVAILABLE","message":"Placed the order order_7. The connection to the shop closed before its reply arrived (ECONNRESET). The request was tried 3 times","outcome":"applied","recovery":{"strategy":"reconcile","command":"shop order get order_7","argv":["shop","order","get","order_7"]},"details":{"cause":"network"}},"meta":{...}}
 ```
 
-With several changes, `partial` also says what is left to do:
-
-```ts
-// src/attach-form.ts
-import { fail, next } from "@aclx/core";
-import { type HttpClient, httpFail } from "@aclx/core/http";
-
-import { orderSchema } from "./shop.js";
-
-export async function attachForm(service: HttpClient, id: string, form: Blob) {
-  const attached = await service.write({
-    method: "PUT",
-    path: ["orders", id, "form"],
-    body: form,
-    reply: orderSchema,
-    refusals: [413],
-  });
-  if (attached.ok) return attached.value;
-
-  const partial = `Placed the order ${id}. Its form is not known to be attached.`;
-  const command = next("order get", { id });
-  if (attached.reason !== "refused") return httpFail(attached, { partial, command });
-  const message = `${partial} ${attached.message}`;
-  return fail("CONFLICT", { message, outcome: "partial", command });
-}
-```
-
-- **List every refusal that the service documents** for a request after a change. One that is not listed [ends in `INTERNAL`](#failures), which cannot name what was made.
-- **Write the `outcome` of such a refusal yourself**, as above. The one of the failure is about that request alone, so it is `not_applied`.
-- **Call a step done only when its request was `ok`.** The message of the failure says whether the last one may have been carried out.
-- **Read the files before the first request** when they fit in memory. When one cannot be read later, the Run ends in `INTERNAL` too.
-- **In a loop**, `undefined` stands for nothing changed yet: `partial: made.length === 0 ? undefined : "Placed the orders " + made.join(", ") + "."`.
-
-### A body that is no JSON
-
-| `body`         | Sent as                                                                    |
-| -------------- | -------------------------------------------------------------------------- |
-| A `Uint8Array` | Its bytes, with the `content-type` of the client's `headers`, or with none |
-| A `Blob`       | Its bytes, with its `type` as the media type                               |
-| A `FormData`   | `multipart/form-data`, with the files that it holds                        |
-
-A Blob of a file is read while it is sent, so its size does not matter to the memory. Node makes one with [`openAsBlob`](https://nodejs.org/api/fs.html#fsopenasblobpath-options) from the `path` of a [`t.file()`](files.md#take-a-file) input:
-
-```ts
-// src/commands/product/manual.ts
-import { openAsBlob } from "node:fs";
-
-import { defineCommand, fail, t } from "@aclx/core";
-import { HTTP_ERRORS, httpFail } from "@aclx/core/http";
-import { z } from "zod";
-
-export const input = {
-  id: z
-    .string()
-    .regex(/^product_\d+$/u, "Expected an ID such as product_1")
-    .describe("The product's ID"),
-  manual: t.file({ mimeType: "application/pdf" }).describe("The manual, a PDF file"),
-};
-
-export default defineCommand({
-  description: "Replace the manual of a product",
-  input,
-  output: z.object({ pages: z.int() }),
-  execution: { effect: "write", idempotency: "natural" },
-  errors: [...HTTP_ERRORS, "NOT_FOUND"],
-  run: async ({ input: { id, manual }, deps: { service } }) => {
-    const type = manual.mimeType;
-    const file =
-      manual.path === null
-        ? new Blob([await manual.bytes()], { type })
-        : await openAsBlob(manual.path, { type });
-    const form = new FormData();
-    form.set("language", "en");
-    form.set("manual", file, "manual.pdf");
-    const replaced = await service.write({
-      method: "PUT",
-      path: ["products", id, "manual"],
-      body: form,
-      reply: z.object({ pages: z.int() }),
-      refusals: [404, 413],
-    });
-    if (replaced.ok) return replaced.value;
-    if (replaced.reason !== "refused") return httpFail(replaced);
-    const { refusal, message } = replaced;
-    return refusal === 404
-      ? fail("NOT_FOUND", { message })
-      : fail("INVALID_INPUT", { issues: [{ path: ["manual"], message }] });
-  },
-});
-```
-
-`path` is `null` for stdin, whose bytes are in memory anyway. A text in another format, such as `application/x-www-form-urlencoded`, goes as a Blob too: `new Blob([text], { type })`. A stream is a type error, since its length is not known.
-
-- **A form is written as a browser writes it.** A line break in a text field becomes CRLF, so put a text that must stay as it is in a Blob.
-- **A file that changes, or that cannot be read to its end, ends the Run in `INTERNAL`.** The service never gets the end of that request.
-- **A service may answer before it has the whole body**, as with a 413 for a file that is too large. The client then sends no more, and the answer counts like any other. After a success it sends the rest, and when that is cut off by the time limit, the write is `unknown`.
-
 ## Failures
 
 A failure has `ok: false`, a `reason`, a `message` and an `outcome`. After `read` the `outcome` is always `not_applied`. After `write` it says whether the change was made:
@@ -344,7 +218,7 @@ A failure has `ok: false`, a `reason`, a `message` and an `outcome`. After `read
 
 `UNAVAILABLE` has a `cause`, and the strategy `manual` where a repeat fails in the same way.
 
-So `not_applied` is certain, and where the client cannot tell, it is `unknown`. List a status in `notAppliedStatuses` only when the service documents it. A gateway in front of the service sends the same statuses, also after the service did its work.
+**Any status of 500 or more is `UNAVAILABLE`**, also one that the service does not document, since a gateway in front of it can send one. So a command does not look for the status. The `message` is for the caller, and its wording can change. List a status in `notAppliedStatuses` only when the service documents it, because the gateway can send it after the service did its work.
 
 On a CLI with `auth` the framework [adds to `AUTH_REQUIRED` how to sign in again](signing-in.md#when-the-service-refuses-the-token), so your command says nothing about it. After `--timeout` or Ctrl+C it [puts its own code](failures.md#a-write-that-was-cut-off) in the place of `UNAVAILABLE` or `RATE_LIMITED`, and keeps the message, the `outcome` and the `command`.
 
@@ -365,7 +239,7 @@ A request is **idempotent** when a second one changes nothing more. That is ever
 
 The client asks `token` for a newer token, which [renews the sign-in](signing-in.md#when-the-service-refuses-the-token) where that is possible, and sends the request once more without a wait. It does so for a `write` too, since a 401 changed nothing. This is not one of the 3 times above.
 
-When no newer token helps, `httpFail` returns `AUTH_REQUIRED`, `UNAVAILABLE` when the server that renews the sign-in did not answer, or `USER_ACTION_REQUIRED` when [the sign-in cannot be stored](signing-in.md#how-long-a-sign-in-lasts). When too little of `timeoutMs` is left for the second try, it is `UNAVAILABLE` too, and the caller's next call uses the newer token. The `outcome` is `not_applied`, unless an earlier try may have been carried out. An error of a `token` of your own is thrown.
+When no newer token helps, `httpFail` returns `AUTH_REQUIRED`, `UNAVAILABLE` when the server that renews the sign-in did not answer (`manual` when a proxy or a certificate is in the way), or `USER_ACTION_REQUIRED` when [the sign-in cannot be stored](signing-in.md#how-long-a-sign-in-lasts). When too little of `timeoutMs` is left for the second try, it is `UNAVAILABLE` too, and the caller's next call uses the newer token. The `outcome` is `not_applied`, unless an earlier try may have been carried out. An error of a `token` of your own is thrown.
 
 ## Refusals
 
@@ -377,24 +251,6 @@ A status is any 4xx but 401, 407, 408 and 429, which mean [the same for every re
 
 - **A name wins over the status.** When the reply names its error and the name is not listed, it throws, though its status is listed. A name says which kind of 409 it is, and your command was not written for this one. Some frameworks name every error, such as ASP.NET Core with a `type` for each status. List those names, or give the client a `readError` that returns no name for them.
 - **The body has to be a JSON object**, also when you list the status. A page in HTML or an empty body is what a wrong URL gives, so it throws. For a service that refuses with an empty body, pass `readError: () => ({})`.
-
-### Errors of another form
-
-`readError` gets the bytes and the headers of a refusal, and returns its `name` and its `message`, each of them optional. Without a name the status counts. When the body has another form than you expect, let it throw.
-
-```ts
-// src/errors.ts
-import { z } from "zod";
-
-const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
-
-export function readError(body: Uint8Array): { readonly name: string; readonly message: string } {
-  const { error } = errorSchema.parse(JSON.parse(new TextDecoder().decode(body)));
-  return { name: error.code, message: error.message };
-}
-```
-
-With `createHttpClient({ readError, ... })` a request lists `refusals: ["out_of_stock"]`.
 
 ## Test it
 
