@@ -1,9 +1,10 @@
 import { defineCommand, fail } from "@aclx/core";
+import { HTTP_ERRORS } from "@aclx/core/http";
 import { z } from "zod";
 
 import { jsonBody, jsonReply } from "../../modules/service-client/json.ts";
 import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { resourceFailure, SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { resourceFailure, serviceFailure } from "../service-failure.ts";
 
 const announcementSchema = z.object({
   id: z.string(),
@@ -35,9 +36,9 @@ export default defineCommand({
       input: { show: "show_5f0c2b9e7a41d368", message: "Season two starts on Monday." },
     },
   ],
-  errors: [...SERVICE_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "USER_ACTION_REQUIRED", "CONFLICT"],
-  run: async ({ input: { show, message, test }, idempotencyKey, deps: { service } }) => {
-    const sent = await service.write({
+  errors: [...HTTP_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "USER_ACTION_REQUIRED", "CONFLICT"],
+  run: async ({ input: { show, message, test }, idempotencyKey, deps: { writer } }) => {
+    const sent = await writer.write({
       method: "POST",
       path: ["shows", show, "announcements"],
       body: jsonBody({ message, test }),

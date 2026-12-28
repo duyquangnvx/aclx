@@ -13,7 +13,7 @@ type ProblemName =
   | "idempotency-key-in-progress"
   | "idempotency-key-reused";
 
-type RefusalStatus = 400 | 403 | 404 | 409 | 410;
+type RefusalStatus = 403 | 404 | 409 | 410;
 
 type Refusal = RefusalStatus | ProblemName;
 
@@ -78,37 +78,25 @@ type PathSegment =
   | "shows"
   | "episodes"
   | "announcements"
-  | "audio"
   | "cover"
-  | "transcript"
   | "listener-password"
-  | "status"
-  | "account"
   | ResourceId;
 
-interface ReadRequest<T, R extends Refusal> {
+interface WriteRequest<T, R extends Refusal> {
+  readonly method: "POST" | "PUT" | "PATCH" | "DELETE";
   readonly path: readonly PathSegment[];
-  readonly query?: Readonly<Record<string, string>>;
-  readonly anonymous?: boolean;
+  readonly body?: RequestBody;
+  readonly idempotencyKey?: string | undefined;
   readonly reply: (body: Uint8Array) => T;
   readonly refusals?: readonly R[];
 }
 
-interface WriteRequest<T, R extends Refusal> extends ReadRequest<T, R> {
-  readonly method: "POST" | "PUT" | "PATCH" | "DELETE";
-  readonly body?: RequestBody;
-  readonly idempotencyKey?: string | undefined;
-}
-
 /**
- * Sends each request to the Podcast service once and says what came of it; a `read` changes nothing, so its failures are
- * always `not_applied`. It asks for a token for each request that is not `anonymous`. A request's `path` is encoded here, its `reply` throws on a body it cannot read, and its
- * `refusals` are the statuses, or the names in the types of problem documents, that only this request can get.
+ * Sends each write to the Podcast service once and says what came of it. A request's `path` is encoded here, its `reply`
+ * throws on a body it cannot read, and its `refusals` are the statuses, or the names in the types of problem documents,
+ * that only this request can get.
  */
-export interface ServiceClient {
-  readonly read: <T, const R extends RefusalStatus = never>(
-    request: ReadRequest<T, R>,
-  ) => Promise<Result<T, "not_applied", R>>;
+export interface ServiceWriter {
   readonly write: <T, const R extends Refusal = never>(
     request: WriteRequest<T, R>,
   ) => Promise<Result<T, "unknown", R>>;
@@ -131,7 +119,6 @@ const refusedWith =
   (message: string): Refused<R, O> => ({ ok: false, outcome, reason: "refused", refusal, message });
 
 const REFUSED: { readonly [R in Refusal]: (message: string) => Refusals[R] } = {
-  400: refusedWith(400, "not_applied"),
   403: refusedWith(403, "not_applied"),
   404: refusedWith(404, "not_applied"),
   409: refusedWith(409, "not_applied"),
@@ -155,7 +142,7 @@ function documentedRefusal<R extends Refusal>(
 
 function documentedMeaning<T, R extends Refusal>(
   answer: HttpReply,
-  { reply, refusals = [] }: ReadRequest<T, R>,
+  { reply, refusals = [] }: WriteRequest<T, R>,
 ): Result<T, never, R> {
   const { status, headers, body } = answer;
   if (status >= 200 && status < 300) return { ok: true, value: reply(body) };
@@ -194,7 +181,7 @@ function unreadable<O extends Outcome>(what: string, cause: unknown, ifSent: O):
   return { ok: false, outcome: ifSent, reason: "unreadable", error };
 }
 
-export function createServiceClient({ url, token, ...limits }: Connection): ServiceClient {
+export function createServiceWriter({ url, token, ...limits }: Connection): ServiceWriter {
   const notAnswered = <O extends Outcome>(
     noReply: NoReply,
     request: string,
@@ -230,15 +217,12 @@ export function createServiceClient({ url, token, ...limits }: Connection): Serv
   };
 
   const send = async <T, R extends Refusal, O extends Outcome>(
-    request: ReadRequest<T, R>,
+    request: WriteRequest<T, R>,
     init: HttpRequest,
     ifSent: O,
   ): Promise<Result<T, O, R>> => {
     const target = new URL(`${url}/${request.path.map(encodeURIComponent).join("/")}`);
-    target.search = new URLSearchParams(request.query).toString();
-    const authorization =
-      request.anonymous === true ? {} : { authorization: `Bearer ${await token()}` };
-    const headers = { ...init.headers, ...authorization };
+    const headers = { ...init.headers, authorization: `Bearer ${await token()}` };
     const answer = await exchange(target, { ...init, headers }, limits);
     const sent = `${init.method} ${target.href}`;
     if (answer.kind !== "reply") return notAnswered(answer, sent, ifSent);
@@ -250,8 +234,8 @@ export function createServiceClient({ url, token, ...limits }: Connection): Serv
   };
 
   return {
-    read: async (request) => send(request, { method: "GET", headers: {} }, "not_applied"),
-    write: async ({ method, body, idempotencyKey, ...request }) => {
+    write: async (request) => {
+      const { method, body, idempotencyKey } = request;
       const headers = {
         ...(body === undefined ? {} : { "content-type": body.type }),
         ...(idempotencyKey === undefined

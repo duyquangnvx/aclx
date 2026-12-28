@@ -191,6 +191,49 @@ describe("podyard over a secure connection to a service whose certificate is tru
   });
 });
 
+test("a read is not applied when its reply is lost on a secure connection", async () => {
+  const certificate = selfSignedCertificate();
+  trust(certificate.cert);
+  const server = https.createServer(certificate, (request) => request.socket.destroy());
+  const { podyard } = await start({
+    env: { PODYARD_URL: `https://${await listenLocally(server)}` },
+  });
+
+  const { envelope } = await podyard.run("show list");
+
+  expect(envelope).toMatchObject({
+    error: { code: "UNAVAILABLE", message: CLOSED, outcome: "not_applied" },
+  });
+});
+
+test("podyard asks for a person when the service has moved, and names the new address", async () => {
+  let requests = 0;
+  const moved = await startStandIn((_request, response) => {
+    requests += 1;
+    response.end(JSON.stringify({ items: [], nextCursor: null }));
+  });
+  const url = await startStandIn((request, response) => {
+    response.writeHead(308, { location: `${moved}${request.url ?? ""}` }).end();
+  });
+  const { podyard } = await start({ env: { PODYARD_URL: url } });
+
+  const { envelope, exitCode } = await podyard.run("show list");
+
+  expect(envelope).toEqual({
+    ok: false,
+    error: {
+      code: "UNAVAILABLE",
+      message: `The Podcast service answered with a redirect to ${moved}/shows (status 308), and none is followed. Ask the user to check the URL ${url}`,
+      outcome: "not_applied",
+      recovery: { strategy: "manual" },
+      details: { cause: "upstream" },
+    },
+    meta: META,
+  });
+  expect(exitCode).toBe(4);
+  expect(requests).toBe(0);
+});
+
 describe("podyard when the reply is not HTTP", () => {
   test.each([
     {

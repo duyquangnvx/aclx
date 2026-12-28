@@ -1,10 +1,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { content, defineCommand, fail, t } from "@aclx/core";
+import { HTTP_ERRORS } from "@aclx/core/http";
 import { z } from "zod";
 
 import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { resourceFailure, SERVICE_ERRORS } from "../service-failure.ts";
+import { lookupFailure } from "../lookup-failure.ts";
 import type { Episode } from "./episode.ts";
 import { getEpisode } from "./requests.ts";
 
@@ -54,7 +55,7 @@ export default defineCommand({
   }),
   execution: { effect: "read" },
   cli: { positional: ["episode"] },
-  errors: [...SERVICE_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "CONFLICT"],
+  errors: [...HTTP_ERRORS, "NOT_FOUND", "PERMISSION_DENIED", "CONFLICT"],
   run: async ({
     input: { episode, subtitles = false, wait = false },
     deps: { service },
@@ -70,12 +71,12 @@ export default defineCommand({
       if (transcript.ok) {
         if (!subtitles) return { transcript: transcript.value };
         const found = await getEpisode(service, episode);
-        if (!found.ok) return resourceFailure(found);
+        if (!found.ok) return lookupFailure(found);
         const file = new TextEncoder().encode(transcript.value);
         return { transcript: content.bytes(file, { name: subtitlesName(found.value) }) };
       }
       if (transcript.reason !== "refused" || transcript.refusal !== 409) {
-        return resourceFailure(transcript);
+        return lookupFailure(transcript);
       }
       if (!wait) {
         return fail("CONFLICT", {

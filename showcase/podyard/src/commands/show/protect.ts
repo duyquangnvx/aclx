@@ -1,9 +1,10 @@
 import { defineCommand } from "@aclx/core";
+import { HTTP_ERRORS } from "@aclx/core/http";
 import { z } from "zod";
 
 import { jsonBody, jsonReply } from "../../modules/service-client/json.ts";
 import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { resourceFailure, SERVICE_ERRORS } from "../service-failure.ts";
+import { resourceFailure } from "../service-failure.ts";
 import { showSchema } from "./show.ts";
 
 const SHORTEST_PASSWORD = 8;
@@ -30,9 +31,9 @@ export default defineCommand({
       input: { show: "show_5f0c2b9e7a41d368", password: "high water at noon" },
     },
   ],
-  errors: [...SERVICE_ERRORS, "NOT_FOUND", "PERMISSION_DENIED"],
-  run: async ({ input: { show, password }, deps: { service } }) => {
-    const protectedShow = await service.write({
+  errors: [...HTTP_ERRORS, "NOT_FOUND", "PERMISSION_DENIED"],
+  run: async ({ input: { show, password }, deps: { writer } }) => {
+    const protectedShow = await writer.write({
       method: "PUT",
       path: ["shows", show, "listener-password"],
       body: jsonBody({ password }),

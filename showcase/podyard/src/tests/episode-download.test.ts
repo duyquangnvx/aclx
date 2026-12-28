@@ -299,7 +299,7 @@ describe("episode download", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: "The Podcast service cannot answer now and did not carry the request out",
+        message: "The Podcast service cannot answer now (status 503)",
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "upstream" },

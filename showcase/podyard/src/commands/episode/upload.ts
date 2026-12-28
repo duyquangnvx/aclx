@@ -5,7 +5,7 @@ import { jsonReply } from "../../modules/service-client/json.ts";
 import type {
   Failure,
   Result,
-  ServiceClient,
+  ServiceWriter,
 } from "../../modules/service-client/service-client.ts";
 import { ifNotThere } from "../service-failure.ts";
 import { type Episode, episodeSchema } from "./episode.ts";
@@ -18,10 +18,10 @@ interface Recording {
 
 /** Creates a Draft from a recording, in one write. */
 export async function uploadEpisode(
-  service: ServiceClient,
+  writer: ServiceWriter,
   { title, description, audio }: Recording,
 ): Promise<Result<Episode, "unknown">> {
-  return service.write({
+  return writer.write({
     method: "POST",
     path: ["episodes"],
     body: formBody({ episode: JSON.stringify({ title, description }), audio }),

@@ -2,9 +2,6 @@ import { fail, type Suggestion } from "@aclx/core";
 
 import type { Failure } from "../modules/service-client/service-client.ts";
 
-/** The Error codes that every command calling the Podcast service declares. */
-export const SERVICE_ERRORS = ["AUTH_REQUIRED", "UNAVAILABLE", "RATE_LIMITED"] as const;
-
 type Outcome = Failure["outcome"];
 
 type CommonRefusal = 403 | 404 | 410;

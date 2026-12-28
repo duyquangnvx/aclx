@@ -1,8 +1,9 @@
 import { defineCommand } from "@aclx/core";
+import { HTTP_ERRORS } from "@aclx/core/http";
 import { z } from "zod";
 
 import type { Failure } from "../../modules/service-client/service-client.ts";
-import { SERVICE_ERRORS, serviceFailure } from "../service-failure.ts";
+import { serviceFailure } from "../service-failure.ts";
 import { mp3 } from "./audio.ts";
 import { type Episode, episodeSchema } from "./episode.ts";
 import { lookForDraft, uploadEpisode } from "./upload.ts";
@@ -72,11 +73,11 @@ export default defineCommand({
       },
     },
   ],
-  errors: [...SERVICE_ERRORS],
-  run: async ({ input: { episodes }, deps: { service } }) => {
+  errors: [...HTTP_ERRORS],
+  run: async ({ input: { episodes }, deps: { writer } }) => {
     const created: Episode[] = [];
     for (const recording of episodes) {
-      const uploaded = await uploadEpisode(service, recording);
+      const uploaded = await uploadEpisode(writer, recording);
       if (!uploaded.ok) {
         return stoppedAt({ episodes, created, failed: recording, failure: uploaded });
       }
