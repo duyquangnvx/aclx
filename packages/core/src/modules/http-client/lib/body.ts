@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 type Json =
   | string
   | number
@@ -6,14 +8,94 @@ type Json =
   | readonly Json[]
   | { readonly [name: string]: Json | undefined };
 
-/** A value that is sent as JSON, without its members that are undefined. It is an object or an array, so that a text that already holds JSON is a type error. */
-export type RequestBody = Extract<Json, object>;
+/** What a request sends: an object or an array as JSON, without its members that are undefined, bytes as they are, or a Blob or a form (`multipart/form-data`), whose files are read while they are sent. A text is a type error, since it is mostly JSON that was already written out. */
+export type RequestBody = Extract<Json, object> | Uint8Array | Blob | FormData;
 
-export type EncodedBody = { readonly mediaType: string; readonly content: Uint8Array };
+/** The bytes of a body. `read` starts at the first one each time, and rejects when it cannot give all of `size`. */
+export type Content = {
+  readonly size: number;
+  readonly read: () => AsyncIterable<Uint8Array>;
+};
+
+/** A body ready to be sent, as often as needed. The client's own headers may replace its `usualType` and not its `ownType`. */
+export type EncodedBody = Content & {
+  readonly usualType?: string;
+  readonly ownType?: string;
+};
+
+class UnreadableBody extends Error {
+  constructor(cause: unknown) {
+    super("Cannot read a part of the request while sending it", { cause });
+  }
+}
+
+async function* bytesOf(blob: Blob): AsyncGenerator<Uint8Array> {
+  let left = blob.size;
+  try {
+    for await (const chunk of blob.stream()) {
+      left -= chunk.byteLength;
+      if (left < 0) break;
+      yield chunk;
+    }
+  } catch (cause) {
+    throw new UnreadableBody(cause);
+  }
+  if (left !== 0) {
+    throw new UnreadableBody(
+      new Error(`Expected a Blob to give its ${String(blob.size)} bytes, and it gave others`),
+    );
+  }
+}
+
+type Part = Uint8Array | Blob;
+
+function contentOf(parts: readonly Part[]): Content {
+  return {
+    size: parts.reduce(
+      (size, part) => size + (part instanceof Blob ? part.size : part.byteLength),
+      0,
+    ),
+    read: async function* read() {
+      for (const part of parts) {
+        if (part instanceof Blob) yield* bytesOf(part);
+        else yield part;
+      }
+    },
+  };
+}
+
+const LINE_BREAK = /\r\n|\r|\n/gu;
+
+function withoutBreaks(name: string): string {
+  return name.replaceAll("\r", "%0D").replaceAll("\n", "%0A").replaceAll('"', "%22");
+}
+
+function encodedForm(form: FormData): EncodedBody {
+  const boundary = `aclx-${randomUUID()}`;
+  const encoder = new TextEncoder();
+  const parts = [...form.entries()].flatMap(([name, value]): readonly Part[] => {
+    const field = withoutBreaks(name.replaceAll(LINE_BREAK, "\r\n"));
+    const start = `--${boundary}\r\nContent-Disposition: form-data; name="${field}"`;
+    if (typeof value === "string") {
+      return [encoder.encode(`${start}\r\n\r\n${value.replaceAll(LINE_BREAK, "\r\n")}\r\n`)];
+    }
+    const type = value.type === "" ? "application/octet-stream" : value.type;
+    const file = `; filename="${withoutBreaks(value.name)}"\r\nContent-Type: ${type}\r\n\r\n`;
+    return [encoder.encode(`${start}${file}`), value, encoder.encode("\r\n")];
+  });
+  return {
+    ...contentOf([...parts, encoder.encode(`--${boundary}--\r\n`)]),
+    ownType: `multipart/form-data; boundary=${boundary}`,
+  };
+}
 
 export function encodedBody(body: RequestBody): EncodedBody {
-  return {
-    mediaType: "application/json",
-    content: new TextEncoder().encode(JSON.stringify(body)),
-  };
+  if (body instanceof FormData) return encodedForm(body);
+  if (body instanceof Blob) {
+    const content = contentOf([body]);
+    return body.type === "" ? content : { ...content, ownType: body.type };
+  }
+  if (body instanceof Uint8Array) return contentOf([body]);
+  const json = new TextEncoder().encode(JSON.stringify(body));
+  return { ...contentOf([json]), usualType: "application/json" };
 }

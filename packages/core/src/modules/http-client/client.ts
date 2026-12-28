@@ -111,8 +111,9 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
     body: EncodedBody | undefined,
   ): Promise<Headers | null> => {
     const headers = new Headers({ "accept-encoding": "identity" });
-    if (body !== undefined) headers.set("content-type", body.mediaType);
+    if (body?.usualType !== undefined) headers.set("content-type", body.usualType);
     for (const [name, value] of Object.entries(fixed)) setHeader(headers, name, value);
+    if (body?.ownType !== undefined) headers.set("content-type", body.ownType);
     if (idempotencyKey !== undefined)
       headers.set("idempotency-key", structuredFieldString(idempotencyKey));
     if (token === undefined || withToken === false) return headers;
@@ -136,7 +137,7 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
     if (headers === null) {
       return meaningOfNoReply({ kind: "stopped", reached: false }, asked, told);
     }
-    const request = { ...asked, headers, body: body?.content };
+    const request = { ...asked, headers, body };
     const answer = await exchange(request, { timeoutMs, signal });
     return answer.kind === "reply"
       ? meaningOf(answer, request, expected, told)
