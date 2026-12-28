@@ -8,8 +8,8 @@ import { getSystemErrorMap } from "node:util";
 
 import { z } from "zod";
 
-import type { Content } from "./body.ts";
-import { startUpload } from "./upload.ts";
+import type { Content } from "./content.ts";
+import { startUpload } from "./lib/upload.ts";
 
 export type HttpRequest = {
   readonly method: string;

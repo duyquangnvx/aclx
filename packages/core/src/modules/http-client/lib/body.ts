@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import { type Content, contentOf, type Part } from "../../exchange/content.ts";
+
 type Json =
   | string
   | number
@@ -32,58 +34,11 @@ type AsJson<B> = B extends Json
 export type RequestBody<B extends object> = B &
   ([keyof B] extends [never] ? Raw | Extract<Json, object> : B extends Raw ? B : AsJson<B>);
 
-/** The bytes of a body. `read` starts at the first one each time, and rejects when it cannot give all of `size`. */
-export type Content = {
-  readonly size: number;
-  readonly read: () => AsyncIterable<Uint8Array>;
-};
-
 /** A body ready to be sent, as often as needed. The client's own headers may replace its `usualType` and not its `ownType`. */
 export type EncodedBody = Content & {
   readonly usualType?: string;
   readonly ownType?: string;
 };
-
-class UnreadableBody extends Error {
-  constructor(cause: unknown) {
-    super("Cannot read a part of the request while sending it", { cause });
-  }
-}
-
-async function* bytesOf(blob: Blob): AsyncGenerator<Uint8Array> {
-  let left = blob.size;
-  try {
-    for await (const chunk of blob.stream()) {
-      left -= chunk.byteLength;
-      if (left < 0) break;
-      yield chunk;
-    }
-  } catch (cause) {
-    throw new UnreadableBody(cause);
-  }
-  if (left !== 0) {
-    throw new UnreadableBody(
-      new Error(`Expected a Blob to give its ${String(blob.size)} bytes, and it gave others`),
-    );
-  }
-}
-
-type Part = Uint8Array | Blob;
-
-function contentOf(parts: readonly Part[]): Content {
-  return {
-    size: parts.reduce(
-      (size, part) => size + (part instanceof Blob ? part.size : part.byteLength),
-      0,
-    ),
-    read: async function* read() {
-      for (const part of parts) {
-        if (part instanceof Blob) yield* bytesOf(part);
-        else yield part;
-      }
-    },
-  };
-}
 
 const LINE_BREAK = /\r\n|\r|\n/gu;
 

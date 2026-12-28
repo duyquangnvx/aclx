@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { Refusal, RefusedAs, Unanswered } from "../failure.ts";
 import { shownAddress } from "./address.ts";
-import type { HttpReply, HttpRequest, NoReply } from "./exchange.ts";
+import type { HttpReply, HttpRequest, NoReply } from "../../exchange/exchange.ts";
 import { retryAfterMsOf } from "./retry-after.ts";
 
 type ReplyReader<T> = z.core.$ZodType<T> | ((body: Uint8Array, headers: Headers) => T);

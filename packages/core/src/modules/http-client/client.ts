@@ -2,7 +2,7 @@ import type { GiveToken } from "../definition/auth.ts";
 import type { HttpResult, Refusal, RequestOutcome } from "./failure.ts";
 import { baseAddress, type Query, requestAddress } from "./lib/address.ts";
 import { type EncodedBody, encodedBody, type RequestBody } from "./lib/body.ts";
-import { exchange } from "./lib/exchange.ts";
+import { exchange } from "../exchange/exchange.ts";
 import {
   type ErrorReader,
   type Expected,
