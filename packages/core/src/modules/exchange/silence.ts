@@ -2,7 +2,7 @@ import type { NoReply } from "./exchange.ts";
 
 type Unreplied = Exclude<NoReply, { readonly kind: "not-http" }>;
 
-/** What a request without a reply came to. `mayHaveArrived` says whether the server can have handled it. A `lasting` fault is there for the next request too, and `advice` is the sentence for the person who has to mend it. */
+/** What a request without a reply came to, where `mayHaveArrived` says whether the server can have handled it. A `lasting` fault meets the next request too, until a person has done what `advice` asks for. */
 export type Silence = { readonly mayHaveArrived: boolean; readonly what: string } & (
   | { readonly lasting: true; readonly cause: "network"; readonly advice: string }
   | { readonly lasting: false; readonly cause: "network" | "timeout" }

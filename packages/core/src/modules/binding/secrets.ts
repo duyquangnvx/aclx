@@ -7,9 +7,8 @@ const QUOTE = "'";
 
 /**
  * What no output of one Run may hold: the values of its Secret fields, and the tokens, codes, verifiers and client
- * secret of a sign-in. `note` one before any code of the app sees it. `hide` replaces them in a text, line by line too,
- * `inspect` prints a thrown value without them, and `areIn` finds one anywhere in a value. What `noteForInspect` gets is
- * hidden by `inspect` alone.
+ * secret of a sign-in, each to `note` before any code of the app sees it. `hide` replaces them in a text, line by line
+ * too, and what `noteForInspect` gets is hidden only by `inspect`, in the text of a thrown value.
  */
 export type Secrets = {
   readonly note: (value: unknown) => void;

@@ -57,7 +57,7 @@ export type Unanswered =
   | { readonly reason: "unauthorized" }
   | { readonly reason: "needs-person" };
 
-/** Why a request has no result, and in `outcome` what that says about the change it asked for: `O` is `"unknown"` for a `write`. `R` holds the Refusals that the request lists; `httpFail` reports every other failure. A Refusal says that nothing was changed. One that answers a `write` after a try that may have been carried out does not, so it is the `refusal` of an `unavailable` failure, whether the request lists it or not. */
+/** Why a request has no result, where `R` holds the Refusals that the request lists, `O` is `"unknown"` for a `write`, and `httpFail` reports every other failure. A Refusal says that nothing was changed, so one that answers a `write` after a try that may have been carried out is the `refusal` of an `unavailable` failure instead. */
 export type HttpFailure<R extends Refusal = never, O extends RequestOutcome = "not_applied"> = (
   | RefusedAs<R>
   | (Unanswered & { readonly outcome: O | "not_applied" })

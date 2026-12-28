@@ -77,23 +77,9 @@ type TokenOfRun = StandingOfRun & {
 };
 
 /**
- * The Sign-ins and the Waiting sign-ins of a CLI's Profiles. Whatever changes something first waits until no other
- * process changes what the Profile holds, or the signal is aborted.
- *
- * - `standing`: a token goes only to the server it was kept for, which is the value of the Setting `server` among the
- *   `sourced` ones.
- * - `access`: the same, and it renews a token that has expired or is about to, once for all processes. A failure to do so
- *   counts only when the token has expired. One of the `refusedTokens` is never given, and is renewed too, but only once
- *   in a Run.
- * - `start`: gives the link that waits already, or a new one when that one is for another server, client or method, or
- *   cannot lead to a Sign-in any more. The server is asked first, so nothing has changed when it fails.
- * - `store`: replaces the Sign-in and the Waiting sign-in. Like `start`, it also stores the server in a Profile that lacks
- *   it, and the `outcome` of a problem is `partial` when something had changed before it. Both are `NOT_FOUND` when the
- *   Profile was deleted meanwhile.
- * - `finish`: any number of processes may call it at once, and it comes to the same when it is called again.
- * - `name`: does nothing when another Sign-in has replaced the given one.
- * - `end`: takes away the Sign-in and the Waiting sign-in, also from a file that cannot be read and when the server did
- *   not confirm the end, which is then the warning. `last` runs after that, before anyone else can sign the Profile in.
+ * The Sign-ins and the Waiting sign-ins of a CLI's Profiles, by the rules in `docs/adr/0022`. Whatever changes something
+ * first waits until no other process changes what the Profile holds, or the signal is aborted, and what `end` runs as
+ * `last` comes before anyone else can sign the Profile in.
  */
 export interface SignIns extends Starting {
   readonly variable: string;

@@ -22,7 +22,7 @@ function withoutToken(obstacle: SignInObstacle): NoAnswer {
   }
 }
 
-/** Gets the token for a request, or another one than `refused`. When the framework has none, it says why as the failure of the request, which has changed nothing then. An error of the app's own `giveToken` is thrown. It gives no token when `giveToken` rejects in a stopped Run. */
+/** Gets the token for a request, or another one than `refused`, and says why the framework has none as the failure of the request. An error of the app's own `giveToken` is thrown, except in a stopped Run, which then has no token. */
 export async function tokenFrom(
   giveToken: GiveToken,
   signal: AbortSignal,

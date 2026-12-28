@@ -4,7 +4,7 @@ type MayLast =
   | { readonly strategy?: undefined }
   | { readonly strategy: "manual"; readonly details: { readonly cause: "network" } };
 
-/** Why the framework cannot give a Run what it needs, as an Error code; the `outcome` depends on when the Run ends. `command` is what a person has to run, and is left out where a person is not the next step. `problem` is the message without how to sign in, which the framework adds itself to an `AUTH_REQUIRED` that the app returns. */
+/** Why the framework cannot give a Run what it needs. `command` is there only when a person is the next step, and `problem` is the message without how to sign in, which the framework adds itself when the app returns an `AUTH_REQUIRED`. */
 export type Obstacle = {
   readonly [C in DeclarableCode]: {
     readonly code: C;
