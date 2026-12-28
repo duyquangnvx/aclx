@@ -317,7 +317,7 @@ export default defineCommand({
 
 - **A form is written as a browser writes it.** A line break in a text field becomes CRLF, so put a text that must stay as it is in a Blob.
 - **A file that changes, or that cannot be read to its end, ends the Run in `INTERNAL`.** The service never gets the end of that request.
-- **A service may answer before it has the whole body**, as with a 413 for a file that is too large. The client then sends no more, and the answer counts like any other.
+- **A service may answer before it has the whole body**, as with a 413 for a file that is too large. The client then sends no more, and the answer counts like any other. After a success it sends the rest, and when that is cut off by the time limit, the write is `unknown`.
 
 ## Failures
 

@@ -36,6 +36,12 @@ function large(): Blob {
   return new Blob([Buffer.alloc(LARGE)]);
 }
 
+async function largeFile(): Promise<Blob> {
+  const path = await temporaryFile(Buffer.from("tide tables"));
+  await truncate(path, LARGE);
+  return openAsBlob(path);
+}
+
 function inAForm(file: Blob): FormData {
   const form = new FormData();
   form.set("audio", file);
@@ -162,6 +168,7 @@ const REFUSED = {
   },
 };
 const UPLOADS_IN_A_ROW = 10;
+const ANSWER_ARRIVED_MS = 300;
 
 const SUCCESS = "HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n";
 const ON_WINDOWS = platform() === "win32";
@@ -248,6 +255,130 @@ describe("a service that answers during the upload", () => {
       bytes: LARGE,
       isComplete: true,
     });
+  });
+
+  test.each([
+    { reply: "that ends the connection", head: "HTTP/1.1 201 Created\r\nConnection: close" },
+    { reply: "of HTTP/1.0", head: "HTTP/1.0 201 Created" },
+  ])("with a success $reply still gets the whole body", async ({ head }) => {
+    const arrived = Promise.withResolvers<number>();
+    const address = await startTcp((socket) => {
+      let bytes = 0;
+      socket.once("data", () => socket.write(`${head}\r\nContent-Length: 2\r\n\r\n{}`));
+      socket.on("data", (chunk) => {
+        bytes += chunk.byteLength;
+      });
+      socket.once("close", () => {
+        arrived.resolve(bytes);
+      });
+    });
+
+    const { envelope } = await runWrite(`http://${address}`, uploading(await largeFile()));
+
+    expect(envelope).toMatchObject({ ok: true, data: "stored" });
+    expect(await arrived.promise).toBeGreaterThan(LARGE);
+  });
+
+  test("while it reads the rest can send a reply of any length", async () => {
+    const url = await startServer((request, response) => {
+      request.pipe(response);
+    });
+
+    const body = await largeFile();
+    const { envelope } = await runWrite(url, async (service) => {
+      const echoed = await service.write({
+        method: "POST",
+        path: ["echo"],
+        body,
+        reply: ({ byteLength }) => byteLength,
+      });
+      return echoed.ok ? echoed.value : httpFail(echoed);
+    });
+
+    expect(envelope).toMatchObject({ ok: true, data: LARGE });
+  });
+
+  test("with a success and reads no more has not got the body at the limit of the client", async () => {
+    const url = await startAnsweringAfter(1, SUCCESS, (socket) => socket.pause());
+
+    const { envelope } = await runWrite(url, uploading(await largeFile()), {
+      client: { timeoutMs: 500 },
+    });
+
+    expect(envelope).toMatchObject({
+      error: { code: "UNAVAILABLE", outcome: "unknown", details: { cause: "timeout" } },
+    });
+  });
+
+  test("with a success on a connection that was used before is waited for no longer", async () => {
+    const address = await startTcp((socket) => {
+      socket.once("data", () => {
+        socket.write(SUCCESS);
+        socket.once("data", () => {
+          socket.write(SUCCESS);
+          socket.pause();
+        });
+      });
+    });
+    const upload = uploading(await largeFile());
+
+    const { envelope } = await runWrite(
+      `http://${address}`,
+      async (service) => {
+        await service.write({ method: "DELETE", path: ["audio"], reply: () => null });
+        return upload(service);
+      },
+      { client: { timeoutMs: 500 } },
+    );
+
+    expect(envelope).toMatchObject({
+      error: { code: "UNAVAILABLE", outcome: "unknown", details: { cause: "timeout" } },
+    });
+  });
+
+  test("with a success and reads no more has not got the body at an Interrupt", async () => {
+    const interrupts = Promise.withResolvers<Interrupt>();
+    const url = await startAnsweringAfter(1, SUCCESS, (socket) => {
+      socket.pause();
+      void interrupts.promise.then((interrupt) => {
+        setTimeout(interrupt, ANSWER_ARRIVED_MS, "SIGINT");
+      });
+    });
+
+    const { envelope } = await runWrite(url, uploading(await largeFile()), {
+      interrupts: interrupts.resolve,
+    });
+
+    expect(envelope).toMatchObject({ error: { code: "CANCELLED", outcome: "unknown" } });
+  });
+});
+
+describe("a client", () => {
+  test.each([
+    { answer: "a success to a body", method: "PUT", status: 201, connections: 1 },
+    { answer: "a refusal of a body", method: "PUT", status: 413, connections: 2 },
+    { answer: "a refusal without a body", method: "DELETE", status: 413, connections: 1 },
+  ] as const)("makes $connections in two requests after $answer", async (exchange) => {
+    const ports = new Set<number | undefined>();
+    const { url } = await startService((request, response) => {
+      ports.add(request.socket.remotePort);
+      response.writeHead(exchange.status).end("{}");
+    });
+
+    await runWrite(url, async (service) => {
+      for (let sent = 0; sent < 2; sent += 1) {
+        await service.write({
+          method: exchange.method,
+          path: ["cover"],
+          ...(exchange.method === "PUT" ? { body: new Uint8Array(10) } : {}),
+          reply: () => null,
+          refusals: [413],
+        });
+      }
+      return null;
+    });
+
+    expect(ports.size).toBe(exchange.connections);
   });
 });
 
