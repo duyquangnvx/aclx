@@ -6,7 +6,7 @@ import { text } from "node:stream/consumers";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { buildFixture } from "./tests/build-fixture.ts";
-import { listen } from "./tests/proxy-server.ts";
+import { listen } from "../../tests/loopback.ts";
 import { ROOM_FOR_A_LOADED_MACHINE, startFixture } from "./tests/start-fixture.ts";
 
 const DEADLINE_EXCEEDED = 4;
@@ -47,7 +47,7 @@ describe("a process whose own token never comes", ROOM_FOR_A_LOADED_MACHINE, () 
         asked.push(url);
         if (url !== "/vault") response.writeHead(401).end();
       });
-      const url = `http://127.0.0.1:${await listen(server)}`;
+      const url = `http://${(await listen(server)).address}`;
 
       const child = startFixture(built, ["authorizes", url, hangs, "--timeout", "3s", ...options]);
       const [exit, stderr] = await Promise.all([once(child, "exit"), text(child.stderr)]);

@@ -5,7 +5,8 @@ import { z } from "zod";
 
 import { type HttpClient, httpFail } from "../../http.ts";
 import { connectWith } from "../../tests/connections.ts";
-import { hurryTheClock, runRead, runWrite, startAnswering } from "./tests/service.ts";
+import { hurryTheClock } from "../../tests/clock.ts";
+import { runRead, runWrite, startAnswering } from "./tests/service.ts";
 
 const NIGHT_TRAINS = { title: "Night Trains", description: 'Sleeper cars,\n"night" & jour férié' };
 

@@ -1,8 +1,7 @@
 import type { Buffer } from "node:buffer";
-import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { createServer, type RequestListener, setGlobalProxyFromEnv } from "node:http";
-import { connect, createServer as createTcpServer, type Server, type Socket } from "node:net";
+import { connect, createServer as createTcpServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import {
@@ -11,16 +10,15 @@ import {
   setDefaultCACertificates,
 } from "node:tls";
 
-import { onTestFinished, vi } from "vitest";
+import { onTestFinished } from "vitest";
 import { z } from "zod";
 
-import { createHttpClient, type HttpClient, HTTP_ERRORS } from "../../../http.ts";
 import { type Cli, defineCli } from "../../../index.ts";
 import { type RunOptions, type RunResult, testCli } from "../../../testing.ts";
+import { type ClientOptions, type Handler, sending } from "../../../tests/client-cli.ts";
+import { listen } from "../../../tests/loopback.ts";
 import type { LoadedCommand } from "../../definition/define.ts";
 
-const LOOPBACK = "127.0.0.1";
-const TIMEOUT_MS = 60_000;
 const TLS = join(import.meta.dirname, "tls");
 const IDENTITY = {
   key: readFileSync(join(TLS, "key.pem")),
@@ -29,32 +27,13 @@ const IDENTITY = {
 
 export const SECURE_URL = "https://service.example";
 
-async function listenLocally(server: Server): Promise<string> {
-  const sockets = new Set<Socket>();
-  server.on("connection", (socket: Socket) => {
-    sockets.add(socket);
-    socket.once("close", () => sockets.delete(socket));
-  });
-  onTestFinished(async () => {
-    server.close();
-    for (const socket of sockets) socket.destroy();
-    await once(server, "close");
-  });
-  server.listen(0, LOOPBACK);
-  await once(server, "listening");
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("Expected a TCP port");
-  return `${LOOPBACK}:${String(address.port)}`;
-}
-
 /** A server on a loopback port that speaks for itself, and returns its host and port. */
 export async function startTcp(answer: (socket: Socket) => void): Promise<string> {
-  return listenLocally(
-    createTcpServer((socket) => {
-      socket.on("error", () => socket.destroy());
-      answer(socket);
-    }),
-  );
+  const server = createTcpServer((socket) => {
+    socket.on("error", () => socket.destroy());
+    answer(socket);
+  });
+  return (await listen(server)).address;
 }
 
 /** Sends every request to an `https:` address through a proxy that answers CONNECT with `tunnel`, until the test ends. */
@@ -63,7 +42,8 @@ export async function useProxy(tunnel: (socket: Socket) => void): Promise<void> 
     socket.on("error", () => socket.destroy());
     tunnel(socket);
   });
-  const restore = setGlobalProxyFromEnv({ HTTPS_PROXY: `http://${await listenLocally(proxy)}` });
+  const { address } = await listen(proxy);
+  const restore = setGlobalProxyFromEnv({ HTTPS_PROXY: `http://${address}` });
   onTestFinished(restore);
 }
 
@@ -81,10 +61,10 @@ export async function useSecureService(
       for (const tunnel of tunnels) answer(tunnel);
     });
   });
-  const [host = "", port = ""] = (await listenLocally(server)).split(":");
+  const { port } = await listen(server);
   await useProxy((socket) => {
     tunnels.push(socket);
-    const upstream = connect(Number(port), host, () => {
+    const upstream = connect(port, "127.0.0.1", () => {
       socket.write("HTTP/1.1 200 OK\r\n\r\n");
       socket.pipe(upstream).pipe(socket);
     });
@@ -114,7 +94,7 @@ export type Service = { readonly url: string; readonly received: readonly Receiv
 
 /** Starts a server on a loopback port that gets each request before its body, and returns its address. */
 export async function startServer(answer: RequestListener): Promise<string> {
-  return `http://${await listenLocally(createServer(answer))}`;
+  return `http://${(await listen(createServer(answer))).address}`;
 }
 
 const ignoreCutOff = (): void => undefined;
@@ -141,37 +121,12 @@ export async function startAnswering(
   });
 }
 
-/** Stops the clock that the client and the framework wait by, until the test ends or moves it. */
-export function holdTheClock(): void {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
-  onTestFinished(() => void vi.useRealTimers());
-}
-
-const TICK_MS = 2;
-
-/** Makes that clock run `times` as fast, until the test ends. */
-export function hurryTheClock(times = 25): void {
-  holdTheClock();
-  const ticking = setInterval(() => vi.advanceTimersByTime(times * TICK_MS), TICK_MS);
-  onTestFinished(() => {
-    clearInterval(ticking);
-  });
-}
-
 export type Interrupt = Parameters<NonNullable<RunOptions["interrupts"]>>[0];
-
-type ClientOptions = Partial<Parameters<typeof createHttpClient>[0]>;
 
 type Setup = RunOptions & {
   readonly client?: ClientOptions;
   readonly argv?: readonly string[];
 };
-
-const depsSchema = z.object({
-  service: z.custom<HttpClient>((value) => typeof value === "object" && value !== null),
-});
-
-type Handler = (service: HttpClient) => unknown;
 
 type Execution = LoadedCommand["execution"];
 
@@ -181,33 +136,18 @@ async function runAs(
   handler: Handler,
   { client = {}, argv = [], ...options }: Setup = {},
 ): Promise<RunResult> {
-  const command: LoadedCommand = {
-    description: "Send a request",
+  const { commands, deps } = sending(handler, () => ({ url, ...client }), { execution });
+  const status: LoadedCommand = {
+    description: "Show the status",
     output: z.json(),
-    execution,
-    errors: [...HTTP_ERRORS, "NOT_FOUND", "CONFLICT"],
-    run: async ({ deps }) => handler(depsSchema.parse(deps).service),
+    execution: { effect: "read" },
+    errors: [],
+    run: () => null,
   };
-  const status: LoadedCommand = { ...command, execution: { effect: "read" } };
   const cli: Cli = {
     ...defineCli({ name: "pod-yard", commands: {} }),
-    commands: {
-      send: async () => ({ input: command.input, default: command }),
-      status: async () => ({ input: status.input, default: status }),
-    },
-    deps: {
-      load: async () => ({
-        default: ({ signal }) => ({
-          service: createHttpClient({
-            service: "the Podcast service",
-            url,
-            timeoutMs: TIMEOUT_MS,
-            signal,
-            ...client,
-          }),
-        }),
-      }),
-    },
+    commands: { ...commands, status: async () => ({ input: status.input, default: status }) },
+    deps,
   };
   const runner = testCli(cli);
   onTestFinished(() => runner[Symbol.asyncDispose]());

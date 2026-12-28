@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { type HttpClient, httpFail } from "../../http.ts";
-import { hurryTheClock, runRead, startAnswering, startService } from "./tests/service.ts";
+import { hurryTheClock } from "../../tests/clock.ts";
+import { runRead, startAnswering, startService } from "./tests/service.ts";
 
 beforeEach(() => {
   hurryTheClock();

@@ -5,11 +5,11 @@ import { createServer as createTlsServer } from "node:tls";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { listen } from "../../tests/loopback.ts";
 import { buildFixture } from "./tests/build-fixture.ts";
 import {
   CERTIFICATE,
   IDENTITY,
-  listen,
   NO_PROXY_VARIABLES,
   SILENT,
   startProxy,
@@ -221,10 +221,10 @@ describe("the HTTP client behind a proxy", ROOM_FOR_A_LOADED_MACHINE, () => {
   });
 
   test("asks for a person when it does not trust the proxy of a request without TLS", async () => {
-    const port = await listen(createTlsServer(IDENTITY));
+    const { address } = await listen(createTlsServer(IDENTITY));
 
     const { envelope } = await ran(["reads", "http://service.example"], {
-      HTTP_PROXY: `https://127.0.0.1:${port}`,
+      HTTP_PROXY: `https://${address}`,
     });
 
     expect(envelope).toMatchObject({
@@ -244,7 +244,7 @@ describe("the HTTP client behind a proxy", ROOM_FOR_A_LOADED_MACHINE, () => {
       rejectUnauthorized: true,
       minVersion: "TLSv1.3",
     });
-    const proxy = await startProxy(await listen(service));
+    const proxy = await startProxy((await listen(service)).port);
 
     const { envelope } = await ran(["reads", "https://service.example:8443"], {
       HTTPS_PROXY: proxy.url,

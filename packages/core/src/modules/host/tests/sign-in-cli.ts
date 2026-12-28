@@ -16,7 +16,7 @@ type Ran = { readonly envelope: unknown; readonly tookMs: number };
 
 type Variables = Readonly<Record<string, string>>;
 
-/** The built fixture CLI with a configuration directory of its own. `start` starts it as a process, and `run` waits until that has ended. Its `changed` variables replace those of the CLI for one call. */
+/** The built fixture CLI with a configuration directory of its own: `start` starts it as a process, and `run` waits until that has ended. The `changed` variables replace those of the CLI for one call. */
 export type StartedCli = {
   readonly start: (argv: readonly string[], changed?: Variables) => ReturnType<typeof startFixture>;
   readonly run: (argv: readonly string[], changed?: Variables) => Promise<Ran>;

@@ -3,7 +3,8 @@ import { z } from "zod";
 
 import { type HttpClient, httpFail } from "../../http.ts";
 import { next } from "../../index.ts";
-import { hurryTheClock, runWrite, startService } from "./tests/service.ts";
+import { hurryTheClock } from "../../tests/clock.ts";
+import { runWrite, startService } from "./tests/service.ts";
 
 beforeEach(() => {
   hurryTheClock();

@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, onTestFinished, test } from "vit
 import { z } from "zod";
 
 import { buildFixture } from "./tests/build-fixture.ts";
-import { listen } from "./tests/proxy-server.ts";
+import { listen } from "../../tests/loopback.ts";
 import { ROOM_FOR_A_LOADED_MACHINE, startFixture } from "./tests/start-fixture.ts";
 
 const MEGABYTE = 1024 * 1024;
@@ -38,7 +38,7 @@ function largeFile(): string {
 }
 
 async function upload(answer: RequestListener, ...options: readonly string[]): Promise<unknown> {
-  const url = `http://127.0.0.1:${await listen(createServer(answer))}`;
+  const url = `http://${(await listen(createServer(answer))).address}`;
   const child = startFixture(built, ["uploads", url, largeFile(), ...options]);
   const [stdout, stderr] = await Promise.all([text(child.stdout), text(child.stderr)]);
   return JSON.parse(`${stdout}${stderr}`) as unknown;

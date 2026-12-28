@@ -3,8 +3,8 @@ import { z } from "zod";
 
 import { type HttpClient, httpFail } from "../../http.ts";
 import { fail, next } from "../../index.ts";
+import { hurryTheClock } from "../../tests/clock.ts";
 import {
-  hurryTheClock,
   type Interrupt,
   runWrite,
   SECURE_URL,

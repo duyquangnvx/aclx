@@ -1,15 +1,15 @@
-import { once } from "node:events";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { z } from "zod";
-import { describe, expect, onTestFinished, test } from "vitest";
+import { describe, expect, test } from "vitest";
 
 import { content, defineCli, defineCommand, fail, t } from "../../index.ts";
 
 import { assertFail, assertOk, type RunOptions, type TestClient, testCli } from "../../testing.ts";
+import { listen } from "../../tests/loopback.ts";
 import { cli } from "./tests/typed/cli.ts";
 
 const UNREADABLE = /Expected a readable file at (?<path>.+) \(ENOENT\)$/v;
@@ -133,13 +133,10 @@ describe("a proxy in the environment of a test", () => {
     proxy.on("connection", () => {
       asked += 1;
     });
-    proxy.listen(0, "127.0.0.1");
-    await once(proxy, "listening");
-    onTestFinished(() => void proxy.close());
-    const { port } = z.object({ port: z.number() }).parse(proxy.address());
+    const { address } = await listen(proxy);
     await using client = testCli(asker);
 
-    const result = await client.run(["ask"], { env: { HTTP_PROXY: `http://127.0.0.1:${port}` } });
+    const result = await client.run(["ask"], { env: { HTTP_PROXY: `http://${address}` } });
     const unusable = await client.run(["ask"], { env: { HTTP_PROXY: "not a url" } });
 
     assertFail(result, "UNAVAILABLE");

@@ -1,11 +1,10 @@
-import { once } from "node:events";
 import { createServer, type RequestListener } from "node:http";
 
-import { onTestFinished } from "vitest";
 import { z } from "zod";
 
 import type { AuthOptions, Cli, SettingsOf } from "../../../index.ts";
 import type { RunResult, TestClient } from "../../../testing.ts";
+import { listen } from "../../../tests/loopback.ts";
 import {
   clientAt,
   deviceClient,
@@ -91,15 +90,8 @@ export async function isOpen(address: string | URL): Promise<boolean> {
 }
 
 /** Another program that takes the port of an address. */
-export async function occupy({ port, hostname }: URL, answer: RequestListener): Promise<void> {
-  const server = createServer(answer);
-  server.listen(Number(port), hostname);
-  await once(server, "listening");
-  onTestFinished(async () => {
-    server.closeAllConnections();
-    server.close();
-    await once(server, "close");
-  });
+export async function occupy({ port }: URL, answer: RequestListener): Promise<void> {
+  await listen(createServer(answer), { port: Number(port) });
 }
 
 export const SIGNED_IN = { ok: true, data: { profile: "live", account: ANA } };

@@ -4,8 +4,8 @@ import { describe, expect, onTestFinished, test } from "vitest";
 import { z } from "zod";
 
 import { type HttpClient, httpFail } from "../../http.ts";
+import { hurryTheClock } from "../../tests/clock.ts";
 import {
-  hurryTheClock,
   type Interrupt,
   runRead,
   runWrite,

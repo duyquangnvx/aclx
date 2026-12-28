@@ -7,10 +7,10 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
+import { listen } from "../../tests/loopback.ts";
 import { buildFixture } from "./tests/build-fixture.ts";
 import {
   CERTIFICATE,
-  listen,
   NO_PROXY_VARIABLES,
   SILENT,
   startProxy,
@@ -94,7 +94,7 @@ describe("signing in through a proxy", ROOM_FOR_A_LOADED_MACHINE, () => {
     );
     const working = await startProxy(server.port);
     const broken = await startProxy(server.port, refusal);
-    const refusing = await listen(
+    const { address: refusing } = await listen(
       createServer((_request, response) => response.writeHead(401).end("{}")),
     );
     const { run } = await waitingCli(built, server, undefined, {
@@ -112,7 +112,7 @@ describe("signing in through a proxy", ROOM_FOR_A_LOADED_MACHINE, () => {
     const expired = await run(["greet"], inTheWay);
     const letThrough = await run(["renews", "the-renewal"], inTheWay);
     const renewed = await run(["greet"]);
-    const read = ["reads", `http://127.0.0.1:${refusing}`];
+    const read = ["reads", `http://${refusing}`];
     const refused = await run(read, inTheWay);
     const logout = await run(["self", "auth", "logout", "--yes"], inTheWay);
     const login = await run(LOGIN, inTheWay);

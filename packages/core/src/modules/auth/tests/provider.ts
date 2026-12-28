@@ -1,14 +1,13 @@
 import { createHash } from "node:crypto";
-import { once } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
 import { gzipSync } from "node:zlib";
 
-import { onTestFinished } from "vitest";
 import { z } from "zod";
 
 import type { AuthOptions, Cli, SettingsOf } from "../../../index.ts";
 import type { RunOptions, RunResult, TestClient, TestOptions } from "../../../testing.ts";
+import { listen } from "../../../tests/loopback.ts";
 import { ANA, clientOf, cliWith, setProfile } from "./service.ts";
 
 export const ACCESS_TOKEN = "access-Zq1s";
@@ -22,7 +21,6 @@ const SECRETS = [ACCESS_TOKEN, REFRESH_TOKEN, DEVICE_CODE, AUTHORIZATION_CODE, C
 
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const FORM = "application/x-www-form-urlencoded";
-const LOOPBACK = "127.0.0.1";
 const SOON_MS = 5;
 
 type Json = Readonly<Record<string, unknown>>;
@@ -119,7 +117,7 @@ function matches({ redirectUri, clientId, challenge }: Allowed, form: Received["
   );
 }
 
-/** Starts a provider that keeps to RFC 8628 and RFC 7636, except where the script says otherwise: it answers a poll as pending until `approve`, and gives the tokens once, for a device code or for the code of `allow`. It takes a form only as one, and compresses each answer unless it is asked not to. It renews them with the latest refresh token only, for new ones that end in the number of the renewal. */
+/** Starts a provider that keeps to RFC 8628, RFC 7636 and RFC 6749, except where the script says otherwise: a poll is pending until `approve`, the tokens come once, and only the latest refresh token renews them. The new ones end in the number of the renewal. */
 export async function startProvider(script: Script = {}): Promise<Provider> {
   const received: Received[] = [];
   let approved = false;
@@ -251,18 +249,8 @@ export async function startProvider(script: Script = {}): Promise<Provider> {
       send(response, await answerTo(asked, body), headers["accept-encoding"] !== "identity");
     });
   });
-  server.listen(0, LOOPBACK);
-  await once(server, "listening");
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("Expected a TCP port");
-  url = `http://${LOOPBACK}:${String(address.port)}`;
-  const stop = async (): Promise<void> => {
-    if (!server.listening) return;
-    server.closeAllConnections();
-    server.close();
-    await once(server, "close");
-  };
-  onTestFinished(stop);
+  const { address, stop } = await listen(server);
+  url = `http://${address}`;
   return {
     url,
     received,
