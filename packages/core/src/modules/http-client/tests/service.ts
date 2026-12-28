@@ -29,8 +29,7 @@ const IDENTITY = {
 
 export const SECURE_URL = "https://service.example";
 
-/** Lets a server listen on a free loopback port until the test ends, and returns its host and port. */
-export async function listenLocally(server: Server): Promise<string> {
+async function listenLocally(server: Server): Promise<string> {
   const sockets = new Set<Socket>();
   server.on("connection", (socket: Socket) => {
     sockets.add(socket);
