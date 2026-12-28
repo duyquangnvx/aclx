@@ -15,12 +15,11 @@ export const TIMEOUT_ENV = { PODYARD_TIMEOUT_MS: String(TIMEOUT_MS) };
 export const CLOSED =
   "The connection to the Podcast service closed before its reply arrived (ECONNRESET)";
 export const SILENT = "The Podcast service did not reply within 2000 ms";
-export const STOPPED = "podyard stopped waiting for the Podcast service";
-export const READ_STOPPED =
-  "The request to the Podcast service was stopped before its reply arrived";
+export const WRITER_STOPPED = "podyard stopped waiting for the Podcast service";
+export const STOPPED = "The request to the Podcast service was stopped before its reply arrived";
 export const MAYBE = ", so the request may or may not have been carried out";
-const BUSY = "The Podcast service cannot answer now and did not carry the request out";
-const READ_BUSY = "The Podcast service cannot answer now (status 503)";
+const WRITER_BUSY = "The Podcast service cannot answer now and did not carry the request out";
+const BUSY = "The Podcast service cannot answer now (status 503)";
 const LIMITED = "The Podcast service is limiting requests and did not carry this one out";
 
 /** The faults that lose the reply to a request; `applied` counts the writes that the service applied. */
@@ -54,11 +53,11 @@ const RATE_LIMITED = {
   details: { retryAfterMs: 7000 },
 } as const;
 
-/** The faults that refuse a write, so that nothing is applied. */
-export const REFUSED = [{ ...REFUSED_FOR_NOW, message: BUSY }, RATE_LIMITED] as const;
+/** What `REFUSED` is for the commands that still write through `writer`. */
+export const WRITER_REFUSED = [{ ...REFUSED_FOR_NOW, message: WRITER_BUSY }, RATE_LIMITED] as const;
 
-/** The faults that refuse a read. */
-export const REFUSED_READS = [{ ...REFUSED_FOR_NOW, message: READ_BUSY }, RATE_LIMITED] as const;
+/** The faults that refuse a request, so that nothing is applied. */
+export const REFUSED = [{ ...REFUSED_FOR_NOW, message: BUSY }, RATE_LIMITED] as const;
 
 /** The faults that make a command's only request, a read, fail as `UNAVAILABLE`. */
 export const UNANSWERED_READS = [
@@ -70,7 +69,7 @@ export const UNANSWERED_READS = [
     cause: "timeout",
     message: "The Podcast service did not reply within 300 ms",
   },
-  { fault: { kind: "be-unavailable" }, env: {}, cause: "upstream", message: READ_BUSY },
+  { fault: { kind: "be-unavailable" }, env: {}, cause: "upstream", message: BUSY },
 ] as const;
 
 const REQUEST_STARTED = "http.server.request.start";

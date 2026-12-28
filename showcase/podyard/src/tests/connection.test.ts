@@ -5,7 +5,7 @@ import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { describe, expect, onTestFinished, test } from "vitest";
 
 import { selfSignedCertificate } from "./certificate.ts";
-import { CLOSED, MAYBE, SILENT, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import { CLOSED, MAYBE, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
 import { listenLocally, startStandIn } from "./stand-in.ts";
 import { META, start } from "./start.ts";
 
@@ -110,7 +110,7 @@ describe("podyard when the connection cannot be made secure", () => {
   });
 
   test(
-    "is unknown when the handshake never ends, as after every timeout",
+    "is not applied when the handshake never ends, since nothing was sent",
     async () => {
       const address = await startTcp((socket) => socket.resume());
       const { podyard } = await start({
@@ -123,9 +123,9 @@ describe("podyard when the connection cannot be made secure", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: expect.stringContaining(`${SILENT}${MAYBE}`) as unknown,
-          outcome: "unknown",
-          recovery: LOOK_IT_UP,
+          message: `There was no connection to the Podcast service at https://${address} within 2000 ms`,
+          outcome: "not_applied",
+          recovery: { strategy: "retry" },
           details: { cause: "timeout" },
         },
         meta: META,

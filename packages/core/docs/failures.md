@@ -81,7 +81,7 @@ The framework reports five of these too: `USER_ACTION_REQUIRED` for [a Setting t
 
 `UNAVAILABLE` with the cause `timeout` and `DEADLINE_EXCEEDED` are about different limits. Return the first when the service did not answer within the limit of your client. The framework reports the second when the caller's [`--timeout`](runs.md#limit-a-run-with---timeout) ran out.
 
-For a request to an HTTP service, [`httpFail`](http.md#failures) chooses the code, the details and the message.
+For a request to an HTTP service, [`httpFail`](http.md#failures) chooses the code, the details, the message and [the `outcome`](http.md#what-a-failure-says-about-the-change).
 
 Each code has a default message. Pass a `message` that names the thing and says what to do, since the caller reads it to decide.
 
@@ -96,13 +96,13 @@ Each code has a default message. Pass a `message` that names the thing and says 
 | `partial`     | Some of several changes were made; say in the message which                       |
 | `applied`     | The change was made and something after it failed                                 |
 
-The default is wrong for a write whose reply was lost, because it tells the caller that a repeat is safe. Decide where you catch the network error, which is where you still know whether the request was sent.
+The default is wrong for a write whose reply was lost, because it tells the caller that a repeat is safe. [The HTTP client](http.md#what-a-failure-says-about-the-change) decides it for its requests. In a client of your own, decide where you catch the network error, which is where you still know whether the request was sent.
 
 On a `read` command and in a `plan`, `not_applied` is the only one there is.
 
 ## A write that was cut off
 
-When [`--timeout`](runs.md#limit-a-run-with---timeout) runs out, or [Ctrl+C or SIGTERM](runs.md#ctrlc-and-sigterm) stops the Run, `signal` ends the request your handler waits for. Report it as you report a lost reply, with any code the command declares. `refund` above does so without a line of its own, because [its client](dependencies.md#stop-requests-with-signal) returns `no-reply` for both:
+When [`--timeout`](runs.md#limit-a-run-with---timeout) runs out, or [Ctrl+C or SIGTERM](runs.md#ctrlc-and-sigterm) stops the Run, `signal` ends the request your handler waits for. Report it as you report a lost reply, with any code the command declares. `refund` above does so without a line of its own, because [its client](dependencies.md#stop-requests-with-signal) returns `no-reply` for both, and `httpFail` does the same for the HTTP client:
 
 ```text
 $ shop order refund order_7 --amount 20 --yes --timeout 30s

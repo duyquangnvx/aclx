@@ -1,27 +1,21 @@
-import { createServer as createHttpServer, setGlobalProxyFromEnv } from "node:http";
-import { connect, createServer, type Socket } from "node:net";
+import { connect } from "node:net";
 
 import { describe, expect, onTestFinished, test } from "vitest";
 import { z } from "zod";
 
 import { type HttpClient, httpFail } from "../../http.ts";
-import type { RunOptions } from "../../testing.ts";
-import { listenLocally, runRead, startAnswering, startService } from "./tests/service.ts";
-
-type Interrupt = Parameters<NonNullable<RunOptions["interrupts"]>>[0];
+import {
+  type Interrupt,
+  runRead,
+  startAnswering,
+  startService,
+  startTcp,
+  useProxy,
+} from "./tests/service.ts";
 
 async function readShows(service: HttpClient) {
   const found = await service.read({ path: ["shows"], reply: z.json() });
   return found.ok ? found.value : httpFail(found);
-}
-
-async function startTcp(answer: (socket: Socket) => void): Promise<string> {
-  return listenLocally(
-    createServer((socket) => {
-      socket.on("error", () => socket.destroy());
-      answer(socket);
-    }),
-  );
 }
 
 function unavailable(message: string, strategy = "retry", cause = "network") {
@@ -73,15 +67,6 @@ describe("without a connection", () => {
     );
   });
 });
-
-async function useProxy(tunnel: (socket: Socket) => void): Promise<void> {
-  const proxy = createHttpServer().on("connect", (_request, socket: Socket) => {
-    socket.on("error", () => socket.destroy());
-    tunnel(socket);
-  });
-  const restore = setGlobalProxyFromEnv({ HTTPS_PROXY: `http://${await listenLocally(proxy)}` });
-  onTestFinished(restore);
-}
 
 describe("behind a proxy", () => {
   test.each([403, 407])("asks for a person when the proxy refuses with %i", async (status) => {

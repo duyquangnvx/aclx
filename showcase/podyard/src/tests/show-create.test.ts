@@ -233,7 +233,7 @@ describe("show create", () => {
       ok: false,
       error: {
         code: "UNAVAILABLE",
-        message: "The Podcast service cannot answer now and did not carry the request out",
+        message: "The Podcast service cannot answer now (status 503)",
         outcome: "not_applied",
         recovery: { strategy: "retry" },
         details: { cause: "upstream" },
@@ -259,7 +259,9 @@ describe("show create", () => {
         ok: false,
         error: {
           code: "UNAVAILABLE",
-          message: `Cannot connect to the Podcast service at ${url} (ECONNREFUSED)`,
+          message: expect.stringContaining(
+            `Cannot connect to the Podcast service at ${url} (ECONNREFUSED at `,
+          ) as unknown,
           outcome: "not_applied",
           recovery: { strategy: "retry" },
           details: { cause: "network" },
@@ -281,7 +283,7 @@ describe("show create", () => {
       error: {
         code: "AUTH_REQUIRED",
         message:
-          "The Podcast service does not accept the account's token. The token came from PODYARD_TOKEN, so ask the user to set that variable to another one",
+          "The Podcast service does not accept the credentials of this request (status 401). The token came from PODYARD_TOKEN, so ask the user to set that variable to another one",
         outcome: "not_applied",
         recovery: { strategy: "manual" },
       },

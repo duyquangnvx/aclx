@@ -1,6 +1,15 @@
+import type { Buffer } from "node:buffer";
 import { once } from "node:events";
-import { createServer, type RequestListener } from "node:http";
-import type { Server, Socket } from "node:net";
+import { readFileSync } from "node:fs";
+import { createServer, type RequestListener, setGlobalProxyFromEnv } from "node:http";
+import { connect, createServer as createTcpServer, type Server, type Socket } from "node:net";
+import { join } from "node:path";
+import { text } from "node:stream/consumers";
+import {
+  createServer as createTlsServer,
+  getCACertificates,
+  setDefaultCACertificates,
+} from "node:tls";
 
 import { onTestFinished } from "vitest";
 import { z } from "zod";
@@ -12,9 +21,15 @@ import type { LoadedCommand } from "../../definition/define.ts";
 
 const LOOPBACK = "127.0.0.1";
 const TIMEOUT_MS = 10_000;
+const TLS = join(import.meta.dirname, "tls");
+const IDENTITY = {
+  key: readFileSync(join(TLS, "key.pem")),
+  cert: readFileSync(join(TLS, "certificate.pem")),
+};
 
-/** Lets a server listen on a free loopback port until the test ends, and returns its host and port. */
-export async function listenLocally(server: Server): Promise<string> {
+export const SECURE_URL = "https://service.example";
+
+async function listenLocally(server: Server): Promise<string> {
   const sockets = new Set<Socket>();
   server.on("connection", (socket: Socket) => {
     sockets.add(socket);
@@ -32,21 +47,79 @@ export async function listenLocally(server: Server): Promise<string> {
   return `${LOOPBACK}:${String(address.port)}`;
 }
 
+/** A server on a loopback port that speaks for itself, and returns its host and port. */
+export async function startTcp(answer: (socket: Socket) => void): Promise<string> {
+  return listenLocally(
+    createTcpServer((socket) => {
+      socket.on("error", () => socket.destroy());
+      answer(socket);
+    }),
+  );
+}
+
+/** Sends every request to an `https:` address through a proxy that answers CONNECT with `tunnel`, until the test ends. */
+export async function useProxy(tunnel: (socket: Socket) => void): Promise<void> {
+  const proxy = createServer().on("connect", (_request, socket: Socket) => {
+    socket.on("error", () => socket.destroy());
+    tunnel(socket);
+  });
+  const restore = setGlobalProxyFromEnv({ HTTPS_PROXY: `http://${await listenLocally(proxy)}` });
+  onTestFinished(restore);
+}
+
+/** Starts a service at `SECURE_URL`, behind a tunnel, and returns the list of what it reads. */
+export async function useSecureService(
+  requestCert: boolean,
+  answer: (tunnel: Socket) => void = () => undefined,
+): Promise<readonly string[]> {
+  const read: string[] = [];
+  const tunnels: Socket[] = [];
+  const server = createTlsServer({ ...IDENTITY, requestCert }, (socket) => {
+    socket.on("error", () => socket.destroy());
+    socket.on("data", (bytes: Buffer) => {
+      read.push(bytes.toString());
+      for (const tunnel of tunnels) answer(tunnel);
+    });
+  });
+  const [host = "", port = ""] = (await listenLocally(server)).split(":");
+  await useProxy((socket) => {
+    tunnels.push(socket);
+    const upstream = connect(Number(port), host, () => {
+      socket.write("HTTP/1.1 200 OK\r\n\r\n");
+      socket.pipe(upstream).pipe(socket);
+    });
+    upstream.on("error", () => socket.end());
+  });
+  return read;
+}
+
+/** Lets every client trust the service that `useSecureService` starts, until the test ends. */
+export function trustTheSecureService(): void {
+  const usual = getCACertificates("default");
+  onTestFinished(() => {
+    setDefaultCACertificates(usual);
+  });
+  setDefaultCACertificates([...usual, IDENTITY.cert.toString()]);
+}
+
 type Received = {
   readonly method: string;
   readonly path: string;
   readonly headers: Readonly<Record<string, string | string[] | undefined>>;
+  readonly body: string;
 };
 
-/** A service on a loopback port, with every request that reached it. */
+/** A service on a loopback port, with every whole request that reached it. */
 export type Service = { readonly url: string; readonly received: readonly Received[] };
 
 export async function startService(answer: RequestListener): Promise<Service> {
   const received: Received[] = [];
   const server = createServer((request, response) => {
     const { method = "", url: path = "", headers } = request;
-    received.push({ method, path, headers });
-    answer(request, response);
+    void text(request).then((body) => {
+      received.push({ method, path, headers, body });
+      answer(request, response);
+    });
   });
   return { url: `http://${await listenLocally(server)}`, received };
 }
@@ -61,6 +134,8 @@ export async function startAnswering(
   });
 }
 
+export type Interrupt = Parameters<NonNullable<RunOptions["interrupts"]>>[0];
+
 type ClientOptions = Partial<Parameters<typeof createHttpClient>[0]>;
 
 type Setup = RunOptions & {
@@ -72,22 +147,30 @@ const depsSchema = z.object({
   service: z.custom<HttpClient>((value) => typeof value === "object" && value !== null),
 });
 
-/** Runs a command that reads through a client of the service at `url`, and returns what its caller sees. */
-export async function runRead(
+type Handler = (service: HttpClient) => unknown;
+
+type Execution = LoadedCommand["execution"];
+
+async function runAs(
+  execution: Execution,
   url: string,
-  handler: (service: HttpClient) => unknown,
+  handler: Handler,
   { client = {}, argv = [], ...options }: Setup = {},
 ): Promise<RunResult> {
-  const read: LoadedCommand = {
-    description: "Read",
+  const command: LoadedCommand = {
+    description: "Send a request",
     output: z.json(),
-    execution: { effect: "read" },
+    execution,
     errors: [...HTTP_ERRORS, "NOT_FOUND", "CONFLICT"],
     run: async ({ deps }) => handler(depsSchema.parse(deps).service),
   };
+  const status: LoadedCommand = { ...command, execution: { effect: "read" } };
   const cli: Cli = {
     ...defineCli({ name: "pod-yard", commands: {} }),
-    commands: { read: async () => ({ input: read.input, default: read }) },
+    commands: {
+      send: async () => ({ input: command.input, default: command }),
+      status: async () => ({ input: status.input, default: status }),
+    },
     deps: {
       load: async () => ({
         default: ({ signal }) => ({
@@ -104,5 +187,15 @@ export async function runRead(
   };
   const runner = testCli(cli);
   onTestFinished(() => runner[Symbol.asyncDispose]());
-  return runner.run(["read", ...argv], options);
+  return runner.run(["send", ...argv], options);
+}
+
+/** Runs a command that reads through a client of the service at `url`, and returns what its caller sees. */
+export async function runRead(url: string, handler: Handler, setup?: Setup): Promise<RunResult> {
+  return runAs({ effect: "read" }, url, handler, setup);
+}
+
+/** Runs a command that changes something, and that its caller must not repeat unchecked. */
+export async function runWrite(url: string, handler: Handler, setup?: Setup): Promise<RunResult> {
+  return runAs({ effect: "write", idempotency: "none" }, url, handler, setup);
 }

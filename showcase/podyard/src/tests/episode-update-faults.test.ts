@@ -2,7 +2,7 @@ import type { PodcastService } from "@aclx/podcast-service";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS, coverFile, request } from "./episodes.ts";
-import { LOST, MAYBE, REFUSED, REFUSED_READS, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
+import { LOST, MAYBE, WRITER_REFUSED, REFUSED, SLOW_TEST_MS, TIMEOUT_ENV } from "./faults.ts";
 import { META, start } from "./start.ts";
 
 const RACE_MS = 1500;
@@ -60,7 +60,7 @@ describe("episode update of the title and Show, one request", () => {
     SLOW_TEST_MS,
   );
 
-  test.each(REFUSED)("applies nothing after $fault.kind", async ({ fault, ...failure }) => {
+  test.each(WRITER_REFUSED)("applies nothing after $fault.kind", async ({ fault, ...failure }) => {
     const { service, podyard } = await start({
       accounts: ACCOUNTS,
       faults: [{ operation: "updateEpisode", call: 1, ...fault }],
@@ -153,29 +153,32 @@ describe("episode update with a cover, when setting the title and Show goes wron
     SLOW_TEST_MS,
   );
 
-  test.each(REFUSED)("is partial after $fault.kind", async ({ fault, message, ...failure }) => {
-    const { service, podyard } = await start({
-      accounts: ACCOUNTS,
-      faults: [{ operation: "updateEpisode", call: 1, ...fault }],
-    });
+  test.each(WRITER_REFUSED)(
+    "is partial after $fault.kind",
+    async ({ fault, message, ...failure }) => {
+      const { service, podyard } = await start({
+        accounts: ACCOUNTS,
+        faults: [{ operation: "updateEpisode", call: 1, ...fault }],
+      });
 
-    const { envelope } = await podyard.run("episode update", {
-      ...CHANGES,
-      cover: await coverFile(),
-    });
+      const { envelope } = await podyard.run("episode update", {
+        ...CHANGES,
+        cover: await coverFile(),
+      });
 
-    expect(envelope).toEqual({
-      ok: false,
-      error: {
-        ...failure,
-        message: `${COVERED}${message}`,
-        outcome: "partial",
-        recovery: { strategy: "retry" },
-      },
-      meta: META,
-    });
-    expect(service.writes()).toMatchObject([{ operation: "setEpisodeCover" }]);
-  });
+      expect(envelope).toEqual({
+        ok: false,
+        error: {
+          ...failure,
+          message: `${COVERED}${message}`,
+          outcome: "partial",
+          recovery: { strategy: "retry" },
+        },
+        meta: META,
+      });
+      expect(service.writes()).toMatchObject([{ operation: "setEpisodeCover" }]);
+    },
+  );
 });
 
 describe("episode update with a cover, when setting the cover goes wrong", () => {
@@ -212,7 +215,7 @@ describe("episode update with a cover, when setting the cover goes wrong", () =>
     SLOW_TEST_MS,
   );
 
-  test.each(REFUSED)("applies nothing after $fault.kind", async ({ fault, ...failure }) => {
+  test.each(WRITER_REFUSED)("applies nothing after $fault.kind", async ({ fault, ...failure }) => {
     const { service, podyard } = await start({
       accounts: ACCOUNTS,
       faults: [{ operation: "setEpisodeCover", call: 1, ...fault }],
@@ -243,7 +246,7 @@ describe.each([
       message,
       details: { cause },
     })),
-    ...REFUSED_READS,
+    ...REFUSED,
   ])(
     "applies nothing after $fault.kind",
     async ({ fault, ...failure }) => {

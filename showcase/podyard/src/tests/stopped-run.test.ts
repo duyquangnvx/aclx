@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { DEFAULT_TIMEOUT_MS } from "../settings.ts";
 import { createServiceWriter } from "../modules/service-client/service-client.ts";
 import { createService } from "../service.ts";
-import { arrival, HOLD_MS, MAYBE, READ_STOPPED, STOPPED } from "./faults.ts";
+import { arrival, HOLD_MS, MAYBE, STOPPED } from "./faults.ts";
 import { META, start, TOKEN } from "./start.ts";
 
 type Interrupt = (by: "SIGINT" | "SIGTERM") => void;
@@ -72,7 +72,7 @@ test("a read that is interrupted while its reply is held is not applied", async 
     ok: false,
     error: {
       code: "CANCELLED",
-      message: `SIGINT interrupted the Run. ${READ_STOPPED}`,
+      message: `SIGINT interrupted the Run. ${STOPPED}`,
       outcome: "not_applied",
       recovery: { strategy: "none" },
       details: { signal: "SIGINT" },
@@ -117,25 +117,22 @@ test("a write that the Interrupt comes before is not sent, and is not applied", 
   const { envelope, exitCode } = await podyard.run("show create", NIGHT_TRAINS, {
     interrupts,
     deps: ({ signal }) => {
-      const client = createServiceWriter({
+      const connection = {
         url: service.url,
         token: async () => TOKEN,
         timeoutMs: DEFAULT_TIMEOUT_MS,
         signal,
-      });
+      };
+      const client = createService(connection);
       return {
-        service: createService({
-          url: service.url,
-          token: async () => TOKEN,
-          timeoutMs: DEFAULT_TIMEOUT_MS,
-          signal,
-        }),
-        writer: {
+        service: {
+          ...client,
           write: async (request) => {
             (await interrupt)("SIGTERM");
             return client.write(request);
           },
         },
+        writer: createServiceWriter(connection),
       };
     },
   });
@@ -145,7 +142,7 @@ test("a write that the Interrupt comes before is not sent, and is not applied", 
     error: {
       code: "CANCELLED",
       message:
-        "SIGTERM interrupted the Run. podyard stopped before it sent the request to the Podcast service",
+        "SIGTERM interrupted the Run. The request to the Podcast service was stopped before it was sent",
       outcome: "not_applied",
       recovery: { strategy: "none" },
       details: { signal: "SIGTERM" },
