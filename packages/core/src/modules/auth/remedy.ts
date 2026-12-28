@@ -17,6 +17,10 @@ export function howToGiveToken({ command }: SuggestedCommand): string {
   return `Ask the user to put an access token in a file and give its path to '${command} --token-file <path>'`;
 }
 
+export function howToReplace(variable: string): string {
+  return `The token came from ${variable}, so ask the user to set that variable to another one`;
+}
+
 type Remedy = { readonly advice: string | null; readonly command: SuggestedCommand | null };
 
 /** What gets a Run another token after the service refused the one it has, which came from `variable`, or else from the Sign-in of its Profile. The `advice` is what the command does not say by itself. */
@@ -25,8 +29,7 @@ export function remedyFor(
   { profile, variable }: { readonly profile: string | null; readonly variable: string | null },
 ): Remedy {
   if (variable !== null) {
-    const advice = `The token came from ${variable}, so ask the user to set that variable to another one`;
-    return { advice, command: null };
+    return { advice: howToReplace(variable), command: null };
   }
   const command = loginCommand(name, profile);
   return { advice: waitsForPerson(auth.methods) ? null : howToGiveToken(command), command };

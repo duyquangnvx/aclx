@@ -69,12 +69,21 @@ const withoutToken = {
   load: async () => ({ default: (_view: HostView<typeof settings>): AppDeps => createdDeps() }),
 };
 
+declare const giveToken: SignedInView<typeof settings>["token"];
+
 describe("the factory's view", () => {
   test("holds token() beside the Settings and the Host", () => {
-    expect<SignedInView<typeof settings>["token"]>().type.toBe<() => Promise<string>>();
     expect<SignedInView<typeof settings>["settings"]>().type.toBe<{ url: string }>();
     expect<SignedInView<typeof settings>>().type.toBeAssignableTo<HostView<typeof settings>>();
     expect<HostView<typeof settings>>().type.not.toHaveProperty("token");
+  });
+
+  test("gives the token, or another one than the service refused", () => {
+    expect(giveToken()).type.toBe<Promise<string>>();
+    expect(giveToken({ refused: "access-1" })).type.toBe<Promise<string>>();
+    expect(giveToken).type.not.toBeCallableWith("access-1");
+    expect(giveToken).type.not.toBeCallableWith({});
+    expect<typeof giveToken>().type.toBeAssignableTo<() => Promise<string>>();
   });
 
   test("types a DepsFactory", () => {

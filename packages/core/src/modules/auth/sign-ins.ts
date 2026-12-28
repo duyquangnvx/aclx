@@ -27,7 +27,6 @@ import {
 } from "./held.ts";
 import {
   askForTokens,
-  type Lifetime,
   type OAuthError,
   type Provider,
   rejected,
@@ -35,7 +34,8 @@ import {
   type Tokens,
   unavailable,
 } from "./provider.ts";
-import { howToGiveToken, loginCommand } from "./remedy.ts";
+import type { RefusedTokens } from "./refused-tokens.ts";
+import { howToGiveToken, howToReplace, loginCommand } from "./remedy.ts";
 import { type Starting, starting } from "./starting.ts";
 import { TOKEN_CHARACTERS, unencrypted } from "./tokens.ts";
 
@@ -45,7 +45,7 @@ export type { Started, Target } from "./starting.ts";
 export type { End } from "./waiting.ts";
 
 type Renewable = SignIn & {
-  readonly grant: Grant & { readonly refreshToken: string; readonly lifetime: Lifetime };
+  readonly grant: Grant & { readonly refreshToken: string };
 };
 
 type Due = { readonly kind: "due"; readonly profile: string; readonly signIn: Renewable };
@@ -68,11 +68,13 @@ type StandingOfRun = {
   readonly sourced: readonly SourcedSetting[];
   readonly server: string;
   readonly secrets: Secrets;
+  readonly refusedTokens?: RefusedTokens;
 };
 
 type TokenOfRun = StandingOfRun & {
   readonly signal: AbortSignal;
   readonly outlast: Outlast;
+  readonly refusedTokens: RefusedTokens;
 };
 
 /**
@@ -82,7 +84,8 @@ type TokenOfRun = StandingOfRun & {
  * - `standing`: a token goes only to the server it was kept for, which is the value of the Setting `server` among the
  *   `sourced` ones.
  * - `access`: the same, and it renews a token that has expired or is about to, once for all processes. A failure to do so
- *   counts only when the token has expired.
+ *   counts only when the token has expired. One of the `refusedTokens` is never given, and is renewed too, but only once
+ *   in a Run.
  * - `start`: gives the link that waits already, or a new one when that one is for another server, client or method, or
  *   cannot lead to a Sign-in any more. The server is asked first, so nothing has changed when it fails.
  * - `store`: replaces the Sign-in and the Waiting sign-in. Like `start`, it also stores the server in a Profile that lacks
@@ -199,30 +202,64 @@ export function openSignIns(
     );
   };
 
-  const inVariable = (token: string, server: SourcedSetting): Access => {
+  const inVariable = (
+    token: string,
+    server: SourcedSetting,
+    refusedTokens: RefusedTokens | undefined,
+  ): Access => {
     if (!TOKEN_CHARACTERS.test(token)) {
       const message = `A sign-in is needed, and ${variable} holds a character that no access token has, such as a line break. Ask the user to set it to an access token`;
       return refused({ code: "AUTH_REQUIRED", message, details: null });
     }
     const unsafe = unsafeServer(server);
-    return unsafe === null ? { kind: "live", token, renewAt: null } : refused(unsafe);
+    if (unsafe !== null) return refused(unsafe);
+    if (refusedTokens?.has(token) === true) {
+      const message = `The service has refused the token. ${howToReplace(variable)}`;
+      return refused({ code: "AUTH_REQUIRED", message, details: null });
+    }
+    return { kind: "live", token, renewAt: null };
+  };
+
+  const insteadOfRefused = (
+    profile: string,
+    signIn: SignIn,
+    { renewal }: RefusedTokens,
+  ): Standing["access"] => {
+    const { token, grant } = signIn;
+    const because = (why: string): Refused => {
+      const problem = `The service has refused the token of the Profile '${profile}', ${why}`;
+      return refused(authRequired(problem, profile));
+    };
+    if (grant === null) return because("and one that a person gave cannot be renewed");
+    const { refreshToken } = grant;
+    if (refreshToken === null) return because("and the server gave nothing to renew it with");
+    if (renewal === null) {
+      return { kind: "due", profile, signIn: { ...signIn, grant: { ...grant, refreshToken } } };
+    }
+    return renewal.token === token && renewal.failure !== null
+      ? refused(renewal.failure)
+      : because("also after a renewal");
   };
 
   const inProfile = (
     profile: string,
     signIn: SignIn,
     server: SourcedSetting,
+    refusedTokens: RefusedTokens | undefined,
   ): Standing["access"] => {
     if (signIn.server !== server.value) return refused(otherServer(profile, signIn.server, server));
     const unsafe = unsafeServer(server);
     if (unsafe !== null) return refused(unsafe);
     const { token, grant } = signIn;
+    if (refusedTokens?.has(token) === true) {
+      return insteadOfRefused(profile, signIn, refusedTokens);
+    }
     const { refreshToken = null, lifetime = null } = grant ?? {};
     if (grant === null || lifetime === null) return { kind: "live", token, renewAt: null };
     const { renewAt, expiresAt } = lifetime;
     if (clock() < renewAt) return { kind: "live", token, renewAt };
     if (refreshToken !== null) {
-      const renewable = { ...signIn, grant: { ...grant, refreshToken, lifetime } };
+      const renewable = { ...signIn, grant: { ...grant, refreshToken } };
       return { kind: "due", profile, signIn: renewable };
     }
     if (clock() < expiresAt) return { kind: "live", token, renewAt: expiresAt };
@@ -230,12 +267,13 @@ export function openSignIns(
     return refused(authRequired(problem, profile));
   };
 
-  const standing: SignIns["standing"] = async ({ profile, sourced, server: key, secrets }) => {
+  const standing: SignIns["standing"] = async (run) => {
+    const { profile, sourced, server: key, secrets, refusedTokens } = run;
     const server = serverIn(sourced, key);
     const given = variableIn(env, variable);
     if (given !== undefined) {
       secrets.note(given);
-      return { source: "variable", facts: null, access: inVariable(given, server) };
+      return { source: "variable", facts: null, access: inVariable(given, server, refusedTokens) };
     }
     const none = { source: null, facts: null };
     if (profile === null) {
@@ -250,7 +288,8 @@ export function openSignIns(
     }
     const { server: keptFor, account } = file.value;
     const facts = { server: keptFor, account };
-    return { source: "profile", facts, access: inProfile(profile, file.value, server) };
+    const access = inProfile(profile, file.value, server, refusedTokens);
+    return { source: "profile", facts, access };
   };
 
   const refusedBy = (
@@ -266,35 +305,53 @@ export function openSignIns(
     );
   };
 
-  const whileLive = ({ token, grant: { lifetime } }: Renewable, refusal: Refused): Access =>
-    clock() < lifetime.expiresAt ? { kind: "live", token, renewAt: lifetime.expiresAt } : refusal;
+  const whileLive = (
+    { token, grant: { lifetime } }: Renewable,
+    refusal: Refused,
+    { refusedTokens }: TokenOfRun,
+  ): Access =>
+    lifetime !== null && clock() < lifetime.expiresAt && !refusedTokens.has(token)
+      ? { kind: "live", token, renewAt: lifetime.expiresAt }
+      : refusal;
 
-  const renew = async (
+  const exchange = async (
     { profile, signIn }: Due,
     turn: Turn,
     run: TokenOfRun,
   ): Promise<Standing["access"]> => {
-    const writable = await turn.canKeep();
-    if (!writable.ok) return whileLive(signIn, refused(writable.problem));
     const { provider, refreshToken } = signIn.grant;
     const parameters = { grant_type: "refresh_token", refresh_token: refreshToken };
     const answer = await askForTokens(provider, parameters, clock);
     if (answer.kind === "unanswered") {
-      return whileLive(signIn, refused(unavailable(provider.token, answer.cause)));
+      return whileLive(signIn, refused(unavailable(provider.token, answer.cause)), run);
     }
     if (answer.kind === "granted") {
       return keepRenewed(signIn, turn, answer.tokens, run.secrets);
     }
     if (answer.error === "invalid_grant") {
-      const { access: now } = await standing(run);
-      if (now.kind !== "due" || now.signIn.grant.refreshToken !== refreshToken) return now;
+      const stored = await held.signIn(profile, run.secrets);
+      const isStillStored = stored.ok && stored.value?.grant?.refreshToken === refreshToken;
+      if (!isStillStored) return (await standing(run)).access;
       const left = await turn.drop(signIn.grant);
       if (left.ok) return refusedBy(profile, provider, answer);
       return refused(
         needsPerson(`${ENDED_BY_SERVER} the Profile '${profile}'. ${left.problem.message}`),
       );
     }
-    return whileLive(signIn, refusedBy(profile, provider, answer));
+    return whileLive(signIn, refusedBy(profile, provider, answer), run);
+  };
+
+  const renew = async (due: Due, turn: Turn, run: TokenOfRun): Promise<Standing["access"]> => {
+    const { signIn } = due;
+    const writable = await turn.canKeep();
+    if (!writable.ok) return whileLive(signIn, refused(writable.problem), run);
+    const { refusedTokens } = run;
+    const { token } = signIn;
+    if (!refusedTokens.has(token)) return exchange(due, turn, run);
+    refusedTokens.sent(token);
+    const now = await exchange(due, turn, run);
+    if (now.kind === "refused") refusedTokens.failed(token, now.refusal);
+    return now;
   };
 
   return {
@@ -306,7 +363,7 @@ export function openSignIns(
       if (access.kind !== "due") return access;
       const { profile, signIn } = access;
       const { signal } = run;
-      const without = (problem: TurnProblem): Access => whileLive(signIn, refused(problem));
+      const without = (problem: TurnProblem): Access => whileLive(signIn, refused(problem), run);
       return held.inTurn({ profile, signal, without }, async (turn) => {
         let { access: now } = await standing(run);
         while (now.kind === "due") {
