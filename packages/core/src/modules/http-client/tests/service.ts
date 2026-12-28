@@ -112,16 +112,23 @@ type Received = {
 /** A service on a loopback port, with every whole request that reached it. */
 export type Service = { readonly url: string; readonly received: readonly Received[] };
 
+/** Starts a server on a loopback port that gets each request before its body, and returns its address. */
+export async function startServer(answer: RequestListener): Promise<string> {
+  return `http://${await listenLocally(createServer(answer))}`;
+}
+
+const ignoreCutOff = (): void => undefined;
+
 export async function startService(answer: RequestListener): Promise<Service> {
   const received: Received[] = [];
-  const server = createServer((request, response) => {
+  const url = await startServer((request, response) => {
     const { method = "", url: path = "", headers } = request;
     void text(request).then((body) => {
       received.push({ method, path, headers, body });
       answer(request, response);
-    });
+    }, ignoreCutOff);
   });
-  return { url: `http://${await listenLocally(server)}`, received };
+  return { url, received };
 }
 
 export async function startAnswering(

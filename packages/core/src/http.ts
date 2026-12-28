@@ -3,4 +3,4 @@
 export { createHttpClient } from "./modules/http-client/client.ts";
 export type { HttpClient } from "./modules/http-client/client.ts";
 export { HTTP_ERRORS, httpFail } from "./modules/http-client/failure.ts";
-export type { HttpFailure, HttpResult } from "./modules/http-client/failure.ts";
+export type { HttpFailure, HttpResult, RequestOutcome } from "./modules/http-client/failure.ts";

@@ -8,11 +8,14 @@ import { getSystemErrorMap } from "node:util";
 
 import { z } from "zod";
 
+import type { Content } from "./body.ts";
+import { startUpload } from "./upload.ts";
+
 export type HttpRequest = {
   readonly method: string;
   readonly address: URL;
   readonly headers: Headers;
-  readonly body?: Uint8Array | undefined;
+  readonly body?: Content | undefined;
 };
 
 /** What the service answered. The `body` is why there is none when only the status and the headers arrived. */
@@ -119,14 +122,11 @@ function headersOf({ rawHeaders }: IncomingMessage): Headers {
   return headers;
 }
 
-function lengthOf(body: Uint8Array | undefined): Readonly<Record<string, string>> {
-  return body === undefined ? {} : { "content-length": String(body.byteLength) };
+function lengthOf(body: Content | undefined): Readonly<Record<string, string>> {
+  return body === undefined ? {} : { "content-length": String(body.size) };
 }
 
-async function responseTo(
-  request: ClientRequest,
-  body: Uint8Array | undefined,
-): Promise<IncomingMessage> {
+async function responseTo(request: ClientRequest): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     request
       .on("response", resolve)
@@ -137,12 +137,19 @@ async function responseTo(
             "Expected a final reply, but the exchange ended without one, as after a status 101",
           ),
         );
-      })
-      .end(body);
+      });
   });
 }
 
-/** Sends one HTTP request exactly once, through `node:http` because `fetch` follows redirects and repeats a request that was answered with 421. Behind a proxy a request gets no socket before the handshake with the service is over, so its error code alone tells an insecure connection from none, and the sockets it opened have to be destroyed to end it. */
+function keepOpenUntilSent(request: ClientRequest): void {
+  if (request.shouldKeepAlive || request.writableFinished) return;
+  request.shouldKeepAlive = true;
+  request.prependOnceListener("finish", () => {
+    request.shouldKeepAlive = false;
+  });
+}
+
+/** Sends one HTTP request exactly once, and throws when its body cannot be read, of which the service then has not got the end. Why it works around Node as it does is in `docs/adr/0023`. */
 export async function exchange(
   { method, address, headers, body }: HttpRequest,
   { timeoutMs, signal }: Limits,
@@ -170,15 +177,35 @@ export async function exchange(
     if (signal.aborted) return { kind: "stopped", reached: connected() };
     return withoutReply(error, connected());
   };
+  const uploading = startUpload(request, body);
+  const answered = async (): Promise<HttpReply | NoReply> => {
+    try {
+      const response = await responseTo(request);
+      const { statusCode: status = 0 } = response;
+      const isSuccess = status < 300;
+      if (isSuccess) {
+        keepOpenUntilSent(request);
+      } else {
+        uploading.stop();
+        if (body !== undefined) request.shouldKeepAlive = false;
+      }
+      const replied = await buffer(response).catch(noReply);
+      if (isSuccess) await uploading.over;
+      const isCutOff = isSuccess && ending.aborted && !request.writableFinished;
+      const received = isCutOff ? noReply(new Error("The upload was cut off")) : replied;
+      return { kind: "reply", status, headers: headersOf(response), body: received };
+    } catch (error) {
+      return noReply(error);
+    }
+  };
   try {
-    const response = await responseTo(request, body);
-    const { statusCode: status = 0 } = response;
-    const replied = await buffer(response).catch(noReply);
-    return { kind: "reply", status, headers: headersOf(response), body: replied };
-  } catch (error) {
-    return noReply(error);
+    const answer = await answered();
+    uploading.throwIfUnreadable();
+    return answer;
   } finally {
     clearTimeout(timer);
     ending.removeEventListener("abort", end);
+    if (!request.writableFinished) request.destroy();
+    if (!request.shouldKeepAlive) request.socket?.destroy();
   }
 }

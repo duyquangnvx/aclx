@@ -44,7 +44,7 @@ export default defineCommand({
           cause: "network",
           message: "The connection closed before the shop replied",
           outcome: "unknown",
-          command: idempotencyKey === undefined ? next("order get", { id }) : undefined,
+          command: next("order get", { id }),
         });
     }
   },
@@ -57,7 +57,7 @@ When the reply is lost and the caller gave no key, stderr holds:
 {"ok":false,"error":{"code":"UNAVAILABLE","message":"The connection closed before the shop replied","outcome":"unknown","recovery":{"strategy":"reconcile","command":"shop order get order_7","argv":["shop","order","get","order_7"]},"details":{"cause":"network"}},"meta":{...}}
 ```
 
-With a key, `recovery` is `{"strategy":"retry_same_key"}`.
+With a key, `recovery` is `{"strategy":"retry_same_key"}`: the next call is the same one, so the framework leaves out your `command`.
 
 `plan` and the [Dependencies factory](dependencies.md) return `fail()` too. The factory declares its codes in `defineCli`, and a handler may return those without declaring them again.
 
@@ -81,7 +81,7 @@ The framework reports five of these too: `USER_ACTION_REQUIRED` for [a Setting t
 
 `UNAVAILABLE` with the cause `timeout` and `DEADLINE_EXCEEDED` are about different limits. Return the first when the service did not answer within the limit of your client. The framework reports the second when the caller's [`--timeout`](runs.md#limit-a-run-with---timeout) ran out.
 
-For a request to an HTTP service, [`httpFail`](http.md#failures) chooses the code, the details, the message and [the `outcome`](http.md#what-a-failure-says-about-the-change).
+For a request to an HTTP service, [`httpFail`](http.md#failures) chooses the code, the details, the message and the `outcome`.
 
 Each code has a default message. Pass a `message` that names the thing and says what to do, since the caller reads it to decide.
 
@@ -96,7 +96,7 @@ Each code has a default message. Pass a `message` that names the thing and says 
 | `partial`     | Some of several changes were made; say in the message which                       |
 | `applied`     | The change was made and something after it failed                                 |
 
-The default is wrong for a write whose reply was lost, because it tells the caller that a repeat is safe. [The HTTP client](http.md#what-a-failure-says-about-the-change) decides it for its requests. In a client of your own, decide where you catch the network error, which is where you still know whether the request was sent.
+The default is wrong for a write whose reply was lost, because it tells the caller that a repeat is safe. [The HTTP client](http.md#failures) decides it for its requests. In a client of your own, decide where you catch the network error, which is where you still know whether the request was sent.
 
 On a `read` command and in a `plan`, `not_applied` is the only one there is.
 
@@ -139,7 +139,7 @@ For `DEADLINE_EXCEEDED` the code's own strategy is `retry`: repeat the call, wit
 - `manual` means: a person has to act.
 - `none` means: repeating the call does not help. Go by the message and `outcome`.
 
-Pass `strategy` when you know better, as `refund` does for a `CONFLICT` that a smaller amount solves. `retry` is a type error when something may have changed and the Idempotency is not `natural`.
+Pass `strategy` when you know better, as `refund` does for a `CONFLICT` that a smaller amount solves. `retry` is a type error when something may have changed and the Idempotency is not `natural`. `manual` does not replace `retry_same_key`, because a caller that drops its key could make the change twice. Say in the message what a person has to do.
 
 Pass `command: next(path, input)` to name the exact command to run next. The path and the input are typed by the CLI you registered in [Register](../README.md#a-first-cli). The framework renders it as a shell line and as `argv`, and never runs it. When it cannot render it, the failure stays, without the command and with a `NEXT_FAILED` warning.
 

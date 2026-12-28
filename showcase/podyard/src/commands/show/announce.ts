@@ -2,8 +2,8 @@ import { defineCommand, fail } from "@aclx/core";
 import { HTTP_ERRORS, httpFail } from "@aclx/core/http";
 import { z } from "zod";
 
-import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { lookupFailure } from "../lookup-failure.ts";
+import { resourceIdSchema } from "../resource-id.ts";
+import { resourceFailure } from "../resource-failure.ts";
 
 const EMAIL_NOT_VERIFIED = "tag:podcast-service.example,2026:sender-email-not-verified";
 const KEY_IN_PROGRESS = "tag:podcast-service.example,2026:idempotency-key-in-progress";
@@ -73,7 +73,7 @@ export default defineCommand({
         });
       case 403:
       case 404:
-        return lookupFailure(sent);
+        return resourceFailure(sent);
     }
   },
 });

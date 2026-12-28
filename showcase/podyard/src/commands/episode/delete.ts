@@ -2,8 +2,8 @@ import { defineCommand } from "@aclx/core";
 import { HTTP_ERRORS } from "@aclx/core/http";
 import { z } from "zod";
 
-import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { lookupFailure } from "../lookup-failure.ts";
+import { resourceIdSchema } from "../resource-id.ts";
+import { resourceFailure } from "../resource-failure.ts";
 import { episodeSchema } from "./episode.ts";
 import { deleteEpisode, getEpisode } from "./requests.ts";
 
@@ -32,7 +32,7 @@ export default defineCommand({
     if (found.reason === "refused" && found.refusal === 410) {
       return { id: episode, title: null, alreadyDeleted: true };
     }
-    return lookupFailure(found);
+    return resourceFailure(found);
   },
   run: async ({ input: { episode }, plan, deps: { service } }) => {
     if (plan.alreadyDeleted) return { id: episode, alreadyDeleted: true };
@@ -41,6 +41,6 @@ export default defineCommand({
     if (deleted.reason === "refused" && deleted.refusal === 410) {
       return { id: episode, alreadyDeleted: true };
     }
-    return lookupFailure(deleted);
+    return resourceFailure(deleted);
   },
 });

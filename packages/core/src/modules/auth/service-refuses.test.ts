@@ -43,6 +43,8 @@ const LOGIN = {
   argv: ["pod-yard", "self", "auth", "login", "--profile", "live"],
 };
 
+const RUN_LOGIN = `Run '${LOGIN.command}' and show the user the link that it returns`;
+
 describe("an AUTH_REQUIRED that the app returns without a command", () => {
   test.each([
     { from: "a handler", command: refuses, rest: {}, outcome: "not_applied" },
@@ -102,7 +104,7 @@ describe("an AUTH_REQUIRED that the app returns without a command", () => {
 });
 
 describe("an AUTH_REQUIRED that the app returns", () => {
-  test("keeps the command that the app names", async () => {
+  test("keeps the command that the app names, and says in the message how to sign in", async () => {
     const command: LoadedCommand = {
       ...refuses,
       run: () => fail("AUTH_REQUIRED", { message: SAYS, command: suggestion("cmd", {}) }),
@@ -113,29 +115,44 @@ describe("an AUTH_REQUIRED that the app returns", () => {
     const { envelope } = await client.run(["cmd"]);
 
     expect(envelope).toMatchObject({
-      error: { message: SAYS, recovery: { command: "pod-yard cmd --profile live" } },
+      error: {
+        message: `${SAYS}. ${RUN_LOGIN}`,
+        recovery: { strategy: "manual", command: "pod-yard cmd --profile live" },
+      },
     });
   });
 
   test.each([
-    { signedInBy: "a Profile", env: {} },
+    { signedInBy: "a Profile", cli: deviceCli(), env: {}, advice: RUN_LOGIN },
     {
       signedInBy: "the variable",
+      cli: deviceCli(),
       env: { POD_YARD_TOKEN: TOKEN, POD_YARD_URL: SERVER },
+      advice:
+        "The token came from POD_YARD_TOKEN, so ask the user to set that variable to another one",
     },
-  ])("stays as it is with another strategy, signed in by $signedInBy", async ({ env }) => {
-    const command: LoadedCommand = {
-      ...refuses,
-      run: () => fail("AUTH_REQUIRED", { message: SAYS, outcome: "partial" }),
-    };
-    const client = clientOf({ ...deviceCli(), ...withCommand(command) });
-    await setProfile(client, "live", SERVER);
+    {
+      signedInBy: "a token of a Profile",
+      cli: cliWith({}),
+      env: {},
+      advice: `Ask the user to put an access token in a file and give its path to '${LOGIN.command} --token-file <path>'`,
+    },
+  ])(
+    "says in the message how to sign in when the strategy is another, signed in by $signedInBy",
+    async ({ cli, env, advice }) => {
+      const command: LoadedCommand = {
+        ...refuses,
+        run: () => fail("AUTH_REQUIRED", { message: SAYS, outcome: "partial" }),
+      };
+      const client = clientOf({ ...cli, ...withCommand(command) });
+      await setProfile(client, "live", SERVER);
 
-    const { envelope } = await client.run(["cmd"], { env });
+      const { envelope } = await client.run(["cmd"], { env });
 
-    expect(envelope).toMatchObject({ error: { message: SAYS } });
-    expect(envelope).toHaveProperty("error.recovery", { strategy: "reconcile" });
-  });
+      expect(envelope).toMatchObject({ error: { message: `${SAYS}. ${advice}` } });
+      expect(envelope).toHaveProperty("error.recovery", { strategy: "reconcile" });
+    },
+  );
 
   test("stays as it is on a CLI without auth", async () => {
     const client = clientOf(defineCli({ name: "pod-yard", ...withCommand(refuses) }));

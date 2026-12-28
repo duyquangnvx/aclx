@@ -1,14 +1,14 @@
 import type { PodcastService, PodcastServiceOptions } from "@aclx/podcast-service";
 import { assertFail, assertOk, type TestClient } from "@aclx/core/testing";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { jpegCover, recording, TIDE_TABLES } from "./episodes.ts";
 import { HOLD_MS, TIMEOUT_ENV } from "./faults.ts";
 import { FERRY } from "./ferry.ts";
+import { LATE_MS, lookAgain } from "./look-again.ts";
 import { ANA, start, TOKEN } from "./start.ts";
 
-const LATE_MS = 3000;
 const SLOW_TEST_MS = 20_000;
 
 const OLDER_THAN_A_PAGE = 21;
@@ -110,18 +110,9 @@ async function uploadedDraft({
   );
 }
 
-async function draftToFinish(publish: Interrupted): Promise<Draft> {
-  const listed = await uploadedDraft(publish);
-  if (listed !== undefined) return listed;
+async function draftAfterLooking(publish: Interrupted): Promise<Draft | undefined> {
   expect(publish.message).toContain("If it is not there, wait and look again");
-  return vi.waitFor(
-    async () => {
-      const late = await uploadedDraft(publish);
-      if (late === undefined) throw new Error("Expected the upload to arrive");
-      return late;
-    },
-    { timeout: LATE_MS, interval: 200 },
-  );
+  return lookAgain(async () => uploadedDraft(publish));
 }
 
 async function expectPublishedOnce(service: PodcastService, id: string): Promise<void> {
@@ -144,7 +135,9 @@ describe("finishing an episode publish whose upload got no reply", () => {
       const publish = await interruptedPublish([{ operation: "createEpisode", call: 1, ...fault }]);
       const { service, podyard, input, message } = publish;
 
-      const { id } = await draftToFinish(publish);
+      const draft = await draftAfterLooking(publish);
+      if (draft === undefined) throw new Error("Expected the upload to arrive");
+      const { id } = draft;
       expect(message).toContain("finish it with episode update: set the cover, add the Episode");
       const finished = await podyard.run("episode update", {
         episode: id,
@@ -164,8 +157,8 @@ describe("finishing an episode publish whose upload got no reply", () => {
     ]);
     const { service, podyard, input, message } = publish;
 
-    expect(await uploadedDraft(publish)).toBeUndefined();
-    expect(message).toContain("If it is not there, publish again.");
+    expect(await draftAfterLooking(publish)).toBeUndefined();
+    expect(message).toContain("before you publish again.");
     const again = await podyard.run("episode publish", input);
 
     assertOk(again);

@@ -15,10 +15,8 @@ export const TIMEOUT_ENV = { PODYARD_TIMEOUT_MS: String(TIMEOUT_MS) };
 export const CLOSED =
   "The connection to the Podcast service closed before its reply arrived (ECONNRESET)";
 export const SILENT = "The Podcast service did not reply within 2000 ms";
-export const WRITER_STOPPED = "podyard stopped waiting for the Podcast service";
 export const STOPPED = "The request to the Podcast service was stopped before its reply arrived";
 export const MAYBE = ", so the request may or may not have been carried out";
-const WRITER_BUSY = "The Podcast service cannot answer now and did not carry the request out";
 const BUSY = "The Podcast service cannot answer now (status 503)";
 const LIMITED = "The Podcast service is limiting requests and did not carry this one out";
 
@@ -40,24 +38,21 @@ export const LOST = [
   },
 ] as const;
 
-const REFUSED_FOR_NOW = {
-  fault: { kind: "be-unavailable" },
-  code: "UNAVAILABLE",
-  details: { cause: "upstream" },
-} as const;
-
-const RATE_LIMITED = {
-  fault: { kind: "limit-rate", retryAfterSeconds: 7 },
-  code: "RATE_LIMITED",
-  message: LIMITED,
-  details: { retryAfterMs: 7000 },
-} as const;
-
-/** What `REFUSED` is for the commands that still write through `writer`. */
-export const WRITER_REFUSED = [{ ...REFUSED_FOR_NOW, message: WRITER_BUSY }, RATE_LIMITED] as const;
-
 /** The faults that refuse a request, so that nothing is applied. */
-export const REFUSED = [{ ...REFUSED_FOR_NOW, message: BUSY }, RATE_LIMITED] as const;
+export const REFUSED = [
+  {
+    fault: { kind: "be-unavailable" },
+    code: "UNAVAILABLE",
+    message: BUSY,
+    details: { cause: "upstream" },
+  },
+  {
+    fault: { kind: "limit-rate", retryAfterSeconds: 7 },
+    code: "RATE_LIMITED",
+    message: LIMITED,
+    details: { retryAfterMs: 7000 },
+  },
+] as const;
 
 /** The faults that make a command's only request, a read, fail as `UNAVAILABLE`. */
 export const UNANSWERED_READS = [

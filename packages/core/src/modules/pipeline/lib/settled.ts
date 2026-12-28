@@ -107,6 +107,13 @@ export function strategyOf(started: Started, code: ErrorCode, outcome: Outcome):
   return deriveStrategy(code, outcome, started.execution, started.keyGiven);
 }
 
+function strategyOfFailed(running: Running, { code, outcome, strategy }: Failed): RecoveryStrategy {
+  const derived = strategyOf(running, code, outcome);
+  if (strategy === undefined) return derived;
+  const dropsTheKey = derived === "retry_same_key" && strategy === "manual";
+  return dropsTheKey ? derived : strategy;
+}
+
 /** The error of a Run that ends in this stage because the framework cannot give it what it needs. */
 export function obstructed(started: Started, stage: Stage, obstacle: Obstacle): CatalogError {
   const outcome = outcomeOf(stage, started.execution);
@@ -207,16 +214,16 @@ export async function withNext(
   return next === undefined ? settled : { ...settled, result: { ...settled.result, next } };
 }
 
-/** Tells the caller of an `AUTH_REQUIRED` that the app `failed` with how to get another token, unless the app named a command or advises something else. */
+/** Tells the caller of an `AUTH_REQUIRED` that the app returned how to get another token: with a command where the failure takes one, and in the message otherwise. */
 export async function withRemedy(
   { cli: { name, auth }, profile, tokenVariable: variable }: Running,
   error: CatalogError,
-  failed: Failed,
 ): Promise<CatalogError> {
-  const isOpen = error.recovery.strategy === "manual" && failed.command === undefined;
-  if (error.code !== "AUTH_REQUIRED" || !isOpen || auth === undefined) return error;
+  if (error.code !== "AUTH_REQUIRED" || auth === undefined) return error;
   const { remedyFor } = await import("../../auth/remedy.ts");
-  const { advice, command } = remedyFor({ name, auth }, { profile, variable });
+  const { strategy, command: suggested } = error.recovery;
+  const takesCommand = strategy === "manual" && suggested === undefined;
+  const { advice, command } = remedyFor({ name, auth }, { profile, variable, takesCommand });
   const advised = advice === null ? error : { ...error, message: sentences(error.message, advice) };
   return command === null ? advised : suggesting(advised, command);
 }
@@ -235,22 +242,20 @@ export async function returnedFailure(
   if (failed.code === "INVALID_INPUT") return inputRefused(running, stage, failed, flags);
   const misuse = misuseOf(running.command, running.cli.deps?.errors ?? [], stage, failed);
   if (misuse !== null) return misused(running, stage, misuse);
-  const { code, details, message, outcome, strategy, command } = failed;
+  const { code, details, message, outcome, command } = failed;
   const decided = stopped(running, { outcome, message }) ?? {
     kind: "failure",
     error: catalogError({
       code,
       message: message ?? defaultMessageOf(code),
       outcome,
-      strategy: strategy ?? strategyOf(running, code, outcome),
+      strategy: strategyOfFailed(running, failed),
       details,
     }),
   };
-  if (command === undefined) {
-    return { ...decided, error: await withRemedy(running, decided.error, failed) };
-  }
-  const suggested = await rendered(running, command);
-  return suggested === undefined
-    ? decided
-    : { ...decided, error: suggesting(decided.error, suggested) };
+  const isTheSameCall = decided.error.recovery.strategy === "retry_same_key";
+  const suggested =
+    command === undefined || isTheSameCall ? undefined : await rendered(running, command);
+  const error = suggested === undefined ? decided.error : suggesting(decided.error, suggested);
+  return { ...decided, error: await withRemedy(running, error) };
 }

@@ -4,8 +4,8 @@ import { content, defineCommand, fail, t } from "@aclx/core";
 import { HTTP_ERRORS } from "@aclx/core/http";
 import { z } from "zod";
 
-import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { lookupFailure } from "../lookup-failure.ts";
+import { resourceIdSchema } from "../resource-id.ts";
+import { resourceFailure } from "../resource-failure.ts";
 import type { Episode } from "./episode.ts";
 import { getEpisode } from "./requests.ts";
 
@@ -71,12 +71,12 @@ export default defineCommand({
       if (transcript.ok) {
         if (!subtitles) return { transcript: transcript.value };
         const found = await getEpisode(service, episode);
-        if (!found.ok) return lookupFailure(found);
+        if (!found.ok) return resourceFailure(found);
         const file = new TextEncoder().encode(transcript.value);
         return { transcript: content.bytes(file, { name: subtitlesName(found.value) }) };
       }
       if (transcript.reason !== "refused" || transcript.refusal !== 409) {
-        return lookupFailure(transcript);
+        return resourceFailure(transcript);
       }
       if (!wait) {
         return fail("CONFLICT", {

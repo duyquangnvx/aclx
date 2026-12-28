@@ -19,7 +19,7 @@ export interface PayloadStream extends OutputStream {
 
 interface InputStream {
   readonly isTTY: boolean;
-  bytes(): Promise<Uint8Array>;
+  bytes(): Promise<Uint8Array<ArrayBuffer>>;
 }
 
 /** The Uncaught errors, for which Node ends the process: `listen` calls the listener for each one from then on instead, until `restore`. `raised` gives those since then, one whose promise has just rejected included. */

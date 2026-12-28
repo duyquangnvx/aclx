@@ -1,13 +1,7 @@
 import { next, type Suggestion } from "@aclx/core";
+import type { HttpClient, HttpResult } from "@aclx/core/http";
 
-import { formBody } from "../../modules/service-client/form.ts";
-import { jsonReply } from "../../modules/service-client/json.ts";
-import type {
-  Failure,
-  Result,
-  ServiceWriter,
-} from "../../modules/service-client/service-client.ts";
-import { ifNotThere } from "../service-failure.ts";
+import { ifNotThere } from "../if-not-there.ts";
 import { type Episode, episodeSchema } from "./episode.ts";
 
 interface Recording {
@@ -18,30 +12,36 @@ interface Recording {
 
 /** Creates a Draft from a recording, in one write. */
 export async function uploadEpisode(
-  writer: ServiceWriter,
+  service: HttpClient,
   { title, description, audio }: Recording,
-): Promise<Result<Episode, "unknown">> {
-  return writer.write({
+): Promise<HttpResult<Episode, never, "unknown">> {
+  const form = new FormData();
+  form.set("episode", JSON.stringify({ title, description }));
+  form.set("audio", audio, "audio.mp3");
+  return service.write({
     method: "POST",
     path: ["episodes"],
-    body: formBody({ episode: JSON.stringify({ title, description }), audio }),
-    reply: jsonReply(episodeSchema),
+    body: form,
+    reply: episodeSchema,
   });
 }
 
 /**
- * How to find out whether an upload created its Draft when `failure` leaves it unknown: `draft` is what the message
- * calls the Draft, and `again` the repeat.
+ * How to find out whether an upload created its Draft when its failure leaves that unknown: `draft` is what the
+ * message calls the Draft, and `again` the repeat.
  */
-export function lookForDraft(
-  failure: Failure,
-  { draft, again }: { readonly draft: string; readonly again: string },
-): { readonly check: Suggestion; readonly advice: string } {
+export function lookForDraft({
+  draft,
+  again,
+}: {
+  readonly draft: string;
+  readonly again: string;
+}): { readonly check: Suggestion; readonly advice: string } {
   return {
     check: next("episode list", { status: "draft" }),
     advice: [
       `Look for ${draft} among the account's Drafts, listed page by page with the newest last; createdAt tells it from an older one.`,
-      ifNotThere(failure, again),
+      ifNotThere(again),
     ].join(" "),
   };
 }

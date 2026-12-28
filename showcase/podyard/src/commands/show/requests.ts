@@ -1,6 +1,6 @@
 import type { HttpClient, HttpResult } from "@aclx/core/http";
 
-import type { ResourceId } from "../../modules/service-client/resource-id.ts";
+import type { ResourceId } from "../resource-id.ts";
 import { type Show, showSchema } from "./show.ts";
 
 export async function getShow(

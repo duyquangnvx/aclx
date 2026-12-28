@@ -67,7 +67,8 @@ export function createFakeHost({
     packageRoot: () => packageRoot,
     stdin: {
       isTTY: tty,
-      bytes: async () => (typeof stdin === "string" ? new TextEncoder().encode(stdin) : stdin),
+      bytes: async () =>
+        typeof stdin === "string" ? new TextEncoder().encode(stdin) : new Uint8Array(stdin),
     },
     stdout: {
       isTTY: tty,

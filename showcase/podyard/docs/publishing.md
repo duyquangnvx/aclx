@@ -48,8 +48,7 @@ The newest Draft comes last. Yours has the title you gave and a `createdAt`, in 
 
 If it is there, [finish it](#finish-the-draft). If it is not, it depends on how the publish ended:
 
-- **`UNAVAILABLE` with the cause `network`:** publish again.
-- **`UNAVAILABLE` with the cause `timeout`, `DEADLINE_EXCEEDED` or `CANCELLED`:** the upload can still arrive. Wait and list the Drafts again before you publish again.
+- **`UNAVAILABLE`, `DEADLINE_EXCEEDED` or `CANCELLED`:** the upload may still be carried out. Wait and list the Drafts again before you publish again.
 - **`INTERNAL`, or the command was killed:** the Episode may be published already, so look for it in the Show in the same way. If it is there, every step is done. If it is not, publish again, but after a kill wait and look in both lists once more first.
 
   ```sh

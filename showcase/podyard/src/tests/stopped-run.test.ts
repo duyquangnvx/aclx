@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 
 import { DEFAULT_TIMEOUT_MS } from "../settings.ts";
-import { createServiceWriter } from "../modules/service-client/service-client.ts";
 import { createService } from "../service.ts";
 import { arrival, HOLD_MS, MAYBE, STOPPED } from "./faults.ts";
 import { META, start, TOKEN } from "./start.ts";
@@ -35,7 +34,7 @@ describe("show create, interrupted while its reply is held", () => {
         ok: false,
         error: {
           code: "CANCELLED",
-          message: `SIGINT interrupted the Run. The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, wait and look again, since a slow request can still arrive, before you create it again. ${STOPPED}${MAYBE}`,
+          message: `SIGINT interrupted the Run. The Show "Night Trains" may or may not have been created. Look it up; createdAt tells it from an older one with the same title. If it is not there, wait and look again, since the request may still be carried out, before you create it again. ${STOPPED}${MAYBE}`,
           outcome: "unknown",
           recovery: {
             strategy: "reconcile",
@@ -117,13 +116,12 @@ test("a write that the Interrupt comes before is not sent, and is not applied", 
   const { envelope, exitCode } = await podyard.run("show create", NIGHT_TRAINS, {
     interrupts,
     deps: ({ signal }) => {
-      const connection = {
+      const client = createService({
         url: service.url,
         token: async () => TOKEN,
         timeoutMs: DEFAULT_TIMEOUT_MS,
         signal,
-      };
-      const client = createService(connection);
+      });
       return {
         service: {
           ...client,
@@ -132,7 +130,6 @@ test("a write that the Interrupt comes before is not sent, and is not applied", 
             return client.write(request);
           },
         },
-        writer: createServiceWriter(connection),
       };
     },
   });

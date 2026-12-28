@@ -2,7 +2,7 @@ import { defineCommand, next } from "@aclx/core";
 import { HTTP_ERRORS, httpFail } from "@aclx/core/http";
 import { z } from "zod";
 
-import { ifNotThere } from "../service-failure.ts";
+import { ifNotThere } from "../if-not-there.ts";
 import { showSchema } from "./show.ts";
 
 export const input = {
@@ -35,7 +35,7 @@ export default defineCommand({
     const message = [
       `The Show ${JSON.stringify(title)} may or may not have been created.`,
       "Look it up; createdAt tells it from an older one with the same title.",
-      ifNotThere(created, "create it again"),
+      ifNotThere("create it again"),
       created.message,
     ].join(" ");
     return httpFail(created, { message, command: next("show get", { show: title }) });

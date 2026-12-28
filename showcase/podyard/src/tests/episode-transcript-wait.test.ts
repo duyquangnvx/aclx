@@ -40,9 +40,8 @@ function startWaiting(
         interrupts,
         flags: timeout === undefined ? {} : { timeout },
         deps: (view) => {
-          const { service, writer } = createDeps(view);
+          const { service } = createDeps(view);
           return {
-            writer,
             service: {
               ...service,
               read: async (request) => {

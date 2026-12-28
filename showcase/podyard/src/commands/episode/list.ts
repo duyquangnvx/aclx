@@ -1,8 +1,8 @@
 import { collection, defineCommand, page } from "@aclx/core";
 import { HTTP_ERRORS } from "@aclx/core/http";
 
-import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { lookupFailure } from "../lookup-failure.ts";
+import { resourceIdSchema } from "../resource-id.ts";
+import { resourceFailure } from "../resource-failure.ts";
 import { pageOf } from "../page.ts";
 import { unknownCursor } from "../unknown-cursor.ts";
 import { episodeSchema } from "./episode.ts";
@@ -36,7 +36,7 @@ export default defineCommand({
     if (!listed.ok) {
       return listed.reason === "refused" && listed.refusal === 400
         ? unknownCursor()
-        : lookupFailure(listed);
+        : resourceFailure(listed);
     }
     const { items, nextCursor } = listed.value;
     return page(items, { nextCursor });

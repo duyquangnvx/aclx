@@ -45,7 +45,7 @@ export type Resolution<S> =
 export interface OpenedFile {
   readonly path: string | null;
   read(position: number, length: number): Promise<Uint8Array>;
-  bytes(): Promise<Uint8Array>;
+  bytes(): Promise<Uint8Array<ArrayBuffer>>;
 }
 
 /** What `resolve` may read: `open(wire)` opens the path, resolved against the working directory, or stdin for `-`. */

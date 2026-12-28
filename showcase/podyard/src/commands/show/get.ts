@@ -2,8 +2,8 @@ import { defineCommand, fail } from "@aclx/core";
 import { HTTP_ERRORS, type HttpClient, type HttpResult, httpFail } from "@aclx/core/http";
 import { z } from "zod";
 
-import { resourceIdSchema } from "../../modules/service-client/resource-id.ts";
-import { lookupFailure } from "../lookup-failure.ts";
+import { resourceIdSchema } from "../resource-id.ts";
+import { resourceFailure } from "../resource-failure.ts";
 import { pageOf } from "../page.ts";
 import { getShow } from "./requests.ts";
 import { type Show, showSchema } from "./show.ts";
@@ -48,7 +48,7 @@ export default defineCommand({
     if (asId.success) {
       const byId = await getShow(service, asId.data);
       if (byId.ok) return byId.value;
-      if (byId.reason !== "refused" || byId.refusal === 403) return lookupFailure(byId);
+      if (byId.reason !== "refused" || byId.refusal === 403) return resourceFailure(byId);
     }
 
     const titled = await showsTitled(service, show);
