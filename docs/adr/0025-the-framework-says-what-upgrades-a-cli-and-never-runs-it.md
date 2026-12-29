@@ -23,7 +23,8 @@ Every CLI has `<bin> self update-check`. It asks the registry for the version ta
 
 - It is the npm beside the running Node, never the first one on the `PATH`, so `.npmrc`, a private registry, its token and a proxy work as in the install. Without one the failure is `USER_ACTION_REQUIRED`.
 - A [`publishConfig.registry`](https://docs.npmjs.com/cli/configuring-npm/package-json#publishconfig) in `package.json` is named in the question and in the install command, [for the scope](https://docs.npmjs.com/cli/using-npm/scope#associating-a-scope-with-a-registry) when the package has one, so that what it depends on still comes from the person's own registry.
-- npm is asked once, without its own repeats, and not from its cache. With the defaults of npm 12.2.0 a registry that refuses the connection takes 84 seconds to be reported, and `offline` in `.npmrc` turns an old answer into the latest version. The caller can repeat a `read`. _aclx choice_.
+- npm is asked once, without its own repeats: with the defaults of npm 12.2.0 a registry that refuses the connection takes 84 seconds to be reported, and the caller can repeat a `read`. _aclx choice_.
+- npm is asked with an empty cache folder of its own, which the Run removes. When a registry cannot be reached, npm [answers from its cache](https://github.com/npm/make-fetch-happen/blob/main/lib/cache/entry.js) and exits with 0, and none of its settings prevents that. An agent would then hear that an old version is the latest. For the same reason `offline` in `.npmrc` does not apply here. _aclx choice_.
 - `npm root -g` prints `***` for a UUID in the path, so a folder is also recognised with its UUIDs hidden.
 
 | What happened                                                                  | Error code                                                                                    |

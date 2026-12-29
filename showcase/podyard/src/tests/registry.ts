@@ -10,21 +10,20 @@ import { inShell } from "./shell.ts";
 
 const manifestSchema = z.looseObject({ name: z.string(), version: z.string() });
 
-type Tarball = {
+export type Tarball = {
   readonly manifest: z.infer<typeof manifestSchema>;
   readonly bytes: Uint8Array<ArrayBuffer>;
 };
 
-/** Packs the package in `folder` as `npm publish` would, into a new folder in `into`, without running its scripts. */
-export async function packed(
-  folder: string,
-  into: string,
-  env: Readonly<Record<string, string>>,
-): Promise<Tarball> {
+/** Packs the package in `folder` with the files that it publishes, into a new folder in `into`, without running its scripts. */
+export async function packed(folder: string, into: string): Promise<Tarball> {
   const destination = await mkdtemp(join(into, "packed-"));
-  await inShell(`npm pack --ignore-scripts --pack-destination "${destination}"`, folder, env);
+  await inShell(
+    `pnpm --config.ignore-scripts=true pack --pack-destination "${destination}"`,
+    folder,
+  );
   const [file] = await readdir(destination);
-  if (file === undefined) throw new Error(`Expected npm to pack ${folder}`);
+  if (file === undefined) throw new Error(`Expected pnpm to pack ${folder}`);
   const manifest: unknown = JSON.parse(await readFile(join(folder, "package.json"), "utf8"));
   const bytes = new Uint8Array(await readFile(join(destination, file)));
   return { manifest: manifestSchema.parse(manifest), bytes };

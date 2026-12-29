@@ -1,8 +1,13 @@
+import { mkdir, mkdtemp } from "node:fs/promises";
+import { join } from "node:path";
+
 import { z } from "zod";
 
 import { type Attempt, failed, needsPerson } from "../../envelope/attempt.ts";
+import { CLEANUP_FAILED, type Warning } from "../../envelope/envelope.ts";
 import type { Obstacle } from "../../envelope/obstacle.ts";
 import type { Host, NpmEnd } from "../../host/host.ts";
+import { removed } from "../../workspace/workspace.ts";
 
 type Problem = Extract<
   Obstacle,
@@ -11,6 +16,7 @@ type Problem = Extract<
 
 type Answer = Attempt<string, Problem>;
 
+const CACHE_PREFIX = "aclx-npm-cache-";
 const UNKNOWN_PACKAGE = "E404";
 const TIMEOUT = /TIMEOUT|^ETIMEDOUT$/v;
 const NO_ANSWER_FROM_THE_SERVER = /^E(?:5\d\d|429)$/v;
@@ -69,17 +75,35 @@ function problemOf(name: string, { stdout, stderr }: Ended): Problem {
   return { code: "UNAVAILABLE", message, details: { cause } };
 }
 
+type Asking = {
+  readonly name: string;
+  readonly registryFlags: readonly string[];
+  readonly host: Host;
+  readonly signal: AbortSignal;
+  readonly report: (warning: Warning) => void;
+};
+
 /** The questions about one package that npm answers, each a process of its own that ends when `signal` is aborted. */
 export type Questions = {
   readonly latest: () => Promise<Answer>;
   readonly globalRoot: () => Promise<Answer>;
 };
 
-export function questionsAbout(
-  { name, registryFlags }: { readonly name: string; readonly registryFlags: readonly string[] },
-  host: Host,
-  signal: AbortSignal,
-): Questions {
+async function withEmptyFolder<T>(
+  { host, report }: Asking,
+  work: (folder: string) => Promise<T>,
+): Promise<T> {
+  await mkdir(host.tmpdir, { recursive: true });
+  const folder = await mkdtemp(join(host.tmpdir, CACHE_PREFIX));
+  try {
+    return await work(folder);
+  } finally {
+    if (!(await removed(folder, true))) report(CLEANUP_FAILED);
+  }
+}
+
+export function questionsAbout(asking: Asking): Questions {
+  const { name, registryFlags, host, signal } = asking;
   const ask = async (args: readonly string[]): Promise<Answer> => {
     const end = await host.npm(args, signal);
     if (end.kind === "absent") {
@@ -90,17 +114,12 @@ export function questionsAbout(
       ? { ok: true, value: end.stdout.trim() }
       : failed(problemOf(name, end));
   };
+  const question = ["view", "-g", `${name}@latest`, "version", ...ASK_THE_REGISTRY_ONCE];
   return {
     latest: async () => {
-      const args = [
-        "view",
-        "-g",
-        `${name}@latest`,
-        "version",
-        ...ASK_THE_REGISTRY_ONCE,
-        ...registryFlags,
-      ];
-      const answer = await ask(args);
+      const answer = await withEmptyFolder(asking, async (cache) =>
+        ask([...question, `--cache=${cache}`, ...registryFlags]),
+      );
       if (!answer.ok) return answer;
       if (answer.value === "") {
         const message = `The registry has no version of ${name} that is tagged latest`;

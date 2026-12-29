@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-import { type Cli, defineCommand } from "../definition/define.ts";
-import { type FrameworkCommand, plainCommand } from "../definition/framework-command.ts";
+import type { Cli } from "../definition/define.ts";
+import type { FrameworkCommand } from "../definition/framework-command.ts";
 import { failedBy } from "../envelope/attempt.ts";
-import { fail } from "../envelope/fail.ts";
+import { fail, type Failed } from "../envelope/fail.ts";
 import type { Host } from "../host/host.ts";
 import { type PackageName, readPackageName } from "../resources/package-name.ts";
 import { type PackageVersion, readPackageVersion } from "../resources/package-version.ts";
@@ -40,6 +40,8 @@ const output = z.union([
   }),
 ]);
 
+type Answer = z.infer<typeof output>;
+
 type Installation = {
   readonly packageRoot: string;
   readonly name: string;
@@ -63,16 +65,22 @@ function registryFlagsOf({ packageRoot, name }: Installation): readonly string[]
   return [name.startsWith("@") ? `--${scope}:registry=${registry}` : `--registry=${registry}`];
 }
 
-async function check({ cli, host }: UpdateScope, installation: Installation, signal: AbortSignal) {
+type Given = Pick<Parameters<FrameworkCommand["run"]>[0], "signal" | "report">;
+
+async function check(
+  { cli, host }: UpdateScope,
+  installation: Installation,
+  given: Given,
+): Promise<Answer | Failed> {
   const { packageRoot, name, version: current } = installation;
   const { platform } = host;
   const registryFlags = registryFlagsOf(installation);
-  const npm = questionsAbout({ name, registryFlags }, host, signal);
+  const npm = questionsAbout({ name, registryFlags, host, ...given });
   const found = await npm.latest();
   if (!found.ok) return failedBy(found.problem);
   const latest = found.value;
   if (!isNewer(latest, current)) {
-    return { current, latest, upToDate: true as const, commands: [], reason: null };
+    return { current, latest, upToDate: true, commands: [], reason: null };
   }
   const root = await npm.globalRoot();
   if (!root.ok) return failedBy(root.problem);
@@ -93,21 +101,23 @@ async function check({ cli, host }: UpdateScope, installation: Installation, sig
 
 /** The framework's `self update-check`, bound to the CLI and Host it serves. */
 export function updateCheckCommand(scope: UpdateScope): FrameworkCommand {
-  const command = defineCommand({
+  return {
     description: "Say whether a newer version is out, and which commands install it",
-    input: {},
     output,
     execution: { effect: "read" },
     errors: ["NOT_FOUND", "UNAVAILABLE", "USER_ACTION_REQUIRED"],
-    run: async ({ signal }) => {
+    profile: "unused",
+    obstacle: null,
+    sendsRequests: false,
+    run: async ({ signal, report }): Promise<Answer | Failed> => {
       const packageRoot = scope.host.packageRoot();
       const name = readPackageName(packageRoot);
       const version = readPackageVersion(packageRoot);
       if (packageRoot === null || name.kind !== "public" || !version.ok) {
         return onNoRegistry(name, version);
       }
-      return check(scope, { packageRoot, name: name.name, version: version.version }, signal);
+      const installation = { packageRoot, name: name.name, version: version.version };
+      return check(scope, installation, { signal, report });
     },
-  });
-  return plainCommand(command, "unused");
+  };
 }

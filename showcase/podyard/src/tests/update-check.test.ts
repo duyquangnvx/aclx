@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { runBinary } from "./binary.ts";
 import { CORE, folderOf } from "./folders.ts";
-import { packed, type Registry, startRegistry } from "./registry.ts";
+import { packed, type Registry, startRegistry, type Tarball } from "./registry.ts";
 import { inShell, shellEnvironment } from "./shell.ts";
 import { PACKAGE_ROOT } from "./start.ts";
 
@@ -17,9 +17,9 @@ const NEWER = "1.5.0";
 const ON_WINDOWS = platform() === "win32";
 
 const manifestSchema = z.looseObject({
+  name: z.string(),
   version: z.string(),
   files: z.array(z.string()).optional(),
-  dependencies: z.record(z.string(), z.string()).optional(),
 });
 const answerSchema = z.object({ data: z.object({ commands: z.array(z.string()) }) });
 
@@ -27,19 +27,25 @@ async function manifestIn(folder: string) {
   return manifestSchema.parse(JSON.parse(await readFile(join(folder, "package.json"), "utf8")));
 }
 
+const ZOD = folderOf("zod", PACKAGE_ROOT);
+
 let folder = "";
 let home = "";
+let currentOnly: readonly Tarball[] = [];
 let withoutNewer: Registry;
 let withNewer: Registry;
 
 async function asPublished(version: string): Promise<string> {
   const { private: _, files = [], ...manifest } = await manifestIn(PACKAGE_ROOT);
-  const { version: core } = await manifestIn(CORE);
   const copy = join(folder, `podyard-${version}`);
   await Promise.all(
     files.map(async (path) => cp(join(PACKAGE_ROOT, path), join(copy, path), { recursive: true })),
   );
-  const dependencies = { ...manifest.dependencies, "@aclx/core": core };
+  const versions = [CORE, ZOD].map(async (dependency) => {
+    const { name, version: installed } = await manifestIn(dependency);
+    return [name, installed] as const;
+  });
+  const dependencies = Object.fromEntries(await Promise.all(versions));
   await writeFile(
     join(copy, "package.json"),
     JSON.stringify({ ...manifest, version, files, dependencies }),
@@ -77,6 +83,8 @@ async function withCurrentInstalled(registry: string): Promise<Machine> {
 
 async function updateCheck(copy: string, env: Machine["env"]) {
   const { stdout, stderr, exitCode } = await runBinary(copy, ["self", "update-check"], env);
+  if (!`${stdout}${stderr}`.startsWith("{"))
+    throw new Error(`Expected an Envelope, got ${stdout}${stderr}`);
   return { answer: JSON.parse(`${stdout}${stderr}`) as unknown, exitCode };
 }
 
@@ -84,15 +92,15 @@ beforeAll(async () => {
   folder = await realpath(await mkdtemp(join(tmpdir(), "podyard-update-")));
   home = join(folder, "home");
   await mkdir(home);
-  const { env } = await ownMachine("http://127.0.0.1:1/");
-  const pack = async (source: string) => packed(source, folder, env);
-  const dependencies = await Promise.all(
-    [CORE, folderOf("zod", PACKAGE_ROOT), folderOf("yaml", CORE)].map(pack),
-  );
-  const current = await pack(await asPublished(CURRENT));
-  const newer = await pack(await asPublished(NEWER));
-  withoutNewer = await startRegistry([...dependencies, current]);
-  withNewer = await startRegistry([...dependencies, current, newer]);
+  currentOnly = [
+    await packed(CORE, folder),
+    await packed(ZOD, folder),
+    await packed(folderOf("yaml", CORE), folder),
+    await packed(await asPublished(CURRENT), folder),
+  ];
+  const newer = await packed(await asPublished(NEWER), folder);
+  withoutNewer = await startRegistry(currentOnly);
+  withNewer = await startRegistry([...currentOnly, newer]);
 }, REAL_NPM.timeout);
 
 afterAll(async () => {
@@ -149,14 +157,15 @@ describe("a published podyard that npm installed globally", REAL_NPM, () => {
     });
   });
 
-  test("reports a registry that is down", async () => {
-    const { env, globalCopy } = await withCurrentInstalled(withoutNewer.url);
-    const stopped = await startRegistry([]);
-    await stopped.stop();
+  test("reports a registry that is down, though it answered npm before", async () => {
+    const registry = await startRegistry(currentOnly);
+    const { env, globalCopy } = await withCurrentInstalled(registry.url);
+    await inShell(`npm view -g podyard@latest version`, home, env);
+    const before = await updateCheck(globalCopy, env);
+    await registry.stop();
 
-    const down = { ...env, npm_config_registry: stopped.url };
-
-    expect(await updateCheck(globalCopy, down)).toMatchObject({
+    expect(before.exitCode).toBe(0);
+    expect(await updateCheck(globalCopy, env)).toMatchObject({
       exitCode: 4,
       answer: {
         ok: false,

@@ -20,11 +20,11 @@ export function shellEnvironment(
   return { ...Object.fromEntries(kept), ...variables, PATH: path };
 }
 
-/** Runs a line in the default shell of the machine, `sh` or `cmd.exe`, and gives its stdout. */
+/** Runs a line in the default shell of the machine, `sh` or `cmd.exe`, and gives its stdout. It has the environment of this process when `env` names none. */
 export async function inShell(
   line: string,
   cwd: string,
-  env: Readonly<Record<string, string>>,
+  env?: Readonly<Record<string, string>>,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     exec(line, { cwd, env }, (error, stdout, stderr) => {

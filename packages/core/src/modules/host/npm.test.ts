@@ -56,15 +56,18 @@ function isRunning(pid: number): boolean {
 
 function start(argv: readonly string[], registry: string) {
   const processes = mkdtempSync(join(built, "processes-"));
+  const temporary = mkdtempSync(join(built, "temporary-"));
   const child: ChildProcess = startFixture(built, [...UPDATE_CHECK, ...argv], {
     ACLX_PROCESSES: processes,
+    TMPDIR: temporary,
     NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(RECORD_PROCESS)}`,
     npm_config_registry: registry,
     npm_config_cache: join(processes, "..", "npm-cache"),
     npm_config_userconfig: join(processes, "..", "no-npmrc"),
   });
   const started = () => readdirSync(processes).map(Number);
-  return { child, started, running: () => started().filter(isRunning) };
+  const leftBehind = () => readdirSync(temporary).filter((entry) => entry.startsWith("aclx-"));
+  return { child, started, leftBehind, running: () => started().filter(isRunning) };
 }
 
 async function failureOf(child: ChildProcess): Promise<unknown> {
@@ -94,8 +97,9 @@ describe("npm that waits for a registry", ROOM_FOR_A_LOADED_MACHINE, () => {
     ["SIGTERM", 143],
   ] as const)("ends with the Run on %s", async (signal, exitCode) => {
     const { url, server } = await silentRegistry();
-    const { child, started, running } = start([], url);
+    const { child, started, running, leftBehind } = start([], url);
     await once(server, "request");
+    const whileItAsks = leftBehind();
 
     child.kill(signal);
 
@@ -106,6 +110,8 @@ describe("npm that waits for a registry", ROOM_FOR_A_LOADED_MACHINE, () => {
     expect(child.exitCode).toBe(exitCode);
     expect(started()).toHaveLength(2);
     await expect.poll(running).toEqual([]);
+    expect(whileItAsks).toHaveLength(1);
+    expect(leftBehind()).toEqual([]);
   });
 });
 
