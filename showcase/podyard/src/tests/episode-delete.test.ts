@@ -13,11 +13,9 @@ import {
 } from "./faults.ts";
 import { deleteFerry, WITH_FERRY } from "./ferry.ts";
 import { startStandIn } from "./stand-in.ts";
-import { META, start, TOKEN } from "./start.ts";
+import { META, start, TOKEN, YES } from "./start.ts";
 
 const DELETE = { episode: "episode_ferry" };
-const YES = { flags: { yes: true } };
-
 describe("episode delete", () => {
   test("fails without Confirmation and deletes nothing", async () => {
     const { service, podyard } = await start({ accounts: WITH_FERRY });

@@ -3,11 +3,9 @@ import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS, coverFile, request } from "./episodes.ts";
 import { everyTry, FAILED_READS, LOST_REPEATED_WRITES, REFUSED, SLOW_TEST_MS } from "./faults.ts";
-import { META, start } from "./start.ts";
+import { META, start, YES } from "./start.ts";
 
 const RACE_MS = 1500;
-
-const YES = { flags: { yes: true } };
 
 const COVERED =
   "The Episode episode_draft has its new cover, but the change of its title and Show is not known to be done. ";

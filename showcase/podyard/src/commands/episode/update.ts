@@ -65,7 +65,7 @@ export const input = {
   cover: t
     .image({ format: ["png", "jpeg"] })
     .optional()
-    .describe("The new cover, a PNG or JPEG file"),
+    .describe("The new cover, a PNG or JPEG file; it replaces an earlier one for good"),
   show: resourceIdSchema
     .optional()
     .describe("The ID of the Show to add the Episode to, which publishes a draft"),

@@ -7,13 +7,11 @@ import { jpegCover, recording, TIDE_TABLES } from "./episodes.ts";
 import { everyTry, HOLD_MS, TIMEOUT_ENV } from "./faults.ts";
 import { FERRY } from "./ferry.ts";
 import { LATE_MS, lookAgain } from "./look-again.ts";
-import { ANA, start, TOKEN } from "./start.ts";
+import { ANA, start, TOKEN, YES } from "./start.ts";
 
 const SLOW_TEST_MS = 20_000;
 
 const OLDER_THAN_A_PAGE = 21;
-
-const YES = { flags: { yes: true } };
 
 const LOST = [
   { reply: "dropped replies", env: {}, fault: { kind: "drop-reply" } },
@@ -215,7 +213,7 @@ describe.each([
           ...(hasCover ? {} : { cover: input.cover }),
           show: input.show,
         },
-        YES,
+        hasCover ? {} : YES,
       );
 
       assertOk(finished);
@@ -268,7 +266,7 @@ describe("finishing an episode publish that failed as INTERNAL", () => {
           ...(hasCover ? {} : { cover: input.cover }),
           show: input.show,
         },
-        YES,
+        hasCover ? {} : YES,
       );
 
       assertOk(finished);

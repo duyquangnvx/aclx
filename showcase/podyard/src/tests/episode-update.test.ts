@@ -5,7 +5,7 @@ import { assertOk } from "@aclx/core/testing";
 import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS, coverFile, jpegCover, request, temporaryFolder } from "./episodes.ts";
-import { META, start, TOKEN } from "./start.ts";
+import { META, start, TOKEN, YES } from "./start.ts";
 
 const SLACK_WATER = {
   id: "episode_draft",
@@ -26,8 +26,6 @@ const COVERED = {
   id: "episode_draft",
   content: { coverSha256: COVER_SHA256 },
 };
-
-const YES = { flags: { yes: true } };
 
 describe("episode update", () => {
   test("changes the title, leaves the rest and returns the Episode", async () => {
@@ -89,8 +87,8 @@ describe("episode update", () => {
     const { service, podyard } = await start({ accounts: ACCOUNTS });
     const input = { episode: "episode_draft", show: "show_tide" };
 
-    const first = await podyard.run("episode update", input, YES);
-    const repeated = await podyard.run("episode update", input, YES);
+    const first = await podyard.run("episode update", input);
+    const repeated = await podyard.run("episode update", input);
 
     const published = {
       ok: true,

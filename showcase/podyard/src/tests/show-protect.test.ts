@@ -6,7 +6,7 @@ import { describe, expect, test } from "vitest";
 import { runBinary } from "./binary.ts";
 import { ACCOUNTS, temporaryFolder, TIDE_TABLES } from "./episodes.ts";
 import { CLOSED, everyTry, TRIED_MAYBE } from "./faults.ts";
-import { META, PACKAGE_ROOT, start, TOKEN } from "./start.ts";
+import { META, PACKAGE_ROOT, start, TOKEN, YES } from "./start.ts";
 
 const PASSWORD = "high water at noon";
 const PROTECTED = [
@@ -104,7 +104,7 @@ describe("show protect", () => {
     const { envelope } = await podyard.run(
       "show protect",
       { show: "show_tide", password: PASSWORD },
-      { flags: { yes: true } },
+      YES,
     );
 
     expect(envelope).toMatchObject({
