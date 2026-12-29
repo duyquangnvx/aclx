@@ -308,16 +308,19 @@ describe("--context on a real process", () => {
     expect(urls.filter(isYaml)).toEqual([]);
   });
 
-  test.each([["--context"], ["--version"], ["--help"], ["self", "update-check", "--context"]])(
-    "loads neither the update Module nor what runs npm for %j",
-    (...argv) => {
-      const { result, urls } = loadedModules(argv);
+  test.each([
+    ["greet"],
+    ["--context"],
+    ["--version"],
+    ["--help"],
+    ["self", "update-check", "--context"],
+  ])("loads neither the update Module nor what runs npm for %j", (...argv) => {
+    const { result, urls } = loadedModules(argv);
 
-      expect(result.status).toBe(0);
-      expect(updateModules(urls)).toEqual([]);
-      expect(npmModule(urls)).toEqual([]);
-    },
-  );
+    expect(result.status).toBe(0);
+    expect(updateModules(urls)).toEqual([]);
+    expect(npmModule(urls)).toEqual([]);
+  });
 
   test("the module record sees the update Module when self update-check runs, and what runs npm only when it asks", () => {
     const { result, urls } = loadedModules(["self", "update-check"]);
