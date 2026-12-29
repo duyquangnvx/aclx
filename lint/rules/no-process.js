@@ -19,10 +19,24 @@ const isKey = (node, computed, name) =>
 
 const isProcessSource = (node) => node?.type === "Literal" && PROCESS_MODULES.has(node.value);
 
+const REQUIRE = "require";
+
+const loadsProcess = ({ callee, arguments: [source] }) =>
+  source?.type === "Literal" &&
+  (source.value === "node:process" ||
+    (source.value === PROCESS && callee.type === "Identifier" && callee.name === REQUIRE));
+
 const globalReferences = (globalScope, name) => {
   const declared = globalScope.set.get(name);
   const implicit = globalScope.through.filter((reference) => reference.identifier.name === name);
   return declared?.defs.length === 0 ? [...implicit, ...declared.references] : implicit;
+};
+
+const outermost = (node) => {
+  const { parent } = node;
+  const isWrapped =
+    TRANSPARENT.has(parent?.type) && (parent.expression === node || parent.argument === node);
+  return isWrapped ? outermost(parent) : node;
 };
 
 const rule = {
@@ -50,10 +64,14 @@ const rule = {
       return reference?.resolved ? [reference.resolved] : [];
     };
 
-    const checkUse = (node) => {
-      const parent = node.parent;
-      if (TRANSPARENT.has(parent?.type) && parent.expression === node) return checkUse(parent);
-      if (TRANSPARENT.has(parent?.type) && parent.argument === node) return checkUse(parent);
+    const checkUse = (use) => {
+      const node = outermost(use);
+      const { parent } = node;
+      if (parent?.type === "ObjectPattern") {
+        return sourceCode.scopeManager
+          .getDeclaredVariables(parent.parent)
+          .filter((variable) => variable.name === node.value.name);
+      }
       if (parent?.type === "MemberExpression" && parent.object === node) {
         if (isKey(parent.property, parent.computed, EXIT)) reportExit(parent);
         return [];
@@ -69,6 +87,29 @@ const rule = {
           reportExit(property);
       }
       return [];
+    };
+
+    const processOf = (globalObject, seen = new Set()) => {
+      const node = outermost(globalObject);
+      const { parent } = node;
+      if (parent?.type === "MemberExpression" && parent.object === node)
+        return isKey(parent.property, parent.computed, PROCESS) ? [parent] : [];
+      if (parent?.type !== "VariableDeclarator" || parent.init !== node) return [];
+      if (parent.id.type === "ObjectPattern") {
+        return parent.id.properties.filter(
+          (property) =>
+            property.type === "Property" && isKey(property.key, property.computed, PROCESS),
+        );
+      }
+      return sourceCode.scopeManager
+        .getDeclaredVariables(parent)
+        .filter((variable) => !seen.has(variable))
+        .flatMap((variable) => {
+          const seenNow = new Set([...seen, variable]);
+          return variable.references
+            .filter((reference) => !reference.isWrite())
+            .flatMap((reference) => processOf(reference.identifier, seenNow));
+        });
     };
 
     const checkVariables = (variables) => {
@@ -98,8 +139,23 @@ const rule = {
             checkVariables(sourceCode.scopeManager.getDeclaredVariables(specifier));
         }
       },
+      ExportNamedDeclaration(node) {
+        if (!isProcessSource(node.source)) return;
+        reportOutsideHost(node);
+        for (const specifier of node.specifiers) {
+          if (isKey(specifier.local, false, EXIT)) reportExit(specifier);
+        }
+      },
+      ExportAllDeclaration(node) {
+        if (isProcessSource(node.source)) reportOutsideHost(node);
+      },
       ImportExpression(node) {
         if (!isProcessSource(node.source)) return;
+        reportOutsideHost(node);
+        checkVariables(checkUse(node));
+      },
+      CallExpression(node) {
+        if (!loadsProcess(node)) return;
         reportOutsideHost(node);
         checkVariables(checkUse(node));
       },
@@ -109,14 +165,9 @@ const rule = {
           (reference) => reference.identifier,
         );
         const globalObjectUses = GLOBAL_OBJECTS.flatMap((name) =>
-          globalReferences(globalScope, name)
-            .map((reference) => reference.identifier.parent)
-            .filter(
-              (member) =>
-                member?.type === "MemberExpression" &&
-                GLOBAL_OBJECTS.includes(member.object.name) &&
-                isKey(member.property, member.computed, PROCESS),
-            ),
+          globalReferences(globalScope, name).flatMap((reference) =>
+            processOf(reference.identifier),
+          ),
         );
         const uses = [...processUses, ...globalObjectUses];
         for (const use of uses) reportOutsideHost(use);
