@@ -1,7 +1,7 @@
 import type { Secrets } from "../binding/secrets.ts";
 import type { LoadedAuthOptions } from "../definition/auth.ts";
 import { type Attempt, failed, type Unusable } from "../envelope/attempt.ts";
-import type { Missing, Profiles } from "../settings/profiles.ts";
+import type { Missing, Profiles } from "../profiles/profiles.ts";
 import type { Written } from "../settings/settings.ts";
 import { startBrowser } from "./browser.ts";
 import type { Clock } from "./clock.ts";

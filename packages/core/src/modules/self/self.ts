@@ -1,15 +1,14 @@
 import type { Shape } from "../binding/binding.ts";
+import { SELF } from "../command-tree/names.ts";
+import { type Commands, GROUP } from "../command-tree/tree.ts";
 import { waitsForPerson } from "../definition/auth.ts";
 import type { Cli } from "../definition/define.ts";
 import type { Host } from "../host/host.ts";
-import type { ProfileScope } from "../settings/commands.ts";
-import { type Commands, GROUP } from "./tree.ts";
+import type { ProfileScope } from "../profiles/commands.ts";
 
 const PROFILE_COMMANDS = ["set", "list", "show", "bind", "unbind", "delete"] as const;
 const AUTH_COMMANDS = ["login", "finish", "logout"] as const;
 const SKILL_COMMANDS = ["install", "status", "uninstall"] as const;
-
-export const SELF = "self";
 
 async function authOf(
   { name, auth }: Cli,
@@ -28,8 +27,8 @@ function profileGroup(cli: Cli, host: Host): Commands {
     PROFILE_COMMANDS.map((name) => [
       name,
       async () => {
-        const { profileCommand } = await import("../settings/commands.ts");
-        const { openProfiles } = await import("../settings/profiles.ts");
+        const { profileCommand } = await import("../profiles/commands.ts");
+        const { openProfiles } = await import("../profiles/profiles.ts");
         const profiles = openProfiles({ name: cli.name, settings }, host);
         const auth = await authOf(cli, settings, host);
         const command = profileCommand(name, { settings, profiles, auth });

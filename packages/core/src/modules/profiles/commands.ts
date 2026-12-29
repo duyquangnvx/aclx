@@ -17,7 +17,7 @@ import {
   type Written,
   writtenSchema,
   writtenShape,
-} from "./settings.ts";
+} from "../settings/settings.ts";
 
 export type ProfileCommandName = "set" | "list" | "show" | "bind" | "unbind" | "delete";
 

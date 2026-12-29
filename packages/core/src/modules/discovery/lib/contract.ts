@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 
 import { describeBinding } from "../../binding/binding.ts";
-import { SELF } from "../../command-tree/self.ts";
+import { SELF } from "../../command-tree/names.ts";
 import { waitsForPerson } from "../../definition/auth.ts";
 import type { Cli, Example, LoadedCommand } from "../../definition/define.ts";
 import { frameworkCommand } from "../../definition/framework-command.ts";

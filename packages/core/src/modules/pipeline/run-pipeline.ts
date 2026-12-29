@@ -12,8 +12,8 @@ import {
 } from "../binding/binding.ts";
 import { beforeEndOfFlags } from "../binding/reserved.ts";
 import { createSecrets, type Secrets } from "../binding/secrets.ts";
+import { SELF } from "../command-tree/names.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
-import { SELF, selfCommands } from "../command-tree/self.ts";
 import { tokenInUse } from "../definition/auth.ts";
 import { type Cli, type LoadedCommand, loadedCommand } from "../definition/define.ts";
 import {
@@ -29,10 +29,11 @@ import { catalogError, invalidInput, type Warning } from "../envelope/envelope.t
 import { isFailed } from "../envelope/fail.ts";
 import { pendingParts } from "../envelope/pending.ts";
 import type { Host } from "../host/host.ts";
+import { type Choice, chosenProfile } from "../profiles/profiles.ts";
 import { droppedSuggestion } from "./lib/suggest.ts";
 import { type CollectionSpec, collectionOf } from "../schema/collection.ts";
 import { resourceTypeOf } from "../schema/resource.ts";
-import { type Choice, chosenProfile } from "../settings/profiles.ts";
+import { selfCommands } from "../self/self.ts";
 import { refFile } from "../workspace/workspace.ts";
 import { appDirs } from "../workspace/dirs.ts";
 import { type Answering, confirmAnswer, type RunReport, writeAnswer } from "./lib/answer.ts";

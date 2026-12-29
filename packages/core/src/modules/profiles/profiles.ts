@@ -15,7 +15,7 @@ import {
   type StoredSettings,
   type Written,
   writtenSchema,
-} from "./settings.ts";
+} from "../settings/settings.ts";
 import { openStore } from "./store.ts";
 
 export type Missing = Extract<Obstacle, { readonly code: "NOT_FOUND" }>;

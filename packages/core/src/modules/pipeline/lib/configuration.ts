@@ -5,7 +5,7 @@ import type { CatalogError } from "../../envelope/catalog.ts";
 import { needsPerson, type Unusable } from "../../envelope/attempt.ts";
 import type { Obstacle } from "../../envelope/obstacle.ts";
 import type { Host } from "../../host/host.ts";
-import { type Choice, chosenProfile, openProfiles } from "../../settings/profiles.ts";
+import { type Choice, chosenProfile, openProfiles } from "../../profiles/profiles.ts";
 import type { SettingValues } from "../../settings/settings.ts";
 import { obstructed, type Running } from "./settled.ts";
 
