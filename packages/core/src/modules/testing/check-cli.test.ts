@@ -234,12 +234,15 @@ test("an Example with fields left undefined round-trips", async () => {
   expect(problems).toEqual([]);
 });
 
-async function checkedAs(manifest: Readonly<Record<string, unknown>>) {
+async function checkedAs(
+  manifest: Readonly<Record<string, unknown>>,
+  declared: Pick<Cli, "installRegistry"> = {},
+) {
   const packageRoot = await mkdtemp(join(tmpdir(), "aclx-check-cli-"));
   onTestFinished(async () => rm(packageRoot, { recursive: true, force: true }));
   const path = join(packageRoot, "package.json");
   await writeFile(path, JSON.stringify({ version: "1.0.0", ...manifest }));
-  const withoutSkills = defineCli({ name: "tracker", commands: {}, skills: false });
+  const withoutSkills = defineCli({ name: "tracker", commands: {}, skills: false, ...declared });
   return { path, problems: await checkCli(withoutSkills, { packageRoot }) };
 }
 
@@ -268,6 +271,15 @@ test.each([
   ["has no name", { registry: "ssh://npm.acme.example/" }, { name: undefined }],
 ])("finds no fault with a package that %s", async (_, publishConfig, manifest) => {
   const { problems } = await checkedAs({ name: "@acme/tracker", publishConfig, ...manifest });
+
+  expect(problems).toEqual([]);
+});
+
+test("finds no fault with the registry a package publishes to when the CLI is installed from another", async () => {
+  const { problems } = await checkedAs(
+    { name: "@acme/tracker", publishConfig: { registry: "ssh://publish.acme.example/" } },
+    { installRegistry: "https://npm.acme.example/" },
+  );
 
   expect(problems).toEqual([]);
 });

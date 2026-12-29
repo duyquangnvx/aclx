@@ -6,11 +6,15 @@ import { describe, expect, test } from "vitest";
 import { skillMd, writeFiles } from "./tests/package.ts";
 import { dirsOf, MARKED, setup, statesOf } from "./tests/setup.ts";
 
-async function fallbackOf(packageJson: Readonly<Record<string, unknown>>): Promise<string> {
-  const { home, client } = await setup({
+async function fallbackOf(
+  packageJson: Readonly<Record<string, unknown>>,
+  installRegistry?: string,
+): Promise<string> {
+  const files = {
     "skills/fixture-use/SKILL.md": MARKED,
     "package.json": JSON.stringify({ version: "1.0.0", ...packageJson }),
-  });
+  };
+  const { home, client } = await setup(files, installRegistry);
   await client.run(["self", "skills", "install"]);
   const rendered = await readFile(join(dirsOf(home)[0] ?? "", "SKILL.md"), "utf8");
   const line = rendered.split("\n").find((text) => text.startsWith("!")) ?? "";
@@ -93,6 +97,36 @@ describe("rendering", () => {
     );
   });
 
+  test.each(["https://publish.acme.example/", "ssh://publish.acme.example/"])(
+    "names the registry that the CLI is installed from when the package publishes to %s",
+    async (registry) => {
+      const packageJson = { name: "@acme/fixture-cli", publishConfig: { registry } };
+
+      expect(await fallbackOf(packageJson, "https://npm.acme.example")).toBe(
+        "fixture is not on PATH: install it with npm install -g --@acme:registry=https://npm.acme.example/ @acme/fixture-cli",
+      );
+    },
+  );
+
+  test("names no registry when the CLI is installed from npm's default one, wherever it publishes to", async () => {
+    const packageJson = {
+      name: "@acme/fixture-cli",
+      publishConfig: { registry: "https://publish.acme.example/" },
+    };
+
+    expect(await fallbackOf(packageJson, "https://registry.npmjs.org")).toBe(
+      "fixture is not on PATH: install it with npm install -g @acme/fixture-cli",
+    );
+  });
+
+  test("gives no command for a private package, though the CLI names where it is installed from", async () => {
+    const packageJson = { name: "@acme/fixture-cli", private: true };
+
+    expect(await fallbackOf(packageJson, "https://npm.acme.example/")).toBe(
+      "fixture is not on PATH: install it",
+    );
+  });
+
   test("gives no command for a private package, whose name a stranger may hold", async () => {
     expect(await fallbackOf({ name: "@acme/fixture-cli", private: true })).toBe(
       "fixture is not on PATH: install it",
@@ -120,6 +154,7 @@ describe("rendering", () => {
     ["holds a password", "https://ana:s3cret@npm.acme.example/"],
     ["is not on HTTP", "ssh://npm.acme.example/"],
     ["is not text", 42],
+    ["is null", null],
   ])("gives no command for a registry that %s", async (_, registry) => {
     const publishConfig = { registry };
 

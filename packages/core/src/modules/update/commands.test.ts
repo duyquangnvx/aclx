@@ -139,3 +139,50 @@ describe("the registry that package.json publishes to", () => {
     expect(JSON.stringify([envelope, setup.npm.asked])).not.toContain("registry");
   });
 });
+
+describe("the registry that the CLI is installed from", () => {
+  const ELSEWHERE = { registry: "https://publish.acme.example/" };
+
+  test.each([
+    ["for the scope of the package", "@acme/shop", ELSEWHERE, "--@acme:registry="],
+    ["for every package when the name has no scope", "shop", ELSEWHERE, "--registry="],
+    [
+      "also when the package publishes to one that no command can name",
+      "@acme/shop",
+      { registry: "https://ana:s3cret@publish.acme.example/" },
+      "--@acme:registry=",
+    ],
+  ])(
+    "is asked and named instead of the one it publishes to, %s",
+    async (_, name, publishConfig, option) => {
+      const { setup } = await globalCopy({ manifest: { name, version: "1.4.0", publishConfig } });
+      const cli = defineCli({ name: "shop", commands: {}, installRegistry: REGISTRY });
+
+      const { envelope } = await updateCheck({ ...setup, cli });
+
+      const flag = `${option}${REGISTRY}`;
+      expect(setup.npm.asked[0]).toContain(flag);
+      expect(envelope).toMatchObject({
+        data: {
+          commands: [expect.stringMatching(new RegExp(` ${flag} ${name}@1\\.5\\.0$`, "u"))],
+        },
+      });
+      expect(JSON.stringify([envelope, setup.npm.asked])).not.toContain("publish.acme.example");
+    },
+  );
+
+  test.each([
+    "https://ana:s3cret@npm.acme.example/",
+    "https://npm.acme.example/?token=s3cret",
+    "https://npm.acme.example/s3cret'b/",
+    "ssh://s3cret/",
+    "npm.acme.example/s3cret",
+    "",
+  ])("is refused by defineCli without showing it, when no command can name it: %j", (address) => {
+    expect(() => defineCli({ name: "shop", commands: {}, installRegistry: address })).toThrow(
+      new TypeError(
+        "defineCli() expected installRegistry to be an http or https address without a user, a query or a character that a shell reads",
+      ),
+    );
+  });
+});

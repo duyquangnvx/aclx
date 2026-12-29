@@ -24,6 +24,11 @@ const manifestSchema = z.looseObject({
 });
 const answerSchema = z.object({ data: z.object({ commands: z.array(z.string()) }) });
 
+type Publishing = {
+  readonly folderName?: string;
+  readonly publishConfig?: Readonly<Record<string, string>>;
+};
+
 async function manifestIn(folder: string) {
   return manifestSchema.parse(JSON.parse(await readFile(join(folder, "package.json"), "utf8")));
 }
@@ -37,9 +42,12 @@ let bothVersions: readonly Tarball[] = [];
 let withoutNewer: Registry;
 let withNewer: Registry;
 
-async function asPublished(version: string): Promise<string> {
+async function asPublished(
+  version: string,
+  { folderName = `podyard-${version}`, publishConfig = {} }: Publishing = {},
+): Promise<string> {
   const { private: _, files = [], ...manifest } = await manifestIn(PACKAGE_ROOT);
-  const copy = join(folder, `podyard-${version}`);
+  const copy = join(folder, folderName);
   await Promise.all(
     files.map(async (path) => cp(join(PACKAGE_ROOT, path), join(copy, path), { recursive: true })),
   );
@@ -50,9 +58,20 @@ async function asPublished(version: string): Promise<string> {
   const dependencies = Object.fromEntries(await Promise.all(versions));
   await writeFile(
     join(copy, "package.json"),
-    JSON.stringify({ ...manifest, version, files, dependencies }),
+    JSON.stringify({ ...manifest, version, files, dependencies, publishConfig }),
   );
   return copy;
+}
+
+async function installedFrom(installRegistry: string, published: Publishing): Promise<Tarball> {
+  const copy = await asPublished(CURRENT, published);
+  const definition = join(copy, "dist", "cli.js");
+  const built = await readFile(definition, "utf8");
+  const name = 'name: "podyard",';
+  if (!built.includes(name)) throw new Error(`Expected ${name} in ${definition}`);
+  const declared = `${name} installRegistry: ${JSON.stringify(installRegistry)},`;
+  await writeFile(definition, built.replace(name, declared));
+  return packed(copy, folder);
 }
 
 type Machine = {
@@ -188,6 +207,41 @@ describe("a published podyard that npm installed globally", REAL_NPM, () => {
     });
   });
 });
+
+describe(
+  "a podyard that people install from another registry than it is published to",
+  REAL_NPM,
+  () => {
+    test("is upgraded from the first, and nothing is asked of the second", async () => {
+      const mirror = await registryOfTest(bothVersions);
+      const publishedTo = await registryOfTest(bothVersions);
+      const current = await installedFrom(mirror.url, {
+        folderName: "podyard-behind-a-mirror",
+        publishConfig: { registry: publishedTo.url },
+      });
+      const personal = await registryOfTest([...currentOnly, current]);
+      const { env: machine, globalCopy } = await withCurrentInstalled(personal.url);
+      const ownHome = await mkdtemp(join(folder, "home-"));
+      const env = { ...machine, HOME: ownHome, USERPROFILE: ownHome };
+
+      await inShell("podyard self skills install", ownHome, env);
+      const skill = await readFile(
+        join(ownHome, ".agents", "skills", "podyard", "SKILL.md"),
+        "utf8",
+      );
+      const { answer } = await updateCheck(globalCopy, env);
+      const { commands } = answerSchema.parse(answer).data;
+      for (const command of commands) await inShell(command, ownHome, env);
+      const version = await inShell("podyard --version", ownHome, env);
+
+      expect(skill).toContain(`install it with npm install -g --registry=${mirror.url} podyard'`);
+      expect(answer).toMatchObject({ data: { current: CURRENT, latest: NEWER, upToDate: false } });
+      expect(commands[0]).toContain(` --registry=${mirror.url} podyard@${NEWER}`);
+      expect(version.trim()).toBe(NEWER);
+      expect(publishedTo.asked).toEqual([]);
+    });
+  },
+);
 
 describe("a published podyard that asks", REAL_NPM, () => {
   let installed: Machine;

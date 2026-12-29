@@ -46,6 +46,7 @@ import type { SettingsChecks } from "../settings/checks.ts";
 import { checkSettings } from "../settings/settings.ts";
 import { type AuthChecks, type AuthDeclaration, checkAuth } from "./auth.ts";
 import type { InputExportChecks } from "./input-export.ts";
+import { checkedInstallRegistry } from "./registry-address.ts";
 
 /** The most a command may do to business state, whatever its input; `confirm` defaults to true for `destructive`, false for `write`. */
 export type Execution<I = Readonly<Record<string, unknown>>> =
@@ -318,6 +319,7 @@ export interface Cli<
   readonly skills?: ShippedPath;
   readonly context?: () => AppContext;
   readonly outputBudget?: number;
+  readonly installRegistry?: string;
 }
 
 /**
@@ -391,11 +393,12 @@ export function defineCli<
   if (definition.settings !== undefined) checkSettings(definition.settings);
   checkAuth(definition);
   checkDeps(definition.deps);
-  const { outputBudget } = definition;
+  const { installRegistry, outputBudget } = definition;
   if (outputBudget !== undefined && !(Number.isSafeInteger(outputBudget) && outputBudget > 0)) {
     throw new TypeError(
       `defineCli() expected outputBudget to be a positive whole number of bytes, got ${outputBudget}`,
     );
   }
-  return definition;
+  if (installRegistry === undefined) return definition;
+  return { ...definition, installRegistry: checkedInstallRegistry(installRegistry) };
 }
