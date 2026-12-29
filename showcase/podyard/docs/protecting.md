@@ -8,15 +8,17 @@ description: Give a Show a listener password without typing it into a command, c
 `podyard show protect` gives a Show a listener password, which a listener has to give from then on. It has at least 8 characters.
 
 ```sh
-podyard show protect <show-id> --password-file password.txt
-pass show podcasts/tide-tables | podyard show protect <show-id> --password-file -
+podyard show protect <show-id> --password-file password.txt --yes
+pass show podcasts/tide-tables | podyard show protect <show-id> --password-file - --yes
 ```
+
+`--yes` says that [an earlier password](#change-it) may be replaced. If you are an agent and do not know whether there is one, ask the user first.
 
 The password comes from a file or a pipe, because whatever is typed into a command can be seen by other processes and stays in the shell's history. One line ending at the end is not part of it. If you are an agent, do not write the password yourself, in a heredoc either: it would stay in your transcript. Ask the user for a file that holds it, or for the command that prints it.
 
 ## Change it
 
-Run the command again with another password, which replaces the earlier one. The result is the Show. No command returns the password or tells whether a Show has one.
+Run the command again with another password, which replaces the earlier one. The result is the Show. No command returns the password or tells whether a Show has one, so the earlier one is lost.
 
 ## When it fails
 

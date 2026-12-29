@@ -11,10 +11,9 @@ import {
   SLOW_TEST_MS,
 } from "./faults.ts";
 import { startStandIn } from "./stand-in.ts";
-import { META, start } from "./start.ts";
+import { META, start, YES } from "./start.ts";
 
 const HELLO = { show: "show_tide", message: 'Season two starts on "Monday".\nÀ bientôt!' };
-const YES = { flags: { yes: true } };
 const KEY = "launch-2026-12:01";
 const KEYED = { flags: { yes: true, idempotencyKey: KEY } };
 

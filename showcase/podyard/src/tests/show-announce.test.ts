@@ -7,7 +7,7 @@ import { describe, expect, test } from "vitest";
 
 import { ACCOUNTS, temporaryFolder } from "./episodes.ts";
 import { startStandIn } from "./stand-in.ts";
-import { META, start, TOKEN } from "./start.ts";
+import { META, start, TOKEN, YES } from "./start.ts";
 
 const HOLD_MS = 60_000;
 const SLOW_TEST_MS = 15_000;
@@ -18,7 +18,6 @@ const ANNOUNCEMENT = {
 };
 
 const HELLO = { show: "show_tide", message: 'Season two starts on "Monday".\nÀ bientôt!' };
-const YES = { flags: { yes: true } };
 const KEY = "launch-2026-12:01";
 const KEYED = { flags: { yes: true, idempotencyKey: KEY } };
 

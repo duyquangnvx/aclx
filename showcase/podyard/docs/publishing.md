@@ -33,10 +33,10 @@ When the command was killed, there is no failure to read. [Look for the Draft](#
 
 ```sh
 podyard episode get <episode-id>
-podyard episode update <episode-id> --cover cover.png --show <show-id>
+podyard episode update <episode-id> --cover cover.png --show <show-id> --yes
 ```
 
-The first command shows what is missing: the cover when `hasCover` is `false`, the Show when `showId` is `null`. Give the second only that. You may repeat it, and it never creates an Episode.
+The first command shows what is missing: the cover when `hasCover` is `false`, the Show when `showId` is `null`. Give the second only that. `--yes` is needed only with `--cover`, which replaces an earlier cover for good. While `hasCover` is `false`, there is none to lose. You may repeat the command, and it never creates an Episode.
 
 ### Look for the Draft
 

@@ -35,7 +35,7 @@ export default defineCommand({
   description: "Replace the manual of a product",
   input,
   output: z.object({ pages: z.int() }),
-  execution: { effect: "write", idempotency: "natural" },
+  execution: { effect: "destructive", idempotency: "natural" },
   errors: [...HTTP_ERRORS, "NOT_FOUND"],
   run: async ({ input: { id, manual }, deps: { service } }) => {
     const type = manual.mimeType;

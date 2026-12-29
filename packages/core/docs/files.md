@@ -86,7 +86,7 @@ export default defineCommand({
   description: "Replace the photo of a product",
   input,
   output: z.object({ width: z.number(), height: z.number() }),
-  execution: { effect: "write", idempotency: "natural" },
+  execution: { effect: "destructive", idempotency: "natural" },
   cli: { positional: ["product", "photo"] },
   errors: ["NOT_FOUND"],
   run: async ({ input: { product, photo }, deps: { shop } }) => {
@@ -96,6 +96,8 @@ export default defineCommand({
   },
 });
 ```
+
+It is `destructive` because [nobody can read the earlier photo](runs.md#execution) from the shop.
 
 The caller passes a path, or `-` for stdin. Before the Dependencies are built, the framework checks that the file can be read, and that an image is one of the formats. A file that fails this is `INVALID_INPUT`. `run` gets an object with `path`, `mimeType`, `bytes()` and `text()`, and an image has `width` and `height` too. The contents are read when you ask for them. In a command that makes several changes, read them before the first one: when the file is gone by then, `bytes()` throws, and the caller learns nothing of the changes already made.
 

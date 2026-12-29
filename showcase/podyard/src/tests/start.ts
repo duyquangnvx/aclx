@@ -15,6 +15,8 @@ export const PACKAGE_ROOT = join(import.meta.dirname, "..", "..");
 
 export const TOKEN = "token-ana";
 
+export const YES = { flags: { yes: true } };
+
 export const META = {
   runId: expect.any(String) as unknown,
   durationMs: 0,

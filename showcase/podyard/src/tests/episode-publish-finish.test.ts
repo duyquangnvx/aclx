@@ -7,7 +7,7 @@ import { jpegCover, recording, TIDE_TABLES } from "./episodes.ts";
 import { everyTry, HOLD_MS, TIMEOUT_ENV } from "./faults.ts";
 import { FERRY } from "./ferry.ts";
 import { LATE_MS, lookAgain } from "./look-again.ts";
-import { ANA, start, TOKEN } from "./start.ts";
+import { ANA, start, TOKEN, YES } from "./start.ts";
 
 const SLOW_TEST_MS = 20_000;
 
@@ -147,11 +147,15 @@ describe("finishing an episode publish whose upload got no reply", () => {
       if (draft === undefined) throw new Error("Expected the upload to arrive");
       const { id } = draft;
       expect(message).toContain("finish it with episode update: set the cover, add the Episode");
-      const finished = await podyard.run("episode update", {
-        episode: id,
-        cover: input.cover,
-        show: input.show,
-      });
+      const finished = await podyard.run(
+        "episode update",
+        {
+          episode: id,
+          cover: input.cover,
+          show: input.show,
+        },
+        YES,
+      );
 
       assertOk(finished);
       await expectPublishedOnce(service, id);
@@ -202,11 +206,15 @@ describe.each([
       const { id, hasCover } = episodeSchema.parse(looked.envelope).data;
       expect(message).toContain(`Created the Draft ${id}.`);
       expect(message).toContain("finish it with episode update, which may be repeated");
-      const finished = await podyard.run("episode update", {
-        episode: id,
-        ...(hasCover ? {} : { cover: input.cover }),
-        show: input.show,
-      });
+      const finished = await podyard.run(
+        "episode update",
+        {
+          episode: id,
+          ...(hasCover ? {} : { cover: input.cover }),
+          show: input.show,
+        },
+        hasCover ? {} : YES,
+      );
 
       assertOk(finished);
       await expectPublishedOnce(service, id);
@@ -251,11 +259,15 @@ describe("finishing an episode publish that failed as INTERNAL", () => {
       const [draft] = await found(["--status", "draft"]);
       expect(draft).toMatchObject({ hasCover });
       const id = draft?.id ?? "";
-      const finished = await podyard.run("episode update", {
-        episode: id,
-        ...(hasCover ? {} : { cover: input.cover }),
-        show: input.show,
-      });
+      const finished = await podyard.run(
+        "episode update",
+        {
+          episode: id,
+          ...(hasCover ? {} : { cover: input.cover }),
+          show: input.show,
+        },
+        hasCover ? {} : YES,
+      );
 
       assertOk(finished);
       await expectPublishedOnce(service, id);
