@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { expect, test } from "vitest";
 
-import { freshDirectory, installed, latest, npm, updateCheck } from "./tests/run-on.ts";
+import { freshDirectory, installed, latest, npm, updateCheck } from "./tests/setup.ts";
 
 test.skipIf(platform() === "win32")(
   "a newer version gives the command that installs it where the CLI is installed",

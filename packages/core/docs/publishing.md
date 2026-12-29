@@ -77,17 +77,17 @@ $ shop self update-check
 {"ok":true,"data":{"current":"1.4.0","latest":"1.5.0","upToDate":false,"commands":["npm install -g --prefix /home/ana/.nvm/versions/node/v24.21.0 @acme/shop@1.5.0","shop self skills install"],"reason":null},"meta":{...}}
 ```
 
-- **`commands`** are to be run in this order, up to the first one that fails. The framework never runs them, so the user sees the `npm install -g` and can refuse it.
+- **`commands`** are to be run in this order, up to the first one that fails. The framework never runs them, so the user sees the `npm install -g` and can refuse it. When the user's npm has a `min-release-age`, npm refuses the install with `ETARGET` until the version is old enough, and the agent leaves that setting alone.
 - **`upToDate`** is `true`, and `commands` is empty, when the registry has nothing newer under the tag `latest`.
 - **`reason`** says why there is no command although a newer version is out: this copy is not a global one of npm. It came from pnpm, Volta, Homebrew or `npx`, belongs to a project, or is a linked checkout. The agent then installs `latest` the way the copy was installed.
 
 The question goes through the npm that ships with the running Node, so it uses the same `.npmrc`, registry, token and proxy as the install. If your package is not on the registry that npm uses by default, set `publishConfig.registry` in `package.json`: the question, the install command and the line in an installed skill then name it, for the scope when the package has one. Give a plain `https://` or `http://` address, without a user, a password or a query. Any other is not used: `self update-check` then fails with `NOT_FOUND`, the skill gives no install command, and [`checkCli`](testing.md#check-the-whole-cli) reports it. The default registry of npm is never named, so that a mirror in the user's `.npmrc` still works.
 
-| Failure                | When                                                                                                                                                  |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `UNAVAILABLE`          | The registry cannot be reached                                                                                                                        |
-| `NOT_FOUND`            | The registry does not know the package, which also happens to someone who is not signed in to a private one, or `package.json` says `"private": true` |
-| `USER_ACTION_REQUIRED` | The running Node has no npm beside it, or npm needs another configuration or sign-in                                                                  |
+| Failure                | When                                                                                                                                                                                                                                                |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UNAVAILABLE`          | The registry cannot be reached, does not answer in time, or answers 429 or 5xx                                                                                                                                                                      |
+| `NOT_FOUND`            | The registry does not know the package, which also happens to someone who is not signed in to a private one, or has no version tagged `latest`. Or `package.json` says `"private": true`, or lacks a name, a version or a registry that can be used |
+| `USER_ACTION_REQUIRED` | The running Node has no npm beside it, or npm needs another configuration or sign-in, as after a 401 or with `offline=true`                                                                                                                         |
 
 ## Before a release
 

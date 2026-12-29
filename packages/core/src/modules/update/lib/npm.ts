@@ -3,16 +3,10 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import { type Attempt, failed, needsPerson } from "../../envelope/attempt.ts";
+import { type Attempt, failed, needsPerson, type Problem } from "../../envelope/attempt.ts";
 import { CLEANUP_FAILED, type Warning } from "../../envelope/envelope.ts";
-import type { Obstacle } from "../../envelope/obstacle.ts";
 import type { Host, NpmEnd } from "../../host/host.ts";
 import { removed } from "../../workspace/workspace.ts";
-
-type Problem = Extract<
-  Obstacle,
-  { readonly code: "NOT_FOUND" | "UNAVAILABLE" | "USER_ACTION_REQUIRED" }
->;
 
 type Answer = Attempt<string, Problem>;
 
@@ -36,7 +30,8 @@ const NO_CONNECTION: ReadonlySet<string> = new Set([
 const NpmError = z.object({ error: z.object({ code: z.string(), summary: z.string() }) });
 const NpmVersion = z.union([z.string(), z.tuple([z.string()]).transform(([version]) => version)]);
 
-const ASK_THE_REGISTRY_ONCE = ["--json", "--offline=false", "--fetch-retries=0"];
+const ONLY_THE_ANSWER = ["--json", "--update-notifier=false"];
+const WITHOUT_REPEATS = "--fetch-retries=0";
 
 function json(text: string): unknown {
   try {
@@ -105,7 +100,7 @@ async function withEmptyFolder<T>(
 export function questionsAbout(asking: Asking): Questions {
   const { name, registryFlags, host, signal } = asking;
   const ask = async (args: readonly string[]): Promise<Answer> => {
-    const end = await host.npm(args, signal);
+    const end = await host.npm([...args, ...ONLY_THE_ANSWER], signal);
     if (end.kind === "absent") {
       const message = `This CLI runs on ${end.node}, which has no npm beside it to ask the registry with. Install a Node.js that comes with npm.`;
       return failed(needsPerson(message));
@@ -114,7 +109,7 @@ export function questionsAbout(asking: Asking): Questions {
       ? { ok: true, value: end.stdout.trim() }
       : failed(problemOf(name, end));
   };
-  const question = ["view", "-g", `${name}@latest`, "version", ...ASK_THE_REGISTRY_ONCE];
+  const question = ["view", "-g", `${name}@latest`, "version", WITHOUT_REPEATS];
   return {
     latest: async () => {
       const answer = await withEmptyFolder(asking, async (cache) =>
@@ -127,6 +122,6 @@ export function questionsAbout(asking: Asking): Questions {
       }
       return { ok: true, value: NpmVersion.parse(json(answer.value)) };
     },
-    globalRoot: async () => ask(["root", "-g", "--json"]),
+    globalRoot: async () => ask(["root", "-g"]),
   };
 }

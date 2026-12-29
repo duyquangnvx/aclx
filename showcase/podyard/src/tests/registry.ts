@@ -29,11 +29,20 @@ export async function packed(folder: string, into: string): Promise<Tarball> {
   return { manifest: manifestSchema.parse(manifest), bytes };
 }
 
-export type Registry = { readonly url: string; readonly stop: () => Promise<void> };
+/** `asked` has the path of each request so far, in the order in which they came. */
+export type Registry = {
+  readonly url: string;
+  readonly asked: readonly string[];
+  readonly stop: () => Promise<void>;
+};
 
-/** Starts a registry on this machine that holds these tarballs and knows no other package. The last one of a name is its latest version. */
-export async function startRegistry(tarballs: readonly Tarball[]): Promise<Registry> {
+/** Starts a registry on this machine that holds these tarballs and knows no other package. The last one of a name is its latest version. One that is `private` answers every request with a 401. */
+export async function startRegistry(
+  tarballs: readonly Tarball[],
+  access: "public" | "private" = "public",
+): Promise<Registry> {
   let url = "";
+  const asked: string[] = [];
   const versionOf = ({ manifest, bytes }: Tarball, index: number) => ({
     ...manifest,
     dist: {
@@ -55,6 +64,12 @@ export async function startRegistry(tarballs: readonly Tarball[]): Promise<Regis
   };
   const server = createServer((request, response) => {
     const path = decodeURIComponent(request.url ?? "").slice(1);
+    asked.push(path);
+    if (access === "private") {
+      response.statusCode = 401;
+      response.end(JSON.stringify({ error: "Sign in first" }));
+      return;
+    }
     const index = /^tarballs\/(?<index>\d+)\.tgz$/u.exec(path)?.groups?.["index"];
     const body = index === undefined ? documentOf(path) : tarballs[Number(index)]?.bytes;
     response.statusCode = body === null || body === undefined ? 404 : 200;
@@ -67,6 +82,7 @@ export async function startRegistry(tarballs: readonly Tarball[]): Promise<Regis
   url = `http://127.0.0.1:${String(address.port)}/`;
   return {
     url,
+    asked,
     stop: async () => {
       server.closeAllConnections();
       server.close();

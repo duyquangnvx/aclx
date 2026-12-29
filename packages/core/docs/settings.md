@@ -84,7 +84,7 @@ $ shop order list --profile stagin
 {"ok":false,"error":{"code":"NOT_FOUND","message":"No Profile is called 'stagin', which --profile names. There are: live, staging","outcome":"not_started","recovery":{"strategy":"none"}},"meta":{...,"profile":null}}
 ```
 
-The commands `self profile list` and `unbind` and those under `self skills` use no Profile, so none has to be chosen for them. A `--profile` with a name that does not exist fails there too. [`self profile show`](#see-where-a-value-comes-from) reports it instead, and why none could be chosen.
+The commands `self profile list` and `unbind`, `self update-check` and those under `self skills` use no Profile, so none has to be chosen for them. A `--profile` with a name that does not exist fails there too. [`self profile show`](#see-where-a-value-comes-from) reports it instead, and why none could be chosen.
 
 There is no command that switches to a Profile for the calls after it, because another terminal or agent on the machine would switch too.
 
