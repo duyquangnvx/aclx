@@ -136,7 +136,7 @@ describe("rendering", () => {
       "https://pkgs.dev.azure.com/acme/_packaging/feed@Local/npm/registry/",
       "https://pkgs.dev.azure.com/acme/_packaging/feed@Local/npm/registry/",
     ],
-    ["https://npm.acme.example:8443/a%2Fb/", "https://npm.acme.example:8443/a%2Fb/"],
+    ["https://npm.acme.example:8443/~ana/a%2Fb/", "https://npm.acme.example:8443/~ana/a%2Fb/"],
   ])("writes the registry %j as %s", async (registry, written) => {
     const publishConfig = { registry };
 
@@ -145,16 +145,38 @@ describe("rendering", () => {
     );
   });
 
-  test("names the registry that npm publishes a scope to, before the one for every package", async () => {
+  test.each([
+    ["the scope's own before the one for every package", "@acme/fixture-cli", "--@acme:registry="],
+    ["the one for every package when the name has no scope", "fixture-cli", "--registry="],
+  ])("chooses the registry as npm does when it publishes: %s", async (_, name, flag) => {
     const publishConfig = {
-      registry: "https://other.example/",
-      "@acme:registry": "https://npm.acme.example/",
+      registry: name.startsWith("@") ? "https://other.example/" : "https://npm.acme.example/",
+      "@acme:registry": name.startsWith("@")
+        ? "https://npm.acme.example/"
+        : "https://other.example/",
+      "@else:registry": "https://else.example/",
     };
 
-    expect(await fallbackOf({ name: "@acme/fixture-cli", publishConfig })).toBe(
-      "fixture is not on PATH: install it with npm install -g --@acme:registry=https://npm.acme.example/ @acme/fixture-cli",
+    expect(await fallbackOf({ name, publishConfig })).toBe(
+      `fixture is not on PATH: install it with npm install -g ${flag}https://npm.acme.example/ ${name}`,
     );
   });
+
+  test.each([
+    ["@acme/fixture-cli", { registry: "https://registry.npmjs.org/" }],
+    ["fixture-cli", { registry: "HTTPS://Registry.npmjs.org:443" }],
+    [
+      "@acme/fixture-cli",
+      { "@acme:registry": "https://registry.npmjs.org", registry: "https://other.example/" },
+    ],
+  ])(
+    "leaves npm's default registry out, which a mirror of the person may stand in for: %s, %j",
+    async (name, publishConfig) => {
+      expect(await fallbackOf({ name, publishConfig })).toBe(
+        `fixture is not on PATH: install it with npm install -g ${name}`,
+      );
+    },
+  );
 
   test("does not depend on the CLI's version", async () => {
     const { packageRoot, client } = await setup({ "skills/fixture-use/SKILL.md": MARKED });

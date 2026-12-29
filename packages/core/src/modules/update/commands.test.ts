@@ -128,8 +128,11 @@ describe("the registry that package.json publishes to", () => {
     });
   });
 
-  test("is left to the configuration of npm when package.json names none", async () => {
-    const { on } = await globalCopy({ manifest: { ...SHOP, publishConfig: { access: "public" } } });
+  test.each([
+    ["none", { access: "public" }],
+    ["npm's default", { registry: "https://registry.npmjs.org" }],
+  ])("is left to the configuration of npm when package.json names %s", async (_, publishConfig) => {
+    const { on } = await globalCopy({ manifest: { ...SHOP, publishConfig } });
 
     const { envelope } = await updateCheck(on);
 

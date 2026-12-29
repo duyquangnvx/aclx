@@ -13,7 +13,8 @@ export type PublicPackage = {
 export type NpmPackage =
   | PublicPackage
   | { readonly kind: "private" }
-  | { readonly kind: "unknown"; readonly problem: string };
+  | { readonly kind: "unnamed"; readonly problem: string }
+  | { readonly kind: "unusable-registry"; readonly problem: string };
 
 const NAME = /^(?:@[a-z\d][\w.\-]*\/)?[a-z\d][\w.\-]*$/iv;
 
@@ -26,8 +27,17 @@ const PackageJson = z.union([
   }),
 ]);
 const PublishConfig = z.record(z.string(), z.unknown()).default({});
-const ONE_WORD_IN_EVERY_SHELL = /^https?:\/\/[\w.\-]+(?::\d+)?\/[\w.\-:\/%@]*$/v;
-const Registry = z.url({ normalize: true }).regex(ONE_WORD_IN_EVERY_SHELL);
+const WebAddress = z.url({ protocol: /^https?$/v, normalize: true });
+const DEFAULT_REGISTRY = "https://registry.npmjs.org/";
+const SAFE_WITHOUT_QUOTES = /^[\w.~\-:\/%@]+$/v;
+
+function usableAddress(declared: unknown): string | null {
+  const parsed = WebAddress.safeParse(declared);
+  if (!parsed.success) return null;
+  const { href, username, password } = new URL(parsed.data);
+  const isPlain = username === "" && password === "" && SAFE_WITHOUT_QUOTES.test(href);
+  return isPlain ? href : null;
+}
 
 function registryKey(name: string): string {
   return name.startsWith("@") ? `${name.split("/")[0]}:registry` : "registry";
@@ -36,17 +46,19 @@ function registryKey(name: string): string {
 function identityIn(packageJson: unknown, path: string): NpmPackage {
   const found = PackageJson.safeParse(packageJson);
   if (!found.success) {
-    return { kind: "unknown", problem: `Expected the name of an npm package in ${path}` };
+    return { kind: "unnamed", problem: `Expected the name of an npm package in ${path}` };
   }
   if (found.data.private === true) return { kind: "private" };
   const { name, publishConfig } = found.data;
   const config = PublishConfig.safeParse(publishConfig);
   const declared = config.data?.[registryKey(name)] ?? config.data?.["registry"];
   if (config.success && declared === undefined) return { kind: "public", name, registry: null };
-  const registry = Registry.safeParse(declared);
-  if (registry.success) return { kind: "public", name, registry: registry.data };
-  const problem = `Expected the registry in the publishConfig of ${path} to be an http or https address without a user, a query or a character that a shell reads`;
-  return { kind: "unknown", problem };
+  const registry = usableAddress(declared);
+  if (registry === null) {
+    const problem = `Expected the registry in the publishConfig of ${path} to be an http or https address without a user, a query or a character that a shell reads`;
+    return { kind: "unusable-registry", problem };
+  }
+  return { kind: "public", name, registry: registry === DEFAULT_REGISTRY ? null : registry };
 }
 
 /**
@@ -57,7 +69,7 @@ function identityIn(packageJson: unknown, path: string): NpmPackage {
  */
 export function readNpmPackage(packageRoot: string | null): NpmPackage {
   if (packageRoot === null) {
-    return { kind: "unknown", problem: "Expected a package.json above the entry file" };
+    return { kind: "unnamed", problem: "Expected a package.json above the entry file" };
   }
   const path = join(packageRoot, "package.json");
   try {
@@ -65,7 +77,7 @@ export function readNpmPackage(packageRoot: string | null): NpmPackage {
   } catch (thrown) {
     const message = thrown instanceof Error ? thrown.message : String(thrown);
     return {
-      kind: "unknown",
+      kind: "unnamed",
       problem: `Expected the name of an npm package in ${path}: ${message}`,
     };
   }

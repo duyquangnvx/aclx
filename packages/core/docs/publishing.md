@@ -81,7 +81,7 @@ $ shop self update-check
 - **`upToDate`** is `true`, and `commands` is empty, when the registry has nothing newer under the tag `latest`.
 - **`reason`** says why there is no command although a newer version is out: this copy is not a global one of npm. It came from pnpm, Volta, Homebrew or `npx`, belongs to a project, or is a linked checkout. The agent then installs `latest` the way the copy was installed.
 
-The question goes through the npm that ships with the running Node, so it uses the same `.npmrc`, registry, token and proxy as the install. If your package is not on the registry that npm uses by default, set `publishConfig.registry` in `package.json`: the question, the install command and the line in an installed skill then name it, for the scope when the package has one. Give a plain `https://` or `http://` address, without a user, a password or a query. Any other is not used: `self update-check` then fails with `NOT_FOUND`, and the skill gives no install command.
+The question goes through the npm that ships with the running Node, so it uses the same `.npmrc`, registry, token and proxy as the install. If your package is not on the registry that npm uses by default, set `publishConfig.registry` in `package.json`: the question, the install command and the line in an installed skill then name it, for the scope when the package has one. Give a plain `https://` or `http://` address, without a user, a password or a query. Any other is not used: `self update-check` then fails with `NOT_FOUND`, the skill gives no install command, and [`checkCli`](testing.md#check-the-whole-cli) reports it. The default registry of npm is never named, so that a mirror in the user's `.npmrc` still works.
 
 | Failure                | When                                                                                                                                                  |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -91,7 +91,7 @@ The question goes through the npm that ships with the running Node, so it uses t
 
 ## Before a release
 
-Let [`checkCli`](testing.md#check-the-whole-cli) pass. Of what you ship, it finds a `docs`, `changelog` or `skills` path that you set in `defineCli` and that does not exist, and every skill that cannot be installed. Look at the rest with the built CLI:
+Let [`checkCli`](testing.md#check-the-whole-cli) pass. Of what you ship, it finds a `docs`, `changelog` or `skills` path that you set in `defineCli` and that does not exist, every skill that cannot be installed, and a `publishConfig.registry` that cannot be used. Look at the rest with the built CLI:
 
 ```sh
 node dist/main.js --context
