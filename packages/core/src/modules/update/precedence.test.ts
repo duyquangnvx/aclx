@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { freshDirectory, installed, latest, npm, SHOP, updateCheck } from "./tests/run-on.ts";
+import { freshDirectory, installed, latest, npm, SHOP, updateCheck } from "./tests/setup.ts";
 
 const LOWEST_FIRST = [
   "1.0.0-alpha",

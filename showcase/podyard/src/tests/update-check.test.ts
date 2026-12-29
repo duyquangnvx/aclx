@@ -15,6 +15,7 @@ const REAL_NPM = { timeout: 180_000 };
 const CURRENT = "1.4.0";
 const NEWER = "1.5.0";
 const ON_WINDOWS = platform() === "win32";
+const NPM_SEES_NO_CI = { CI: "false" };
 
 const manifestSchema = z.looseObject({
   name: z.string(),
@@ -32,6 +33,7 @@ const ZOD = folderOf("zod", PACKAGE_ROOT);
 let folder = "";
 let home = "";
 let currentOnly: readonly Tarball[] = [];
+let bothVersions: readonly Tarball[] = [];
 let withoutNewer: Registry;
 let withNewer: Registry;
 
@@ -88,6 +90,12 @@ async function updateCheck(copy: string, env: Machine["env"]) {
   return { answer: JSON.parse(`${stdout}${stderr}`) as unknown, exitCode };
 }
 
+async function registryOfTest(...held: Parameters<typeof startRegistry>): Promise<Registry> {
+  const registry = await startRegistry(...held);
+  onTestFinished(registry.stop);
+  return registry;
+}
+
 beforeAll(async () => {
   folder = await realpath(await mkdtemp(join(tmpdir(), "podyard-update-")));
   home = join(folder, "home");
@@ -98,9 +106,9 @@ beforeAll(async () => {
     await packed(folderOf("yaml", CORE), folder),
     await packed(await asPublished(CURRENT), folder),
   ];
-  const newer = await packed(await asPublished(NEWER), folder);
+  bothVersions = [...currentOnly, await packed(await asPublished(NEWER), folder)];
   withoutNewer = await startRegistry(currentOnly);
-  withNewer = await startRegistry([...currentOnly, newer]);
+  withNewer = await startRegistry(bothVersions);
 }, REAL_NPM.timeout);
 
 afterAll(async () => {
@@ -175,6 +183,80 @@ describe("a published podyard that npm installed globally", REAL_NPM, () => {
           outcome: "not_applied",
           recovery: { strategy: "retry" },
           details: { cause: "network" },
+        },
+      },
+    });
+  });
+});
+
+describe("a published podyard that asks", REAL_NPM, () => {
+  let installed: Machine;
+
+  beforeAll(async () => {
+    installed = await withCurrentInstalled(withoutNewer.url);
+  }, REAL_NPM.timeout);
+
+  async function askWith(configuration: Readonly<Record<string, string>>) {
+    return updateCheck(installed.globalCopy, { ...installed.env, ...configuration });
+  }
+
+  test("sends one request to the registry, and none about npm itself", async () => {
+    const registry = await registryOfTest(bothVersions);
+
+    const { answer } = await askWith({ ...NPM_SEES_NO_CI, npm_config_registry: registry.url });
+
+    expect(answer).toMatchObject({ data: { latest: NEWER, upToDate: false } });
+    expect(registry.asked).toEqual(["podyard"]);
+  });
+
+  test("hears from a registry without podyard that it is NOT_FOUND", async () => {
+    const registry = await registryOfTest([]);
+
+    expect(await askWith({ npm_config_registry: registry.url })).toMatchObject({
+      exitCode: 1,
+      answer: {
+        ok: false,
+        error: {
+          code: "NOT_FOUND",
+          message: expect.stringMatching(
+            /^The registry does not know the package podyard\. .* npm says: Not Found/u,
+          ) as unknown,
+          outcome: "not_applied",
+          recovery: { strategy: "none" },
+        },
+      },
+    });
+  });
+
+  test("needs a person when the registry wants a sign-in", async () => {
+    const registry = await registryOfTest(currentOnly, "private");
+
+    expect(await askWith({ npm_config_registry: registry.url })).toMatchObject({
+      exitCode: 1,
+      answer: {
+        ok: false,
+        error: {
+          code: "USER_ACTION_REQUIRED",
+          message: expect.stringMatching(/ npm says: 401 Unauthorized .* \(E401\)$/u) as unknown,
+          outcome: "not_applied",
+          recovery: { strategy: "manual" },
+        },
+      },
+    });
+  });
+
+  test("needs a person when their .npmrc keeps npm offline", async () => {
+    const userconfig = join(folder, "offline.npmrc");
+    await writeFile(userconfig, "offline=true\n");
+
+    expect(await askWith({ npm_config_userconfig: userconfig })).toMatchObject({
+      exitCode: 1,
+      answer: {
+        ok: false,
+        error: {
+          code: "USER_ACTION_REQUIRED",
+          message: expect.stringMatching(/ npm says: .* \(ENOTCACHED\)$/u) as unknown,
+          recovery: { strategy: "manual" },
         },
       },
     });

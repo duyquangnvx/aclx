@@ -5,31 +5,31 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 import { defineCli } from "../../index.ts";
-import { freshDirectory, installed, latest, npm, SHOP, updateCheck } from "./tests/run-on.ts";
+import { freshDirectory, installed, latest, npm, SHOP, updateCheck } from "./tests/setup.ts";
 
 const ON_WINDOWS = currentPlatform() === "win32";
 const REGISTRY = "https://npm.acme.example/";
 
-type Given = {
+type Copy = {
   readonly folder?: string;
   readonly manifest?: Readonly<Record<string, unknown>>;
   readonly platform?: NodeJS.Platform;
 };
 
-async function globalCopy({ folder = "npm", manifest = SHOP, platform = "linux" }: Given = {}) {
+async function globalCopy({ folder = "npm", manifest = SHOP, platform = "linux" }: Copy = {}) {
   const prefix = join(await freshDirectory(), folder);
   const parts = platform === "win32" ? ["node_modules"] : ["lib", "node_modules"];
   const nodeModules = join(prefix, ...parts);
   const packageRoot = await installed(nodeModules, manifest);
-  return { prefix, on: { packageRoot, npm: npm(latest("1.5.0"), nodeModules), platform } };
+  return { prefix, setup: { packageRoot, npm: npm(latest("1.5.0"), nodeModules), platform } };
 }
 
 describe("the skills of the CLI", () => {
   test("are installed again by a second command when the CLI ships some", async () => {
-    const { on } = await globalCopy();
-    await mkdir(join(on.packageRoot, "skills"));
+    const { setup } = await globalCopy();
+    await mkdir(join(setup.packageRoot, "skills"));
 
-    const { envelope } = await updateCheck(on);
+    const { envelope } = await updateCheck(setup);
 
     expect(envelope).toMatchObject({
       data: {
@@ -39,11 +39,11 @@ describe("the skills of the CLI", () => {
   });
 
   test("need no command when the CLI turned them off", async () => {
-    const { on } = await globalCopy();
-    await mkdir(join(on.packageRoot, "skills"));
+    const { setup } = await globalCopy();
+    await mkdir(join(setup.packageRoot, "skills"));
     const cli = defineCli({ name: "shop", commands: {}, skills: false });
 
-    const { envelope } = await updateCheck({ ...on, cli });
+    const { envelope } = await updateCheck({ ...setup, cli });
 
     expect(envelope).toMatchObject({
       data: { commands: [expect.stringMatching(/^npm install -g /u)] },
@@ -53,9 +53,9 @@ describe("the skills of the CLI", () => {
 
 describe.skipIf(ON_WINDOWS)("a prefix that a shell would split or expand", () => {
   test.each(["Ana B", "$HOME", "a`b"])("is quoted for a POSIX shell: %s", async (folder) => {
-    const { prefix, on } = await globalCopy({ folder });
+    const { prefix, setup } = await globalCopy({ folder });
 
-    const { envelope } = await updateCheck(on);
+    const { envelope } = await updateCheck(setup);
 
     expect(envelope).toMatchObject({
       data: { commands: [`npm install -g --prefix '${prefix}' @acme/shop@1.5.0`] },
@@ -69,9 +69,9 @@ function slashed(path: string): string {
 
 describe("on Windows", () => {
   test("a prefix with a space is in double quotes, which cmd, PowerShell and Bash all take", async () => {
-    const { prefix, on } = await globalCopy({ folder: "Ana B", platform: "win32" });
+    const { prefix, setup } = await globalCopy({ folder: "Ana B", platform: "win32" });
 
-    const { envelope } = await updateCheck(on);
+    const { envelope } = await updateCheck(setup);
 
     expect(envelope).toMatchObject({
       data: { commands: [`npm install -g --prefix "${slashed(prefix)}" @acme/shop@1.5.0`] },
@@ -79,9 +79,9 @@ describe("on Windows", () => {
   });
 
   test.skipIf(ON_WINDOWS)("a double quote never ends the quotes", async () => {
-    const { prefix, on } = await globalCopy({ folder: 'Ana" B', platform: "win32" });
+    const { prefix, setup } = await globalCopy({ folder: 'Ana" B', platform: "win32" });
 
-    const { envelope } = await updateCheck(on);
+    const { envelope } = await updateCheck(setup);
 
     expect(envelope).toMatchObject({
       data: { commands: [`npm install -g --prefix '${slashed(prefix)}' @acme/shop@1.5.0`] },
@@ -89,9 +89,9 @@ describe("on Windows", () => {
   });
 
   test("a prefix that Bash and PowerShell would expand is in single quotes", async () => {
-    const { prefix, on } = await globalCopy({ folder: "$HOME", platform: "win32" });
+    const { prefix, setup } = await globalCopy({ folder: "$HOME", platform: "win32" });
 
-    const { envelope } = await updateCheck(on);
+    const { envelope } = await updateCheck(setup);
 
     expect(envelope).toMatchObject({
       data: { commands: [`npm install -g --prefix '${slashed(prefix)}' @acme/shop@1.5.0`] },
@@ -102,12 +102,12 @@ describe("on Windows", () => {
 describe("the registry that package.json publishes to", () => {
   test("is asked and named for the scope of the package", async () => {
     const manifest = { ...SHOP, publishConfig: { registry: REGISTRY, access: "restricted" } };
-    const { on } = await globalCopy({ manifest });
+    const { setup } = await globalCopy({ manifest });
 
-    const { envelope } = await updateCheck(on);
+    const { envelope } = await updateCheck(setup);
 
     const flag = `--@acme:registry=${REGISTRY}`;
-    expect(on.npm.asked[0]).toContain(flag);
+    expect(setup.npm.asked[0]).toContain(flag);
     expect(envelope).toMatchObject({
       data: {
         commands: [expect.stringMatching(new RegExp(` ${flag} @acme/shop@1\\.5\\.0$`, "u"))],
@@ -117,12 +117,12 @@ describe("the registry that package.json publishes to", () => {
 
   test("is asked and named for every package when the name has no scope", async () => {
     const manifest = { name: "shop", version: "1.4.0", publishConfig: { registry: REGISTRY } };
-    const { on } = await globalCopy({ manifest });
+    const { setup } = await globalCopy({ manifest });
 
-    const { envelope } = await updateCheck(on);
+    const { envelope } = await updateCheck(setup);
 
     const flag = `--registry=${REGISTRY}`;
-    expect(on.npm.asked[0]).toContain(flag);
+    expect(setup.npm.asked[0]).toContain(flag);
     expect(envelope).toMatchObject({
       data: { commands: [expect.stringMatching(new RegExp(` ${flag} shop@1\\.5\\.0$`, "u"))] },
     });
@@ -132,10 +132,10 @@ describe("the registry that package.json publishes to", () => {
     ["none", { access: "public" }],
     ["npm's default", { registry: "https://registry.npmjs.org" }],
   ])("is left to the configuration of npm when package.json names %s", async (_, publishConfig) => {
-    const { on } = await globalCopy({ manifest: { ...SHOP, publishConfig } });
+    const { setup } = await globalCopy({ manifest: { ...SHOP, publishConfig } });
 
-    const { envelope } = await updateCheck(on);
+    const { envelope } = await updateCheck(setup);
 
-    expect(JSON.stringify([envelope, on.npm.asked])).not.toContain("registry");
+    expect(JSON.stringify([envelope, setup.npm.asked])).not.toContain("registry");
   });
 });

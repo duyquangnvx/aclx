@@ -9,7 +9,7 @@ import {
   npmFailed,
   SHOP,
   updateCheck,
-} from "./tests/run-on.ts";
+} from "./tests/setup.ts";
 
 async function failureOf(view: NpmEnd, manifest: Readonly<Record<string, unknown>> = SHOP) {
   const packageRoot = await installed(await freshDirectory(), manifest);
@@ -163,6 +163,7 @@ describe("what only a person can put right", () => {
   test.each([
     ["E401", "401 Unauthorized - GET https://npm.acme.example/@acme%2fshop"],
     ["E403", "403 Forbidden - GET https://npm.acme.example/@acme%2fshop"],
+    ["ENOTCACHED", "request to https://npm.acme.example/@acme%2fshop failed: cache mode"],
     ["SELF_SIGNED_CERT_IN_CHAIN", "request to https://npm.acme.example failed"],
   ])("is npm's %s, in the words of npm", async (code, summary) => {
     const { envelope } = await failureOf(npmFailed(code, summary));

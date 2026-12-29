@@ -1,9 +1,9 @@
-import { mkdir, rename, symlink } from "node:fs/promises";
+import { mkdir, realpath, rename, symlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
 
-import { freshDirectory, installed, latest, npm, updateCheck } from "./tests/run-on.ts";
+import { freshDirectory, installed, latest, npm, updateCheck } from "./tests/setup.ts";
 
 const LINK_TYPE = "junction";
 
@@ -75,11 +75,36 @@ describe("a global copy of npm", () => {
 
     expect(envelope).toMatchObject({
       data: {
-        commands: [expect.stringContaining(join(versions, "v24"))],
+        commands: [expect.stringContaining(join(versions, "current"))],
         reason: null,
       },
     });
   });
+
+  test.each([
+    { linked: ["lib"], store: ["store"] },
+    { linked: ["lib", "node_modules"], store: ["a", "b", "c", "packages"] },
+  ])(
+    "is installed again where npm put it when $linked under the prefix is a link",
+    async ({ linked, store }) => {
+      const prefix = await freshDirectory();
+      const globalRoot = join(prefix, "lib", "node_modules");
+      const target = join(await freshDirectory(), ...store);
+      await mkdir(target, { recursive: true });
+      await mkdir(join(prefix, ...linked, ".."), { recursive: true });
+      await symlink(target, join(prefix, ...linked), LINK_TYPE);
+      const packageRoot = await realpath(await installed(globalRoot));
+
+      const { envelope } = await updateCheck({
+        npm: npm(latest("1.5.0"), globalRoot),
+        packageRoot,
+      });
+
+      expect(envelope).toMatchObject({
+        data: { commands: [expect.stringContaining(prefix)], reason: null },
+      });
+    },
+  );
 
   test("is recognised when npm hides a UUID in the name of its folder", async () => {
     const parent = await freshDirectory();

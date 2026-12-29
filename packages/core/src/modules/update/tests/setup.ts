@@ -7,7 +7,7 @@ import { onTestFinished } from "vitest";
 import { type Cli, defineCli } from "../../../index.ts";
 import type { Host, NpmEnd } from "../../host/host.ts";
 import { runPipeline } from "../../pipeline/run-pipeline.ts";
-import { createFakeHost, FIXED_TIME, type Interrupts } from "../../testing/fake-host.ts";
+import { createFakeHost, FIXED_TIME } from "../../testing/fake-host.ts";
 
 const cli = defineCli({ name: "shop", commands: {} });
 
@@ -56,38 +56,35 @@ export async function installed(nodeModules: string, manifest = SHOP): Promise<s
   return folder;
 }
 
-type On = {
+type Setup = {
   readonly npm: Npm;
   readonly packageRoot: string;
   readonly cli?: Cli;
   readonly platform?: NodeJS.Platform;
-  readonly interrupts?: Interrupts;
-  readonly argv?: readonly string[];
 };
 
 /** Runs `shop self update-check` with the npm of the test on a Host that is Linux unless told otherwise. */
-export async function updateCheck(on: On) {
+export async function updateCheck(setup: Setup) {
   const fake = createFakeHost({
-    argv: ["self", "update-check", ...(on.argv ?? [])],
-    packageRoot: on.packageRoot,
+    argv: ["self", "update-check"],
+    packageRoot: setup.packageRoot,
     nextSequence: () => 0,
     stdin: "",
-    cwd: on.packageRoot,
-    tmpdir: on.packageRoot,
-    home: on.packageRoot,
+    cwd: setup.packageRoot,
+    tmpdir: setup.packageRoot,
+    home: setup.packageRoot,
     env: {},
     now: FIXED_TIME,
     tty: false,
-    interrupts: on.interrupts,
   });
   const answer: Host["npm"] = async (args) => {
-    on.npm.asked.push(args);
-    const answers = { view: on.npm.view, root: on.npm.root };
+    setup.npm.asked.push(args);
+    const answers = { view: setup.npm.view, root: setup.npm.root };
     const given = args[0] === "view" || args[0] === "root" ? answers[args[0]] : undefined;
     if (given === undefined) throw new Error(`Expected no question like npm ${args.join(" ")}`);
     return given;
   };
-  const host: Host = { ...fake, platform: on.platform ?? fake.platform, npm: answer };
-  const { envelope } = await runPipeline(on.cli ?? cli, host);
-  return { envelope, exitCode: fake.exitCode(), stderr: fake.stderrText() };
+  const host: Host = { ...fake, platform: setup.platform ?? fake.platform, npm: answer };
+  const { envelope } = await runPipeline(setup.cli ?? cli, host);
+  return { envelope, exitCode: fake.exitCode() };
 }

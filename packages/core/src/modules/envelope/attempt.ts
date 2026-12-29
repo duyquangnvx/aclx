@@ -17,7 +17,8 @@ export function needsPerson(message: string): Unusable {
   return { code: "USER_ACTION_REQUIRED", message, details: null };
 }
 
-type Problem = Extract<
+/** Why a handler of the framework cannot give its answer. */
+export type Problem = Extract<
   Obstacle,
   { readonly code: "NOT_FOUND" | "USER_ACTION_REQUIRED" | "UNAVAILABLE" }
 >;
