@@ -25,6 +25,33 @@ const globalReferences = (globalScope, name) => {
   return declared?.defs.length === 0 ? [...implicit, ...declared.references] : implicit;
 };
 
+const outermost = (node) => {
+  const { parent } = node;
+  const isWrapped =
+    TRANSPARENT.has(parent?.type) && (parent.expression === node || parent.argument === node);
+  return isWrapped ? outermost(parent) : node;
+};
+
+const targetOf = (node) => {
+  const { parent } = node;
+  if (parent?.type === "VariableDeclarator" && parent.init === node) return parent.id;
+  const isAssigned =
+    parent?.type === "AssignmentExpression" || parent?.type === "AssignmentPattern";
+  return isAssigned && parent.right === node ? parent.left : null;
+};
+
+const propertiesNamed = (pattern, name) =>
+  pattern.properties.filter(
+    (property) => property.type === "Property" && isKey(property.key, property.computed, name),
+  );
+
+const withoutDefault = (target) => (target.type === "AssignmentPattern" ? target.left : target);
+
+const readsOf = (variable) =>
+  variable.references
+    .filter((reference) => !reference.isWrite())
+    .map((reference) => reference.identifier);
+
 const rule = {
   meta: {
     type: "problem",
@@ -42,33 +69,38 @@ const rule = {
     };
     const reportExit = (node) => context.report({ node, messageId: "exit" });
 
-    const assignedVariable = (assignment) => {
-      if (assignment.left.type !== "Identifier") return [];
-      const reference = sourceCode
-        .getScope(assignment)
-        .references.find((candidate) => candidate.identifier === assignment.left);
-      return reference?.resolved ? [reference.resolved] : [];
+    const variableOf = (identifier) => {
+      let scope = sourceCode.getScope(identifier);
+      while (scope !== null && !scope.set.has(identifier.name)) scope = scope.upper;
+      return scope?.set.get(identifier.name);
     };
 
-    const checkUse = (node) => {
-      const parent = node.parent;
-      if (TRANSPARENT.has(parent?.type) && parent.expression === node) return checkUse(parent);
-      if (TRANSPARENT.has(parent?.type) && parent.argument === node) return checkUse(parent);
+    const checkTarget = (target) => {
+      if (target?.type === "Identifier") return [variableOf(target)].filter(Boolean);
+      if (target?.type === "ObjectPattern") propertiesNamed(target, EXIT).forEach(reportExit);
+      return [];
+    };
+
+    const checkUse = (use) => {
+      const node = outermost(use);
+      const { parent } = node;
       if (parent?.type === "MemberExpression" && parent.object === node) {
         if (isKey(parent.property, parent.computed, EXIT)) reportExit(parent);
         return [];
       }
-      if (parent?.type === "AssignmentExpression" && parent.right === node)
-        return assignedVariable(parent);
-      if (parent?.type !== "VariableDeclarator" || parent.init !== node) return [];
-      if (parent.id.type === "Identifier")
-        return sourceCode.scopeManager.getDeclaredVariables(parent);
-      if (parent.id.type !== "ObjectPattern") return [];
-      for (const property of parent.id.properties) {
-        if (property.type === "Property" && isKey(property.key, property.computed, EXIT))
-          reportExit(property);
-      }
-      return [];
+      return checkTarget(targetOf(node));
+    };
+
+    const processOf = (globalObject, seen = new Set()) => {
+      const node = outermost(globalObject);
+      const { parent } = node;
+      if (parent?.type === "MemberExpression" && parent.object === node)
+        return isKey(parent.property, parent.computed, PROCESS) ? [parent] : [];
+      const target = targetOf(node);
+      if (target?.type === "ObjectPattern") return propertiesNamed(target, PROCESS);
+      const variable = target?.type === "Identifier" ? variableOf(target) : undefined;
+      if (variable === undefined || seen.has(variable)) return [];
+      return readsOf(variable).flatMap((read) => processOf(read, new Set([...seen, variable])));
     };
 
     const checkVariables = (variables) => {
@@ -78,10 +110,7 @@ const rule = {
         const variable = pending.pop();
         if (seen.has(variable)) continue;
         seen.add(variable);
-        for (const reference of variable.references) {
-          if (reference.isWrite()) continue;
-          pending.push(...checkUse(reference.identifier));
-        }
+        pending.push(...readsOf(variable).flatMap(checkUse));
       }
     };
 
@@ -98,6 +127,16 @@ const rule = {
             checkVariables(sourceCode.scopeManager.getDeclaredVariables(specifier));
         }
       },
+      ExportNamedDeclaration(node) {
+        if (!isProcessSource(node.source)) return;
+        reportOutsideHost(node);
+        for (const specifier of node.specifiers) {
+          if (isKey(specifier.local, false, EXIT)) reportExit(specifier);
+        }
+      },
+      ExportAllDeclaration(node) {
+        if (isProcessSource(node.source)) reportOutsideHost(node);
+      },
       ImportExpression(node) {
         if (!isProcessSource(node.source)) return;
         reportOutsideHost(node);
@@ -109,18 +148,17 @@ const rule = {
           (reference) => reference.identifier,
         );
         const globalObjectUses = GLOBAL_OBJECTS.flatMap((name) =>
-          globalReferences(globalScope, name)
-            .map((reference) => reference.identifier.parent)
-            .filter(
-              (member) =>
-                member?.type === "MemberExpression" &&
-                GLOBAL_OBJECTS.includes(member.object.name) &&
-                isKey(member.property, member.computed, PROCESS),
-            ),
+          globalReferences(globalScope, name).flatMap((reference) =>
+            processOf(reference.identifier),
+          ),
         );
         const uses = [...processUses, ...globalObjectUses];
         for (const use of uses) reportOutsideHost(use);
-        checkVariables(uses.flatMap(checkUse));
+        checkVariables(
+          uses.flatMap((use) =>
+            use.type === "Property" ? checkTarget(withoutDefault(use.value)) : checkUse(use),
+          ),
+        );
       },
     };
   },

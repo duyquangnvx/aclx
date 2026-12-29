@@ -8,6 +8,8 @@ This page is for whoever starts the service. Except for the page where a person 
 
 ## Start it
 
+`pnpm podcast-service` starts one with a single Show, no faults and new audio ready after 2 seconds, until it is stopped. It prints one line of JSON: the `url`, and the `token` of its account. A test starts its own:
+
 ```ts
 import { readFile } from "node:fs/promises";
 

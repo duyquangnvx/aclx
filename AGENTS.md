@@ -53,5 +53,6 @@ Two contexts, aclx and the Showcase, listed in `GLOSSARY-MAP.md` with the `GLOSS
 
 - `pnpm build`: emits `packages/core/dist/`, one `.js` and one `.d.ts` per source module, then `showcase/podyard/dist/`.
 - `pnpm typetest`: the built package's types as an app on TypeScript 5.9, 6.0 and 7.1 sees them.
+- Showcase: run `pnpm podcast-service > <file>` in the background. Its last line is JSON with the `url` of a fresh service and the `token` of its account. After `pnpm build`, call the CLI with both: `PODYARD_URL=<url> PODYARD_TOKEN=<token> node showcase/podyard/dist/bin.js show list`. Stop the service when done. For faults and sign-ins, see [its README](showcase/podcast-service/README.md).
 - Pack smoke test: `pnpm build && pnpm --filter @aclx/core pack --pack-destination <dir>`, then install the tarball into a fresh project in `<dir>` and import `@aclx/core` from it.
 - `bash <(gh api 'repos/duyquangnvx/workflows/contents/scripts/setup-consumer.sh?ref=v1' -H 'Accept: application/vnd.github.raw')`: reports which release setup steps on GitHub and npm are still missing; read-only without `--apply`.

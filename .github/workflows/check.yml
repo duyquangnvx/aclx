@@ -28,6 +28,23 @@ jobs:
   check-package:
     uses: duyquangnvx/workflows/.github/workflows/check-package.yml@v1
 
+  zod-floor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.16.0
+          cache: pnpm
+      - name: Install the lowest Zod that @aclx/core accepts, in every package
+        run: |
+          floor=$(jq --raw-output '.peerDependencies.zod | ltrimstr("^")' packages/core/package.json)
+          printf '\noverrides:\n  zod: %s\n' "$floor" >> pnpm-workspace.yaml
+          pnpm install --no-frozen-lockfile
+          test "$(cd packages/core && node --print 'require("zod/package.json").version')" = "$floor"
+      - run: pnpm exec repo-check build typecheck test typetest
+
   windows-tests:
     runs-on: windows-latest
     steps:
@@ -59,12 +76,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
 
-  # A skipped matrix reports no per-entry checks, so the ruleset requires this job instead.
+  # A skipped matrix reports no per-entry checks, so the ruleset requires this job instead. It stands for zod-floor too.
   release-matrix:
-    needs: matrix
+    needs: [matrix, zod-floor]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - if: needs.matrix.result != 'success' && needs.matrix.result != 'skipped'
+        run: exit 1
+      - if: needs.zod-floor.result != 'success'
         run: exit 1
       - run: echo "matrix ${{ needs.matrix.result }}"
