@@ -8,6 +8,7 @@
     "typecheck": "repo-check-types tsconfig.json packages/type-tests/src/auth/app/tsconfig.json packages/type-tests/src/deps/app/tsconfig.json packages/type-tests/src/next/app/tsconfig.json packages/type-tests/src/settings/app/tsconfig.json showcase/authoring-trial/sign-in/project/tsconfig.json \"--except=**/*.tst.ts\"",
     "typetest": "pnpm --filter @aclx/core build && pnpm --filter @aclx/type-tests typetest",
     "lint": "oxlint --format=agent",
+    "modules": "repo-check-modules",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "knip": "knip",
@@ -15,13 +16,13 @@
     "podcast-service": "node showcase/podcast-service/src/main.ts",
     "fix": "oxfmt && oxlint --fix --ignore-pattern=\"lint/canary/**\"",
     "changeset:check": "changeset status --since=main",
-    "check:fast": "repo-check build typecheck lint changeset:check",
-    "check": "repo-check format:check build typecheck lint knip test typetest"
+    "check:fast": "repo-check build typecheck lint modules changeset:check",
+    "check": "repo-check format:check build typecheck lint modules knip test typetest"
   },
   "devDependencies": {
     "@aclx/podcast-service": "workspace:*",
     "@changesets/cli": "^3.2.0",
-    "@duyquangnvx/repo-check": "^0.4.0",
+    "@duyquangnvx/repo-check": "^0.5.0",
     "@oxlint/plugins": "^1.98.0",
     "@types/node": "24.19.5",
     "fast-check": "^4.11.0",

@@ -11,37 +11,6 @@ const PACKAGES = ["packages", "showcase"].flatMap((parent) =>
   foldersIn(`${parent}/`).map((name) => `${parent}/${name}`),
 );
 
-const CORE_MODULES_FROM_THE_BOTTOM: readonly string[] = [
-  "host",
-  "workspace",
-  "command-tree",
-  "exchange",
-  "schema",
-  "envelope",
-  "resources",
-  "binding",
-  "settings",
-  "definition",
-  "profiles",
-  "http-client",
-  "auth",
-  "skills",
-  "update",
-  "self",
-  "discovery",
-  "pipeline",
-  "testing",
-];
-
-const unplaced = foldersIn("packages/core/src/modules/").filter(
-  (name) => !CORE_MODULES_FROM_THE_BOTTOM.includes(name),
-);
-if (unplaced.length > 0) {
-  throw new Error(
-    `Expected every Module of @aclx/core in CORE_MODULES_FROM_THE_BOTTOM of oxlint.config.ts, above the Modules it imports at run time; missing: ${unplaced.join(", ")}`,
-  );
-}
-
 const SHARED_TEST_FILES = "**/src/tests/**";
 const TEST_FILES = [SHARED_TEST_FILES, "**/src/modules/*/tests/**", "**/src/**/*.test.ts"];
 const CORE = "**/packages/core/src/**";
@@ -63,28 +32,6 @@ export default oxlintConfig({
     {
       from: { file: { path: TEST_FILES } },
       allow: { to: { file: { path: SHARED_TEST_FILES } } },
-    },
-    ...CORE_MODULES_FROM_THE_BOTTOM.slice(0, -1).map((name, index) => ({
-      from: {
-        element: { type: "module", captured: { name } },
-        file: { path: CORE },
-      },
-      disallow: {
-        to: {
-          element: {
-            type: "module",
-            captured: { name: CORE_MODULES_FROM_THE_BOTTOM.slice(index + 1) },
-            fileInternalPath: "*",
-          },
-        },
-        dependency: { kind: "value" },
-      },
-      message:
-        "{{from.element.captured.name}} is below {{to.element.captured.name}} in CORE_MODULES_FROM_THE_BOTTOM of oxlint.config.ts, so it may import only types from it; anything more lets a cycle between Modules grow. Move what both need into a lower Module, or take it as a parameter.",
-    })),
-    {
-      from: { file: { path: TEST_FILES } },
-      allow: { to: { element: { type: "module", fileInternalPath: "*" } } },
     },
     ...PACKAGES.map((folder) => ({
       from: { file: { path: `**/${folder}/**` } },
