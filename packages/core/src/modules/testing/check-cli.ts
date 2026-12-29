@@ -232,8 +232,8 @@ async function contextProblems(checking: Checking): Promise<readonly CliProblem[
   ];
 }
 
-function registryProblems(packageRoot: string | null): readonly CliProblem[] {
-  const found = readNpmPackage(packageRoot);
+function registryProblems({ cli, packageRoot }: Checking): readonly CliProblem[] {
+  const found = readNpmPackage(cli, packageRoot);
   if (found.kind !== "unusable-registry") return [];
   return [problem("", `The registry of its package cannot be used: ${found.problem}`)];
 }
@@ -253,8 +253,8 @@ function skillProblem(fault: SkillFault): CliProblem {
 /**
  * Checks before release what only shows at runtime: it loads every command, checks that each
  * module's `input` export is the object it passes to `defineCommand`, generates every `--help` and `--schema`, runs
- * `--context`, checks that every declared Shipped resource exists and that a command can name the registry in the
- * `publishConfig` of its package, renders every Skill source, and parses each Example without resolving Resource types
+ * `--context`, checks that every declared Shipped resource exists and that a command can name the registry its
+ * package is installed from, renders every Skill source, and parses each Example without resolving Resource types
  * and round-trips it through render, bind and compare. It never builds the Dependencies and runs no handler.
  * The package root defaults to the nearest `package.json` above the runner's working directory.
  */
@@ -269,7 +269,7 @@ export async function checkCli<const T extends Cli>(
   };
   return [
     ...(await contextProblems(checking)),
-    ...registryProblems(checking.packageRoot),
+    ...registryProblems(checking),
     ...(await skillFaults(cli, checking.packageRoot)).map(skillProblem),
     ...(await checkBranch(checking, "", cli.commands)),
   ];

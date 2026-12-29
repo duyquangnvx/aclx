@@ -7,7 +7,7 @@ import { readFiles, type SkillFiles, statOrNull } from "./files.ts";
 import { renderSkillFile, type RenderTarget, SKILL_FILE } from "./render.ts";
 
 export function renderTarget(cli: Cli, packageRoot: string | null): RenderTarget {
-  const found = readNpmPackage(packageRoot);
+  const found = readNpmPackage(cli, packageRoot);
   return { bin: cli.name, npmPackage: found.kind === "public" ? found : null };
 }
 

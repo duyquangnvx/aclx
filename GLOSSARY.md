@@ -220,6 +220,12 @@ _Avoid_: extensibility, middleware API
 A package beside `@aclx/core` that offers capabilities for a domain, such as media, which an app uses through its Dependencies; it needs no Plugin contract.
 _Avoid_: extension (alone), plugin, add-on
 
+### Distribution
+
+**Install registry**:
+The registry that users install a CLI from, which the CLI declares when it is not the one the package is published to.
+_Avoid_: registry (alone, where the two differ), mirror, proxy
+
 ### Skills
 
 **Skill source**:

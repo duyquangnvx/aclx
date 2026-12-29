@@ -110,7 +110,7 @@ export function updateCheckCommand(scope: UpdateScope): FrameworkCommand {
     sendsRequests: false,
     run: async ({ signal, report }): Promise<Answer | Failed> => {
       const packageRoot = scope.host.packageRoot();
-      const npmPackage = readNpmPackage(packageRoot);
+      const npmPackage = readNpmPackage(scope.cli, packageRoot);
       const version = readPackageVersion(packageRoot);
       if (packageRoot === null || npmPackage.kind !== "public" || !version.ok) {
         return onNoRegistry(npmPackage, version);

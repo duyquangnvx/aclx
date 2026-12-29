@@ -59,7 +59,7 @@ Both fields follow the [Agent Skills specification](https://agentskills.io/speci
 - `name` is the name of the folder: 1 to 64 lowercase letters, digits and hyphens, with no hyphen at the start or end and no two in a row.
 - `description` has 1 to 1024 characters, and not only spaces. Say what the skill does and when to use it: an agent chooses a skill by this text.
 
-The user installs them with `shop self skills install`, which copies them to where agents look for skills, in the home directory, or in the project with `--project`. In each copy, the line `{{context}}` becomes one that shows the agent the output of `shop --context`, or tells it to run that. When `shop` is not on the agent's `PATH`, the line says to install it with `npm install -g` and the `name` in your `package.json`, from the [registry you publish to](#install-and-upgrade). It leaves out the command when the package is `private`, has no name, or names a registry that cannot be used, because the name may then belong to someone else on npm. `shop self skills status` shows which copies are out of date, and `uninstall` removes them. Every CLI has these commands.
+The user installs them with `shop self skills install`, which copies them to where agents look for skills, in the home directory, or in the project with `--project`. In each copy, the line `{{context}}` becomes one that shows the agent the output of `shop --context`, or tells it to run that. When `shop` is not on the agent's `PATH`, the line says to install it with `npm install -g` and the `name` in your `package.json`, from the [registry that your users install from](#install-and-upgrade). It leaves out the command when the package is `private`, has no name, or names a registry that cannot be used, because the name may then belong to someone else on npm. `shop self skills status` shows which copies are out of date, and `uninstall` removes them. Every CLI has these commands.
 
 ## Install and upgrade
 
@@ -81,13 +81,21 @@ $ shop self update-check
 - **`upToDate`** is `true`, and `commands` is empty, when the registry has nothing newer under the tag `latest`.
 - **`reason`** says why there is no command although a newer version is out: this copy is not a global one of npm. It came from pnpm, Volta, Homebrew or `npx`, belongs to a project, or is a linked checkout. The agent then installs `latest` the way the copy was installed.
 
-The question goes through the npm that ships with the running Node, so it uses the same `.npmrc`, registry, token and proxy as the install. If your package is not on the registry that npm uses by default, set `publishConfig.registry` in `package.json`: the question, the install command and the line in an installed skill then name it, for the scope when the package has one. Give a plain `https://` or `http://` address, without a user, a password or a query. Any other is not used: `self update-check` then fails with `NOT_FOUND`, the skill gives no install command, and [`checkCli`](testing.md#check-the-whole-cli) reports it. The default registry of npm is never named, so that a mirror in the user's `.npmrc` still works.
+The question goes through the npm that ships with the running Node, so it uses the same `.npmrc`, registry, token and proxy as the install. If your package is not on the registry that npm uses by default, set `publishConfig.registry` in `package.json`: the question, the install command and the line in an installed skill then name it, for the scope when the package has one. When your users install from another address, such as a mirror, [name that one](#install-from-another-registry). Give a plain `https://` or `http://` address, without a user, a password or a query. Any other is not used: `self update-check` then fails with `NOT_FOUND`, the skill gives no install command, and [`checkCli`](testing.md#check-the-whole-cli) reports it. The default registry of npm is never named, so that a mirror in the user's `.npmrc` still works.
 
 | Failure                | When                                                                                                                                                                                                                                                |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `UNAVAILABLE`          | The registry cannot be reached, does not answer in time, or answers 429 or 5xx                                                                                                                                                                      |
 | `NOT_FOUND`            | The registry does not know the package, which also happens to someone who is not signed in to a private one, or has no version tagged `latest`. Or `package.json` says `"private": true`, or lacks a name, a version or a registry that can be used |
 | `USER_ACTION_REQUIRED` | The running Node has no npm beside it, or npm needs another configuration or sign-in, as after a 401 or with `offline=true`                                                                                                                         |
+
+### Install from another registry
+
+Some packages are published to one registry and installed from another, such as a mirror or a proxy in front of the first. `publishConfig` has to stay the address that `npm publish` uses, so name the other one in `defineCli`, such as `installRegistry: "https://npm.example.com/"`.
+
+The question of `self update-check`, its install command and the line in an installed skill then use this address, and `publishConfig` is not read for them. It follows the same rules, but `defineCli` throws a `TypeError` for an address that cannot be used. Leave `installRegistry` out when both addresses are the same.
+
+A mirror may show a new release some minutes late. Until then `self update-check` answers with the version before it as the latest, which is also the one that an install would get.
 
 ## Before a release
 
