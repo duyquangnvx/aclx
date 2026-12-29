@@ -1,7 +1,9 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { z } from "zod";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 
 import {
   type Cli,
@@ -228,6 +230,44 @@ test("an Example with fields left undefined round-trips", async () => {
     withExamples([{ description: "Close one", input: { id: "42", reason: undefined } }]),
     { packageRoot: PACKAGE_ROOT },
   );
+
+  expect(problems).toEqual([]);
+});
+
+async function checkedAs(manifest: Readonly<Record<string, unknown>>) {
+  const packageRoot = await mkdtemp(join(tmpdir(), "aclx-check-cli-"));
+  onTestFinished(async () => rm(packageRoot, { recursive: true, force: true }));
+  const path = join(packageRoot, "package.json");
+  await writeFile(path, JSON.stringify({ version: "1.0.0", ...manifest }));
+  const withoutSkills = defineCli({ name: "tracker", commands: {}, skills: false });
+  return { path, problems: await checkCli(withoutSkills, { packageRoot }) };
+}
+
+test.each([
+  "https://ana:s3cret@npm.acme.example/",
+  "https://npm.acme.example/a'b/",
+  "ssh://s3cret/",
+])("reports a registry that no command can name, without showing it: %s", async (registry) => {
+  const { path, problems } = await checkedAs({
+    name: "@acme/tracker",
+    publishConfig: { registry },
+  });
+
+  expect(problems).toEqual([
+    {
+      path: "",
+      message: `The registry of its package cannot be used: Expected the registry in the publishConfig of ${path} to be an http or https address without a user, a query or a character that a shell reads`,
+    },
+  ]);
+});
+
+test.each([
+  ["publishes to a registry of its own", { registry: "https://npm.acme.example/" }, {}],
+  ["publishes to npm's default registry", {}, {}],
+  ["is private", { registry: "ssh://npm.acme.example/" }, { private: true }],
+  ["has no name", { registry: "ssh://npm.acme.example/" }, { name: undefined }],
+])("finds no fault with a package that %s", async (_, publishConfig, manifest) => {
+  const { problems } = await checkedAs({ name: "@acme/tracker", publishConfig, ...manifest });
 
   expect(problems).toEqual([]);
 });

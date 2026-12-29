@@ -3,6 +3,8 @@ import { oxlintConfig } from "@duyquangnvx/repo-check/oxlint";
 const CORE = "**/packages/core/src/**";
 const CORE_TESTS = ["**/packages/core/src/**/tests/**", "**/packages/core/src/**/*.test.ts"];
 const CORE_TESTING = "**/packages/core/src/testing.ts";
+const CORE_FAKE_HOST = "**/packages/core/src/modules/testing/fake-host.ts";
+const CORE_NPM = "**/packages/core/src/modules/host/npm.ts";
 const inCore = { file: { path: CORE } };
 
 const base = oxlintConfig({
@@ -39,7 +41,11 @@ const base = oxlintConfig({
         to: { module: { origin: "core", source: ["child_process", "node:child_process"] } },
       },
       message:
-        "@aclx/core starts no other program, git included (ADR 0015). Read what this code needs from the file system through the Module that owns it.",
+        "@aclx/core starts no other program but npm, git included, and npm only through the Host (ADR 0015). Read what this code needs from the file system through the Module that owns it.",
+    },
+    {
+      from: { file: { path: CORE_NPM } },
+      allow: { to: { module: { origin: "core", source: "node:child_process" } } },
     },
     {
       from: inCore,
@@ -50,7 +56,10 @@ const base = oxlintConfig({
     {
       from: { file: { path: CORE_TESTS } },
       allow: {
-        to: [{ module: { origin: ["external", "core"] } }, { file: { path: CORE_TESTING } }],
+        to: [
+          { module: { origin: ["external", "core"] } },
+          { file: { path: [CORE_TESTING, CORE_FAKE_HOST] } },
+        ],
       },
     },
     {

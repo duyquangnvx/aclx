@@ -1,5 +1,5 @@
 import type { DeliveryMode } from "../../binding/binding.ts";
-import type { Warning } from "../../envelope/envelope.ts";
+import { CLEANUP_FAILED, type Warning } from "../../envelope/envelope.ts";
 import type { Host } from "../../host/host.ts";
 import type { DeliveryOptions } from "../../schema/deliver.ts";
 import {
@@ -9,11 +9,6 @@ import {
   type Temporary,
 } from "../../workspace/workspace.ts";
 import { Abandoned, type Cancellation } from "./cancellation.ts";
-
-const CLEANUP_FAILED: Warning = {
-  code: "CLEANUP_FAILED",
-  message: "Removing the Run's temporary files failed",
-};
 
 type Chosen = {
   readonly destination: Destination;

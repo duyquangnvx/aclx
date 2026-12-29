@@ -14,6 +14,12 @@ import {
 
 export type Warning = { readonly code: string; readonly message: string };
 
+/** The warning of a Run that could not remove what it kept on disk while it worked. */
+export const CLEANUP_FAILED: Warning = {
+  code: "CLEANUP_FAILED",
+  message: "Removing the Run's temporary files failed",
+};
+
 type DiscoveryMeta = { readonly durationMs: number; readonly warnings: readonly Warning[] };
 
 /** `profile` is the Profile the Run used, or null for none; only a CLI with Settings has it. */

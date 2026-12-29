@@ -1,16 +1,23 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import type { Cli } from "../../definition/define.ts";
+import { readNpmPackage } from "../../resources/npm-package.ts";
 import { readFiles, type SkillFiles, statOrNull } from "./files.ts";
-import { renderSkillFile, SKILL_FILE } from "./render.ts";
+import { renderSkillFile, type RenderTarget, SKILL_FILE } from "./render.ts";
 
-/** A Skill source rendered for one binary: the files an Installed skill of it holds. */
+export function renderTarget(cli: Cli, packageRoot: string | null): RenderTarget {
+  const found = readNpmPackage(packageRoot);
+  return { bin: cli.name, npmPackage: found.kind === "public" ? found : null };
+}
+
+/** A Skill source rendered for one CLI: the files an Installed skill of it holds. */
 export type RenderedSkill = { readonly name: string; readonly files: SkillFiles };
 
 export async function renderSource(
   root: string,
   name: string,
-  bin: string,
+  target: RenderTarget,
 ): Promise<RenderedSkill> {
   const dir = join(root, name);
   const where = join(dir, SKILL_FILE);
@@ -18,7 +25,7 @@ export async function renderSource(
   if (skillFile?.isFile() !== true) throw new Error(`Expected a Skill source file at ${where}`);
   const files = new Map(await readFiles(dir));
   const text = await readFile(where, "utf8");
-  files.set(SKILL_FILE, new TextEncoder().encode(await renderSkillFile(text, name, bin, where)));
+  files.set(SKILL_FILE, new TextEncoder().encode(await renderSkillFile(text, name, target, where)));
   return { name, files };
 }
 
@@ -33,10 +40,11 @@ export async function directoryNames(root: string): Promise<readonly string[]> {
 /** Reads and renders every Skill source; throws on the first invalid one, before anything is written. */
 export async function renderSources(
   root: string | null,
-  bin: string,
+  target: RenderTarget,
 ): Promise<readonly RenderedSkill[]> {
   if (root === null) return [];
   const rendered: RenderedSkill[] = [];
-  for (const name of await directoryNames(root)) rendered.push(await renderSource(root, name, bin));
+  for (const name of await directoryNames(root))
+    rendered.push(await renderSource(root, name, target));
   return rendered;
 }

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { globalInstall, type PublicPackage } from "../../resources/npm-package.ts";
+
 export const SKILL_FILE = "SKILL.md";
 const MARKER = "{{context}}";
 const FRONTMATTER = /^---\r?\n(?:(?<yaml>[\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/v;
@@ -31,9 +33,13 @@ const Frontmatter = z.looseObject(
   FIELDS,
 );
 
-function contextLines(bin: string, ending: string): string {
+/** The CLI a skill is rendered for: its binary and the package that brings it, null when no registry holds it. */
+export type RenderTarget = { readonly bin: string; readonly npmPackage: PublicPackage | null };
+
+function contextLines({ bin, npmPackage }: RenderTarget, ending: string): string {
+  const command = npmPackage === null ? "" : ` with ${globalInstall(npmPackage).join(" ")}`;
   return [
-    `!\`${bin} --context 2>/dev/null || echo '${bin} is not on PATH: install it, or run npx ${bin} --context'\``,
+    `!\`${bin} --context 2>/dev/null || echo '${bin} is not on PATH: install it${command}'\``,
     "",
     `If no JSON appears above, run \`${bin} --context\` before anything else.`,
   ].join(ending);
@@ -74,14 +80,14 @@ function mergeRule(
 }
 
 /**
- * Renders a Skill source's `SKILL.md` for `bin`: checks its `name` and `description` by the rules of
+ * Renders a Skill source's `SKILL.md` for `target`: checks its `name` and `description` by the rules of
  * https://agentskills.io/specification and replaces the one `{{context}}` line, adding the context command to
  * `allowed-tools`. Without the marker the text is unchanged. Throws on an invalid source.
  */
 export async function renderSkillFile(
   text: string,
   skill: string,
-  bin: string,
+  target: RenderTarget,
   where: string,
 ): Promise<string> {
   const match = FRONTMATTER.exec(text);
@@ -112,8 +118,8 @@ export async function renderSkillFile(
   if (marker === undefined) return text;
   const ending = match[0].startsWith("---\r\n") ? "\r\n" : "\n";
   const markerEnding = lines[marker]?.endsWith("\r") === true ? "\r\n" : "\n";
-  const context = `${contextLines(bin, markerEnding)}${markerEnding === "\r\n" ? "\r" : ""}`;
-  mergeRule(document, yaml, `Bash(${bin} --context)`, where);
+  const context = `${contextLines(target, markerEnding)}${markerEnding === "\r\n" ? "\r" : ""}`;
+  mergeRule(document, yaml, `Bash(${target.bin} --context)`, where);
   const frontmatter = document.toString({ lineWidth: 0 }).replaceAll("\n", ending);
   return `---${ending}${frontmatter}---${ending}${lines.with(marker, context).join("\n")}`;
 }

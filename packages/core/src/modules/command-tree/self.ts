@@ -84,6 +84,11 @@ export function selfCommands(cli: Cli, host: Host): Commands {
           description: "Install this CLI's skills into every agent harness",
           commands: skills,
         },
+        "update-check": async () => {
+          const { updateCheckCommand } = await import("../update/update-check.ts");
+          const command = updateCheckCommand({ cli, host });
+          return { input: command.input, default: command };
+        },
       },
     },
   };

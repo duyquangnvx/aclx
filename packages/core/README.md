@@ -91,7 +91,7 @@ These pages are in the package, in `node_modules/@aclx/core/docs/`. They say wha
 | [uploads.md](docs/uploads.md)           | Send a file, a form or bytes to an HTTP service                                                                                                                                    |
 | [files.md](docs/files.md)               | Take a file or an image as input, or return one                                                                                                                                    |
 | [testing.md](docs/testing.md)           | Test commands in process with `testCli`, and check the whole CLI with `checkCli`                                                                                                   |
-| [publishing.md](docs/publishing.md)     | Publish the CLI with a binary, and with docs, a changelog and skills that agents can find                                                                                          |
+| [publishing.md](docs/publishing.md)     | Publish the CLI with a binary, and with docs, a changelog and skills that agents can find; how it is installed and upgraded                                                        |
 
 The types are the reference for names, options and arguments. Start at [dist/index.d.ts](dist/index.d.ts), [dist/http.d.ts](dist/http.d.ts) and [dist/testing.d.ts](dist/testing.d.ts).
 

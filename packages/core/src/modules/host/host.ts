@@ -36,7 +36,17 @@ export type Interrupt = (typeof INTERRUPTS)[number];
 
 type UnusableProxyVariable = string;
 
-/** Everything a Run reads from or writes to outside the CLI's own code. `end` ends the process with the exit code that was set, once `stdout` and `stderr` have been written out; disposing what `onInterrupt` returned leaves Interrupts to Node again at that moment too, or a little later when a reader does not take the output. */
+/** How a call of npm ended: with an exit code, or null when a signal ended it, and what it wrote; or never begun, because the running Node, at the path `node`, has no npm beside it. */
+export type NpmEnd =
+  | {
+      readonly kind: "ended";
+      readonly exitCode: number | null;
+      readonly stdout: string;
+      readonly stderr: string;
+    }
+  | { readonly kind: "absent"; readonly node: string };
+
+/** Everything a Run reads from or writes to outside the CLI's own code. `npm` runs the npm that ships with the running Node; when `signal` is aborted it kills that npm and rejects. `end` ends the process with the exit code that was set, once `stdout` and `stderr` have been written out; disposing what `onInterrupt` returned leaves Interrupts to Node again at that moment too, or a little later when a reader does not take the output. */
 export interface Host {
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -55,5 +65,6 @@ export interface Host {
   onInterrupt(listener: (signal: Interrupt) => void): Disposable;
   end(): Promise<void>;
   useProxy(note: Secrets["noteForInspect"]): Promise<UnusableProxyVariable | null>;
+  npm(args: readonly string[], signal: AbortSignal): Promise<NpmEnd>;
   runHandler<T>(run: () => Promise<T> | T): Promise<T>;
 }
