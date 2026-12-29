@@ -15,8 +15,8 @@ importers:
         specifier: ^3.2.0
         version: 3.2.0
       '@duyquangnvx/repo-check':
-        specifier: ^0.5.0
-        version: 0.5.0(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(oxlint-tsgolint@7.0.2009)(oxlint@1.98.0(oxlint-tsgolint@7.0.2009))(supports-color@7.2.0)
+        specifier: ^0.6.0
+        version: 0.6.0(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(oxlint-tsgolint@7.0.2009)(oxlint@1.98.0(oxlint-tsgolint@7.0.2009))(supports-color@7.2.0)
       '@oxlint/plugins':
         specifier: ^1.98.0
         version: 1.98.0
@@ -195,8 +195,8 @@ packages:
     resolution: {integrity: sha512-tEj8X2No2A1c9NDnZECxiiJ8TP3vmFlN9tLlLeSaMqVW4tUmVG2R4qpv/eP4zymWxnymYLkLcIYVV0VcWj3RCQ==}
     engines: {node: '>= 20.12.0'}
 
-  '@duyquangnvx/repo-check@0.5.0':
-    resolution: {integrity: sha512-kue4AVAzQUuM9VXIxDqmSK0knJ2PnCbynxoEo06imjYR47dRHLOrhwvwe2PQA00/BbX4ytW8P0ykdv82iIOIdg==}
+  '@duyquangnvx/repo-check@0.6.0':
+    resolution: {integrity: sha512-agN7yLSGIKjBthBN+D0VTE8g6w/IRLvKn7FNdccF3RbiPZfs64QejqNcHG1CdwXRW2ytaJahIuTm4WsFwWvoWA==}
     engines: {node: '>=22.18'}
     hasBin: true
     peerDependencies:
@@ -2163,7 +2163,7 @@ snapshots:
       fast-wrap-ansi: 0.2.4
       sisteransi: 2.0.1
 
-  '@duyquangnvx/repo-check@0.5.0(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(oxlint-tsgolint@7.0.2009)(oxlint@1.98.0(oxlint-tsgolint@7.0.2009))(supports-color@7.2.0)':
+  '@duyquangnvx/repo-check@0.6.0(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(oxlint-tsgolint@7.0.2009)(oxlint@1.98.0(oxlint-tsgolint@7.0.2009))(supports-color@7.2.0)':
     dependencies:
       dependency-cruiser: 18.9.1
       eslint-plugin-boundaries: 7.4.5(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)
