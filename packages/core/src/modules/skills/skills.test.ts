@@ -461,7 +461,7 @@ describe("the self group", () => {
       error: {
         code: "UNKNOWN_COMMAND",
         message: "Expected a command after 'self'",
-        details: { candidates: ["self skills"] },
+        details: { candidates: ["self skills", "self update-check"] },
       },
     });
     expect((await client.run(["self", "skills"])).envelope).toMatchObject({

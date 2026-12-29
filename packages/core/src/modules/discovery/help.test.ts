@@ -87,6 +87,12 @@ Run fixture issue <command> --help for details.
 });
 
 describe("self --help", () => {
+  test("lists self update-check, which every CLI has", async () => {
+    expect(await help(["self", "--help"])).toContain(
+      "update-check  [read]  Say whether a newer version is out, and which commands install it\n",
+    );
+  });
+
   test("describes the framework's own group like any other", async () => {
     expect(await help(["self", "skills", "--help"]))
       .toBe(`Install this CLI's skills into every agent harness

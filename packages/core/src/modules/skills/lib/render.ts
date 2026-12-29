@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { type PublicPackage, registryFlags } from "../../resources/npm-package.ts";
+
 export const SKILL_FILE = "SKILL.md";
 const MARKER = "{{context}}";
 const FRONTMATTER = /^---\r?\n(?:(?<yaml>[\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/v;
@@ -32,10 +34,13 @@ const Frontmatter = z.looseObject(
 );
 
 /** The CLI a skill is rendered for: its binary and the package that brings it, null when no registry holds it. */
-export type RenderTarget = { readonly bin: string; readonly packageName: string | null };
+export type RenderTarget = { readonly bin: string; readonly npmPackage: PublicPackage | null };
 
-function contextLines({ bin, packageName }: RenderTarget, ending: string): string {
-  const command = packageName === null ? "" : ` with npm install -g ${packageName}`;
+function contextLines({ bin, npmPackage }: RenderTarget, ending: string): string {
+  const command =
+    npmPackage === null
+      ? ""
+      : ` with ${["npm", "install", "-g", ...registryFlags(npmPackage), npmPackage.name].join(" ")}`;
   return [
     `!\`${bin} --context 2>/dev/null || echo '${bin} is not on PATH: install it${command}'\``,
     "",

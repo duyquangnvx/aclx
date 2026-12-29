@@ -150,7 +150,7 @@ A handler that prints to stdout, with `console.log` for example, fails here with
 
 ## Check the whole CLI
 
-`checkCli` finds what the types cannot see. It loads every command, generates every `--help` and `--schema`, and checks the input of each Example and [every skill](publishing.md#skills) the package ships. It runs no handler and builds no Dependencies.
+`checkCli` finds what the types cannot see. It loads every command, generates every `--help` and `--schema`, and checks the input of each Example, [every skill](publishing.md#skills) the package ships and the [registry](publishing.md#install-and-upgrade) it is published to. It runs no handler and builds no Dependencies.
 
 ```ts
 // src/cli.test.ts

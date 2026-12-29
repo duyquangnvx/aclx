@@ -180,6 +180,10 @@ export function createRealHost(): Host {
       const { useProxy } = await import("./proxy.ts");
       return useProxy(process.env, note);
     },
+    npm: async (args, signal) => {
+      const { runNpm } = await import("./npm.ts");
+      return runNpm(process.execPath, args, signal);
+    },
     runHandler: async (run) => run(),
   };
 }

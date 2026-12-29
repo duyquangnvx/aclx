@@ -59,6 +59,14 @@ function httpModules(urls: readonly string[]): string[] {
   );
 }
 
+function updateModules(urls: readonly string[]): readonly string[] {
+  return urls.filter((url) => url.includes("/modules/update/"));
+}
+
+function npmModule(urls: readonly string[]): readonly string[] {
+  return urls.filter((url) => url.endsWith("/modules/host/npm.js"));
+}
+
 const RECORD_MODULES = `
 import { registerHooks } from "node:module";
 import { writeFileSync } from "node:fs";
@@ -298,6 +306,28 @@ describe("--context on a real process", () => {
     expect(result.status).toBe(0);
     expect(skillModules(urls)).toEqual([]);
     expect(urls.filter(isYaml)).toEqual([]);
+  });
+
+  test.each([
+    ["greet"],
+    ["--context"],
+    ["--version"],
+    ["--help"],
+    ["self", "update-check", "--context"],
+  ])("loads neither the update Module nor what runs npm for %j", (...argv) => {
+    const { result, urls } = loadedModules(argv);
+
+    expect(result.status).toBe(0);
+    expect(updateModules(urls)).toEqual([]);
+    expect(npmModule(urls)).toEqual([]);
+  });
+
+  test("the module record sees the update Module when self update-check runs, and what runs npm only when it asks", () => {
+    const { result, urls } = loadedModules(["self", "update-check"]);
+
+    expect(JSON.parse(result.stderr)).toMatchObject({ error: { code: "NOT_FOUND" } });
+    expect(updateModules(urls)).not.toEqual([]);
+    expect(npmModule(urls)).toEqual([]);
   });
 
   test("the module record sees the skills Module and yaml when self skills runs", () => {

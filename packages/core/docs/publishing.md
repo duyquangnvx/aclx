@@ -1,6 +1,6 @@
 ---
 title: Publish a CLI
-description: Give the CLI a binary, and ship docs, a changelog and skills that agents find through the CLI itself.
+description: Give the CLI a binary, ship docs, a changelog and skills that agents find through the CLI itself, and say how it is installed and upgraded.
 ---
 
 # Publish a CLI
@@ -59,11 +59,39 @@ Both fields follow the [Agent Skills specification](https://agentskills.io/speci
 - `name` is the name of the folder: 1 to 64 lowercase letters, digits and hyphens, with no hyphen at the start or end and no two in a row.
 - `description` has 1 to 1024 characters, and not only spaces. Say what the skill does and when to use it: an agent chooses a skill by this text.
 
-The user installs them with `shop self skills install`, which copies them to where agents look for skills, in the home directory, or in the project with `--project`. In each copy, the line `{{context}}` becomes one that shows the agent the output of `shop --context`, or tells it to run that. When `shop` is not on the agent's `PATH`, the line says to install it with `npm install -g` and the `name` in your `package.json`. It leaves out the command when the package is `private` or has no name, because the name may then belong to someone else on npm. `shop self skills status` shows which copies are out of date, and `uninstall` removes them. Every CLI has these commands.
+The user installs them with `shop self skills install`, which copies them to where agents look for skills, in the home directory, or in the project with `--project`. In each copy, the line `{{context}}` becomes one that shows the agent the output of `shop --context`, or tells it to run that. When `shop` is not on the agent's `PATH`, the line says to install it with `npm install -g` and the `name` in your `package.json`, from the [registry you publish to](#install-and-upgrade). It leaves out the command when the package is `private`, has no name, or names a registry that cannot be used, because the name may then belong to someone else on npm. `shop self skills status` shows which copies are out of date, and `uninstall` removes them. Every CLI has these commands.
+
+## Install and upgrade
+
+There is one way to install a CLI. Put it in the README of yours, without the second line if it ships no skills:
+
+```sh
+npm install -g @acme/shop
+shop self skills install
+```
+
+An agent that wants a newer version runs `shop self update-check`, which every CLI has. It changes nothing, and says which commands to run:
+
+```text
+$ shop self update-check
+{"ok":true,"data":{"current":"1.4.0","latest":"1.5.0","upToDate":false,"commands":["npm install -g --prefix /home/ana/.nvm/versions/node/v24.21.0 @acme/shop@1.5.0","shop self skills install"],"reason":null},"meta":{...}}
+```
+
+- **`commands`** are to be run in this order, up to the first one that fails. The framework never runs them, so the user sees the `npm install -g` and can refuse it.
+- **`upToDate`** is `true`, and `commands` is empty, when the registry has nothing newer under the tag `latest`.
+- **`reason`** says why there is no command although a newer version is out: this copy is not a global one of npm. It came from pnpm, Volta, Homebrew or `npx`, belongs to a project, or is a linked checkout. The agent then installs `latest` the way the copy was installed.
+
+The question goes through the npm that ships with the running Node, so it uses the same `.npmrc`, registry, token and proxy as the install. If your package is not on the registry that npm uses by default, set `publishConfig.registry` in `package.json`: the question, the install command and the line in an installed skill then name it, for the scope when the package has one. Give a plain `https://` or `http://` address, without a user, a password or a query. Any other is not used: `self update-check` then fails with `NOT_FOUND`, the skill gives no install command, and [`checkCli`](testing.md#check-the-whole-cli) reports it. The default registry of npm is never named, so that a mirror in the user's `.npmrc` still works.
+
+| Failure                | When                                                                                                                                                  |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UNAVAILABLE`          | The registry cannot be reached                                                                                                                        |
+| `NOT_FOUND`            | The registry does not know the package, which also happens to someone who is not signed in to a private one, or `package.json` says `"private": true` |
+| `USER_ACTION_REQUIRED` | The running Node has no npm beside it, or npm needs another configuration or sign-in                                                                  |
 
 ## Before a release
 
-Let [`checkCli`](testing.md#check-the-whole-cli) pass. Of what you ship, it finds a `docs`, `changelog` or `skills` path that you set in `defineCli` and that does not exist, and every skill that cannot be installed. Look at the rest with the built CLI:
+Let [`checkCli`](testing.md#check-the-whole-cli) pass. Of what you ship, it finds a `docs`, `changelog` or `skills` path that you set in `defineCli` and that does not exist, every skill that cannot be installed, and a `publishConfig.registry` that cannot be used. Look at the rest with the built CLI:
 
 ```sh
 node dist/main.js --context

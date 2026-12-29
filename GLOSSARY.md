@@ -125,7 +125,7 @@ The short time a cancelled Run has to finish before the framework reports it wit
 _Avoid_: shutdown timeout
 
 **Host**:
-Everything a Run reads from or writes to outside the CLI's own code: its arguments, standard streams, environment, working directory, clock, exit code and the Interrupts sent to it. A real process is one Host; a test supplies another.
+Everything a Run reads from or writes to outside the CLI's own code: its arguments, standard streams, environment, working directory, clock, exit code, the Interrupts sent to it and the npm of its Node. A real process is one Host; a test supplies another.
 _Avoid_: harness (reserved for the agent harness that runs the CLI), environment, runtime
 
 **Dependencies**:
