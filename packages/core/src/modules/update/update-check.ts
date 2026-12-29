@@ -6,6 +6,7 @@ import { failedBy } from "../envelope/attempt.ts";
 import { fail, type Failed } from "../envelope/fail.ts";
 import type { Host } from "../host/host.ts";
 import {
+  globalInstall,
   type NpmPackage,
   type PublicPackage,
   readNpmPackage,
@@ -52,7 +53,7 @@ type Installation = {
   readonly version: string;
 };
 
-function onNoRegistry(npmPackage: NpmPackage, version: PackageVersion) {
+function onNoRegistry(npmPackage: NpmPackage, version: PackageVersion): Failed {
   if (npmPackage.kind === "private") {
     const message =
       "The package.json of this CLI says that the package is private, so no registry has a newer version";
@@ -64,18 +65,17 @@ function onNoRegistry(npmPackage: NpmPackage, version: PackageVersion) {
   return fail("NOT_FOUND", { message: `No registry can be asked. ${problems.join(". ")}` });
 }
 
-type Given = Pick<Parameters<FrameworkCommand["run"]>[0], "signal" | "report">;
+type Run = Pick<Parameters<FrameworkCommand["run"]>[0], "signal" | "report">;
 
 async function check(
   { cli, host }: UpdateScope,
   installation: Installation,
-  given: Given,
+  run: Run,
 ): Promise<Answer | Failed> {
   const { packageRoot, npmPackage, version: current } = installation;
   const { name } = npmPackage;
   const { platform } = host;
-  const flags = registryFlags(npmPackage);
-  const npm = questionsAbout({ name, registryFlags: flags, host, ...given });
+  const npm = questionsAbout({ name, registryFlags: registryFlags(npmPackage), host, ...run });
   const found = await npm.latest();
   if (!found.ok) return failedBy(found.problem);
   const latest = found.value;
@@ -90,10 +90,9 @@ async function check(
     const reason = `This copy runs from ${packageRoot}, and npm installs global packages into ${root.value}. Install ${latest} the way this copy was installed.`;
     return { ...newer, commands: [], reason };
   }
-  const install = ["npm", "install", "-g", "--prefix", prefix, ...flags];
   const shipsSkills = skillsDirectory(cli, packageRoot) !== null;
   const commands = [
-    [...install, `${name}@${latest}`],
+    globalInstall(npmPackage, { version: latest, prefix }),
     ...(shipsSkills ? [[cli.name, "self", "skills", "install"]] : []),
   ].map((argv) => commandLine(argv, platform));
   return { ...newer, commands, reason: null };

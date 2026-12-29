@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { type PublicPackage, registryFlags } from "../../resources/npm-package.ts";
+import { globalInstall, type PublicPackage } from "../../resources/npm-package.ts";
 
 export const SKILL_FILE = "SKILL.md";
 const MARKER = "{{context}}";
@@ -37,10 +37,7 @@ const Frontmatter = z.looseObject(
 export type RenderTarget = { readonly bin: string; readonly npmPackage: PublicPackage | null };
 
 function contextLines({ bin, npmPackage }: RenderTarget, ending: string): string {
-  const command =
-    npmPackage === null
-      ? ""
-      : ` with ${["npm", "install", "-g", ...registryFlags(npmPackage), npmPackage.name].join(" ")}`;
+  const command = npmPackage === null ? "" : ` with ${globalInstall(npmPackage).join(" ")}`;
   return [
     `!\`${bin} --context 2>/dev/null || echo '${bin} is not on PATH: install it${command}'\``,
     "",

@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { z } from "zod";
+
+import { readPackageJson } from "./package-json.ts";
 
 /** A package that a registry may hold: its name, and the registry it is published to, null for the one that npm uses by default. */
 export type PublicPackage = {
@@ -43,47 +42,36 @@ function registryKey(name: string): string {
   return name.startsWith("@") ? `${name.split("/")[0]}:registry` : "registry";
 }
 
-function identityIn(packageJson: unknown, path: string): NpmPackage {
-  const found = PackageJson.safeParse(packageJson);
-  if (!found.success) {
-    return { kind: "unnamed", problem: `Expected the name of an npm package in ${path}` };
-  }
-  if (found.data.private === true) return { kind: "private" };
-  const { name, publishConfig } = found.data;
+/** Reads under which name, and on which registry, npm may find the package at the package root; anything missing or unusable is a problem, never a throw. Both are one word in every shell, with and without quotes, and npm takes the name for a package, never for an option, a path or a URL. */
+export function readNpmPackage(packageRoot: string | null): NpmPackage {
+  const read = readPackageJson(packageRoot, PackageJson, "the name of an npm package");
+  if (!read.ok) return { kind: "unnamed", problem: read.problem };
+  if (read.value.private === true) return { kind: "private" };
+  const { name, publishConfig } = read.value;
   const config = PublishConfig.safeParse(publishConfig);
   const declared = config.data?.[registryKey(name)] ?? config.data?.["registry"];
   if (config.success && declared === undefined) return { kind: "public", name, registry: null };
   const registry = usableAddress(declared);
   if (registry === null) {
-    const problem = `Expected the registry in the publishConfig of ${path} to be an http or https address without a user, a query or a character that a shell reads`;
+    const problem = `Expected the registry in the publishConfig of ${read.path} to be an http or https address without a user, a query or a character that a shell reads`;
     return { kind: "unusable-registry", problem };
   }
   return { kind: "public", name, registry: registry === DEFAULT_REGISTRY ? null : registry };
 }
 
-/**
- * Reads under which name, and on which registry, npm may find the package at the package root. Both are one word in
- * every shell, with and without quotes, and npm reads the name as a package, never as an option, a path or a URL. A
- * missing root, file or name, a name outside https://docs.npmjs.com/cli/configuring-npm/package-json#name, or a
- * registry that is no such address, is a problem, never a throw.
- */
-export function readNpmPackage(packageRoot: string | null): NpmPackage {
-  if (packageRoot === null) {
-    return { kind: "unnamed", problem: "Expected a package.json above the entry file" };
-  }
-  const path = join(packageRoot, "package.json");
-  try {
-    return identityIn(JSON.parse(readFileSync(path, "utf8")), path);
-  } catch (thrown) {
-    const message = thrown instanceof Error ? thrown.message : String(thrown);
-    return {
-      kind: "unnamed",
-      problem: `Expected the name of an npm package in ${path}: ${message}`,
-    };
-  }
-}
-
 /** The options that send npm to the registry of the package: for its scope when it has one, so that npm finds what it depends on where it always does. */
 export function registryFlags({ name, registry }: PublicPackage): readonly string[] {
   return registry === null ? [] : [`--${registryKey(name)}=${registry}`];
+}
+
+/** The words of the command that installs the package globally: its latest version where npm puts it, or `copy`. */
+export function globalInstall(
+  npmPackage: PublicPackage,
+  copy?: { readonly version: string; readonly prefix: string },
+): readonly string[] {
+  const { name } = npmPackage;
+  const flags = registryFlags(npmPackage);
+  if (copy === undefined) return ["npm", "install", "-g", ...flags, name];
+  const { version, prefix } = copy;
+  return ["npm", "install", "-g", "--prefix", prefix, ...flags, `${name}@${version}`];
 }
