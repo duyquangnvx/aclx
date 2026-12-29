@@ -28,7 +28,7 @@ import { runnerPackageRoot } from "../host/package-root.ts";
 import { runPipeline } from "../pipeline/run-pipeline.ts";
 import { missingShippedResources } from "../resources/shipped-resources.ts";
 import { type SkillFault, skillFaults } from "../skills/check-sources.ts";
-import { createFakeHost, FIXED_TIME } from "./lib/fake-host.ts";
+import { createFakeHost, FIXED_TIME } from "./fake-host.ts";
 
 /** One thing `checkCli` found wrong: where (a Command path, "" for the CLI itself, and an Example's index), what, and the value thrown when there was one. */
 export type CliProblem = {

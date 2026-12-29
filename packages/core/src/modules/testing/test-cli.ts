@@ -11,7 +11,7 @@ import type { DiscoveryEnvelope, Envelope } from "../envelope/envelope.ts";
 import type { FileRef } from "../workspace/workspace.ts";
 import { runnerPackageRoot } from "../host/package-root.ts";
 import { runPipeline } from "../pipeline/run-pipeline.ts";
-import { createFakeHost, FIXED_TIME, type Interrupts } from "./lib/fake-host.ts";
+import { createFakeHost, FIXED_TIME, type Interrupts } from "./fake-host.ts";
 import type {
   CommandEnvelope,
   CommandPath,

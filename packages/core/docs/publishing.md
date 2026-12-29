@@ -1,6 +1,6 @@
 ---
 title: Publish a CLI
-description: Give the CLI a binary, and ship docs, a changelog and skills that agents find through the CLI itself.
+description: Give the CLI a binary, ship docs, a changelog and skills that agents find through the CLI itself, and say how it is installed and upgraded.
 ---
 
 # Publish a CLI
@@ -60,6 +60,34 @@ Both fields follow the [Agent Skills specification](https://agentskills.io/speci
 - `description` has 1 to 1024 characters, and not only spaces. Say what the skill does and when to use it: an agent chooses a skill by this text.
 
 The user installs them with `shop self skills install`, which copies them to where agents look for skills, in the home directory, or in the project with `--project`. In each copy, the line `{{context}}` becomes one that shows the agent the output of `shop --context`, or tells it to run that. `shop self skills status` shows which copies are out of date, and `uninstall` removes them. Every CLI has these commands.
+
+## Install and upgrade
+
+There is one way to install a CLI. Put it in the README of yours, without the second line if it ships no skills:
+
+```sh
+npm install -g @acme/shop
+shop self skills install
+```
+
+An agent that wants a newer version runs `shop self update-check`, which every CLI has. It changes nothing, and says which commands to run:
+
+```text
+$ shop self update-check
+{"ok":true,"data":{"current":"1.4.0","latest":"1.5.0","upToDate":false,"commands":["npm install -g --prefix /home/ana/.nvm/versions/node/v24.21.0 @acme/shop@1.5.0","shop self skills install"],"reason":null},"meta":{...}}
+```
+
+- **`commands`** are to be run in this order, up to the first one that fails. The framework never runs them, so the user sees the `npm install -g` and can refuse it.
+- **`upToDate`** is `true`, and `commands` is empty, when the registry has nothing newer under the tag `latest`.
+- **`reason`** says why there is no command although a newer version is out: this copy is not a global one of npm. It came from pnpm, Volta, Homebrew or `npx`, belongs to a project, or is a linked checkout. The agent then installs `latest` the way the copy was installed.
+
+The question goes through the npm that ships with the running Node, so it uses the same `.npmrc`, registry, token and proxy as the install. If your package is not on the registry that npm uses by default, set `publishConfig.registry` in `package.json`: the question and the install command then name it, for the scope when the package has one.
+
+| Failure                | When                                                                                                                                                  |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UNAVAILABLE`          | The registry cannot be reached                                                                                                                        |
+| `NOT_FOUND`            | The registry does not know the package, which also happens to someone who is not signed in to a private one, or `package.json` says `"private": true` |
+| `USER_ACTION_REQUIRED` | The running Node has no npm beside it, or npm needs another configuration or sign-in                                                                  |
 
 ## Before a release
 

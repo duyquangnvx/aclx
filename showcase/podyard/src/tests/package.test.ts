@@ -1,14 +1,14 @@
 import { exec } from "node:child_process";
 import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { runBinary } from "./binary.ts";
 import { TIDE_TABLES } from "./episodes.ts";
+import { CORE, folderOf } from "./folders.ts";
 import { ANA, PACKAGE_ROOT, start, TOKEN } from "./start.ts";
 
 const INSTALL_TIMEOUT_MS = 120_000;
@@ -26,13 +26,6 @@ async function pnpm(command: string, cwd: string): Promise<string> {
     });
   });
 }
-
-function folderOf(dependency: string, dependent: string): string {
-  const { resolve } = createRequire(join(dependent, "package.json"));
-  return dirname(resolve(`${dependency}/package.json`));
-}
-
-const CORE = folderOf("@aclx/core", PACKAGE_ROOT);
 
 async function pack(
   packageRoot: string,
