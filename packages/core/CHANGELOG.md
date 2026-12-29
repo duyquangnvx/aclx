@@ -1,5 +1,20 @@
 # @aclx/core
 
+## 0.5.0
+
+### Minor Changes
+
+- ca4ed52: `defineCli` takes `installRegistry`, the address that users install the CLI from when it is not the one it is published to, such as a mirror. `self update-check`, its install command and the line in an installed skill then name this address, and `publishConfig` is not read for them. `defineCli` throws for one that is no plain `http` or `https` address. A CLI without it behaves as before. The page `docs/publishing.md` says when to set it.
+- 552a98b: Every CLI has the command `self update-check`. It says whether a newer version is on the registry, and which commands install it: `npm install -g` with the global folder of the running copy, and `self skills install` when the CLI ships skills. It never runs them. Both the question and the command name the registry in the `publishConfig` of the CLI, unless it is npm's default. `checkCli` reports one that is no plain `http` or `https` address. For a copy that npm did not install globally, the answer names the newer version and gives the `reason` why there is no command. The page `docs/publishing.md` now gives the one way to install and to upgrade a CLI; put it in the README of yours.
+- cce8f2b: The peer range of `zod` is now `^4.5.0`. With an earlier Zod 4, `--schema` came out in another form, and an issue of `fail('INVALID_INPUT')` whose path lies outside a tuple passed for one that the caller can correct instead of failing as `INTERNAL`. To upgrade, install zod 4.5.0 or newer.
+
+### Patch Changes
+
+- 2b30431: An installed skill no longer tells an agent to run `npx <bin>` when the CLI is not on `PATH`. `npx` takes that name for a package when the project has no such binary, so it could download and run a stranger's code. The line now says `install it with npm install -g <package>`, with the `name` in the CLI's `package.json` and the registry in its `publishConfig`, unless that is npm's default. It gives no command when the package is `private`, has no name, or names a registry that is no plain `http` or `https` address.
+  
+  Skills that are already installed keep the old line. After the CLI is released with this version, its users run `<bin> self skills install` again: `self skills status` shows the old copies as `outdated`.
+- f1528ca: The docs say when replacing a value is `destructive`: when the caller could not have read the earlier one and put it back, such as a password that the service never returns. The samples that replace a photo and a manual declare it. Nothing in the package behaves differently.
+
 ## 0.4.0
 
 ### Minor Changes
