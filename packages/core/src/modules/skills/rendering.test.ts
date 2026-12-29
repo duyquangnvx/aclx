@@ -82,6 +82,17 @@ describe("rendering", () => {
     );
   });
 
+  test.each([
+    ["for the scope of the package", "@acme/fixture-cli", "--@acme:registry="],
+    ["for every package when the name has no scope", "fixture-cli", "--registry="],
+  ])("names the registry that the package publishes to, %s", async (_, name, flag) => {
+    const publishConfig = { registry: "https://npm.acme.example" };
+
+    expect(await fallbackOf({ name, publishConfig })).toBe(
+      `fixture is not on PATH: install it with npm install -g ${flag}https://npm.acme.example/ ${name}`,
+    );
+  });
+
   test("gives no command for a private package, whose name a stranger may hold", async () => {
     expect(await fallbackOf({ name: "@acme/fixture-cli", private: true })).toBe(
       "fixture is not on PATH: install it",
@@ -98,6 +109,51 @@ describe("rendering", () => {
     ["a name that npm reads as a URL", { name: "https://example.com/x" }],
   ])("gives no command for a package with %s", async (_, packageJson) => {
     expect(await fallbackOf(packageJson)).toBe("fixture is not on PATH: install it");
+  });
+
+  test.each([
+    ["would end the quotes", "https://npm.acme.example/a'b/"],
+    ["would end the line", "https://npm.acme.example/?a=`id`"],
+    ["a shell would expand once it is copied", "https://npm.acme.example/$(id)/"],
+    ["a shell would split once it is copied", "https://npm.acme.example/a;b&c/"],
+    ["zsh would take for a pattern", "http://[::1]:4873/"],
+    ["holds a password", "https://ana:s3cret@npm.acme.example/"],
+    ["is not on HTTP", "ssh://npm.acme.example/"],
+    ["is not text", 42],
+  ])("gives no command for a registry that %s", async (_, registry) => {
+    const publishConfig = { registry };
+
+    expect(await fallbackOf({ name: "@acme/fixture-cli", publishConfig })).toBe(
+      "fixture is not on PATH: install it",
+    );
+  });
+
+  test.each([
+    ["https://npm.acme.example/a`b/", "https://npm.acme.example/a%60b/"],
+    [" https://npm.acme.example/a\n", "https://npm.acme.example/a"],
+    ["https://münchen.example/", "https://xn--mnchen-3ya.example/"],
+    [
+      "https://pkgs.dev.azure.com/acme/_packaging/feed@Local/npm/registry/",
+      "https://pkgs.dev.azure.com/acme/_packaging/feed@Local/npm/registry/",
+    ],
+    ["https://npm.acme.example:8443/a%2Fb/", "https://npm.acme.example:8443/a%2Fb/"],
+  ])("writes the registry %j as %s", async (registry, written) => {
+    const publishConfig = { registry };
+
+    expect(await fallbackOf({ name: "@acme/fixture-cli", publishConfig })).toBe(
+      `fixture is not on PATH: install it with npm install -g --@acme:registry=${written} @acme/fixture-cli`,
+    );
+  });
+
+  test("names the registry that npm publishes a scope to, before the one for every package", async () => {
+    const publishConfig = {
+      registry: "https://other.example/",
+      "@acme:registry": "https://npm.acme.example/",
+    };
+
+    expect(await fallbackOf({ name: "@acme/fixture-cli", publishConfig })).toBe(
+      "fixture is not on PATH: install it with npm install -g --@acme:registry=https://npm.acme.example/ @acme/fixture-cli",
+    );
   });
 
   test("does not depend on the CLI's version", async () => {

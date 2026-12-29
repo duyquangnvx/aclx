@@ -78,6 +78,16 @@ describe("on Windows", () => {
     });
   });
 
+  test.skipIf(ON_WINDOWS)("a double quote never ends the quotes", async () => {
+    const { prefix, on } = await globalCopy({ folder: 'Ana" B', platform: "win32" });
+
+    const { envelope } = await updateCheck(on);
+
+    expect(envelope).toMatchObject({
+      data: { commands: [`npm install -g --prefix '${slashed(prefix)}' @acme/shop@1.5.0`] },
+    });
+  });
+
   test("a prefix that Bash and PowerShell would expand is in single quotes", async () => {
     const { prefix, on } = await globalCopy({ folder: "$HOME", platform: "win32" });
 

@@ -1,6 +1,6 @@
 import { bashLine } from "../../binding/binding.ts";
 
-const EXPANDED_IN_DOUBLE_QUOTES = /[$`]/v;
+const SPECIAL_IN_DOUBLE_QUOTES = /["$`]/v;
 
 function bashWord(word: string): string {
   return bashLine({ argv: [word], stdin: null });
@@ -8,7 +8,7 @@ function bashWord(word: string): string {
 
 function windowsWord(word: string): string {
   const quoted = bashWord(word);
-  const inDoubleQuotes = quoted !== word && !EXPANDED_IN_DOUBLE_QUOTES.test(word);
+  const inDoubleQuotes = quoted !== word && !SPECIAL_IN_DOUBLE_QUOTES.test(word);
   return inDoubleQuotes ? `"${word}"` : quoted;
 }
 

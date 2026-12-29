@@ -2,13 +2,13 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { Cli } from "../../definition/define.ts";
-import { readPackageName } from "../../resources/package-name.ts";
+import { readNpmPackage } from "../../resources/npm-package.ts";
 import { readFiles, type SkillFiles, statOrNull } from "./files.ts";
 import { renderSkillFile, type RenderTarget, SKILL_FILE } from "./render.ts";
 
 export function renderTarget(cli: Cli, packageRoot: string | null): RenderTarget {
-  const found = readPackageName(packageRoot);
-  return { bin: cli.name, packageName: found.kind === "public" ? found.name : null };
+  const found = readNpmPackage(packageRoot);
+  return { bin: cli.name, npmPackage: found.kind === "public" ? found : null };
 }
 
 /** A Skill source rendered for one CLI: the files an Installed skill of it holds. */

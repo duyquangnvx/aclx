@@ -22,7 +22,8 @@ Every CLI has `<bin> self update-check`. It asks the registry for the version ta
 ### Asking npm
 
 - It is the npm beside the running Node, never the first one on the `PATH`, so `.npmrc`, a private registry, its token and a proxy work as in the install. Without one the failure is `USER_ACTION_REQUIRED`.
-- A [`publishConfig.registry`](https://docs.npmjs.com/cli/configuring-npm/package-json#publishconfig) in `package.json` is named in the question and in the install command, [for the scope](https://docs.npmjs.com/cli/using-npm/scope#associating-a-scope-with-a-registry) when the package has one, so that what it depends on still comes from the person's own registry.
+- A registry in the [`publishConfig`](https://docs.npmjs.com/cli/configuring-npm/package-json#publishconfig) of `package.json` is named in the question, in the install command and in the line of an Installed skill ([ADR 0011](0011-a-skill-is-rendered-once-for-every-harness-and-installed-as-an-owned-copy.md)). It is named [for the scope](https://docs.npmjs.com/cli/using-npm/scope#associating-a-scope-with-a-registry) when the package has one, so that what it depends on still comes from the person's own registry. npm has no such option for a name without a scope, so there the dependencies are asked of that registry too, and the install fails when it lacks them. `@scope:registry` in `publishConfig` comes before `registry`, as it does [when npm publishes](https://github.com/npm/npm-registry-fetch/blob/main/lib/index.js).
+- An address with a user, a query, or a character that a shell reads is not used, since the command is copied and shown. _aclx choice_.
 - npm is asked once, without its own repeats: with the defaults of npm 12.2.0 a registry that refuses the connection takes 84 seconds to be reported, and the caller can repeat a `read`. _aclx choice_.
 - npm is asked with an empty cache folder of its own, which the Run removes. When a registry cannot be reached, npm [answers from its cache](https://github.com/npm/make-fetch-happen/blob/main/lib/cache/entry.js) and exits with 0, and none of its settings prevents that. An agent would then hear that an old version is the latest. For the same reason `offline` in `.npmrc` does not apply here. _aclx choice_.
 - `npm root -g` prints `***` for a UUID in the path, so a folder is also recognised with its UUIDs hidden.
@@ -31,7 +32,7 @@ Every CLI has `<bin> self update-check`. It asks the registry for the version ta
 | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
 | No connection, a timeout, or a registry that answers 429 or 5xx                | `UNAVAILABLE`                                                                                 |
 | The registry does not know the package, or it has no `latest`                  | `NOT_FOUND`, which says that a private package looks the same to someone who is not signed in |
-| `"private": true`, or no name or version that npm would publish                | `NOT_FOUND` without asking, since the name may belong to someone else                         |
+| `"private": true`, or no name, version or registry that npm could be asked for | `NOT_FOUND` without asking, since the name may belong to someone else                         |
 | Any other failure of npm, such as 401, 403, a certificate or a broken `.npmrc` | `USER_ACTION_REQUIRED`, in the words of npm                                                   |
 
 ### The process

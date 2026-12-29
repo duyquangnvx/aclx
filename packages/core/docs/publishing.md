@@ -59,7 +59,7 @@ Both fields follow the [Agent Skills specification](https://agentskills.io/speci
 - `name` is the name of the folder: 1 to 64 lowercase letters, digits and hyphens, with no hyphen at the start or end and no two in a row.
 - `description` has 1 to 1024 characters, and not only spaces. Say what the skill does and when to use it: an agent chooses a skill by this text.
 
-The user installs them with `shop self skills install`, which copies them to where agents look for skills, in the home directory, or in the project with `--project`. In each copy, the line `{{context}}` becomes one that shows the agent the output of `shop --context`, or tells it to run that. When `shop` is not on the agent's `PATH`, the line says to install it with `npm install -g` and the `name` in your `package.json`. It leaves out the command when the package is `private` or has no name, because the name may then belong to someone else on npm. `shop self skills status` shows which copies are out of date, and `uninstall` removes them. Every CLI has these commands.
+The user installs them with `shop self skills install`, which copies them to where agents look for skills, in the home directory, or in the project with `--project`. In each copy, the line `{{context}}` becomes one that shows the agent the output of `shop --context`, or tells it to run that. When `shop` is not on the agent's `PATH`, the line says to install it with `npm install -g` and the `name` in your `package.json`, from the [registry you publish to](#install-and-upgrade). It leaves out the command when the package is `private`, has no name, or names a registry that cannot be used, because the name may then belong to someone else on npm. `shop self skills status` shows which copies are out of date, and `uninstall` removes them. Every CLI has these commands.
 
 ## Install and upgrade
 
@@ -81,7 +81,7 @@ $ shop self update-check
 - **`upToDate`** is `true`, and `commands` is empty, when the registry has nothing newer under the tag `latest`.
 - **`reason`** says why there is no command although a newer version is out: this copy is not a global one of npm. It came from pnpm, Volta, Homebrew or `npx`, belongs to a project, or is a linked checkout. The agent then installs `latest` the way the copy was installed.
 
-The question goes through the npm that ships with the running Node, so it uses the same `.npmrc`, registry, token and proxy as the install. If your package is not on the registry that npm uses by default, set `publishConfig.registry` in `package.json`: the question and the install command then name it, for the scope when the package has one.
+The question goes through the npm that ships with the running Node, so it uses the same `.npmrc`, registry, token and proxy as the install. If your package is not on the registry that npm uses by default, set `publishConfig.registry` in `package.json`: the question, the install command and the line in an installed skill then name it, for the scope when the package has one. Give a plain `https://` or `http://` address, without a user, a password or a query. Any other is not used: `self update-check` then fails with `NOT_FOUND`, and the skill gives no install command.
 
 | Failure                | When                                                                                                                                                  |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |

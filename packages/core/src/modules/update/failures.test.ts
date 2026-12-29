@@ -102,6 +102,32 @@ describe("a CLI that is on no registry", () => {
     expect(asked).toEqual([]);
   });
 
+  test.each([
+    "https://ana:s3cret@npm.acme.example/",
+    "https://npm.acme.example/a'b/",
+    "file:///s3cret",
+  ])(
+    "is NOT_FOUND without a question, and never shows the address, when it publishes to %s",
+    async (registry) => {
+      const { envelope, asked } = await failureOf(ended(0, '"9.9.9"'), {
+        ...SHOP,
+        publishConfig: { registry },
+      });
+
+      expect(envelope).toMatchObject({
+        error: {
+          code: "NOT_FOUND",
+          message: expect.stringMatching(
+            /^No registry can be asked\. Expected the registry in the publishConfig of .*package\.json to be /u,
+          ) as unknown,
+          recovery: { strategy: "none" },
+        },
+      });
+      expect(JSON.stringify(envelope)).not.toContain(registry);
+      expect(asked).toEqual([]);
+    },
+  );
+
   test("is NOT_FOUND without a question when its package.json has no version", async () => {
     const { envelope, asked } = await failureOf(ended(0, '"9.9.9"'), { name: "@acme/shop" });
 

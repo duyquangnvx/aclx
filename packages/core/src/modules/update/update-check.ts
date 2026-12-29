@@ -5,9 +5,13 @@ import type { FrameworkCommand } from "../definition/framework-command.ts";
 import { failedBy } from "../envelope/attempt.ts";
 import { fail, type Failed } from "../envelope/fail.ts";
 import type { Host } from "../host/host.ts";
-import { type PackageName, readPackageName } from "../resources/package-name.ts";
+import {
+  type NpmPackage,
+  type PublicPackage,
+  readNpmPackage,
+  registryFlags,
+} from "../resources/npm-package.ts";
 import { type PackageVersion, readPackageVersion } from "../resources/package-version.ts";
-import { readPublishRegistry } from "../resources/publish-registry.ts";
 import { skillsDirectory } from "../resources/shipped-resources.ts";
 import { commandLine } from "./lib/command-line.ts";
 import { globalPrefix } from "./lib/global-prefix.ts";
@@ -44,25 +48,20 @@ type Answer = z.infer<typeof output>;
 
 type Installation = {
   readonly packageRoot: string;
-  readonly name: string;
+  readonly npmPackage: PublicPackage;
   readonly version: string;
 };
 
-function onNoRegistry(name: PackageName, version: PackageVersion) {
-  if (name.kind === "private") {
+function onNoRegistry(npmPackage: NpmPackage, version: PackageVersion) {
+  if (npmPackage.kind === "private") {
     const message =
       "The package.json of this CLI says that the package is private, so no registry has a newer version";
     return fail("NOT_FOUND", { message });
   }
-  const problems = [name, version].flatMap((read) => ("problem" in read ? [read.problem] : []));
+  const problems = [npmPackage, version].flatMap((read) =>
+    "problem" in read ? [read.problem] : [],
+  );
   return fail("NOT_FOUND", { message: `No registry can be asked. ${problems.join(". ")}` });
-}
-
-function registryFlagsOf({ packageRoot, name }: Installation): readonly string[] {
-  const registry = readPublishRegistry(packageRoot);
-  if (registry === null) return [];
-  const [scope] = name.split("/");
-  return [name.startsWith("@") ? `--${scope}:registry=${registry}` : `--registry=${registry}`];
 }
 
 type Given = Pick<Parameters<FrameworkCommand["run"]>[0], "signal" | "report">;
@@ -72,10 +71,11 @@ async function check(
   installation: Installation,
   given: Given,
 ): Promise<Answer | Failed> {
-  const { packageRoot, name, version: current } = installation;
+  const { packageRoot, npmPackage, version: current } = installation;
+  const { name } = npmPackage;
   const { platform } = host;
-  const registryFlags = registryFlagsOf(installation);
-  const npm = questionsAbout({ name, registryFlags, host, ...given });
+  const flags = registryFlags(npmPackage);
+  const npm = questionsAbout({ name, registryFlags: flags, host, ...given });
   const found = await npm.latest();
   if (!found.ok) return failedBy(found.problem);
   const latest = found.value;
@@ -90,7 +90,7 @@ async function check(
     const reason = `This copy runs from ${packageRoot}, and npm installs global packages into ${root.value}. Install ${latest} the way this copy was installed.`;
     return { ...newer, commands: [], reason };
   }
-  const install = ["npm", "install", "-g", "--prefix", prefix, ...registryFlags];
+  const install = ["npm", "install", "-g", "--prefix", prefix, ...flags];
   const shipsSkills = skillsDirectory(cli, packageRoot) !== null;
   const commands = [
     [...install, `${name}@${latest}`],
@@ -111,12 +111,12 @@ export function updateCheckCommand(scope: UpdateScope): FrameworkCommand {
     sendsRequests: false,
     run: async ({ signal, report }): Promise<Answer | Failed> => {
       const packageRoot = scope.host.packageRoot();
-      const name = readPackageName(packageRoot);
+      const npmPackage = readNpmPackage(packageRoot);
       const version = readPackageVersion(packageRoot);
-      if (packageRoot === null || name.kind !== "public" || !version.ok) {
-        return onNoRegistry(name, version);
+      if (packageRoot === null || npmPackage.kind !== "public" || !version.ok) {
+        return onNoRegistry(npmPackage, version);
       }
-      const installation = { packageRoot, name: name.name, version: version.version };
+      const installation = { packageRoot, npmPackage, version: version.version };
       return check(scope, installation, { signal, report });
     },
   };
