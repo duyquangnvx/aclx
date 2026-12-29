@@ -17,7 +17,7 @@ export function retryAfterMsOf(headers: Headers): number | null {
   const until = timeOf(value);
   if (until === null) return null;
   const date = headers.get("date");
-  // oxlint-disable-next-line eslint/no-restricted-properties -- The client is made by the app, which has no Host, and by RFC 9110, section 6.6.1, the time of receipt stands in for a missing `Date`.
+  // oxlint-disable-next-line eslint/no-restricted-properties -- The client is made by the app, which has no Host, and the time of receipt stands in for a missing `Date` (ADR 0014).
   const answeredAt = timeOf(date ?? "") ?? Date.now();
   return Math.max(0, until - answeredAt);
 }

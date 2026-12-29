@@ -2,6 +2,7 @@ import { oxlintConfig } from "@duyquangnvx/repo-check/oxlint";
 
 const CORE = "**/packages/core/src/**";
 const CORE_TESTS = ["**/packages/core/src/**/tests/**", "**/packages/core/src/**/*.test.ts"];
+const CORE_TESTING = "**/packages/core/src/testing.ts";
 const inCore = { file: { path: CORE } };
 
 const base = oxlintConfig({
@@ -23,7 +24,13 @@ const base = oxlintConfig({
         "Only @aclx/core/testing, src/testing.ts, reaches the testing Module, so that no CLI loads the test harness. Move what this code needs into the Module that owns it.",
     },
     {
-      from: { file: { path: ["**/packages/core/src/testing.ts", "**/src/modules/testing/**"] } },
+      from: inCore,
+      disallow: { to: { file: { path: CORE_TESTING } } },
+      message:
+        "No other code of @aclx/core imports its testing entry, src/testing.ts, so that no CLI loads the test harness. Move what this code needs into the Module that owns it.",
+    },
+    {
+      from: { file: { path: [CORE_TESTING, "**/src/modules/testing/**"] } },
       allow: { to: { element: { type: "module", captured: { name: "testing" } } } },
     },
     {
@@ -35,8 +42,16 @@ const base = oxlintConfig({
         "@aclx/core starts no other program, git included (ADR 0015). Read what this code needs from the file system through the Module that owns it.",
     },
     {
+      from: inCore,
+      disallow: { to: { module: { origin: "core", source: ["module", "node:module"] } } },
+      message:
+        "What createRequire loads is hidden from the other policies here. Load it with import.",
+    },
+    {
       from: { file: { path: CORE_TESTS } },
-      allow: { to: { module: { origin: ["external", "core"] } } },
+      allow: {
+        to: [{ module: { origin: ["external", "core"] } }, { file: { path: CORE_TESTING } }],
+      },
     },
     {
       disallow: { to: { module: { origin: "external", source: "yaml" } } },
@@ -75,9 +90,11 @@ const base = oxlintConfig({
               name,
               importNames: [
                 "default",
+                "appendFile",
                 "appendFileSync",
                 "createWriteStream",
                 "write",
+                "writeFile",
                 "writeFileSync",
                 "writeSync",
                 "writev",

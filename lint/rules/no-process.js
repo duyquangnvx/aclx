@@ -19,13 +19,6 @@ const isKey = (node, computed, name) =>
 
 const isProcessSource = (node) => node?.type === "Literal" && PROCESS_MODULES.has(node.value);
 
-const REQUIRE = "require";
-
-const loadsProcess = ({ callee, arguments: [source] }) =>
-  source?.type === "Literal" &&
-  (source.value === "node:process" ||
-    (source.value === PROCESS && callee.type === "Identifier" && callee.name === REQUIRE));
-
 const globalReferences = (globalScope, name) => {
   const declared = globalScope.set.get(name);
   const implicit = globalScope.through.filter((reference) => reference.identifier.name === name);
@@ -38,6 +31,26 @@ const outermost = (node) => {
     TRANSPARENT.has(parent?.type) && (parent.expression === node || parent.argument === node);
   return isWrapped ? outermost(parent) : node;
 };
+
+const targetOf = (node) => {
+  const { parent } = node;
+  if (parent?.type === "VariableDeclarator" && parent.init === node) return parent.id;
+  const isAssigned =
+    parent?.type === "AssignmentExpression" || parent?.type === "AssignmentPattern";
+  return isAssigned && parent.right === node ? parent.left : null;
+};
+
+const propertiesNamed = (pattern, name) =>
+  pattern.properties.filter(
+    (property) => property.type === "Property" && isKey(property.key, property.computed, name),
+  );
+
+const withoutDefault = (target) => (target.type === "AssignmentPattern" ? target.left : target);
+
+const readsOf = (variable) =>
+  variable.references
+    .filter((reference) => !reference.isWrite())
+    .map((reference) => reference.identifier);
 
 const rule = {
   meta: {
@@ -56,37 +69,26 @@ const rule = {
     };
     const reportExit = (node) => context.report({ node, messageId: "exit" });
 
-    const assignedVariable = (assignment) => {
-      if (assignment.left.type !== "Identifier") return [];
-      const reference = sourceCode
-        .getScope(assignment)
-        .references.find((candidate) => candidate.identifier === assignment.left);
-      return reference?.resolved ? [reference.resolved] : [];
+    const variableOf = (identifier) => {
+      let scope = sourceCode.getScope(identifier);
+      while (scope !== null && !scope.set.has(identifier.name)) scope = scope.upper;
+      return scope?.set.get(identifier.name);
+    };
+
+    const checkTarget = (target) => {
+      if (target?.type === "Identifier") return [variableOf(target)].filter(Boolean);
+      if (target?.type === "ObjectPattern") propertiesNamed(target, EXIT).forEach(reportExit);
+      return [];
     };
 
     const checkUse = (use) => {
       const node = outermost(use);
       const { parent } = node;
-      if (parent?.type === "ObjectPattern") {
-        return sourceCode.scopeManager
-          .getDeclaredVariables(parent.parent)
-          .filter((variable) => variable.name === node.value.name);
-      }
       if (parent?.type === "MemberExpression" && parent.object === node) {
         if (isKey(parent.property, parent.computed, EXIT)) reportExit(parent);
         return [];
       }
-      if (parent?.type === "AssignmentExpression" && parent.right === node)
-        return assignedVariable(parent);
-      if (parent?.type !== "VariableDeclarator" || parent.init !== node) return [];
-      if (parent.id.type === "Identifier")
-        return sourceCode.scopeManager.getDeclaredVariables(parent);
-      if (parent.id.type !== "ObjectPattern") return [];
-      for (const property of parent.id.properties) {
-        if (property.type === "Property" && isKey(property.key, property.computed, EXIT))
-          reportExit(property);
-      }
-      return [];
+      return checkTarget(targetOf(node));
     };
 
     const processOf = (globalObject, seen = new Set()) => {
@@ -94,22 +96,11 @@ const rule = {
       const { parent } = node;
       if (parent?.type === "MemberExpression" && parent.object === node)
         return isKey(parent.property, parent.computed, PROCESS) ? [parent] : [];
-      if (parent?.type !== "VariableDeclarator" || parent.init !== node) return [];
-      if (parent.id.type === "ObjectPattern") {
-        return parent.id.properties.filter(
-          (property) =>
-            property.type === "Property" && isKey(property.key, property.computed, PROCESS),
-        );
-      }
-      return sourceCode.scopeManager
-        .getDeclaredVariables(parent)
-        .filter((variable) => !seen.has(variable))
-        .flatMap((variable) => {
-          const seenNow = new Set([...seen, variable]);
-          return variable.references
-            .filter((reference) => !reference.isWrite())
-            .flatMap((reference) => processOf(reference.identifier, seenNow));
-        });
+      const target = targetOf(node);
+      if (target?.type === "ObjectPattern") return propertiesNamed(target, PROCESS);
+      const variable = target?.type === "Identifier" ? variableOf(target) : undefined;
+      if (variable === undefined || seen.has(variable)) return [];
+      return readsOf(variable).flatMap((read) => processOf(read, new Set([...seen, variable])));
     };
 
     const checkVariables = (variables) => {
@@ -119,10 +110,7 @@ const rule = {
         const variable = pending.pop();
         if (seen.has(variable)) continue;
         seen.add(variable);
-        for (const reference of variable.references) {
-          if (reference.isWrite()) continue;
-          pending.push(...checkUse(reference.identifier));
-        }
+        pending.push(...readsOf(variable).flatMap(checkUse));
       }
     };
 
@@ -154,11 +142,6 @@ const rule = {
         reportOutsideHost(node);
         checkVariables(checkUse(node));
       },
-      CallExpression(node) {
-        if (!loadsProcess(node)) return;
-        reportOutsideHost(node);
-        checkVariables(checkUse(node));
-      },
       "Program:exit"() {
         const { globalScope } = sourceCode.scopeManager;
         const processUses = globalReferences(globalScope, PROCESS).map(
@@ -171,7 +154,11 @@ const rule = {
         );
         const uses = [...processUses, ...globalObjectUses];
         for (const use of uses) reportOutsideHost(use);
-        checkVariables(uses.flatMap(checkUse));
+        checkVariables(
+          uses.flatMap((use) =>
+            use.type === "Property" ? checkTarget(withoutDefault(use.value)) : checkUse(use),
+          ),
+        );
       },
     };
   },
