@@ -154,6 +154,7 @@ describe("rendering", () => {
     ["holds a password", "https://ana:s3cret@npm.acme.example/"],
     ["is not on HTTP", "ssh://npm.acme.example/"],
     ["is not text", 42],
+    ["is null", null],
   ])("gives no command for a registry that %s", async (_, registry) => {
     const publishConfig = { registry };
 

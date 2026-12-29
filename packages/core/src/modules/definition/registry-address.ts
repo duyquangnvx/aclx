@@ -16,7 +16,7 @@ export function usableAddress(declared: unknown): string | null {
 }
 
 /** The `installRegistry` of a CLI in its normalized form; throws for one that no command can name. The error leaves the address out, which may hold a password. */
-export function installAddress(declared: string): string {
+export function checkedInstallRegistry(declared: string): string {
   const address = usableAddress(declared);
   if (address !== null) return address;
   throw new TypeError(`defineCli() expected installRegistry to be ${USABLE_ADDRESS}`);

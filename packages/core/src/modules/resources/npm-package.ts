@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { Cli } from "../definition/define.ts";
-import { installAddress, USABLE_ADDRESS, usableAddress } from "../definition/registry-address.ts";
+import { USABLE_ADDRESS, usableAddress } from "../definition/registry-address.ts";
 import { readPackageJson } from "./package-json.ts";
 
 /** A package that a registry may hold: its name, and the registry it is installed from, null for the one that npm uses by default. */
@@ -37,21 +37,17 @@ function registryKey(name: string): string {
 function publishAddress(name: string, publishConfig: unknown): string | null {
   const config = PublishConfig.safeParse(publishConfig);
   if (!config.success) return null;
-  return usableAddress(
-    config.data[registryKey(name)] ?? config.data["registry"] ?? DEFAULT_REGISTRY,
-  );
+  const declared = config.data[registryKey(name)] ?? config.data["registry"];
+  return declared === undefined ? DEFAULT_REGISTRY : usableAddress(declared);
 }
 
-/** Reads under which name, and on which registry, npm may find the package at the package root: the `installRegistry` of the CLI, else the one it publishes to. Anything missing or unusable is a problem, never a throw. Both are one word in every shell, with and without quotes, and npm takes the name for a package, never for an option, a path or a URL. */
+/** Reads under which name, and on which registry, npm may find the package at the package root: the `installRegistry` of the CLI, else the one it publishes to; anything missing or unusable is a problem, never a throw. Both are one word in every shell, with and without quotes, and npm takes the name for a package, never for an option, a path or a URL. */
 export function readNpmPackage(cli: Cli, packageRoot: string | null): NpmPackage {
   const read = readPackageJson(packageRoot, PackageJson, "the name of an npm package");
   if (!read.ok) return { kind: "unnamed", problem: read.problem };
   if (read.value.private === true) return { kind: "private" };
   const { name, publishConfig } = read.value;
-  const registry =
-    cli.installRegistry === undefined
-      ? publishAddress(name, publishConfig)
-      : installAddress(cli.installRegistry);
+  const registry = cli.installRegistry ?? publishAddress(name, publishConfig);
   if (registry === null) {
     const problem = `Expected the registry in the publishConfig of ${read.path} to be ${USABLE_ADDRESS}`;
     return { kind: "unusable-registry", problem };
