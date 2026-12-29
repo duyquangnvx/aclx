@@ -22,7 +22,7 @@ export default defineCommand({
   description: "Give a Show a listener password, which nobody can read back",
   input,
   output: showSchema,
-  execution: { effect: "write", idempotency: "natural" },
+  execution: { effect: "destructive", idempotency: "natural" },
   cli: { positional: ["show"], secret: ["password"] },
   examples: [
     {

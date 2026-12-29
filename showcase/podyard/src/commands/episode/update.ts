@@ -75,7 +75,11 @@ export default defineCommand({
   description: "Change an Episode's title, description or cover, or add it to a Show",
   input,
   output: episodeSchema,
-  execution: { effect: "write", idempotency: "natural" },
+  execution: {
+    effect: "destructive",
+    idempotency: "natural",
+    confirm: ({ cover }) => cover !== undefined,
+  },
   cli: { positional: ["episode"], file: ["description"] },
   examples: [
     {

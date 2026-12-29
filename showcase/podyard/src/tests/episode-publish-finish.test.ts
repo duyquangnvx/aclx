@@ -13,6 +13,8 @@ const SLOW_TEST_MS = 20_000;
 
 const OLDER_THAN_A_PAGE = 21;
 
+const YES = { flags: { yes: true } };
+
 const LOST = [
   { reply: "dropped replies", env: {}, fault: { kind: "drop-reply" } },
   { reply: "dropped requests", env: {}, fault: { kind: "drop-request" } },
@@ -147,11 +149,15 @@ describe("finishing an episode publish whose upload got no reply", () => {
       if (draft === undefined) throw new Error("Expected the upload to arrive");
       const { id } = draft;
       expect(message).toContain("finish it with episode update: set the cover, add the Episode");
-      const finished = await podyard.run("episode update", {
-        episode: id,
-        cover: input.cover,
-        show: input.show,
-      });
+      const finished = await podyard.run(
+        "episode update",
+        {
+          episode: id,
+          cover: input.cover,
+          show: input.show,
+        },
+        YES,
+      );
 
       assertOk(finished);
       await expectPublishedOnce(service, id);
@@ -202,11 +208,15 @@ describe.each([
       const { id, hasCover } = episodeSchema.parse(looked.envelope).data;
       expect(message).toContain(`Created the Draft ${id}.`);
       expect(message).toContain("finish it with episode update, which may be repeated");
-      const finished = await podyard.run("episode update", {
-        episode: id,
-        ...(hasCover ? {} : { cover: input.cover }),
-        show: input.show,
-      });
+      const finished = await podyard.run(
+        "episode update",
+        {
+          episode: id,
+          ...(hasCover ? {} : { cover: input.cover }),
+          show: input.show,
+        },
+        YES,
+      );
 
       assertOk(finished);
       await expectPublishedOnce(service, id);
@@ -251,11 +261,15 @@ describe("finishing an episode publish that failed as INTERNAL", () => {
       const [draft] = await found(["--status", "draft"]);
       expect(draft).toMatchObject({ hasCover });
       const id = draft?.id ?? "";
-      const finished = await podyard.run("episode update", {
-        episode: id,
-        ...(hasCover ? {} : { cover: input.cover }),
-        show: input.show,
-      });
+      const finished = await podyard.run(
+        "episode update",
+        {
+          episode: id,
+          ...(hasCover ? {} : { cover: input.cover }),
+          show: input.show,
+        },
+        YES,
+      );
 
       assertOk(finished);
       await expectPublishedOnce(service, id);

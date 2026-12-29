@@ -247,7 +247,7 @@ A handler that blocks the event loop, with a long computation or a synchronous c
 
 `execution` declares the most a command may do, whatever its input. The framework derives flags, advice and `--help` from it.
 
-- `effect`: `read` changes nothing, `write` creates or changes something, `destructive` removes or overwrites something that cannot be restored.
+- `effect`: `read` changes nothing, `write` creates or changes something, `destructive` removes something that cannot be restored, or replaces a value that the caller could not have read before and put back. So a new title is a `write` when another command shows the current one, and a new password is `destructive` when nobody can read the old one, though the first password replaces nothing.
 - `idempotency`, on a `write` or `destructive` command, says whether repeating the call is safe: `natural` when it always is, `keyed` when it is with the same key, `none` when the caller must look first.
 - `confirm` says whether the call needs `--yes`. It is `true` for `destructive` and `false` for `write` unless you set it.
 

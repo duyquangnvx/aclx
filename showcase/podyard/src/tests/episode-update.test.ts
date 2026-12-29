@@ -27,6 +27,8 @@ const COVERED = {
   content: { coverSha256: COVER_SHA256 },
 };
 
+const YES = { flags: { yes: true } };
+
 describe("episode update", () => {
   test("changes the title, leaves the rest and returns the Episode", async () => {
     const { service, podyard } = await start({ accounts: ACCOUNTS });
@@ -87,8 +89,8 @@ describe("episode update", () => {
     const { service, podyard } = await start({ accounts: ACCOUNTS });
     const input = { episode: "episode_draft", show: "show_tide" };
 
-    const first = await podyard.run("episode update", input);
-    const repeated = await podyard.run("episode update", input);
+    const first = await podyard.run("episode update", input, YES);
+    const repeated = await podyard.run("episode update", input, YES);
 
     const published = {
       ok: true,
@@ -245,13 +247,34 @@ describe("episode update of what it cannot reach", () => {
 });
 
 describe("episode update with a cover", () => {
-  test("sets the cover, byte for byte", async () => {
+  test("changes nothing without --yes, since it may replace a cover nobody can get back", async () => {
     const { service, podyard } = await start({ accounts: ACCOUNTS });
 
     const { envelope, exitCode } = await podyard.run("episode update", {
-      episode: "episode_draft",
+      episode: "episode_ferry",
+      title: "The first ferry",
       cover: await coverFile(),
     });
+
+    expect(envelope).toMatchObject({
+      ok: false,
+      error: { code: "CONFIRMATION_REQUIRED", outcome: "not_started" },
+    });
+    expect(exitCode).toBe(2);
+    expect(service.writes()).toEqual([]);
+  });
+
+  test("sets the cover, byte for byte", async () => {
+    const { service, podyard } = await start({ accounts: ACCOUNTS });
+
+    const { envelope, exitCode } = await podyard.run(
+      "episode update",
+      {
+        episode: "episode_draft",
+        cover: await coverFile(),
+      },
+      YES,
+    );
 
     expect(envelope).toEqual({ ok: true, data: { ...SLACK_WATER, hasCover: true }, meta: META });
     expect(exitCode).toBe(0);
@@ -261,10 +284,14 @@ describe("episode update with a cover", () => {
   test("sets a JPEG cover", async () => {
     const { service, podyard } = await start({ accounts: ACCOUNTS });
 
-    const { envelope } = await podyard.run("episode update", {
-      episode: "episode_draft",
-      cover: await jpegCover(1400, 1400),
-    });
+    const { envelope } = await podyard.run(
+      "episode update",
+      {
+        episode: "episode_draft",
+        cover: await jpegCover(1400, 1400),
+      },
+      YES,
+    );
 
     expect(envelope).toMatchObject({ ok: true, data: { hasCover: true } });
     expect(service.writes()).toHaveLength(1);
@@ -273,12 +300,16 @@ describe("episode update with a cover", () => {
   test("adds a draft to its Show only after the cover is set", async () => {
     const { service, podyard } = await start({ accounts: ACCOUNTS });
 
-    const { envelope } = await podyard.run("episode update", {
-      episode: "episode_draft",
-      title: "Neap tide",
-      cover: await coverFile(),
-      show: "show_tide",
-    });
+    const { envelope } = await podyard.run(
+      "episode update",
+      {
+        episode: "episode_draft",
+        title: "Neap tide",
+        cover: await coverFile(),
+        show: "show_tide",
+      },
+      YES,
+    );
 
     expect(envelope).toEqual({
       ok: true,
@@ -376,10 +407,14 @@ describe("episode update with a cover", () => {
   ])("applies nothing when $problem", async ({ input, code, message, strategy }) => {
     const { service, podyard } = await start({ accounts: ACCOUNTS });
 
-    const { envelope } = await podyard.run("episode update", {
-      ...input,
-      cover: await coverFile(),
-    });
+    const { envelope } = await podyard.run(
+      "episode update",
+      {
+        ...input,
+        cover: await coverFile(),
+      },
+      YES,
+    );
 
     expect(envelope).toEqual({
       ok: false,
@@ -393,8 +428,8 @@ describe("episode update with a cover", () => {
     const { service, podyard } = await start({ accounts: ACCOUNTS });
     const input = { episode: "episode_draft", cover: await coverFile(), show: "show_tide" };
 
-    const first = await podyard.run("episode update", input);
-    const repeated = await podyard.run("episode update", input);
+    const first = await podyard.run("episode update", input, YES);
+    const repeated = await podyard.run("episode update", input, YES);
 
     assertOk(first);
     assertOk(repeated);
@@ -415,11 +450,15 @@ test("a draft found with episode list is finished with episode update, without a
   assertOk(drafts);
   const [draft] = drafts.envelope.data;
   if (draft?.id === undefined) throw new Error("Expected a draft");
-  const updated = await podyard.run("episode update", {
-    episode: draft.id,
-    cover: await coverFile(),
-    show: "show_tide",
-  });
+  const updated = await podyard.run(
+    "episode update",
+    {
+      episode: draft.id,
+      cover: await coverFile(),
+      show: "show_tide",
+    },
+    YES,
+  );
   assertOk(updated);
   const all = await podyard.run(
     "episode list",

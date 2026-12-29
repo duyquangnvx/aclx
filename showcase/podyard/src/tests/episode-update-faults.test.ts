@@ -7,6 +7,8 @@ import { META, start } from "./start.ts";
 
 const RACE_MS = 1500;
 
+const YES = { flags: { yes: true } };
+
 const COVERED =
   "The Episode episode_draft has its new cover, but the change of its title and Show is not known to be done. ";
 
@@ -130,9 +132,9 @@ describe("episode update with a cover, when setting the title and Show goes wron
       });
       const input = { ...CHANGES, cover: await coverFile() };
 
-      const lost = await podyard.run("episode update", input);
+      const lost = await podyard.run("episode update", input, YES);
       const writesWhenLost = service.writes().length;
-      const retried = await podyard.run("episode update", input);
+      const retried = await podyard.run("episode update", input, YES);
 
       expect(lost.envelope).toEqual({
         ok: false,
@@ -159,10 +161,14 @@ describe("episode update with a cover, when setting the title and Show goes wron
       faults: everyTry({ operation: "updateEpisode", call: 1, ...fault }),
     });
 
-    const { envelope } = await podyard.run("episode update", {
-      ...CHANGES,
-      cover: await coverFile(),
-    });
+    const { envelope } = await podyard.run(
+      "episode update",
+      {
+        ...CHANGES,
+        cover: await coverFile(),
+      },
+      YES,
+    );
 
     expect(envelope).toEqual({
       ok: false,
@@ -189,9 +195,9 @@ describe("episode update with a cover, when setting the cover goes wrong", () =>
       });
       const input = { ...CHANGES, cover: await coverFile() };
 
-      const lost = await podyard.run("episode update", input);
+      const lost = await podyard.run("episode update", input, YES);
       const writesWhenLost = service.writes();
-      const retried = await podyard.run("episode update", input);
+      const retried = await podyard.run("episode update", input, YES);
 
       expect(lost.envelope).toEqual({
         ok: false,
@@ -218,10 +224,14 @@ describe("episode update with a cover, when setting the cover goes wrong", () =>
       faults: everyTry({ operation: "setEpisodeCover", call: 1, ...fault }),
     });
 
-    const { envelope } = await podyard.run("episode update", {
-      ...CHANGES,
-      cover: await coverFile(),
-    });
+    const { envelope } = await podyard.run(
+      "episode update",
+      {
+        ...CHANGES,
+        cover: await coverFile(),
+      },
+      YES,
+    );
 
     expect(envelope).toEqual({
       ok: false,
@@ -245,10 +255,14 @@ describe.each([
         faults: everyTry({ operation, call: 1, ...fault }),
       });
 
-      const { envelope } = await podyard.run("episode update", {
-        ...CHANGES,
-        cover: await coverFile(),
-      });
+      const { envelope } = await podyard.run(
+        "episode update",
+        {
+          ...CHANGES,
+          cover: await coverFile(),
+        },
+        YES,
+      );
 
       expect(envelope).toEqual({
         ok: false,
@@ -275,9 +289,9 @@ test.each([
     });
     const input = { ...CHANGES, cover: await coverFile() };
 
-    const garbled = await podyard.run("episode update", input);
+    const garbled = await podyard.run("episode update", input, YES);
     const applied = service.writes().map((write) => write.operation);
-    const retried = await podyard.run("episode update", input);
+    const retried = await podyard.run("episode update", input, YES);
 
     expect(garbled.envelope).toEqual({
       ok: false,
@@ -309,7 +323,7 @@ async function updateWhile(
       },
     ],
   });
-  const running = podyard.run("episode update", { ...CHANGES, cover: await coverFile() });
+  const running = podyard.run("episode update", { ...CHANGES, cover: await coverFile() }, YES);
   await expect.poll(() => service.writes()).toHaveLength(1);
   await change(service);
   return running;

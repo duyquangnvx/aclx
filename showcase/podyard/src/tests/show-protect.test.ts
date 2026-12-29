@@ -26,12 +26,28 @@ async function fileWith(text: string): Promise<{ readonly cwd: string; readonly 
 }
 
 describe("show protect", () => {
+  test("changes nothing without --yes, since it may replace a password nobody can read", async () => {
+    const { service, podyard } = await start({ accounts: ACCOUNTS });
+
+    const { envelope, exitCode } = await podyard.run(
+      ["show", "protect", "show_tide", "--password-file", "-"],
+      { stdin: PASSWORD },
+    );
+
+    expect(envelope).toMatchObject({
+      ok: false,
+      error: { code: "CONFIRMATION_REQUIRED", outcome: "not_started" },
+    });
+    expect(exitCode).toBe(2);
+    expect(service.writes()).toEqual([]);
+  });
+
   test("sets the password in a file, without the line ending an editor adds", async () => {
     const { service, podyard } = await start({ accounts: ACCOUNTS });
     const { cwd, file } = await fileWith(`${PASSWORD}\n`);
 
     const { envelope, stdout, exitCode } = await podyard.run(
-      ["show", "protect", "show_tide", "--password-file", file],
+      ["show", "protect", "show_tide", "--password-file", file, "--yes"],
       { cwd },
     );
 
@@ -45,7 +61,7 @@ describe("show protect", () => {
     const { service, podyard } = await start({ accounts: ACCOUNTS });
 
     const { envelope } = await podyard.run(
-      ["show", "protect", "show_tide", "--password-file", "-"],
+      ["show", "protect", "show_tide", "--password-file", "-", "--yes"],
       { stdin: `${PASSWORD}\r\n` },
     );
 
@@ -66,7 +82,7 @@ describe("show protect", () => {
     const { service, podyard } = await start({ accounts: ACCOUNTS });
 
     const { envelope, stderr, exitCode } = await podyard.run(
-      ["show", "protect", show, "--password-file", "-"],
+      ["show", "protect", show, "--password-file", "-", "--yes"],
       { stdin: PASSWORD },
     );
 
@@ -85,10 +101,11 @@ describe("show protect", () => {
       faults: everyTry({ operation: "setListenerPassword", call: 1, kind: "drop-reply" }),
     });
 
-    const { envelope } = await podyard.run("show protect", {
-      show: "show_tide",
-      password: PASSWORD,
-    });
+    const { envelope } = await podyard.run(
+      "show protect",
+      { show: "show_tide", password: PASSWORD },
+      { flags: { yes: true } },
+    );
 
     expect(envelope).toMatchObject({
       ok: false,

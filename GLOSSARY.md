@@ -55,7 +55,7 @@ _Avoid_: input file, JSON input, payload
 ### Execution
 
 **Effect**:
-What a command does to the state the caller's domain can observe: `read` changes nothing, `write` creates or changes something, `destructive` removes or overwrites something that cannot be restored. Files, caches and credentials the framework manages on the command's behalf are not part of the effect.
+What a command does to the state the caller's domain can observe: `read` changes nothing, `write` creates or changes something, `destructive` removes something that cannot be restored, or replaces a value that the caller could not have read before and put back. Files, caches and credentials the framework manages on the command's behalf are not part of the effect.
 _Avoid_: side effect (too broad), mutation
 
 **Idempotency**:
