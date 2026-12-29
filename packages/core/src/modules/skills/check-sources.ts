@@ -1,6 +1,6 @@
 import type { Cli } from "../definition/define.ts";
 import { skillsDirectory } from "../resources/shipped-resources.ts";
-import { renderSource, directoryNames } from "./lib/sources.ts";
+import { directoryNames, renderSource, renderTarget } from "./lib/sources.ts";
 
 export type SkillFault =
   | { readonly kind: "invalid"; readonly thrown: unknown }
@@ -14,10 +14,11 @@ export async function skillFaults(
   if (root === null) return [];
   const names = await directoryNames(root);
   if (names.length === 0) return [{ kind: "none", root }];
+  const target = renderTarget(cli, packageRoot);
   const faults: SkillFault[] = [];
   for (const name of names) {
     try {
-      await renderSource(root, name, cli.name);
+      await renderSource(root, name, target);
     } catch (thrown) {
       faults.push({ kind: "invalid", thrown });
     }

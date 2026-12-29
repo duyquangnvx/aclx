@@ -180,7 +180,9 @@ describe("the packed CLI in an empty project", () => {
     for (const copy of copies) {
       const text = await readFile(join(copy, "SKILL.md"), "utf8");
       expect(text).toContain("name: podyard");
-      expect(text).toContain("!`podyard --context");
+      expect(text).toContain(
+        "!`podyard --context 2>/dev/null || echo 'podyard is not on PATH: install it'`\n",
+      );
     }
   });
 });

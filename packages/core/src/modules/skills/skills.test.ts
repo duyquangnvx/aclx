@@ -41,7 +41,7 @@ allowed-tools: Bash(fixture --context)
 ---
 # Fixture
 
-!\`fixture --context 2>/dev/null || echo 'fixture is not on PATH: install it, or run npx fixture --context'\`
+!\`fixture --context 2>/dev/null || echo 'fixture is not on PATH: install it'\`
 
 If no JSON appears above, run \`fixture --context\` before anything else.
 
@@ -100,6 +100,34 @@ describe("an installed skill whose source changed", () => {
     for (const dir of dirsOf(home)) {
       expect(await readFile(join(dir, "SKILL.md"), "utf8")).toContain("New body.");
       expect(await readdir(join(dir, ".."))).toEqual(["fixture-use"]);
+    }
+    expect(await statesOf(client)).toEqual(["current", "current"]);
+  });
+});
+
+describe("an installed skill whose context line suggests npx", () => {
+  test("is outdated, and install replaces the line", async () => {
+    const { home, client } = await setup({
+      "skills/fixture-use/SKILL.md": MARKED,
+      "package.json": JSON.stringify({ name: "@acme/fixture-cli", version: "1.0.0" }),
+    });
+    const old = RENDERED.replace("install it", "install it, or run npx fixture --context");
+    const sidecar = {
+      cli: "fixture",
+      version: "1.0.0",
+      files: { "SKILL.md": createHash("sha256").update(old).digest("hex") },
+    };
+    for (const dir of dirsOf(home)) {
+      await writeFiles(dir, { "SKILL.md": old, ".aclx.json": JSON.stringify(sidecar) });
+    }
+
+    expect(await statesOf(client)).toEqual(["outdated", "outdated"]);
+    await client.run(["self", "skills", "install"]);
+
+    for (const dir of dirsOf(home)) {
+      const text = await readFile(join(dir, "SKILL.md"), "utf8");
+      expect(text).toContain("install it with npm install -g @acme/fixture-cli'");
+      expect(text).not.toContain("npx");
     }
     expect(await statesOf(client)).toEqual(["current", "current"]);
   });
