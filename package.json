@@ -12,6 +12,7 @@
     "format:check": "oxfmt --check",
     "knip": "knip",
     "test": "vitest run",
+    "podcast-service": "node showcase/podcast-service/src/main.ts",
     "fix": "oxfmt && oxlint --fix --ignore-pattern=\"lint/canary/**\"",
     "check:fast": "repo-check build typecheck lint",
     "check": "repo-check format:check build typecheck lint knip test typetest"

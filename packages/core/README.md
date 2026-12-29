@@ -10,7 +10,7 @@ Each call writes one line of JSON, the **Envelope**. A success goes to stdout wi
 npm install @aclx/core zod
 ```
 
-You need Node.js `^24.16.0 || >=26.1.0`, zod 4, and TypeScript 5.9 or newer with `strict` and `"module": "nodenext"`. The package is ESM only, so your `package.json` needs `"type": "module"`.
+You need Node.js `^24.16.0 || >=26.1.0`, zod `^4.5.0`, and TypeScript 5.9 or newer with `strict` and `"module": "nodenext"`. The package is ESM only, so your `package.json` needs `"type": "module"`.
 
 ## A first CLI
 

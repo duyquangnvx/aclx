@@ -36,6 +36,7 @@ const SIGNED_IN = { ok: true, data: { profile: "default" } };
 
 const TIME_TO_LISTEN_MS = 30_000;
 const LONGEST_LOGIN_MS = 30_000;
+const LONG_ENOUGH_TO_REACH_THE_PROXY = "3s";
 
 async function untilOpen({ hostname, port }: URL): Promise<void> {
   await vi.waitFor(
@@ -150,7 +151,11 @@ describe("signing in through a proxy", ROOM_FOR_A_LOADED_MACHINE, () => {
     };
     const startedAt = performance.now();
 
-    const { envelope } = await runFixture(built, [...LOGIN, "--timeout", "1s"], variables);
+    const { envelope } = await runFixture(
+      built,
+      [...LOGIN, "--timeout", LONG_ENOUGH_TO_REACH_THE_PROXY],
+      variables,
+    );
 
     expect(envelope).toMatchObject({
       error: { code: "DEADLINE_EXCEEDED", outcome: "not_applied" },
