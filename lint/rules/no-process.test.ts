@@ -1,6 +1,6 @@
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
-import rule from "./no-process.js";
+import { noProcess } from "./no-process.ts";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -12,7 +12,7 @@ const outsideHost = [{ messageId: "outsideHost" }];
 const exit = [{ messageId: "exit" }];
 const both = [{ messageId: "outsideHost" }, { messageId: "exit" }];
 
-ruleTester.run("no-process", rule, {
+ruleTester.run("no-process", noProcess, {
   valid: [
     { code: "const args = process.argv.slice(2);", filename: host },
     { code: "process.exitCode = 1;", filename: host },

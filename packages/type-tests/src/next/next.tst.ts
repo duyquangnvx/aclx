@@ -24,7 +24,7 @@ describe("next()", () => {
 
   test("lets the input go when the target requires no field", () => {
     expect(next).type.toBeCallableWith("status");
-    expect(next).type.toBeCallableWith("status", { verbose: true });
+    expect(next).type.toBeCallableWith("status", { detailed: true });
   });
 
   test("keeps commands that suggest themselves, each other or another command typed", () => {

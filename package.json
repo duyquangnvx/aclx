@@ -5,7 +5,7 @@
   "scripts": {
     "prepare": "lefthook install",
     "build": "pnpm --recursive build",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "repo-check-types tsconfig.json packages/type-tests/src/auth/app/tsconfig.json packages/type-tests/src/deps/app/tsconfig.json packages/type-tests/src/next/app/tsconfig.json packages/type-tests/src/settings/app/tsconfig.json showcase/authoring-trial/sign-in/project/tsconfig.json \"--except=**/*.tst.ts\"",
     "typetest": "pnpm --filter @aclx/core build && pnpm --filter @aclx/type-tests typetest",
     "lint": "oxlint --format=agent",
     "format": "oxfmt",
@@ -20,7 +20,8 @@
   "devDependencies": {
     "@aclx/podcast-service": "workspace:*",
     "@changesets/cli": "^3.2.0",
-    "@duyquangnvx/repo-check": "^0.3.0",
+    "@duyquangnvx/repo-check": "^0.4.0",
+    "@oxlint/plugins": "^1.98.0",
     "@types/node": "24.19.5",
     "fast-check": "^4.11.0",
     "knip": "^6.56.0",

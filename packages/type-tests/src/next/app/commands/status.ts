@@ -1,7 +1,7 @@
 import { defineCommand } from "@aclx/core";
 import { z } from "zod";
 
-export const input = { verbose: z.boolean().optional() };
+export const input = { detailed: z.boolean().optional() };
 
 export default defineCommand({
   input,

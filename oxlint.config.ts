@@ -1,14 +1,113 @@
+import { readdirSync } from "node:fs";
+
 import { oxlintConfig } from "@duyquangnvx/repo-check/oxlint";
 
+const foldersIn = (path: string): readonly string[] =>
+  readdirSync(new URL(path, import.meta.url), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
+
+const PACKAGES = ["packages", "showcase"].flatMap((parent) =>
+  foldersIn(`${parent}/`).map((name) => `${parent}/${name}`),
+);
+
+const CORE_MODULES_FROM_THE_BOTTOM: readonly string[] = [
+  "host",
+  "workspace",
+  "command-tree",
+  "exchange",
+  "schema",
+  "envelope",
+  "resources",
+  "binding",
+  "settings",
+  "definition",
+  "profiles",
+  "http-client",
+  "auth",
+  "skills",
+  "update",
+  "self",
+  "discovery",
+  "pipeline",
+  "testing",
+];
+
+const unplaced = foldersIn("packages/core/src/modules/").filter(
+  (name) => !CORE_MODULES_FROM_THE_BOTTOM.includes(name),
+);
+if (unplaced.length > 0) {
+  throw new Error(
+    `Expected every Module of @aclx/core in CORE_MODULES_FROM_THE_BOTTOM of oxlint.config.ts, above the Modules it imports at run time; missing: ${unplaced.join(", ")}`,
+  );
+}
+
+const SHARED_TEST_FILES = "**/src/tests/**";
+const TEST_FILES = [SHARED_TEST_FILES, "**/src/modules/*/tests/**", "**/src/**/*.test.ts"];
 const CORE = "**/packages/core/src/**";
 const CORE_TESTS = ["**/packages/core/src/**/tests/**", "**/packages/core/src/**/*.test.ts"];
 const CORE_TESTING = "**/packages/core/src/testing.ts";
 const CORE_FAKE_HOST = "**/packages/core/src/modules/testing/fake-host.ts";
 const CORE_NPM = "**/packages/core/src/modules/host/npm.ts";
+const PODYARD = "**/showcase/podyard/src/**";
+const PODCAST_SERVICE = "@aclx/podcast-service";
 const inCore = { file: { path: CORE } };
 
-const base = oxlintConfig({
+export default oxlintConfig({
   policies: [
+    {
+      disallow: { to: { file: { path: SHARED_TEST_FILES } } },
+      message:
+        "Only tests import src/tests/, so that no test code ships. Move what this code needs into the Module that owns it.",
+    },
+    {
+      from: { file: { path: TEST_FILES } },
+      allow: { to: { file: { path: SHARED_TEST_FILES } } },
+    },
+    ...CORE_MODULES_FROM_THE_BOTTOM.slice(0, -1).map((name, index) => ({
+      from: {
+        element: { type: "module", captured: { name } },
+        file: { path: CORE },
+      },
+      disallow: {
+        to: {
+          element: {
+            type: "module",
+            captured: { name: CORE_MODULES_FROM_THE_BOTTOM.slice(index + 1) },
+            fileInternalPath: "*",
+          },
+        },
+        dependency: { kind: "value" },
+      },
+      message:
+        "{{from.element.captured.name}} is below {{to.element.captured.name}} in CORE_MODULES_FROM_THE_BOTTOM of oxlint.config.ts, so it may import only types from it; anything more lets a cycle between Modules grow. Move what both need into a lower Module, or take it as a parameter.",
+    })),
+    {
+      from: { file: { path: TEST_FILES } },
+      allow: { to: { element: { type: "module", fileInternalPath: "*" } } },
+    },
+    ...PACKAGES.map((folder) => ({
+      from: { file: { path: `**/${folder}/**` } },
+      disallow: {
+        to: {
+          file: {
+            path: PACKAGES.filter((other) => other !== folder).map((other) => `**/${other}/**`),
+          },
+        },
+      },
+      message:
+        "A package reaches another one only by its name, through the exports in its package.json, as an app outside this repo would. Export what this code needs there, or do without it.",
+    })),
+    {
+      from: { file: { path: PODYARD } },
+      disallow: { dependency: { source: PODCAST_SERVICE } },
+      message:
+        "podyard knows its server only through HTTP, as any CLI does, types included. Describe what a reply holds with a schema in the command that reads it.",
+    },
+    {
+      from: { file: { path: TEST_FILES } },
+      allow: { dependency: { source: PODCAST_SERVICE } },
+    },
     {
       from: inCore,
       disallow: { to: { module: { origin: "external" } } },
@@ -78,6 +177,8 @@ const base = oxlintConfig({
     "no-restricted-imports": "off",
     "unicorn/no-abusive-eslint-disable": "error",
   },
+  jsPlugins: ["./lint/index.ts"],
+  ignorePatterns: ["showcase/authoring-trial/*/project/**"],
   overrides: [
     { files: ["**/src/**"], rules: { "local/no-process": "error" } },
     {
@@ -120,22 +221,5 @@ const base = oxlintConfig({
       files: ["**/packages/core/src/modules/host/**", ...CORE_TESTS],
       rules: { "no-restricted-properties": "off", "no-restricted-imports": "off" },
     },
-    {
-      // Oxlint ships no types for the rule API, so the rule context is `any` here.
-      files: ["lint/**/*.js"],
-      rules: {
-        "typescript/no-unsafe-assignment": "off",
-        "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-call": "off",
-        "typescript/no-unsafe-argument": "off",
-        "typescript/no-unsafe-return": "off",
-      },
-    },
   ],
 });
-
-export default {
-  ...base,
-  jsPlugins: [...(base.jsPlugins ?? []), "./lint/index.js"],
-  ignorePatterns: [...(base.ignorePatterns ?? []), "showcase/authoring-trial/*/project/**"],
-};
