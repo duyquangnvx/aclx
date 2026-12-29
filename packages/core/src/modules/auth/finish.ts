@@ -3,7 +3,7 @@ import type { FrameworkCommand } from "../definition/framework-command.ts";
 import { failedBy } from "../envelope/attempt.ts";
 import { fail, type Failed } from "../envelope/fail.ts";
 import { suggestion } from "../envelope/suggestion.ts";
-import { chosenProfile } from "../settings/profiles.ts";
+import { chosenProfile } from "../profiles/profiles.ts";
 import { type End, type Ended, openSignIns } from "./sign-ins.ts";
 import {
   type AuthScope,

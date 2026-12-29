@@ -14,7 +14,7 @@ import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/at
 import type { Warning } from "../envelope/envelope.ts";
 import type { Obstacle } from "../envelope/obstacle.ts";
 import type { Host } from "../host/host.ts";
-import { type Choice, chosenProfile, type Missing, openProfiles } from "../settings/profiles.ts";
+import { type Choice, chosenProfile, type Missing, openProfiles } from "../profiles/profiles.ts";
 import { type SourcedSetting, type Written, writtenSchema } from "../settings/settings.ts";
 import {
   otherServerInVariable,

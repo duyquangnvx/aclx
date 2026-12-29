@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
 import { exchange } from "../exchange/exchange.ts";
 import { pause } from "../host/pause.ts";
-import { because } from "../settings/store.ts";
+import { because } from "../profiles/store.ts";
 import { approved, DENIED, NOT_STORED, NOT_TAKEN, NOTHING_HERE, type Page, show } from "./pages.ts";
 import type { Issuer, ProviderProblem } from "./provider.ts";
 

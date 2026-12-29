@@ -1,6 +1,5 @@
 import { beforeEndOfFlags } from "../binding/reserved.ts";
 import { locateCommand } from "../command-tree/resolve.ts";
-import { selfCommands } from "../command-tree/self.ts";
 import type { Commands } from "../command-tree/tree.ts";
 import { tokenVariable } from "../definition/auth.ts";
 import { type Cli, loadedCommand } from "../definition/define.ts";
@@ -20,6 +19,7 @@ import { lostAnswer } from "../envelope/lost-answer.ts";
 import type { Host } from "../host/host.ts";
 import { readPackageDescription, readPackageVersion } from "../resources/package-version.ts";
 import { resolveShippedResources } from "../resources/shipped-resources.ts";
+import { selfCommands } from "../self/self.ts";
 import { type Variable, variablesOf } from "../settings/settings.ts";
 import { entriesOf } from "./lib/described.ts";
 import { groupContract, leafContract, rootContract } from "./lib/contract.ts";

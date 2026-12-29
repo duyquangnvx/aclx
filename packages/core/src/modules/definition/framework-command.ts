@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Secrets } from "../binding/secrets.ts";
 import type { Warning } from "../envelope/envelope.ts";
 import type { Obstacle } from "../envelope/obstacle.ts";
-import type { Choice } from "../settings/profiles.ts";
+import type { Choice } from "../profiles/profiles.ts";
 import { type LoadedCommand, loadedCommand } from "./define.ts";
 
 /** Does the work and keeps the process alive until it is over, also when the Run is stopped meanwhile. Rejects without starting it once the Run is stopped or over. */

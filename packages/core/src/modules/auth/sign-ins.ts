@@ -11,7 +11,7 @@ import type { Outlast } from "../definition/framework-command.ts";
 import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
 import type { SignInObstacle } from "../envelope/obstacle.ts";
 import type { Host } from "../host/host.ts";
-import { openProfiles } from "../settings/profiles.ts";
+import { openProfiles } from "../profiles/profiles.ts";
 import type { SourcedSetting, Written } from "../settings/settings.ts";
 import { variableIn } from "../workspace/variable.ts";
 import { type Clock, clockOf } from "./clock.ts";

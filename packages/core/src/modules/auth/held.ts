@@ -8,7 +8,7 @@ import type { Attempt, Unusable } from "../envelope/attempt.ts";
 import type { Warning } from "../envelope/envelope.ts";
 import type { Obstacle } from "../envelope/obstacle.ts";
 import { type Written, writtenSchema } from "../settings/settings.ts";
-import { openStore } from "../settings/store.ts";
+import { openStore } from "../profiles/store.ts";
 import { appDirs, type Surroundings } from "../workspace/dirs.ts";
 import type { Clock } from "./clock.ts";
 import {

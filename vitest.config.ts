@@ -5,7 +5,7 @@ export default defineConfig({
     include: [
       "packages/*/src/**/*.test.ts",
       "showcase/*/src/**/*.test.ts",
-      "lint/rules/**/*.test.js",
+      "lint/rules/**/*.test.ts",
     ],
     maxWorkers: 4,
   },

@@ -2,5 +2,6 @@ node_modules/
 dist/
 *.tsbuildinfo
 coverage/
+.vitest/
 packages/type-tests/doc-samples/
 .claude/worktrees/

@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { FrameworkCommand } from "../definition/framework-command.ts";
 import { failedBy } from "../envelope/attempt.ts";
 import type { Failed } from "../envelope/fail.ts";
-import { chosenProfile } from "../settings/profiles.ts";
+import { chosenProfile } from "../profiles/profiles.ts";
 import { finishCommand } from "./finish.ts";
 import { loginCommand } from "./login.ts";
 import { openSignIns } from "./sign-ins.ts";

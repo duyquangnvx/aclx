@@ -1,5 +1,7 @@
-import { SELF as RESERVED_ROOT } from "./self.ts";
 import { type Commands, isGroup } from "./tree.ts";
+
+/** The root group that holds the framework's own commands. */
+export const SELF = "self";
 
 const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/v;
 
@@ -32,7 +34,7 @@ type KebabProblem<K extends string> =
 
 type NameProblem<K extends string> = string extends K
   ? never
-  : K extends typeof RESERVED_ROOT
+  : K extends typeof SELF
     ? `Command name '${K}' is reserved for the framework's commands`
     : KebabProblem<K>;
 
@@ -66,7 +68,7 @@ function describeNode(node: unknown): string {
 /** Throws on the first name or node of one level of the command tree that is not lower-case kebab, takes the reserved root group or is no command. */
 export function checkCommandNames(commands: Commands, caller: "defineCli" | "defineGroup"): void {
   for (const [name, node] of Object.entries(commands)) {
-    if (caller === "defineCli" && name === RESERVED_ROOT) {
+    if (caller === "defineCli" && name === SELF) {
       throw new Error(`${caller}: command name '${name}' is reserved for the framework's commands`);
     }
     if (!KEBAB.test(name)) {

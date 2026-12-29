@@ -5,11 +5,6 @@
     "reason": "A rule that is off needs its reason beside it."
   },
   {
-    "file": "oxlint.config.ts",
-    "comment": "Oxlint ships no types for the rule API, so the rule context is `any` here.",
-    "reason": "A limitation of Oxlint."
-  },
-  {
     "file": "packages/core/src/modules/host/real-host.ts",
     "comment": "On Windows, Node before 24.20.0 and 26.7.0 crashes when V8 starts this timer during `process.exit()`, as it does soon after a few calls of `fetch`: https://github.com/nodejs/node/pull/61999. Remove this once `engines` excludes them.",
     "reason": "A bug of Node in versions that aclx supports."
