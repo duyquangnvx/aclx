@@ -12,7 +12,7 @@ import { collection, page } from "../schema/collection.ts";
 import { workspaceRoot } from "../workspace/workspace.ts";
 import { SIDECAR, sidecarOf, type State, STATES, stateOf } from "./lib/installed.ts";
 import { removeDirectory, replaceDirectory } from "./lib/replace.ts";
-import { type RenderedSkill, renderSources } from "./lib/sources.ts";
+import { type RenderedSkill, renderSources, renderTarget } from "./lib/sources.ts";
 
 /** What the `self skills` commands act on: the CLI whose skills they install and the Host they run on. */
 export type SkillScope = { readonly cli: Cli; readonly host: Host };
@@ -63,8 +63,11 @@ type InstallChange = (typeof INSTALL_CHANGES)[number];
 type UninstallChange = (typeof UNINSTALL_CHANGES)[number];
 
 async function assess({ cli, host }: SkillScope, project: boolean): Promise<readonly Target[]> {
-  const sourceRoot = skillsDirectory(cli, host.packageRoot());
-  const skills = await renderSources(sourceRoot, cli.name);
+  const packageRoot = host.packageRoot();
+  const skills = await renderSources(
+    skillsDirectory(cli, packageRoot),
+    renderTarget(cli, packageRoot),
+  );
   const base = project
     ? workspaceRoot({ cliName: cli.name, env: host.env, cwd: host.cwd })
     : host.home;
