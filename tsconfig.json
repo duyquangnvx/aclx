@@ -9,6 +9,7 @@
     "packages/core/src",
     "packages/type-tests/src/modules",
     "packages/type-tests/src/package-docs.ts",
+    "packages/type-tests/src/requirements.test.ts",
     "showcase/*/src",
     "showcase/authoring-trial/*/acceptance",
     "*.config.ts"

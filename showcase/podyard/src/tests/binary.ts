@@ -6,6 +6,8 @@ import { text } from "node:stream/consumers";
 
 import { z } from "zod";
 
+import { expectBuilt } from "./built.ts";
+
 const manifestSchema = z.object({ bin: z.object({ podyard: z.string() }) });
 
 async function started(
@@ -13,6 +15,7 @@ async function started(
   args: readonly string[],
   env: Readonly<Record<string, string>>,
 ): Promise<ChildProcess> {
+  await expectBuilt(packageRoot);
   const manifest = await readFile(join(packageRoot, "package.json"), "utf8");
   const { bin } = manifestSchema.parse(JSON.parse(manifest));
   const configuration = { PODYARD_CONFIG_DIR: join(packageRoot, "no-configuration") };

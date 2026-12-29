@@ -153,6 +153,15 @@ export default oxlintConfig({
         "What createRequire loads is hidden from the other policies here. Load it with import.",
     },
     {
+      from: inCore,
+      disallow: {
+        to: { module: { origin: "core", source: ["fs", "node:fs"] } },
+        dependency: { nodeKind: "dynamic-import" },
+      },
+      message:
+        "What import() loads is hidden from the rule on functions of node:fs that can write to stdout by its file descriptor (ADR 0001). Import what this code needs by name.",
+    },
+    {
       from: { file: { path: CORE_TESTS } },
       allow: {
         to: [
@@ -184,6 +193,7 @@ export default oxlintConfig({
     {
       files: [CORE],
       rules: {
+        "local/host-clock": "error",
         "no-restricted-properties": [
           "error",
           {
@@ -219,7 +229,11 @@ export default oxlintConfig({
     },
     {
       files: ["**/packages/core/src/modules/host/**", ...CORE_TESTS],
-      rules: { "no-restricted-properties": "off", "no-restricted-imports": "off" },
+      rules: {
+        "local/host-clock": "off",
+        "no-restricted-properties": "off",
+        "no-restricted-imports": "off",
+      },
     },
   ],
 });
