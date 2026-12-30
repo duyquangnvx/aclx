@@ -21,11 +21,11 @@ import {
 
 export type ProfileCommandName = "set" | "list" | "show" | "bind" | "unbind" | "delete";
 
-/** What the `self profile` commands act on: the Settings a CLI declares, its Profiles, and for a CLI with `auth` their Sign-ins and the key of the Setting that names the server. */
+/** What the `self profile` commands act on: the Settings a CLI declares, its Profiles, and for a CLI with `auth` their Sign-ins. */
 export type ProfileScope = {
   readonly settings: Shape;
   readonly profiles: Profiles;
-  readonly auth: { readonly signIns: SignIns; readonly server: string } | null;
+  readonly signIns: SignIns | null;
 };
 
 const storedSettings = z.record(z.string(), writtenSchema);
@@ -70,14 +70,14 @@ const listed = z.object({
 
 type Listed = z.output<typeof listed>;
 
-function listCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
+function listCommand({ profiles, signIns }: ProfileScope): FrameworkCommand {
   return plainCommand(
     defineCommand({
       description:
-        auth === null
+        signIns === null
           ? "List the Profiles and the values they hold"
           : "List the Profiles, the values they hold and whose account each is signed in to",
-      output: collection(auth === null ? listed.omit({ signIn: true }) : listed),
+      output: collection(signIns === null ? listed.omit({ signIn: true }) : listed),
       execution: { effect: "read" },
       errors: ["USER_ACTION_REQUIRED"],
       run: async () => {
@@ -85,7 +85,7 @@ function listCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
         if (!all.ok) return failedBy(all.problem);
         const rows: Listed[] = [];
         for (const { name, settings } of all.value) {
-          const facts = auth === null ? null : await auth.signIns.facts(name);
+          const facts = signIns === null ? null : await signIns.facts(name);
           if (facts?.ok === false) {
             return failedBy(facts.problem);
           }
@@ -140,25 +140,25 @@ type SignInShown = {
 };
 
 async function signInOf(
-  { signIns, server }: NonNullable<ProfileScope["auth"]>,
+  signIns: SignIns,
   { choice, sourced, secrets }: SignInShown,
 ): Promise<Shown["signIn"]> {
   if (choice.kind === "undecided") return null;
   const profile = "name" in choice ? choice.name : null;
-  const { source, facts, access } = await signIns.standing({ profile, sourced, server, secrets });
+  const { source, facts, obstacle } = await signIns.shown({ profile, sourced, secrets });
   return {
     source,
     variable: signIns.variable,
     server: facts?.server ?? null,
     account: facts?.account ?? null,
-    problem: access.kind === "obstructed" ? access.obstacle.message : null,
+    problem: obstacle?.message ?? null,
   };
 }
 
-function showCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
+function showCommand({ profiles, signIns }: ProfileScope): FrameworkCommand {
   return {
     description: "Show the Profile a command would use and why, and where each value comes from",
-    output: auth === null ? shown.omit({ signIn: true }) : shown,
+    output: signIns === null ? shown.omit({ signIn: true }) : shown,
     execution: { effect: "read" },
     errors: ["NOT_FOUND", "USER_ACTION_REQUIRED"],
     profile: "shown",
@@ -181,7 +181,9 @@ function showCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
             { value, source, variable, problem },
           ]),
         ),
-        ...(auth === null ? {} : { signIn: await signInOf(auth, { choice, sourced, secrets }) }),
+        ...(signIns === null
+          ? {}
+          : { signIn: await signInOf(signIns, { choice, sourced, secrets }) }),
       };
     },
   };
@@ -234,10 +236,10 @@ function uncounted({ message }: Unusable): Warning {
   };
 }
 
-function deleteCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
+function deleteCommand({ profiles, signIns }: ProfileScope): FrameworkCommand {
   return {
     description:
-      auth === null
+      signIns === null
         ? "Remove a Profile and the values it holds"
         : "Remove a Profile, and the values and the sign-in it holds",
     input: deleteInput,
@@ -247,19 +249,19 @@ function deleteCommand({ profiles, auth }: ProfileScope): FrameworkCommand {
     errors: [
       "NOT_FOUND",
       "USER_ACTION_REQUIRED",
-      ...(auth === null ? [] : (["UNAVAILABLE"] as const)),
+      ...(signIns === null ? [] : (["UNAVAILABLE"] as const)),
     ],
     profile: "argument",
     obstacle: null,
-    sendsRequests: auth !== null,
+    sendsRequests: signIns !== null,
     run: async ({ input, signal, report }): Promise<z.output<typeof deleted> | Failed> => {
       const { profile } = z.object(deleteInput).parse(input);
       let signedOut = false;
       const signOut = async (
         removeFile: () => Promise<Attempt<unknown>>,
       ): Promise<Attempt<unknown, TurnProblem>> => {
-        if (auth === null) return removeFile();
-        return auth.signIns.end(profile, signal, async ({ removed: hadSignIn, warning }) => {
+        if (signIns === null) return removeFile();
+        return signIns.end(profile, signal, async ({ removed: hadSignIn, warning }) => {
           if (warning !== null) report(warning);
           signedOut = hadSignIn;
           return removeFile();

@@ -16,13 +16,8 @@ import type { Obstacle } from "../envelope/obstacle.ts";
 import type { Host } from "../host/host.ts";
 import { type Choice, chosenProfile, type Missing, openProfiles } from "../profiles/profiles.ts";
 import { type SourcedSetting, type Written, writtenSchema } from "../settings/settings.ts";
-import {
-  otherServerInVariable,
-  serverIn,
-  type SignIn,
-  type SignIns,
-  type Target,
-} from "./sign-ins.ts";
+import type { SignIn, SignIns, Target } from "./sign-ins.ts";
+import { isOtherInVariable, otherServerInVariable, serverIn } from "./standing.ts";
 import { unencrypted } from "./tokens.ts";
 
 /** The CLI that the `self auth` commands sign in, and the Host they run on. */
@@ -46,14 +41,14 @@ export function variableWins({ cli, host }: AuthScope): Obstacle | null {
 }
 
 function serverFor(profile: string | null, setting: SourcedSetting): Attempt<Written> {
-  const { key, value, source, withoutVariable } = setting;
+  const { key, value, withoutVariable } = setting;
   if (value === null) {
     const message = `A sign-in is for one server, and nothing gives '${key}'. Ask the user for it`;
     return failed(needsPerson(message));
   }
-  const own = withoutVariable.value;
-  if (profile !== null && source === "variable" && own !== null && own !== value) {
-    return failed(otherServerInVariable(setting, `the Profile '${profile}' is for ${String(own)}`));
+  if (profile !== null && isOtherInVariable(setting)) {
+    const but = `the Profile '${profile}' is for ${String(withoutVariable.value)}`;
+    return failed(otherServerInVariable(setting, but));
   }
   const unsafe = unencrypted(value);
   return unsafe === null ? { ok: true, value } : failed(unsafe);
