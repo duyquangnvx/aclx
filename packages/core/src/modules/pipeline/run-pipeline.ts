@@ -24,13 +24,12 @@ import {
 } from "../definition/framework-command.ts";
 import type { HostView } from "../definition/deps.ts";
 import { discover, findDiscoveryFlag } from "../discovery/discovery.ts";
-import { catalogError, defaultMessageOf, invalidInput } from "../envelope/catalog.ts";
+import { catalogError, invalidInput } from "../envelope/catalog.ts";
 import type { Warning } from "../envelope/envelope.ts";
 import { isFailed } from "../envelope/fail.ts";
 import { pendingParts } from "../envelope/pending.ts";
 import type { Host } from "../host/host.ts";
 import { type Choice, chosenProfile } from "../profiles/profiles.ts";
-import { droppedSuggestion } from "./lib/suggest.ts";
 import { type CollectionSpec, collectionOf } from "../schema/collection.ts";
 import { resourceTypeOf } from "../schema/resource.ts";
 import { selfCommands } from "../self/self.ts";
@@ -56,7 +55,7 @@ import { type Cancellation, cancellationSince } from "./lib/cancellation.ts";
 import { interruptedBy, UNCAUGHT_ERROR } from "./lib/cause.ts";
 import { chooseProfile, type Configured, configure, unusableProxy } from "./lib/configuration.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
-import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
+import { buildDeps, disposeDeps } from "./lib/dependencies.ts";
 
 const DEBUG_FLAG = "--debug";
 const APP_WARNING = "APP_WARNING";
@@ -246,8 +245,8 @@ async function runBound(
   if (!configured.ok) return { kind: "failure", error: configured.error };
   if (cli.deps === undefined) return await soundResult(handling, base);
   const view: HostView = { env, cwd, dirs, warn, signal, ...configured.given };
-  const built = await buildDeps(cli.deps, host, view, cancellation);
-  if (built.kind !== "built") return await buildFailure(built, running);
+  const built = await buildDeps(cli.deps, host, view, running);
+  if (!built.ok) return built.settled;
   let handlerMayStillRun = false;
   try {
     const settled = await soundResult(handling, { ...base, deps: built.deps });
@@ -257,26 +256,6 @@ async function runBound(
     const failed = handlerMayStillRun ? null : await disposeDeps(built.deps, host, cancellation);
     if (failed !== null) report(failed);
   }
-}
-
-const FACTORY_SUGGESTS = "only a handler may suggest a command, not the Dependencies factory";
-
-async function buildFailure(
-  built: Exclude<Built, { readonly kind: "built" }>,
-  running: Running,
-): Promise<Settled> {
-  if (built.kind === "thrown") return fault(running, "prepare", built.thrown);
-  const { code, details, message, strategy, command } = built.failed;
-  if (command !== undefined) running.report(droppedSuggestion(command.path, FACTORY_SUGGESTS));
-  const stop = stopped(running, { outcome: "not_started", message });
-  if (stop !== null) return stop;
-  const error = catalogError(standingIn(running, "prepare"), {
-    code,
-    message: message ?? defaultMessageOf(code),
-    details,
-    strategy,
-  });
-  return { kind: "failure", error };
 }
 
 type Handling = {
