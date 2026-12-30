@@ -1,5 +1,5 @@
 import type { Cli, LoadedCommand } from "../../definition/define.ts";
-import { type IdempotencyKey, judgedIssues } from "../../binding/binding.ts";
+import type { IdempotencyKey } from "../../binding/binding.ts";
 import type { Secrets } from "../../binding/secrets.ts";
 import type { Commands } from "../../command-tree/tree.ts";
 import {
@@ -7,7 +7,6 @@ import {
   catalogError,
   type DeclaredEffect,
   defaultMessageOf,
-  invalidInput,
   type Outcome,
   type Standing,
   type SuggestedCommand,
@@ -15,15 +14,12 @@ import {
   unexpectedErrorIn,
 } from "../../envelope/catalog.ts";
 import type { CollectionMeta, Warning } from "../../envelope/envelope.ts";
-import type { AnyInvalidInput, JudgedFlag, ReturnedFailure } from "../../envelope/fail.ts";
+import type { Failed } from "../../envelope/fail.ts";
 import { type Obstacle, obstacleIn } from "../../envelope/obstacle.ts";
-import type { Suggestion } from "../../envelope/suggestion.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
 import { Abandoned, type Cancellation } from "./cancellation.ts";
 import type { Cause } from "./cause.ts";
-import { type FailingStage, misuseOf } from "./misuse.ts";
 import { outcomeOf, type Stage } from "./stage.ts";
-import { renderSuggestion } from "./suggest.ts";
 
 /** What a Run comes to. A success carries its `standing` for the failure that takes its place when it exceeds `limit`, the Output budget, or stdout does not take it; a failure names the `cause` of the Cancellation when that decided it. */
 export type Settled =
@@ -146,49 +142,23 @@ export function fault(started: Started, stage: Stage, thrown: unknown): Settled 
   return internal(started, stage, thrown);
 }
 
-function misused(running: Running, stage: FailingStage, misuse: string): Settled {
-  return fault(running, stage, new TypeError(misuse));
-}
+type Failure = Extract<Settled, { readonly kind: "failure" }>;
 
-function inputRefused(
-  running: Running,
-  stage: FailingStage,
-  failed: AnyInvalidInput,
-  flags: readonly JudgedFlag[],
-): Settled {
-  const judged = judgedIssues(running.command, failed.issues, flags, running.secrets);
-  if (judged.ok) {
-    const message = judged.issues.map((issue) => issue.message).join("; ");
-    return (
-      stopped(running, { outcome: "not_applied", message }) ?? {
-        kind: "failure",
-        error: invalidInput(running.path, "not_applied", judged.issues),
-      }
-    );
-  }
-  const misuse = `fail('INVALID_INPUT') expected a path into the command's input, or a flag whose value the caller gave to this call, got ${judged.misplaced}`;
-  return misused(running, stage, misuse);
-}
-
-async function rendered(
-  running: Running,
-  suggestion: Suggestion,
-): Promise<SuggestedCommand | undefined> {
-  const suggested = await renderSuggestion(running, suggestion);
-  if (suggested.ok) return suggested.command;
-  running.report(suggested.warning);
-  return undefined;
-}
-
-/** Adds the command that asks about unfinished work to a success that is written as an Envelope. */
-export async function withNext(
-  running: Running,
-  settled: Settled,
-  suggestion: Suggestion,
-): Promise<Settled> {
-  if (settled.kind !== "success" || !("data" in settled.result)) return settled;
-  const next = await rendered(running, suggestion);
-  return next === undefined ? settled : { ...settled, result: { ...settled.result, next } };
+/** Settles a Run with the failure that code of the app returned, under the code of the cause when the Run is cancelled. */
+export function failedWith(
+  started: Started,
+  outcome: Outcome,
+  { code, details, message, strategy }: Failed,
+): Failure {
+  const stop = stopped(started, { outcome, message });
+  if (stop !== null) return stop;
+  const error = catalogError(standingWith(started, outcome), {
+    code,
+    message: message ?? defaultMessageOf(code),
+    details,
+    strategy,
+  });
+  return { kind: "failure", error };
 }
 
 /** Tells the caller of an `AUTH_REQUIRED` how to get another token: with a command where the failure takes one, and in the message otherwise. */
@@ -205,32 +175,4 @@ export async function withRemedy(
   const { message, command } = remedied({ name, auth }, unsigned);
   const error = { ...settled.error, message };
   return { ...settled, error: command === null ? error : suggesting(error, command) };
-}
-
-/** Settles a failure `plan` or `run` returned; `flags` are the Framework flags whose value the caller gave to that call. */
-export async function returnedFailure(
-  running: Running,
-  stage: FailingStage,
-  failed: ReturnedFailure,
-  flags: readonly JudgedFlag[] = [],
-): Promise<Settled> {
-  if (failed.code === "INVALID_INPUT") return inputRefused(running, stage, failed, flags);
-  const misuse = misuseOf(running.command, running.cli.deps?.errors ?? [], stage, failed);
-  if (misuse !== null) return misused(running, stage, misuse);
-  const { code, details, message, outcome, strategy, command } = failed;
-  const decided = stopped(running, { outcome, message }) ?? {
-    kind: "failure",
-    error: catalogError(standingWith(running, outcome), {
-      code,
-      message: message ?? defaultMessageOf(code),
-      details,
-      strategy,
-    }),
-  };
-  const isTheSameCall = decided.error.recovery.strategy === "retry_same_key";
-  const suggested =
-    command === undefined || isTheSameCall ? undefined : await rendered(running, command);
-  return suggested === undefined
-    ? decided
-    : { ...decided, error: suggesting(decided.error, suggested) };
 }

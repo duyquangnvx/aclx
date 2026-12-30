@@ -24,13 +24,11 @@ import {
 } from "../definition/framework-command.ts";
 import type { HostView } from "../definition/deps.ts";
 import { discover, findDiscoveryFlag } from "../discovery/discovery.ts";
-import { catalogError, defaultMessageOf, invalidInput } from "../envelope/catalog.ts";
+import { catalogError, invalidInput } from "../envelope/catalog.ts";
 import type { Warning } from "../envelope/envelope.ts";
-import { isFailed } from "../envelope/fail.ts";
 import { pendingParts } from "../envelope/pending.ts";
 import type { Host } from "../host/host.ts";
 import { type Choice, chosenProfile } from "../profiles/profiles.ts";
-import { droppedSuggestion } from "./lib/suggest.ts";
 import { type CollectionSpec, collectionOf } from "../schema/collection.ts";
 import { resourceTypeOf } from "../schema/resource.ts";
 import { selfCommands } from "../self/self.ts";
@@ -39,7 +37,6 @@ import { appDirs } from "../workspace/dirs.ts";
 import { type Answering, confirmAnswer, type RunReport, writeAnswer } from "./lib/answer.ts";
 import { deliver, type Delivered, list, outputBudgetOf } from "./lib/delivery.ts";
 import {
-  returnedFailure,
   fault,
   obstructed,
   type Running,
@@ -48,15 +45,14 @@ import {
   type Started,
   stopped,
   voided,
-  withNext,
   withRemedy,
 } from "./lib/settled.ts";
-import { callApp } from "./lib/app-code.ts";
 import { type Cancellation, cancellationSince } from "./lib/cancellation.ts";
 import { interruptedBy, UNCAUGHT_ERROR } from "./lib/cause.ts";
 import { chooseProfile, type Configured, configure, unusableProxy } from "./lib/configuration.ts";
 import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
-import { type Built, buildDeps, disposeDeps } from "./lib/dependencies.ts";
+import { buildDeps, disposeDeps } from "./lib/dependencies.ts";
+import { callHandler, withNext } from "./lib/handler.ts";
 
 const DEBUG_FLAG = "--debug";
 const APP_WARNING = "APP_WARNING";
@@ -246,8 +242,8 @@ async function runBound(
   if (!configured.ok) return { kind: "failure", error: configured.error };
   if (cli.deps === undefined) return await soundResult(handling, base);
   const view: HostView = { env, cwd, dirs, warn, signal, ...configured.given };
-  const built = await buildDeps(cli.deps, host, view, cancellation);
-  if (built.kind !== "built") return await buildFailure(built, running);
+  const built = await buildDeps(cli.deps, host, view, running);
+  if (!built.ok) return built.settled;
   let handlerMayStillRun = false;
   try {
     const settled = await soundResult(handling, { ...base, deps: built.deps });
@@ -257,26 +253,6 @@ async function runBound(
     const failed = handlerMayStillRun ? null : await disposeDeps(built.deps, host, cancellation);
     if (failed !== null) report(failed);
   }
-}
-
-const FACTORY_SUGGESTS = "only a handler may suggest a command, not the Dependencies factory";
-
-async function buildFailure(
-  built: Exclude<Built, { readonly kind: "built" }>,
-  running: Running,
-): Promise<Settled> {
-  if (built.kind === "thrown") return fault(running, "prepare", built.thrown);
-  const { code, details, message, strategy, command } = built.failed;
-  if (command !== undefined) running.report(droppedSuggestion(command.path, FACTORY_SUGGESTS));
-  const stop = stopped(running, { outcome: "not_started", message });
-  if (stop !== null) return stop;
-  const error = catalogError(standingIn(running, "prepare"), {
-    code,
-    message: message ?? defaultMessageOf(code),
-    details,
-    strategy,
-  });
-  return { kind: "failure", error };
 }
 
 type Handling = {
@@ -294,12 +270,12 @@ type HandlerArgs = Parameters<LoadedCommand["run"]>[0];
 
 async function soundResult(handling: Handling, base: HandlerArgs): Promise<Settled> {
   const { running, dryRun } = handling;
-  const settled = await callHandlers(handling, base);
+  const settled = await planAndRun(handling, base);
   const succeeded = settled.kind === "success" || settled.kind === "printed";
   return (succeeded ? voided(running, dryRun ? "plan" : "deliver") : null) ?? settled;
 }
 
-async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Settled> {
+async function planAndRun(handling: Handling, base: HandlerArgs): Promise<Settled> {
   const { cli, host, runId, running, dryRun, mode, spec, listing } = handling;
   const { command } = running;
   const stop = stopped(running, { outcome: "not_started" });
@@ -310,18 +286,12 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
       : base;
   let runArgs: HandlerArgs = args;
   if (command.plan !== undefined) {
-    let planned: unknown;
-    try {
-      planned = await callApp(host, running.cancellation, () => command.plan?.(args));
-    } catch (thrown) {
-      return fault(running, "plan", thrown);
-    }
     if (command.planOutput === undefined) {
       return fault(running, "plan", new TypeError(NO_PLAN_OUTPUT));
     }
-    if (isFailed(planned)) return returnedFailure(running, "plan", planned);
-    const unsound = voided(running, "plan");
-    if (unsound !== null) return unsound;
+    const handled = await callHandler({ host, running, stage: "plan" }, () => command.plan?.(args));
+    if (!handled.ok) return handled.settled;
+    const planned = handled.returned;
     if (pendingParts(planned) !== null) {
       return fault(running, "plan", new TypeError(PENDING_PLAN));
     }
@@ -340,15 +310,9 @@ async function callHandlers(handling: Handling, base: HandlerArgs): Promise<Sett
   if (spec !== undefined && listing !== undefined) {
     return list(delivered, { spec, listing, args: runArgs });
   }
-  let returned: unknown;
-  try {
-    returned = await callApp(host, running.cancellation, () => command.run(runArgs));
-  } catch (thrown) {
-    return fault(running, "run", thrown);
-  }
-  if (isFailed(returned)) return returnedFailure(running, "run", returned);
-  const unsound = voided(running, "run");
-  if (unsound !== null) return unsound;
+  const handled = await callHandler({ host, running, stage: "run" }, () => command.run(runArgs));
+  if (!handled.ok) return handled.settled;
+  const { returned } = handled;
   const unfinished = pendingParts(returned);
   const data = unfinished === null ? returned : unfinished.data;
   const parsed = z.safeParse(command.output, data);

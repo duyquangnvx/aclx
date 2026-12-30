@@ -12,20 +12,12 @@ import {
   type FileRef,
   openCallerFile,
 } from "../../workspace/workspace.ts";
-import { callApp } from "./app-code.ts";
 import { DEFAULT_OUTPUT_BUDGET } from "./budget.ts";
 import { stdoutLost } from "./cause.ts";
 import { cleanUp, destinationOf } from "./destination.ts";
+import { callHandler } from "./handler.ts";
 import { jsonLines, type Keep, type Listed, walkPages } from "./pages.ts";
-import {
-  returnedFailure,
-  fault,
-  type Running,
-  type Settled,
-  standingIn,
-  stoppedIn,
-  voided,
-} from "./settled.ts";
+import { fault, type Running, type Settled, standingIn, stoppedIn, voided } from "./settled.ts";
 import { openSpool, type Spool } from "./spool.ts";
 
 export function outputBudgetOf(cli: Cli): number {
@@ -156,22 +148,13 @@ async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathe
   const walked = await walkPages({
     ...listed,
     stop: () => stoppedIn(running, "run"),
-    call: async (pageArgs) => callApp(host, running.cancellation, () => command.run(pageArgs)),
+    call: async (pageArgs, flags) =>
+      callHandler({ host, running, stage: "run", flags }, () => command.run(pageArgs)),
     keep,
   });
-  if (walked.ok) {
-    const unsound = voided(running, "run");
-    return unsound === null ? walked : { ok: false, settled: unsound };
-  }
-  if (walked.kind === "stopped") return walked;
-  if (walked.kind === "failed") {
-    return {
-      ok: false,
-      settled: await returnedFailure(running, "run", walked.failed, walked.flags),
-    };
-  }
-  const stage = walked.kind === "thrown" ? "run" : "deliver";
-  return { ok: false, settled: fault(running, stage, walked.thrown) };
+  if (walked.kind === "walked") return { ok: true, meta: walked.meta };
+  if (walked.kind === "settled") return { ok: false, settled: walked.settled };
+  return { ok: false, settled: fault(running, "deliver", walked.thrown) };
 }
 
 async function spoolToStdout(run: Delivered, listed: Listed): Promise<Settled> {
