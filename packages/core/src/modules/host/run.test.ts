@@ -424,7 +424,11 @@ type Exit = {
 };
 
 async function runWithOpenStdin(argv: string[], written: string): Promise<Exit> {
-  const child = spawn(process.execPath, [fixtureBin(), ...argv], { stdio: "pipe" });
+  const child = spawn(process.execPath, [fixtureBin(), ...argv], {
+    stdio: "pipe",
+    timeout: LONG_AFTER_THE_GRACE_PERIOD_MS,
+    killSignal: "SIGKILL",
+  });
   child.stdin.write(written);
   let stdout = "";
   let stderr = "";
@@ -460,6 +464,13 @@ describe("stdin on a real process", ROOM_FOR_A_LOADED_MACHINE, () => {
       ok: false,
       error: { code: "DEADLINE_EXCEEDED", outcome: "not_started" },
     });
+    expect(exitCode).toBe(4);
+  });
+
+  test("that stays open does not hold back the end of a process whose handler stopped reading it", async () => {
+    const { stderr, exitCode } = await runWithOpenStdin(["counts", "-", "--timeout", "2s"], "abc");
+
+    expect(JSON.parse(stderr)).toMatchObject({ error: { code: "DEADLINE_EXCEEDED" } });
     expect(exitCode).toBe(4);
   });
 

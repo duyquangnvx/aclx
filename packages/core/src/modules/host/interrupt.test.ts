@@ -26,9 +26,9 @@ afterAll(() => {
 
 type Ended = { readonly exitCode: number | null; readonly signal: NodeJS.Signals | null };
 
-function started(command: string) {
-  const child = spawn(process.execPath, [fixtureBinIn(built), command], {
-    stdio: ["ignore", "pipe", "pipe"],
+function started(...argv: string[]) {
+  const child = spawn(process.execPath, [fixtureBinIn(built), ...argv], {
+    stdio: "pipe",
     timeout: LONG_AFTER_THE_GRACE_PERIOD_MS,
     killSignal: "SIGKILL",
   });
@@ -78,6 +78,36 @@ describe.skipIf(ON_WINDOWS)("an Interrupt on a real process", ROOM_FOR_A_LOADED_
         recovery: { strategy: "reconcile" },
         details: { signal: sent },
       },
+    });
+  });
+
+  test.each(INTERRUPTS)(
+    "$sent ends a process that was reading a stdin that stays open",
+    async ({ sent, status }) => {
+      const { child, ended } = started("counts", "-");
+      const stderr = text(child.stderr);
+      await once(child.stdout, "data");
+
+      child.kill(sent);
+
+      expect(await ended).toEqual({ exitCode: status, signal: null });
+      expect(JSON.parse(await stderr)).toMatchObject({
+        error: { code: "CANCELLED", outcome: "not_applied", details: { signal: sent } },
+      });
+    },
+  );
+
+  test("ends the read of a stdin that a handler waits for without signal", async () => {
+    const { child, ended } = started("gathers", "-");
+    const stderr = text(child.stderr);
+    await once(child.stdout, "data");
+
+    child.kill("SIGTERM");
+
+    expect(await ended).toEqual({ exitCode: 143, signal: null });
+    expect(JSON.parse(await stderr)).toMatchObject({
+      error: { code: "CANCELLED", outcome: "not_applied" },
+      meta: { warnings: [{ code: "APP_WARNING", message: "The file was not read to its end" }] },
     });
   });
 

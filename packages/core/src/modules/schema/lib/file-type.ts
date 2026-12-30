@@ -12,7 +12,7 @@ import {
 } from "./define-type.ts";
 import { assertSafeName, type SafeName } from "./names.ts";
 
-/** What a handler receives for a `t.file()` input: the file the caller named, read only when asked. `path` is `null` for stdin. */
+/** What a handler receives for a `t.file()` input: the file the caller named, read only when asked. `path` is `null` for stdin, a read of which rejects once the Run is stopped. */
 export interface FileSource extends SourceBrand {
   readonly path: string | null;
   readonly mimeType: string;
