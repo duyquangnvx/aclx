@@ -1,6 +1,5 @@
 import { confirmationRule, type LoadedCommand } from "../../definition/define.ts";
-import { type CatalogError, deriveStrategy } from "../../envelope/catalog.ts";
-import { catalogError } from "../../envelope/envelope.ts";
+import { type CatalogError, catalogError } from "../../envelope/catalog.ts";
 
 export function needsConfirmation(
   command: LoadedCommand,
@@ -18,11 +17,12 @@ export function confirmationRequired(
 ): CatalogError {
   const account = profile === null ? "" : `. It would use the Profile '${profile}'`;
   const preview = command.plan === undefined ? "" : "; pass --dry-run to preview what it would do";
-  return catalogError({
-    code: "CONFIRMATION_REQUIRED",
-    message: `${path} needs --yes${preview}${account}`,
-    outcome: "not_started",
-    strategy: deriveStrategy("CONFIRMATION_REQUIRED", "not_started", undefined),
-    details: null,
-  });
+  return catalogError(
+    { outcome: "not_started" },
+    {
+      code: "CONFIRMATION_REQUIRED",
+      message: `${path} needs --yes${preview}${account}`,
+      details: null,
+    },
+  );
 }

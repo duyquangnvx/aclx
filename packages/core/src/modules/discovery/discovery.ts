@@ -3,18 +3,8 @@ import { locateCommand } from "../command-tree/resolve.ts";
 import type { Commands } from "../command-tree/tree.ts";
 import { tokenVariable } from "../definition/auth.ts";
 import { type Cli, loadedCommand } from "../definition/define.ts";
-import {
-  type CatalogError,
-  deriveStrategy,
-  type Json,
-  type Standing,
-} from "../envelope/catalog.ts";
-import {
-  catalogError,
-  type DiscoveryEnvelope,
-  type Warning,
-  writeEnvelope,
-} from "../envelope/envelope.ts";
+import { type CatalogError, catalogError, type Json, type Standing } from "../envelope/catalog.ts";
+import { type DiscoveryEnvelope, type Warning, writeEnvelope } from "../envelope/envelope.ts";
 import { lostAnswer } from "../envelope/lost-answer.ts";
 import type { Host } from "../host/host.ts";
 import { readPackageDescription, readPackageVersion } from "../resources/package-version.ts";
@@ -62,12 +52,12 @@ function failed(
   return thrown === undefined ? { envelope } : { envelope, thrown };
 }
 
+const NOTHING_CHANGED: Standing = { outcome: "not_applied" };
+
 function internal(host: Host, startedAt: number, where: string, thrown: unknown): DiscoveryReport {
-  const error = catalogError({
+  const error = catalogError(NOTHING_CHANGED, {
     code: "INTERNAL",
     message: `Unexpected error in ${where}`,
-    outcome: "not_applied",
-    strategy: deriveStrategy("INTERNAL", "not_applied", undefined),
     details: null,
   });
   return failed(host, startedAt, error, thrown);
@@ -96,13 +86,14 @@ async function answerFor(flag: "--help" | "--schema", cli: Cli, host: Host): Pro
   const located = locateCommand(treeOf(cli, host), host.argv);
   switch (located.kind) {
     case "unknown": {
-      const error = catalogError({
-        code: "UNKNOWN_COMMAND",
-        message: located.message,
-        outcome: "not_started",
-        strategy: deriveStrategy("UNKNOWN_COMMAND", "not_started", undefined),
-        details: { candidates: located.candidates },
-      });
+      const error = catalogError(
+        { outcome: "not_started" },
+        {
+          code: "UNKNOWN_COMMAND",
+          message: located.message,
+          details: { candidates: located.candidates },
+        },
+      );
       return { kind: "error", error };
     }
     case "leaf": {
@@ -255,12 +246,6 @@ async function answerFlag(
       return printVersion(host, startedAt);
   }
 }
-
-const NOTHING_CHANGED: Standing = {
-  outcome: "not_applied",
-  execution: undefined,
-  keyGiven: false,
-};
 
 /** Answers a Discovery flag on the fast path: no command loads and no other argument is validated. */
 export async function discover(

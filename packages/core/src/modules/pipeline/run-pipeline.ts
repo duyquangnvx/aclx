@@ -24,8 +24,8 @@ import {
 } from "../definition/framework-command.ts";
 import type { HostView } from "../definition/deps.ts";
 import { discover, findDiscoveryFlag } from "../discovery/discovery.ts";
-import { defaultMessageOf, deriveStrategy } from "../envelope/catalog.ts";
-import { catalogError, invalidInput, type Warning } from "../envelope/envelope.ts";
+import { catalogError, defaultMessageOf, invalidInput } from "../envelope/catalog.ts";
+import type { Warning } from "../envelope/envelope.ts";
 import { isFailed } from "../envelope/fail.ts";
 import { pendingParts } from "../envelope/pending.ts";
 import type { Host } from "../host/host.ts";
@@ -47,7 +47,6 @@ import {
   standingIn,
   type Started,
   stopped,
-  strategyOf,
   voided,
   withNext,
   withRemedy,
@@ -93,13 +92,14 @@ async function execute(
   const commands = framework ? selfCommands(cli, host) : cli.commands;
   const resolution = resolveCommand(commands, host.argv);
   if (resolution.kind === "unknown") {
-    const error = catalogError({
-      code: "UNKNOWN_COMMAND",
-      message: resolution.message,
-      outcome: "not_started",
-      strategy: deriveStrategy("UNKNOWN_COMMAND", "not_started", undefined),
-      details: { candidates: resolution.candidates },
-    });
+    const error = catalogError(
+      { outcome: "not_started" },
+      {
+        code: "UNKNOWN_COMMAND",
+        message: resolution.message,
+        details: { candidates: resolution.candidates },
+      },
+    );
     return { settled: { kind: "failure", error }, debug: false, profile: null };
   }
   const { path } = resolution;
@@ -269,12 +269,11 @@ async function buildFailure(
   if (command !== undefined) running.report(droppedSuggestion(command.path, FACTORY_SUGGESTS));
   const stop = stopped(running, { outcome: "not_started", message });
   if (stop !== null) return stop;
-  const error = catalogError({
+  const error = catalogError(standingIn(running, "prepare"), {
     code,
     message: message ?? defaultMessageOf(code),
-    outcome: "not_started",
-    strategy: strategy ?? strategyOf(running, code, "not_started"),
     details,
+    strategy,
   });
   return { kind: "failure", error: await withRemedy(running, error) };
 }

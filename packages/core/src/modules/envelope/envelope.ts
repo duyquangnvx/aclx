@@ -1,14 +1,9 @@
 import type { Host } from "../host/host.ts";
 import {
   type CatalogError,
-  type Details,
   type ErrorCode,
   exitCodeOf,
-  deriveStrategy,
-  type InputIssue,
   mayHaveApplied,
-  type Outcome,
-  type RecoveryStrategy,
   type SuggestedCommand,
 } from "./catalog.ts";
 
@@ -72,44 +67,6 @@ export type DiscoveryEnvelope<D = unknown> =
   | Failure<DiscoveryMeta>;
 
 export const SUCCESS_EXIT_CODE = 0;
-
-type ErrorParts<C extends Exclude<ErrorCode, "INVALID_INPUT">> = {
-  readonly code: C;
-  readonly message: string;
-  readonly outcome: Outcome;
-  readonly strategy: RecoveryStrategy;
-  readonly details: Details<C>;
-};
-
-/** Builds one catalog error; the cast is sound because `details` is typed by the same `code`. */
-export function catalogError<C extends Exclude<ErrorCode, "INVALID_INPUT">>(
-  parts: ErrorParts<C>,
-): CatalogError {
-  const { code, message, outcome, strategy, details } = parts;
-  const reported = { code, message, outcome, recovery: { strategy } };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot correlate a generic code with its member of the CatalogError union.
-  return (details === null ? reported : { ...reported, details }) as CatalogError;
-}
-
-/** Adds the command a failure suggests to its Recovery. */
-export function suggesting(error: CatalogError, command: SuggestedCommand): CatalogError {
-  const { strategy } = error.recovery;
-  return { ...error, recovery: { strategy, ...command } };
-}
-
-export function invalidInput(
-  commandPath: string,
-  outcome: "not_started" | "not_applied",
-  issues: readonly InputIssue[],
-): CatalogError {
-  return {
-    code: "INVALID_INPUT",
-    message: `Invalid input for ${commandPath}`,
-    outcome,
-    recovery: { strategy: deriveStrategy("INVALID_INPUT", outcome, undefined) },
-    issues,
-  };
-}
 
 function saidByTheExitCode({ code, outcome }: CatalogError): boolean {
   return code === "STDOUT_CLOSED" && !mayHaveApplied(outcome);

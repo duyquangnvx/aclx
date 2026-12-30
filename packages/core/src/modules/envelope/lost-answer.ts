@@ -1,7 +1,6 @@
 import type { Host, OutputFailure } from "../host/host.ts";
 import { couldNotWrite } from "../workspace/workspace.ts";
-import { type CatalogError, defaultMessageOf, deriveStrategy, type Standing } from "./catalog.ts";
-import { catalogError } from "./envelope.ts";
+import { type CatalogError, catalogError, defaultMessageOf, type Standing } from "./catalog.ts";
 
 type LostStdout = {
   readonly code: "STDOUT_CLOSED" | "ARTIFACT_WRITE_FAILED";
@@ -20,7 +19,5 @@ export async function lostAnswer(host: Host, standing: Standing): Promise<Catalo
   const failure = await host.stdout.written();
   if (failure === null) return null;
   const { code, message } = lostStdout(failure);
-  const { outcome, execution, keyGiven } = standing;
-  const strategy = deriveStrategy(code, outcome, execution, keyGiven);
-  return catalogError({ code, message, outcome, strategy, details: null });
+  return catalogError(standing, { code, message, details: null });
 }
