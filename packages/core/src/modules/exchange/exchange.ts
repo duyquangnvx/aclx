@@ -8,14 +8,14 @@ import { getSystemErrorMap } from "node:util";
 
 import { z } from "zod";
 
-import type { Content } from "./content.ts";
+import type { Body } from "./body.ts";
 import { startUpload } from "./lib/upload.ts";
 
 export type HttpRequest = {
   readonly method: string;
   readonly address: URL;
   readonly headers: Headers;
-  readonly body?: Content | undefined;
+  readonly body?: Body | undefined;
 };
 
 /** What the service answered. The `body` is why there is none when only the status and the headers arrived. */
@@ -128,7 +128,7 @@ function headersOf({ rawHeaders }: IncomingMessage): Headers {
   return headers;
 }
 
-function lengthOf(body: Content | undefined): Readonly<Record<string, string>> {
+function lengthOf(body: Body | undefined): Readonly<Record<string, string>> {
   return body === undefined ? {} : { "content-length": String(body.size) };
 }
 
