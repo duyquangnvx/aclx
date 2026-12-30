@@ -45,6 +45,8 @@ const CORE_MODULES_LOWEST_FIRST = [
   "testing",
 ];
 
+const CORE_ENTRIES = "**/packages/core/src/*.ts";
+
 const CORE_MODULES = foldersIn("packages/core/src/modules/");
 
 const modulesBelow = (name: string): readonly string[] =>
@@ -53,7 +55,7 @@ const modulesBelow = (name: string): readonly string[] =>
 const ORDER_OF_CORE_MODULES = CORE_MODULES.map((name) => ({
   from: {
     file: {
-      path: ["!(*.test).ts", "!(tests)/**/*.ts"].map(
+      path: ["!(*.test).ts", "!(tests)/**/!(*.test).ts"].map(
         (code) => `**/packages/core/src/modules/${name}/${code}`,
       ),
     },
@@ -61,14 +63,17 @@ const ORDER_OF_CORE_MODULES = CORE_MODULES.map((name) => ({
   disallow: {
     to: {
       file: {
-        path: CORE_MODULES.filter(
-          (other) => other !== name && !modulesBelow(name).includes(other),
-        ).map((other) => `**/packages/core/src/modules/${other}/**`),
+        path: [
+          CORE_ENTRIES,
+          ...CORE_MODULES.filter(
+            (other) => other !== name && !modulesBelow(name).includes(other),
+          ).map((other) => `**/packages/core/src/modules/${other}/**`),
+        ],
       },
     },
   },
   message:
-    "A Module of @aclx/core imports only the Modules below it in CORE_MODULES_LOWEST_FIRST in oxlint.config.ts, types included, so that no two need each other. Move what both need into the lower one, or the code that needs both into the higher one. Give a new Module its place in that list.",
+    "A Module of @aclx/core imports only the Modules below it in CORE_MODULES_LOWEST_FIRST in oxlint.config.ts, types included, and no entry of the package, which exports them all, so that no two need each other. Move what both need into the lower one, or the code that needs both into the higher one. Give a new Module its place in that list.",
 }));
 
 export default oxlintConfig({
@@ -105,6 +110,13 @@ export default oxlintConfig({
       allow: { dependency: { source: PODCAST_SERVICE } },
     },
     ...ORDER_OF_CORE_MODULES,
+    {
+      from: { file: { path: "**/packages/core/src/modules/definition/{deps,register}.ts" } },
+      allow: {
+        to: { file: { path: "**/packages/core/src/index.ts" } },
+        dependency: { kind: "type", specifiers: ["Register"] },
+      },
+    },
     {
       from: inCore,
       disallow: { to: { module: { origin: "external" } } },
