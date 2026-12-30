@@ -338,13 +338,10 @@ type ErrorParts<C extends Exclude<ErrorCode, "INVALID_INPUT">> = {
   readonly code: C;
   readonly message: string;
   readonly details: Details<C>;
-  readonly strategy?: C extends DeclarableCode ? RecoveryStrategy | undefined : never;
+  readonly strategy?: [C] extends [DeclarableCode] ? RecoveryStrategy | undefined : never;
 };
 
-/**
- * Builds one catalog error. Its recovery strategy follows from the code and the standing, unless `strategy` replaces
- * it; `manual` does not replace `retry_same_key`, so the caller keeps its Idempotency key.
- */
+/** `strategy` replaces the derived one, except that `manual` leaves a `retry_same_key`, so the caller keeps its Idempotency key. */
 export function catalogError<C extends Exclude<ErrorCode, "INVALID_INPUT">>(
   standing: Standing,
   { code, message, details, strategy: chosen }: ErrorParts<C>,
