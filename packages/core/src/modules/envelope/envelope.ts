@@ -72,9 +72,14 @@ function saidByTheExitCode({ code, outcome }: CatalogError): boolean {
   return code === "STDOUT_CLOSED" && !mayHaveApplied(outcome);
 }
 
+/** An Envelope as it is written: one line of JSON. */
+export function lineOf(envelope: Envelope | DiscoveryEnvelope): string {
+  return `${JSON.stringify(envelope)}\n`;
+}
+
 /** Writes an Envelope to its stream and sets the exit code. A closed stdout that cost the caller nothing but the answer is left to the exit code alone. */
 export function writeEnvelope(envelope: Envelope | DiscoveryEnvelope, host: Host): void {
-  const line = `${JSON.stringify(envelope)}\n`;
+  const line = lineOf(envelope);
   if (envelope.ok) {
     host.stdout.write(line);
     host.setExitCode(SUCCESS_EXIT_CODE);
