@@ -14,7 +14,7 @@ import {
   type TurnProblem,
 } from "./held.ts";
 import { type RunSignIn, runSignIns, type SigningRun } from "./run-sign-in.ts";
-import { type Asked, openStandings, type Standings } from "./standing.ts";
+import { type Asked, openStandings, type Standing } from "./standing.ts";
 import { type Starting, starting } from "./starting.ts";
 
 export type { Ended } from "./finishing.ts";
@@ -22,7 +22,7 @@ export type { SignIn, TurnProblem } from "./held.ts";
 export type { Started, Target } from "./starting.ts";
 export type { End } from "./waiting.ts";
 
-type Shown = Pick<Awaited<ReturnType<Standings["of"]>>, "source" | "facts"> & {
+type Shown = Pick<Standing, "source" | "facts"> & {
   readonly obstacle: SignInObstacle | null;
 };
 

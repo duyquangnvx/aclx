@@ -15,9 +15,8 @@ import type { Grant, Held, SignIn, SignInFacts } from "./held.ts";
 import { howToSignIn, loginCommand } from "./remedy.ts";
 import { TOKEN_CHARACTERS, unencrypted } from "./tokens.ts";
 
-export type Obstructed = { readonly kind: "obstructed"; readonly obstacle: SignInObstacle };
+export type NoToken = { readonly kind: "obstructed"; readonly obstacle: SignInObstacle };
 
-/** A token to send, until it is better renewed at `renewAt`. */
 export type Live = {
   readonly kind: "live";
   readonly token: string;
@@ -39,24 +38,23 @@ export type Stored = {
 
 type Given = { readonly kind: "given"; readonly token: string };
 
-/** Whose token would go to which server; `sourced` are the Settings, one of which names the server. */
 export type Asked = {
   readonly profile: string | null;
   readonly sourced: readonly SourcedSetting[];
   readonly secrets: Secrets;
 };
 
-type Standing = {
+export type Standing = {
   readonly source: (typeof SIGN_IN_SOURCES)[number] | null;
   readonly facts: SignInFacts | null;
-  readonly allowed: Given | Stored | Obstructed;
+  readonly allowed: Given | Stored | NoToken;
 };
 
 /** Decides about tokens without changing any. `of` gives a token only when it may go to the server that is asked for. */
 export interface Standings {
   readonly variable: string;
   of(asked: Asked): Promise<Standing>;
-  lasting(stored: Stored): Live | Due | Obstructed;
+  lasting(stored: Stored): Live | Due | NoToken;
   readonly authRequired: (problem: string, profile: string | null) => SignInObstacle;
 }
 
@@ -67,7 +65,6 @@ export function serverIn(sourced: readonly SourcedSetting[], key: string): Sourc
   return server;
 }
 
-/** Whether the variable of the server names another one than there is without it. */
 export function isOtherInVariable({ source, value, withoutVariable }: SourcedSetting): boolean {
   const { value: own } = withoutVariable;
   return source === "variable" && own !== null && own !== value;
@@ -80,11 +77,10 @@ export function otherServerInVariable({ variable, value }: SourcedSetting, but: 
   );
 }
 
-export function obstructed(obstacle: SignInObstacle): Obstructed {
+export function obstructed(obstacle: SignInObstacle): NoToken {
   return { kind: "obstructed", obstacle };
 }
 
-/** The renewal that a Sign-in allows, or null when it holds nothing to renew it with. */
 export function renewalOf({ profile, signIn }: Stored): Due | null {
   const { grant } = signIn;
   if (grant === null || grant.refreshToken === null) return null;
@@ -134,7 +130,7 @@ export function openStandings({ cliName, auth, env, held, clock }: Means): Stand
     return authRequired(`${before}, and its '${key}' is ${now} since then`, profile);
   };
 
-  const inVariable = (token: string, server: SourcedSetting): Given | Obstructed => {
+  const inVariable = (token: string, server: SourcedSetting): Given | NoToken => {
     if (!TOKEN_CHARACTERS.test(token)) {
       const problem = `A sign-in is needed, and ${variable} holds a character that no access token has, such as a line break`;
       const message = `${problem}. Ask the user to set it to an access token`;
@@ -144,11 +140,7 @@ export function openStandings({ cliName, auth, env, held, clock }: Means): Stand
     return unsafe === null ? { kind: "given", token } : obstructed(unsafe);
   };
 
-  const inProfile = (
-    profile: string,
-    signIn: SignIn,
-    server: SourcedSetting,
-  ): Stored | Obstructed => {
+  const inProfile = (profile: string, signIn: SignIn, server: SourcedSetting): Stored | NoToken => {
     if (signIn.server !== server.value) {
       return obstructed(otherServer(profile, signIn.server, server));
     }

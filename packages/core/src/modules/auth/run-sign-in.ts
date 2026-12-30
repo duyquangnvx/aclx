@@ -2,7 +2,7 @@ import type { Secrets } from "../binding/secrets.ts";
 import type { GiveToken } from "../definition/auth.ts";
 import type { Outlast } from "../definition/framework-command.ts";
 import { needsPerson } from "../envelope/attempt.ts";
-import { Obstructed as NoToken, type SignInObstacle } from "../envelope/obstacle.ts";
+import { Obstructed, type SignInObstacle } from "../envelope/obstacle.ts";
 import type { Clock } from "./clock.ts";
 import type { Held, Turn, TurnProblem } from "./held.ts";
 import {
@@ -18,7 +18,7 @@ import {
   type Asked,
   type Due,
   type Live,
-  type Obstructed,
+  type NoToken,
   obstructed,
   type Renewable,
   renewalOf,
@@ -34,7 +34,7 @@ export type RunSignIn = {
 
 export type SigningRun = Asked & { readonly signal: AbortSignal; readonly outlast: Outlast };
 
-type Access = Live | Obstructed;
+type Access = Live | NoToken;
 
 type CausedRenewal = { readonly token: string; readonly failure: SignInObstacle | null };
 
@@ -85,7 +85,6 @@ async function keepRenewed(
 
 type Means = { readonly held: Held; readonly standings: Standings; readonly clock: Clock };
 
-/** Signs Runs in with the token in the CLI's variable, which is then written nowhere, or else with the Sign-in of the Profile. */
 export function runSignIns({ held, standings, clock }: Means): (run: SigningRun) => RunSignIn {
   const { authRequired } = standings;
 
@@ -93,7 +92,7 @@ export function runSignIns({ held, standings, clock }: Means): (run: SigningRun)
     profile: string,
     provider: Provider,
     answer: Extract<TokenAnswer, { readonly kind: "refused" }>,
-  ): Obstructed => {
+  ): NoToken => {
     const why = answer.error === null ? undefined : WHY_SIGN_IN_AGAIN[answer.error];
     return obstructed(
       why === undefined
@@ -109,9 +108,9 @@ export function runSignIns({ held, standings, clock }: Means): (run: SigningRun)
     let known: Access | null = null;
     let asked: Promise<Access> | null = null;
 
-    const insteadOfRefused = (stored: Stored): Due | Obstructed => {
+    const insteadOfRefused = (stored: Stored): Due | NoToken => {
       const { profile, signIn } = stored;
-      const because = (why: string): Obstructed => {
+      const because = (why: string): NoToken => {
         const problem = `The service has refused the token of the Profile '${profile}', ${why}`;
         return obstructed(authRequired(problem, profile));
       };
@@ -224,7 +223,7 @@ export function runSignIns({ held, standings, clock }: Means): (run: SigningRun)
       token: mayGoUnused(async (options?: { readonly refused: string }) => {
         if (options !== undefined) refused.add(options.refused);
         const found = await access();
-        if (found.kind === "obstructed") throw new NoToken(found.obstacle);
+        if (found.kind === "obstructed") throw new Obstructed(found.obstacle);
         return found.token;
       }),
     };
