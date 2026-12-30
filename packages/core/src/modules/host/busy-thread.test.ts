@@ -116,7 +116,7 @@ describe
       const shown = await text(terminal.stdout);
 
       expect(shown).toContain("exit 4");
-      expect(shown).toMatch(/ icanon/);
+      expect(shown).toMatch(/\sicanon/);
     });
 
     test("does not cut off what the next program writes to the same pipe", async () => {
