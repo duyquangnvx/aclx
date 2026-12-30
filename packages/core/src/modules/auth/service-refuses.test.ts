@@ -76,6 +76,19 @@ describe("an AUTH_REQUIRED that the app returns without a command", () => {
     expect(login.envelope).toMatchObject({ ok: true, data: { profile: "live" } });
   });
 
+  test("names the variable for one call too when the Run has no Profile", async () => {
+    const client = clientOf({ ...deviceCli(), ...withCommand(refuses) });
+
+    const { envelope } = await client.run(["cmd"], { env: { POD_YARD_URL: SERVER } });
+
+    expect(envelope).toMatchObject({
+      error: {
+        message: `${SAYS}. The user can also set POD_YARD_TOKEN for one call`,
+        recovery: { strategy: "manual", command: "pod-yard self auth login" },
+      },
+    });
+  });
+
   test("names the variable that has to be replaced, and no command", async () => {
     const client = clientOf({ ...deviceCli(), ...withCommand(refuses) });
     const env = { POD_YARD_TOKEN: TOKEN, POD_YARD_URL: SERVER };

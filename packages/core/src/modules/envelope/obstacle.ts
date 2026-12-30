@@ -4,7 +4,7 @@ type MayLast =
   | { readonly strategy?: undefined }
   | { readonly strategy: "manual"; readonly details: { readonly cause: "network" } };
 
-/** Why the framework cannot give a Run what it needs. The `message` of an `AUTH_REQUIRED` does not say how to sign in, which `auth/remedy.ts` adds when the Run ends. */
+/** Why the framework cannot give a Run what it needs. The `message` of an `AUTH_REQUIRED` says what is wrong and not how to sign in, by the rules in `docs/adr/0022`. */
 export type Obstacle = {
   readonly [C in DeclarableCode]: {
     readonly code: C;

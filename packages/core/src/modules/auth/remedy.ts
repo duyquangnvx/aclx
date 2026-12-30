@@ -47,10 +47,10 @@ export function remedied(
     return { message: sentences(problem, howToReplace(variable)), command: null };
   }
   const login = loginCommand(name, profile);
-  const onlyTakesToken = !waitsForPerson(auth.methods);
+  const howToSignIn = waitsForPerson(auth.methods) ? howToRun(login) : howToGiveToken(login);
+  const commandSaysIt = takesCommand && waitsForPerson(auth.methods);
   const advice = [
-    ...(onlyTakesToken ? [howToGiveToken(login)] : []),
-    ...(onlyTakesToken || takesCommand ? [] : [howToRun(login)]),
+    ...(commandSaysIt ? [] : [howToSignIn]),
     ...(profile === null ? [`The user can also set ${tokenVariable(name)} for one call`] : []),
   ];
   return {

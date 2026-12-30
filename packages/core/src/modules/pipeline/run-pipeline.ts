@@ -177,8 +177,8 @@ async function execute(
     choice,
     unusableProxyVariable: own?.sendsRequests === false ? null : unusableProxyVariable,
   });
-  const told = own === null ? await withRemedy(running, settled) : settled;
-  return { settled: told, debug, profile };
+  const advised = own === null ? await withRemedy(running, settled) : settled;
+  return { settled: advised, debug, profile };
 }
 
 function profileOffer(cli: Cli, use: ProfileUse | null): ProfileOffer {

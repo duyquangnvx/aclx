@@ -219,7 +219,7 @@ One command at a time changes the sign-in of a Profile. Several that start with 
 | The server gave no refresh token                                              | The same                                                                 | Stays until the next `login`    |
 
 - **A token that is still live is used** in all of these cases but the one where the server has ended the sign-in. [One that the service refused](#when-the-service-refuses-the-token) is not used again.
-- **The `outcome`** is `not_started` before the factory. When `token()` fails later and your code lets the error through, it is that of [the step the Run was in](#a-command-that-needs-no-account). When that is `unknown` and the command is not `natural`, the [strategy](failures.md) of an `AUTH_REQUIRED` is not `manual`, and the failure names no `login`.
+- **The `outcome`** is `not_started` before the factory. When `token()` fails later and your code lets the error through, it is that of [the step the Run was in](#a-command-that-needs-no-account). When that is `unknown` and the command is not `natural`, the [strategy](failures.md) of an `AUTH_REQUIRED` is not `manual`, and the message names the `login` instead of `error.recovery.command`.
 - **A renewal that was sent is finished.** A command that is stopped meanwhile, by `--timeout`, Ctrl+C or SIGTERM, answers as fast as always, but its process ends only when the new token is stored, after 10 seconds at most. Ctrl+C has no effect until then.
 
 ### When a process is killed
@@ -340,7 +340,8 @@ Say only what happened in `message`, as the error of `token()` does. The framewo
 
 - **With `SHOP_TOKEN`** there is no command, since a sign-in would not change the variable. The message ends with "The token came from SHOP_TOKEN, so ask the user to set that variable to another one".
 - **On a CLI with `token` alone** the message also asks for a file with the token.
-- **A `command` of your own stays**, and so does a [strategy](failures.md#recovery) other than `manual`, such as `reconcile` after a `partial` change. The message then ends with "Run 'shop self auth login --profile live' and show the user the link that it returns".
+- **A `command` of your own stays**, and so does a [strategy](failures.md#recovery) other than `manual`, such as `reconcile` after a `partial` change. The message then says "Run 'shop self auth login --profile live' and show the user the link that it returns".
+- **When the command used no Profile**, the message ends with "The user can also set SHOP_TOKEN for one call".
 
 ## Test with a token
 
