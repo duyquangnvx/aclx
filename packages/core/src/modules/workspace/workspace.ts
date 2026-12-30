@@ -1,6 +1,8 @@
 import { mkdir, realpath, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
+import { z } from "zod";
+
 import { findGitRoot } from "../host/package-root.ts";
 import {
   ContentStreamError,
@@ -63,6 +65,17 @@ const GITIGNORE = "*\n";
 export function isAbsolutePath(path: string): path is AbsolutePath {
   return isAbsolute(path);
 }
+
+/** An absolute path the framework issued, checked as a refined string so that JSON Schema can describe it. */
+export const absolutePathSchema: z.ZodType<AbsolutePath, string> = z
+  .string()
+  .refine(isAbsolutePath);
+
+export const fileRefSchema: z.ZodType<FileRef> = z.object({
+  path: absolutePathSchema,
+  mimeType: z.string(),
+  size: z.number(),
+});
 
 function absolute(path: string): AbsolutePath {
   const resolved = resolve(path);

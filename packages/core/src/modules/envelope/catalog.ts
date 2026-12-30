@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { type Interrupt, INTERRUPTS } from "../host/host.ts";
-import type { FileRef } from "../workspace/workspace.ts";
+import { type FileRef, fileRefSchema } from "../workspace/workspace.ts";
 
 export type Outcome = "not_started" | "not_applied" | "applied" | "partial" | "unknown";
 
@@ -115,16 +115,11 @@ type FailureClass = "business" | "usage" | "auth" | "transient" | "cli" | "unrea
 type ClassOf<C extends ErrorCode> = C extends "CANCELLED" ? "interrupt" : FailureClass;
 
 const candidates = z.object({ candidates: z.array(z.string()) });
-const fileReference = z.object({ path: z.string(), mimeType: z.string(), size: z.number() });
 
-type DetailsSchema<D> = D extends null
-  ? null
-  : z.core.$ZodType<{
-      readonly [K in keyof D]: D[K] extends FileRef ? z.output<typeof fileReference> : D[K];
-    }>;
+type DetailsSchema<D> = D extends null ? null : z.core.$ZodType<D>;
 
 /** The `issues` of an INVALID_INPUT failure, as a schema for `--schema`. */
-export const ISSUES_SCHEMA: z.core.$ZodType = z.array(
+export const ISSUES_SCHEMA: z.core.$ZodType<readonly InputIssue[]> = z.array(
   z.object({
     path: z.array(z.union([z.string(), z.number()])),
     kind: z.enum(ISSUE_KINDS),
@@ -189,7 +184,7 @@ const CATALOG: {
     details: z.object({
       size: z.number(),
       limit: z.number(),
-      envelope: fileReference,
+      envelope: fileRefSchema,
     }),
   },
   AUTH_REQUIRED: {

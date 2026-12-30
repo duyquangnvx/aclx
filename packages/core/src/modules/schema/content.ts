@@ -3,9 +3,7 @@ import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
 import { ReadableStream } from "node:stream/web";
 
-import { z } from "zod";
-
-import { type FileRef, isAbsolutePath, type WritableContent } from "../workspace/workspace.ts";
+import { type FileRef, fileRefSchema, type WritableContent } from "../workspace/workspace.ts";
 import { assertSafeName, type SafeName } from "./lib/names.ts";
 
 /** Bytes a handler returns through `content.base64` or `content.bytes`, with an optional media type and Artifact name. */
@@ -34,17 +32,6 @@ export type FileContent =
   | ReadableStream<Uint8Array>
   | FileRef
   | PreparedContent;
-
-/** An absolute path the framework issued, checked as a refined string so that JSON Schema can describe it. */
-export const absolutePathSchema: z.ZodType<FileRef["path"], string> = z
-  .string()
-  .refine(isAbsolutePath);
-
-export const fileRefSchema: z.ZodType<FileRef> = z.object({
-  path: absolutePathSchema,
-  mimeType: z.string(),
-  size: z.number(),
-});
 
 export function isFileRef(value: unknown): value is FileRef {
   return fileRefSchema.safeParse(value).success;
