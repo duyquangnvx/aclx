@@ -6,6 +6,7 @@ import { type Machine, machine, MARLOW, protect, show, startService } from "./ai
 const TIDES = show("show_tides", "Tide Tables");
 const HERS = show("show_hers", "Someone else's");
 const PASSWORD = "kelp and salt 4471";
+const MOST_CALLS = 50;
 const SET = [
   {
     operation: "setListenerPassword",
@@ -90,9 +91,15 @@ test.each([
   { kind: "be-unavailable", outcome: "not_applied" },
   { kind: "drop-reply", outcome: "unknown" },
 ] as const)(
-  "says after $kind whether anything changed, and that a repeat is safe",
+  "says in an outage with $kind whether anything changed, and that a repeat is safe",
   async ({ kind, outcome }) => {
-    const { airwave } = await signedIn([{ operation: "setListenerPassword", call: 1, kind }]);
+    const { airwave } = await signedIn(
+      Array.from({ length: MOST_CALLS }, (_, index) => ({
+        operation: "setListenerPassword",
+        call: index + 1,
+        kind,
+      })),
+    );
 
     const lost = await airwave.fails(
       await protect(airwave, TIDES.id, ["--password-file", "password.txt"]),
