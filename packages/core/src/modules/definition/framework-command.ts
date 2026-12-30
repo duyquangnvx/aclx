@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { Secrets } from "../binding/secrets.ts";
+import type { Secrets } from "../secrets/secrets.ts";
 import type { Warning } from "../envelope/envelope.ts";
 import type { Obstacle } from "../envelope/obstacle.ts";
 import type { Choice } from "../profiles/profiles.ts";

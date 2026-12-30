@@ -1,8 +1,8 @@
-import type { Secrets } from "../binding/secrets.ts";
-import type { Outlast } from "../definition/framework-command.ts";
-import { type Attempt, failed } from "../envelope/attempt.ts";
-import { pause } from "../host/pause.ts";
-import type { Written } from "../settings/settings.ts";
+import type { Secrets } from "../../secrets/secrets.ts";
+import type { Outlast } from "../../definition/framework-command.ts";
+import { type Attempt, failed } from "../../envelope/attempt.ts";
+import { pause } from "../../host/pause.ts";
+import type { Written } from "../../settings/settings.ts";
 import { type Browser, redeemCode } from "./browser.ts";
 import type { Clock } from "./clock.ts";
 import { pollDevice } from "./device.ts";

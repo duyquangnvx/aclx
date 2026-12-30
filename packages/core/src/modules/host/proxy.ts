@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import http from "node:http";
 import { unescape as decoded } from "node:querystring";
 
-import type { Secrets } from "../binding/secrets.ts";
+import type { Secrets } from "../secrets/secrets.ts";
 
 const PROXIES = ["HTTP_PROXY", "HTTPS_PROXY"] as const;
 const PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:"]);

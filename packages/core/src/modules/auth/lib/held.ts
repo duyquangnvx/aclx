@@ -2,14 +2,14 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
-import type { Secrets } from "../binding/secrets.ts";
-import { type Account, accountSchema } from "../definition/auth.ts";
-import type { Attempt, Unusable } from "../envelope/attempt.ts";
-import type { Warning } from "../envelope/envelope.ts";
-import type { Obstacle } from "../envelope/obstacle.ts";
-import { type Written, writtenSchema } from "../settings/settings.ts";
-import { openStore } from "../profiles/store.ts";
-import { appDirs, type Surroundings } from "../workspace/dirs.ts";
+import type { Secrets } from "../../secrets/secrets.ts";
+import { type Account, accountSchema } from "../../definition/auth.ts";
+import type { Attempt, Unusable } from "../../envelope/attempt.ts";
+import type { Warning } from "../../envelope/envelope.ts";
+import type { Obstacle } from "../../envelope/obstacle.ts";
+import { type Written, writtenSchema } from "../../settings/settings.ts";
+import { openStore } from "../../profiles/store.ts";
+import { appDirs, type Surroundings } from "../../workspace/dirs.ts";
 import type { Clock } from "./clock.ts";
 import {
   type Lifetime,

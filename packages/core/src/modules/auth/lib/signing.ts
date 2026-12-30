@@ -2,22 +2,22 @@ import { isDeepStrictEqual } from "node:util";
 
 import { z } from "zod";
 
-import type { Shape } from "../binding/binding.ts";
+import type { Shape } from "../../binding/binding.ts";
 import {
   type Account,
   accountSchema,
   type AuthDeclaration,
   type LoadedAuthOptions,
   tokenInUse,
-} from "../definition/auth.ts";
-import { type Attempt, failed, needsPerson, type Unusable } from "../envelope/attempt.ts";
-import type { Warning } from "../envelope/envelope.ts";
-import type { Obstacle } from "../envelope/obstacle.ts";
-import type { Host } from "../host/host.ts";
-import { type Choice, chosenProfile, type Missing, openProfiles } from "../profiles/profiles.ts";
-import { type Written, writtenSchema } from "../settings/settings.ts";
+} from "../../definition/auth.ts";
+import { type Attempt, failed, needsPerson, type Unusable } from "../../envelope/attempt.ts";
+import type { Warning } from "../../envelope/envelope.ts";
+import type { Obstacle } from "../../envelope/obstacle.ts";
+import type { Host } from "../../host/host.ts";
+import { type Choice, chosenProfile, type Missing, openProfiles } from "../../profiles/profiles.ts";
+import { type Written, writtenSchema } from "../../settings/settings.ts";
 import { serverFor, serverIn } from "./server.ts";
-import type { SignIn, SignIns, Target } from "./sign-ins.ts";
+import type { SignIn, SignIns, Target } from "../sign-ins.ts";
 
 /** The CLI that the `self auth` commands sign in, and the Host they run on. */
 export type AuthScope = {

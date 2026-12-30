@@ -1,5 +1,3 @@
-import type { CommandLoader } from "../definition/define.ts";
-
 export const GROUP: unique symbol = Symbol("aclx.group");
 
 /** A named set of commands with its own description, made by `defineGroup`; a plain object is not one. */
@@ -8,6 +6,9 @@ export interface Group<C extends Commands = Commands> {
   readonly description: string;
   readonly commands: C;
 }
+
+/** A command module as its loader resolves it; `input` is typed `unknown` here so that the check of `defineCli` stays off the command tree. */
+export type CommandLoader = () => Promise<{ readonly default: unknown; readonly input?: unknown }>;
 
 export type Commands = { readonly [name: string]: CommandLoader | Group };
 

@@ -1,4 +1,4 @@
-import type { Secrets } from "../binding/secrets.ts";
+import type { Secrets } from "../secrets/secrets.ts";
 
 interface OutputStream {
   readonly isTTY: boolean;

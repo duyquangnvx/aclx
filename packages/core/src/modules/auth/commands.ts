@@ -4,10 +4,10 @@ import type { FrameworkCommand } from "../definition/framework-command.ts";
 import { failedBy } from "../envelope/attempt.ts";
 import type { Failed } from "../envelope/fail.ts";
 import { chosenProfile } from "../profiles/profiles.ts";
-import { finishCommand } from "./finish.ts";
-import { loginCommand } from "./login.ts";
+import { finishCommand } from "./lib/finish.ts";
+import { loginCommand } from "./lib/login.ts";
 import { openSignIns } from "./sign-ins.ts";
-import { type AuthScope } from "./signing.ts";
+import { type AuthScope } from "./lib/signing.ts";
 
 export type AuthCommandName = "login" | "finish" | "logout";
 

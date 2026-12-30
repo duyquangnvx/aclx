@@ -8,7 +8,7 @@ import {
   renderInput,
   type Shape,
 } from "../../binding/binding.ts";
-import type { Secrets } from "../../binding/secrets.ts";
+import type { Secrets } from "../../secrets/secrets.ts";
 import { resolveCommand } from "../../command-tree/resolve.ts";
 import type { Commands } from "../../command-tree/tree.ts";
 import { type Cli, type LoadedCommand, loadedCommand } from "../../definition/define.ts";

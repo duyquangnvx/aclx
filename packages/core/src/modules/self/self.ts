@@ -4,7 +4,7 @@ import { type Commands, GROUP } from "../command-tree/tree.ts";
 import { waitsForPerson } from "../definition/auth.ts";
 import type { Cli } from "../definition/define.ts";
 import type { Host } from "../host/host.ts";
-import type { ProfileScope } from "../profiles/commands.ts";
+import type { ProfileScope } from "./lib/profile-commands.ts";
 
 const PROFILE_COMMANDS = ["set", "list", "show", "bind", "unbind", "delete"] as const;
 const AUTH_COMMANDS = ["login", "finish", "logout"] as const;
@@ -27,7 +27,7 @@ function profileGroup(cli: Cli, host: Host): Commands {
     PROFILE_COMMANDS.map((name) => [
       name,
       async () => {
-        const { profileCommand } = await import("../profiles/commands.ts");
+        const { profileCommand } = await import("./lib/profile-commands.ts");
         const { openProfiles } = await import("../profiles/profiles.ts");
         const profiles = openProfiles({ name: cli.name, settings }, host);
         const signIns = await signInsOf(cli, settings, host);

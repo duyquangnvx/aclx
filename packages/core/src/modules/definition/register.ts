@@ -1,6 +1,6 @@
 import type { Register } from "../../index.ts";
-import type { Group, PathJoin } from "../command-tree/tree.ts";
-import type { Cli, CommandLoader } from "./define.ts";
+import type { CommandLoader, Group, PathJoin } from "../command-tree/tree.ts";
+import type { Cli } from "./define.ts";
 
 /** The registered CLI, or several CLIs as a union; `never` when the app registered none. */
 export type RegisteredCli = Register extends { readonly cli: infer C } ? C : never;

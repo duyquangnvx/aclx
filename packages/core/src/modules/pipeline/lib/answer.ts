@@ -1,4 +1,4 @@
-import type { Secrets } from "../../binding/secrets.ts";
+import type { Secrets } from "../../secrets/secrets.ts";
 import type { Cli } from "../../definition/define.ts";
 import type { CatalogError } from "../../envelope/catalog.ts";
 import {

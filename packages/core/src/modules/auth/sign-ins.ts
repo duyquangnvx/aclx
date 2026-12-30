@@ -3,24 +3,24 @@ import type { Account, AuthDeclaration } from "../definition/auth.ts";
 import { type Attempt, failed } from "../envelope/attempt.ts";
 import type { Host } from "../host/host.ts";
 import { openProfiles } from "../profiles/profiles.ts";
-import { clockOf } from "./clock.ts";
-import { type Finish, finishing } from "./finishing.ts";
+import { clockOf } from "./lib/clock.ts";
+import { type Finish, finishing } from "./lib/finishing.ts";
 import {
   type Forgotten,
   openHeld,
   type SignIn,
   type SignInFacts,
   type TurnProblem,
-} from "./held.ts";
+} from "./lib/held.ts";
 import { remedied } from "./remedy.ts";
-import { type RunSignIn, runSignIns, type SigningRun } from "./run-sign-in.ts";
-import { type Asked, openStandings, type Standing } from "./standing.ts";
-import { type Starting, starting } from "./starting.ts";
+import { type RunSignIn, runSignIns, type SigningRun } from "./lib/run-sign-in.ts";
+import { type Asked, openStandings, type Standing } from "./lib/standing.ts";
+import { type Starting, starting } from "./lib/starting.ts";
 
-export type { Ended } from "./finishing.ts";
-export type { SignIn, TurnProblem } from "./held.ts";
-export type { Started, Target } from "./starting.ts";
-export type { End } from "./waiting.ts";
+export type { Ended } from "./lib/finishing.ts";
+export type { SignIn, TurnProblem } from "./lib/held.ts";
+export type { Started, Target } from "./lib/starting.ts";
+export type { End } from "./lib/waiting.ts";
 
 type Shown = Pick<Standing, "source" | "facts"> & {
   readonly problem: string | null;
