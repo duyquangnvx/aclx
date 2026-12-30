@@ -1,7 +1,7 @@
 import type { DeliveryMode } from "../../binding/binding.ts";
 import type { Cli } from "../../definition/define.ts";
-import type { CatalogError } from "../../envelope/catalog.ts";
-import { catalogError, type CollectionMeta } from "../../envelope/envelope.ts";
+import { type CatalogError, catalogError } from "../../envelope/catalog.ts";
+import type { CollectionMeta } from "../../envelope/envelope.ts";
 import type { Host } from "../../host/host.ts";
 import { isContent, isFileRef, writable } from "../../schema/content.ts";
 import { type Delivery, deliverContent } from "../../schema/deliver.ts";
@@ -24,11 +24,9 @@ import {
   type Settled,
   standingIn,
   stoppedIn,
-  strategyOf,
   voided,
 } from "./settled.ts";
 import { openSpool, type Spool } from "./spool.ts";
-import { outcomeOf } from "./stage.ts";
 
 export function outputBudgetOf(cli: Cli): number {
   return cli.outputBudget ?? DEFAULT_OUTPUT_BUDGET;
@@ -138,12 +136,9 @@ export async function deliver(run: Delivered, data: unknown): Promise<Settled> {
 }
 
 function writeFailed(running: Running, target: string, cause: unknown): CatalogError {
-  const outcome = outcomeOf("deliver", running.command.execution);
-  return catalogError({
+  return catalogError(standingIn(running, "deliver"), {
     code: "ARTIFACT_WRITE_FAILED",
     message: couldNotWrite(target, cause),
-    outcome,
-    strategy: strategyOf(running, "ARTIFACT_WRITE_FAILED", outcome),
     details: null,
   });
 }

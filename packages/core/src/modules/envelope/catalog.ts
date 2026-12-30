@@ -260,12 +260,20 @@ export function mayHaveApplied(outcome: Outcome): boolean {
 
 export type DeclaredEffect = { readonly effect: Effect; readonly idempotency?: Idempotency };
 
-/** What a failure says about the change a command made, and what decides whether a repeat is safe. A command that is not loaded has no declared effect. */
-export type Standing = {
-  readonly outcome: Outcome;
-  readonly execution: DeclaredEffect | undefined;
-  readonly keyGiven: boolean;
-};
+type Unchanged = "not_started" | "not_applied";
+
+/** What a failure says about the change a command made, and what decides whether a repeat is safe once something may have changed. A command that is not loaded has no declared effect. */
+export type Standing =
+  | {
+      readonly outcome: Unchanged;
+      readonly execution?: DeclaredEffect | undefined;
+      readonly keyGiven?: boolean;
+    }
+  | {
+      readonly outcome: Exclude<Outcome, Unchanged>;
+      readonly execution: DeclaredEffect | undefined;
+      readonly keyGiven: boolean;
+    };
 
 function codeRule(code: ErrorCode, outcome: Outcome): RecoveryStrategy | null {
   if (code === "OUTPUT_LIMIT_EXCEEDED") return mayHaveApplied(outcome) ? "none" : "correct_input";
@@ -304,20 +312,63 @@ function afterPossibleChange(
   return idempotency === "keyed" && keyGiven ? "retry_same_key" : "reconcile";
 }
 
-/**
- * Derives a failure's recovery strategy from the code, the outcome, the Idempotency and whether the caller gave an
- * Idempotency key; a code's own rule wins.
- */
-export function deriveStrategy(
+function deriveStrategy(
   code: ErrorCode,
-  outcome: Outcome,
-  declared: DeclaredEffect | undefined,
-  keyGiven = false,
+  { outcome, execution, keyGiven = false }: Standing,
 ): RecoveryStrategy {
   return (
     codeRule(code, outcome) ??
     (mayHaveApplied(outcome)
-      ? afterPossibleChange(code, declared?.idempotency, keyGiven)
+      ? afterPossibleChange(code, execution?.idempotency, keyGiven)
       : adviceOfCode(code))
   );
+}
+
+function strategyFor(
+  code: ErrorCode,
+  standing: Standing,
+  chosen: RecoveryStrategy | undefined,
+): RecoveryStrategy {
+  const derived = deriveStrategy(code, standing);
+  const dropsTheKey = derived === "retry_same_key" && chosen === "manual";
+  return dropsTheKey ? derived : (chosen ?? derived);
+}
+
+type ErrorParts<C extends Exclude<ErrorCode, "INVALID_INPUT">> = {
+  readonly code: C;
+  readonly message: string;
+  readonly details: Details<C>;
+  readonly strategy?: [C] extends [DeclarableCode] ? RecoveryStrategy | undefined : never;
+};
+
+/** `strategy` replaces the derived one, except that `manual` leaves a `retry_same_key`, so the caller keeps its Idempotency key. */
+export function catalogError<C extends Exclude<ErrorCode, "INVALID_INPUT">>(
+  standing: Standing,
+  { code, message, details, strategy: chosen }: ErrorParts<C>,
+): CatalogError {
+  const { outcome } = standing;
+  const strategy = strategyFor(code, standing, chosen);
+  const reported = { code, message, outcome, recovery: { strategy } };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot correlate a generic code with its member of the CatalogError union.
+  return (details === null ? reported : { ...reported, details }) as CatalogError;
+}
+
+export function invalidInput(
+  commandPath: string,
+  outcome: Unchanged,
+  issues: readonly InputIssue[],
+): CatalogError {
+  return {
+    code: "INVALID_INPUT",
+    message: `Invalid input for ${commandPath}`,
+    outcome,
+    recovery: { strategy: deriveStrategy("INVALID_INPUT", { outcome }) },
+    issues,
+  };
+}
+
+/** Adds the command a failure suggests to its Recovery. */
+export function suggesting(error: CatalogError, command: SuggestedCommand): CatalogError {
+  const { strategy } = error.recovery;
+  return { ...error, recovery: { strategy, ...command } };
 }

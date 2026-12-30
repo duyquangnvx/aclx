@@ -4,24 +4,18 @@ import type { Secrets } from "../../binding/secrets.ts";
 import type { Commands } from "../../command-tree/tree.ts";
 import {
   type CatalogError,
+  catalogError,
   type DeclaredEffect,
   defaultMessageOf,
-  deriveStrategy,
-  type ErrorCode,
+  invalidInput,
   type Outcome,
-  type RecoveryStrategy,
   type Standing,
   type SuggestedCommand,
+  suggesting,
   unexpectedErrorIn,
 } from "../../envelope/catalog.ts";
-import {
-  catalogError,
-  type CollectionMeta,
-  invalidInput,
-  suggesting,
-  type Warning,
-} from "../../envelope/envelope.ts";
-import type { AnyInvalidInput, Failed, JudgedFlag, ReturnedFailure } from "../../envelope/fail.ts";
+import type { CollectionMeta, Warning } from "../../envelope/envelope.ts";
+import type { AnyInvalidInput, JudgedFlag, ReturnedFailure } from "../../envelope/fail.ts";
 import { type Obstacle, obstacleIn } from "../../envelope/obstacle.ts";
 import type { Suggestion } from "../../envelope/suggestion.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
@@ -86,44 +80,29 @@ export type Running = Started & {
   readonly tokenVariable: string | null;
 };
 
-export function standingIn(running: Running, stage: Stage): Standing {
-  const { execution, keyGiven } = running;
-  return { outcome: outcomeOf(stage, execution), execution, keyGiven };
+function standingWith({ execution, keyGiven }: Started, outcome: Outcome): Standing {
+  return { outcome, execution, keyGiven };
 }
 
-function internal(started: Started, outcome: Outcome, thrown: unknown): Settled {
-  const { path } = started;
-  const error = catalogError({
+export function standingIn(started: Started, stage: Stage): Standing {
+  return standingWith(started, outcomeOf(stage, started.execution));
+}
+
+function internal(started: Started, stage: Stage, thrown: unknown): Settled {
+  const error = catalogError(standingIn(started, stage), {
     code: "INTERNAL",
-    message: unexpectedErrorIn(path),
-    outcome,
-    strategy: strategyOf(started, "INTERNAL", outcome),
+    message: unexpectedErrorIn(started.path),
     details: null,
   });
   return { kind: "fault", error, thrown };
 }
 
-export function strategyOf(started: Started, code: ErrorCode, outcome: Outcome): RecoveryStrategy {
-  return deriveStrategy(code, outcome, started.execution, started.keyGiven);
-}
-
-type Advised = Pick<Failed, "code" | "strategy"> & { readonly outcome: Outcome };
-
-function strategyWith(started: Started, { code, outcome, strategy }: Advised): RecoveryStrategy {
-  const derived = strategyOf(started, code, outcome);
-  if (strategy === undefined) return derived;
-  const dropsTheKey = derived === "retry_same_key" && strategy === "manual";
-  return dropsTheKey ? derived : strategy;
-}
-
 /** The error of a Run that ends in this stage because the framework cannot give it what it needs. */
 export function obstructed(started: Started, stage: Stage, obstacle: Obstacle): CatalogError {
-  const outcome = outcomeOf(stage, started.execution);
   const { command, ...parts } = obstacle;
-  const own = "strategy" in obstacle ? obstacle.strategy : undefined;
-  const strategy = strategyWith(started, { code: obstacle.code, outcome, strategy: own });
-  const error = catalogError({ ...parts, outcome, strategy });
-  return command === undefined || strategy !== "manual" ? error : suggesting(error, command);
+  const error = catalogError(standingIn(started, stage), parts);
+  const takesCommand = error.recovery.strategy === "manual";
+  return command === undefined || !takesCommand ? error : suggesting(error, command);
 }
 
 type Known = {
@@ -139,11 +118,9 @@ export function stopped(started: Started, { outcome, message }: Known): Stopped 
   if (cause === null) return null;
   const { code, details } = cause;
   const sentence = cause.message(started.path);
-  const error = catalogError({
+  const error = catalogError(standingWith(started, outcome), {
     code,
     message: message === undefined ? sentence : `${sentence}. ${message}`,
-    outcome,
-    strategy: strategyOf(started, code, outcome),
     details,
   });
   return { kind: "failure", error, cause };
@@ -169,7 +146,7 @@ export function fault(started: Started, stage: Stage, thrown: unknown): Settled 
   const obstacle = obstacleIn(thrown);
   if (obstacle !== null)
     return { kind: "fault", error: obstructed(started, stage, obstacle), thrown };
-  return internal(started, outcomeOf(stage, started.execution), thrown);
+  return internal(started, stage, thrown);
 }
 
 function misused(running: Running, stage: FailingStage, misuse: string): Settled {
@@ -245,15 +222,14 @@ export async function returnedFailure(
   if (failed.code === "INVALID_INPUT") return inputRefused(running, stage, failed, flags);
   const misuse = misuseOf(running.command, running.cli.deps?.errors ?? [], stage, failed);
   if (misuse !== null) return misused(running, stage, misuse);
-  const { code, details, message, outcome, command } = failed;
+  const { code, details, message, outcome, strategy, command } = failed;
   const decided = stopped(running, { outcome, message }) ?? {
     kind: "failure",
-    error: catalogError({
+    error: catalogError(standingWith(running, outcome), {
       code,
       message: message ?? defaultMessageOf(code),
-      outcome,
-      strategy: strategyWith(running, failed),
       details,
+      strategy,
     }),
   };
   const isTheSameCall = decided.error.recovery.strategy === "retry_same_key";
