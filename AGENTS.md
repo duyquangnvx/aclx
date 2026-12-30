@@ -12,7 +12,7 @@ aclx is an agent-first TypeScript CLI framework: developers build CLIs with `@ac
 
 ## Work
 
-- The README and docs in `packages/core` ship to developers who have nothing else: change them with the behaviour they describe.
+- The README and docs in `packages/core` ship to developers who have nothing else: change them with the behaviour they describe. An agent reads nearly all of them before it writes, so state each fact once and leave out what the types, `checkCli` or a failure say ([ADR 0026](docs/adr/0026-the-docs-ship-in-the-package-and-an-apps-agents-md-points-to-them.md)).
 - Terms are in the glossaries of [GLOSSARY-MAP.md](GLOSSARY-MAP.md) and decisions in `docs/adr/`; [docs/agents/domain.md](docs/agents/domain.md) says how to use them. Code follows [CODING_STANDARDS.md](CODING_STANDARDS.md).
 - Autonomy A: the user approves the spec and every merge.
 
