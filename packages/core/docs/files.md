@@ -12,9 +12,10 @@ Bytes never travel in the Envelope. An input field declared `t.file()` or `t.ima
 ```ts
 // src/commands/order/invoice.ts
 import { defineCommand, fail, t } from "@aclx/core";
+import { HTTP_ERRORS, httpFail } from "@aclx/core/http";
 import { z } from "zod";
 
-import { orderIdSchema } from "../../shop.js";
+import { orderIdSchema } from "../../order.js";
 
 export const input = {
   id: orderIdSchema.describe("The order's ID"),
@@ -26,11 +27,16 @@ export default defineCommand({
   output: z.object({ invoice: t.file({ mimeType: "application/pdf" }) }),
   execution: { effect: "read" },
   cli: { positional: ["id"] },
-  errors: ["NOT_FOUND"],
-  run: async ({ input: { id }, deps: { shop } }) => {
-    const invoice = await shop.invoice(id);
-    if (invoice === null) return fail("NOT_FOUND", { message: `No order has the ID ${id}` });
-    return { invoice };
+  errors: [...HTTP_ERRORS, "NOT_FOUND"],
+  run: async ({ input: { id }, deps: { service } }) => {
+    const invoice = await service.read({
+      path: ["orders", id, "invoice"],
+      reply: (bytes) => bytes,
+      refusals: [404],
+    });
+    if (invoice.ok) return { invoice: invoice.value };
+    if (invoice.reason !== "refused") return httpFail(invoice);
+    return fail("NOT_FOUND", { message: `No order has the ID ${id}` });
   },
 });
 ```
@@ -39,6 +45,8 @@ export default defineCommand({
 $ shop order invoice order_7
 {"ok":true,"data":{"invoice":{"path":"/home/ana/work/.shop/artifacts/019b.../invoice.pdf","mimeType":"application/pdf","size":18211}},"meta":{...}}
 ```
+
+**Download with the HTTP client, as here**, and leave room in [`timeoutMs`](connect.md#the-client) for the largest file. It holds the whole reply in memory. Only for a file that does not fit there, send the request with `fetch` yourself and return the stream.
 
 For a `t.file()` field, return one of:
 
@@ -50,7 +58,7 @@ For a `t.file()` field, return one of:
 
 **Where it goes:** the file is an **Artifact** in the CLI's **Workspace**, at `.shop/artifacts/<runId>/`. The Workspace is the folder `.shop`, named after the CLI, at the root of the git repository or else in the working directory. `SHOP_WORKSPACE` names another folder to put `.shop` in. The Workspace has its own `.gitignore`, and the framework does not delete old files. An Artifact is named after its field unless you give a `name`, and two of one Run need different names.
 
-**When the file is the whole output**, as in `output: t.file({ mimeType: "application/pdf" })`, the caller also gets `--output <path>` to choose where it goes, and `--output -` for the bytes on stdout.
+**When the file is the whole output**, as in `output: t.file({ mimeType: "application/pdf" })`, the caller also gets `--output <path>` to choose where it goes, and `--output -` for the bytes on stdout, where only the exit code says whether they are complete.
 
 **Let a stream follow `signal`, and fail when it is aborted.** A stream that just ends looks complete, and the caller gets a cut-off file as a success. The body of a `fetch` that was given `signal` does this by itself, and Node's [`addAbortSignal(signal, stream)`](https://nodejs.org/api/stream.html#streamaddabortsignalsignal-stream) does it for any other. A file that was not finished never appears under its own name.
 
@@ -76,10 +84,8 @@ import { defineCommand, fail, t } from "@aclx/core";
 import { HTTP_ERRORS, httpFail } from "@aclx/core/http";
 import { z } from "zod";
 
-import { productIdSchema } from "../../shop.js";
-
 export const input = {
-  id: productIdSchema.describe("The product's ID"),
+  id: z.string().min(1).describe("The product's ID"),
   manual: t.file().describe("The manual, a PDF file"),
 };
 
@@ -115,4 +121,4 @@ export default defineCommand({
 });
 ```
 
-It is `destructive` because [nobody can read the earlier manual](commands.md#execution) from the shop. A file that changes while it is sent ends the Run in `INTERNAL`. A stream is a type error, since its length is not known. Leave room in [`timeoutMs`](http.md#the-client) for the largest file.
+It is `destructive` because [nobody can read the earlier manual](commands.md#execution) from the shop. A file that changes while it is sent ends the Run in `INTERNAL`. A stream is a type error, since its length is not known. Leave room in [`timeoutMs`](connect.md#the-client) for the largest file.

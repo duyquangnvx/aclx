@@ -1,4 +1,4 @@
-/** How to use these is in `docs/http.md` of this package. */
+/** How to use these is in `docs/http.md` of this package, and how to make the client in `docs/connect.md`. */
 
 export { createHttpClient } from "./modules/http-client/client.ts";
 export type { HttpClient } from "./modules/http-client/client.ts";

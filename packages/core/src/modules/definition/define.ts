@@ -320,8 +320,8 @@ export interface Cli<
 }
 
 /**
- * Declares one command; its module also exports the same `input` object. When `plan` and `run` are called, and what
- * a thrown error becomes, is in `docs/runs.md` of this package.
+ * Declares one command; its module also exports the same `input` object. How to write one
+ * is in `docs/commands.md` of this package, and what a thrown error becomes in `docs/failures.md`.
  */
 export function defineCommand<
   O extends z.core.$ZodType,
@@ -367,7 +367,7 @@ export function defineGroup<const C extends Commands>(
   return { [GROUP]: true, description: definition.description, commands: definition.commands };
 }
 
-/** Declares a CLI: its commands and groups, its Settings (`docs/settings.md` of this package), whether they need a sign-in (`docs/signing-in.md`) and the Dependencies its handlers receive (`docs/dependencies.md`). */
+/** Declares a CLI: its commands and groups, its Settings and the Dependencies its handlers receive (`docs/connect.md` of this package), and whether they need a sign-in (`docs/accounts.md`). */
 export function defineCli<
   const N extends string,
   const C extends Commands,

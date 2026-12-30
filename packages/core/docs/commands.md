@@ -1,47 +1,64 @@
 ---
-title: Declare a command
-description: Turn an input schema into flags and arguments, say what the command may change, preview it with a plan, keep a secret off the command line, and group commands.
+title: Write a command
+description: Declare the input, flags, effect, dry run, secrets and output of a command, and put commands in groups.
 ---
 
-# Declare a command
+# Write a command
 
 A command is a module that default-exports `defineCommand({ ... })` and exports its `input`.
 
 ```ts
-// src/commands/product/add.ts
-import { defineCommand } from "@aclx/core";
+// src/commands/order/create.ts
+import { defineCommand, next } from "@aclx/core";
+import { HTTP_ERRORS, httpFail } from "@aclx/core/http";
 import { z } from "zod";
 
+import { orderSchema } from "../../order.js";
+
 export const input = {
-  name: z.string().min(1).describe("The name shown in the shop"),
-  unitPrice: z.number().positive().describe("The price of one, in euros"),
-  tag: z.array(z.string()).default([]).describe("A word to find it by"),
-  hidden: z.boolean().default(false).describe("Keep it out of the shop for now"),
-  description: z.string().optional().describe("The text on its page"),
+  product: z
+    .string()
+    .regex(/^product_\d+$/u, "Expected an ID such as product_1")
+    .describe("The product's ID"),
+  customer: z.string().min(1).describe("Who orders"),
+  quantity: z.number().int().min(1).default(1).describe("How many"),
+  tag: z.array(z.string()).default([]).describe("A word to find the order by"),
+  gift: z.boolean().default(false).describe("Leave the price out of the parcel"),
+  note: z.string().optional().describe("What the shop should know"),
 };
 
 export default defineCommand({
-  description: "Add a product to the shop",
+  description: "Place an order for a customer",
   input,
-  output: z.object({ id: z.string() }),
+  output: orderSchema,
   execution: { effect: "write", idempotency: "none" },
-  cli: { positional: ["name"], alias: { tag: "t" }, file: ["description"] },
+  cli: { positional: ["product"], alias: { quantity: "q" }, file: ["note"] },
+  errors: HTTP_ERRORS,
   examples: [
     {
-      description: "Add a product and keep it hidden",
-      input: { name: "Garden chair", unitPrice: 49.5, tag: ["garden"], hidden: true },
+      description: "Order two chairs as a gift",
+      input: { product: "product_1", customer: "Ana", quantity: 2, gift: true },
     },
   ],
-  run: async ({ input: product, deps: { shop } }) => ({ id: await shop.addProduct(product) }),
+  run: async ({ input: order, deps: { service } }) => {
+    const placed = await service.write({
+      method: "POST",
+      path: ["orders"],
+      body: order,
+      reply: orderSchema,
+    });
+    if (placed.ok) return placed.value;
+    return httpFail(placed, { command: next("order list", { customer: order.customer }) });
+  },
 });
 ```
 
 ```text
-$ shop product add 'Garden chair' --unit-price 49.5 --tag garden --hidden
-{"ok":true,"data":{"id":"product_7"},"meta":{...}}
+$ shop order create product_1 --customer Ana --quantity 2 --gift
+{"ok":true,"data":{"id":"order_7","customer":"Ana","total":99},"meta":{...}}
 ```
 
-`deps` holds [the CLI's Dependencies](dependencies.md). Run the command with `--help` to see what the framework made of the declaration.
+`deps` holds what [the CLI's factory](connect.md#the-factory) built, here [the HTTP client](http.md). `--help` shows what the framework made of the declaration.
 
 ## Input
 
@@ -50,18 +67,18 @@ $ shop product add 'Garden chair' --unit-price 49.5 --tag garden --hidden
 | Schema                                          | On the command line                           |
 | ----------------------------------------------- | --------------------------------------------- |
 | `unitPrice: z.number()`                         | `--unit-price 49.5`                           |
-| `hidden: z.boolean()`                           | `--hidden`, `--no-hidden` or `--hidden=false` |
+| `gift: z.boolean()`                             | `--gift`, `--no-gift` or `--gift=false`       |
 | `tag: z.array(z.string())`                      | `--tag garden --tag wood`                     |
 | `size: z.object({ ... })`, or a list of objects | `--size '{"width":40}'`, as JSON text         |
 | `t.file()`, `t.image()`                         | `--photo chair.png`; see [files.md](files.md) |
 
 - **`.describe()`** is what `--help` and `--schema` say about the field.
 - **`cli.positional`** lists the keys passed without a flag, in order. Only the last may be a list.
-- **`cli.alias`** gives a key a one-letter flag, such as `-t`.
-- **`cli.file`** gives a text field a second flag that reads the text from a file or stdin: `--description-file notes.md`. Use it for long text.
+- **`cli.alias`** gives a key a one-letter flag, such as `-q`.
+- **`cli.file`** gives a text field a second flag that reads the text from a file or stdin: `--note-file note.md`. Use it for long text.
 - **`--input <path|->`** works on every command and reads the whole input as a JSON object with the same keys.
 
-**Put every rule in the schema that it can express**, such as `.regex()` with a message for the form of an ID. A wrong value is then `INVALID_INPUT` before your code runs. `--schema` shows a `.regex()` or `.max()` to the caller, but not a `.refine()`. For what only your code can judge, see [Invalid input](failures.md#invalid-input).
+**Put every rule in the schema that it can express**, such as `.regex()` with a message for the form of an ID. A wrong value is then `INVALID_INPUT` before your code runs. `--schema` shows a `.regex()` or `.max()` to the caller, but not a `.refine()`. For what only your code can judge, [return the issue](failures.md#wrong-input).
 
 The framework adds flags of its own, such as `--limit` for [a list](collections.md) and `--dry-run` for [a plan](#preview-with-plan). A key with the name of one is a type error.
 
@@ -73,7 +90,7 @@ The framework adds flags of its own, such as `--limit` for [a list](collections.
 - **`idempotency`**, for a `write` or `destructive` command, says whether the caller may repeat the call: `natural` when that is always safe, `keyed` when it is with the same key, `none` when the caller has to look first.
 - **`confirm`** says whether the call needs `--yes`. It is `true` for `destructive` and `false` for `write` unless you set it, such as for a message that cannot be taken back. Make it a function, such as `(input) => input.amount > 100`, only when some inputs need `--yes` and others do not.
 
-A `keyed` command takes `--idempotency-key <key>`, and `plan` and `run` receive it as `idempotencyKey`, which is `undefined` without the flag. A key is 1 to 255 visible ASCII characters. The framework does not remember keys, so pass it to a service that does, such as with [`write`](http.md#a-request-that-changes-something).
+A `keyed` command takes `--idempotency-key <key>`, and `plan` and `run` receive it as `idempotencyKey`, which is `undefined` without the flag. A key is 1 to 255 visible ASCII characters. The framework does not remember keys, so [pass it to the service](http.md#a-request-that-changes-something).
 
 ## Preview with `plan`
 
@@ -82,30 +99,41 @@ A `write` or `destructive` command with a `plan` accepts `--dry-run`, which retu
 ```ts
 // src/commands/coupon/purge.ts
 import { defineCommand, fail } from "@aclx/core";
+import { HTTP_ERRORS, httpFail } from "@aclx/core/http";
 import { z } from "zod";
 
 export const input = {
   campaign: z.string().min(1).describe("The campaign whose expired coupons to remove"),
 };
 
+const codesSchema = z.object({ codes: z.array(z.string()) });
+
 export default defineCommand({
   description: "Remove the expired coupons of a campaign for good",
   input,
-  output: z.object({ removed: z.array(z.string()) }),
-  planOutput: z.object({ codes: z.array(z.string()).describe("The coupons to remove") }),
+  output: codesSchema,
+  planOutput: codesSchema,
   execution: { effect: "destructive", idempotency: "natural" },
   cli: { positional: ["campaign"] },
-  errors: ["NOT_FOUND"],
-  plan: async ({ input: { campaign }, deps: { shop } }) => {
-    const codes = await shop.expiredCoupons(campaign);
-    if (codes === null) {
-      return fail("NOT_FOUND", { message: `No campaign is called ${campaign}` });
-    }
-    return { codes };
+  errors: [...HTTP_ERRORS, "NOT_FOUND"],
+  plan: async ({ input: { campaign }, deps: { service } }) => {
+    const expired = await service.read({
+      path: ["campaigns", campaign, "expired-coupons"],
+      reply: codesSchema,
+      refusals: [404],
+    });
+    if (expired.ok) return expired.value;
+    if (expired.reason !== "refused") return httpFail(expired);
+    return fail("NOT_FOUND", { message: `No campaign is called ${campaign}` });
   },
-  run: async ({ plan, deps: { shop } }) => {
-    await shop.removeCoupons(plan.codes);
-    return { removed: plan.codes };
+  run: async ({ input: { campaign }, plan: { codes }, deps: { service } }) => {
+    const removed = await service.write({
+      method: "DELETE",
+      path: ["campaigns", campaign, "expired-coupons"],
+      body: { codes },
+      reply: codesSchema,
+    });
+    return removed.ok ? removed.value : httpFail(removed);
   },
 });
 ```
@@ -131,7 +159,11 @@ A value on the command line is visible to other processes and stays in the trans
 
 `output` is a zod schema. The framework checks what `run` returns against it and writes the parsed value as `data`, without the keys that the schema does not name. A result that does not match is a bug, so it is `INTERNAL`.
 
-Return a list as [a Collection](collections.md), bytes as [a file](files.md), and a result whose work goes on [with `pending`](runs.md#when-the-work-goes-on-after-the-run).
+Return a list as [a Collection](collections.md), bytes as [a file](files.md), and a result whose work goes on [with `pending`](long-work.md).
+
+**An Envelope on stdout holds at most 16 KiB**, the **Output budget**, because agents read it into their context. A larger one is never cut: the Run fails with `OUTPUT_LIMIT_EXCEEDED`, which names a file with the whole Envelope. `outputBudget` in `defineCli` changes the limit, in bytes.
+
+**Your code writes to neither stdout nor stderr.** To tell the caller something beside the result, call `warn(message)`, an argument of `plan` and `run`. It adds to `meta.warnings`.
 
 ## Examples
 
@@ -139,20 +171,25 @@ An Example holds the `input` of one call. `--help` shows it as a command line, a
 
 ## Groups
 
-`defineGroup` puts commands under one word. Names are in lower case with `-` between words. Each command is a function that imports its module, so a call loads only the command it runs.
+`defineGroup` puts commands under one word. Names are in lower case with `-` between words. Each command is a function that imports its module, so a call loads only the command it runs. `--help` and `--schema` load modules without a Run, so do no work at the top level of one.
 
 ```ts
-// src/commands/product/group.ts
+// src/commands/order/group.ts
 import { defineGroup } from "@aclx/core";
 
-export const product = defineGroup({
-  description: "Add products, read them and replace their manuals",
+export const order = defineGroup({
+  description: "Place, read and export orders, and pay money back",
   commands: {
-    add: async () => import("./add.js"),
+    create: async () => import("./create.js"),
+    export: async () => import("./export.js"),
+    "export-status": async () => import("./export-status.js"),
     get: async () => import("./get.js"),
-    manual: async () => import("./manual.js"),
+    invoice: async () => import("./invoice.js"),
+    list: async () => import("./list.js"),
+    refund: async () => import("./refund.js"),
+    sales: async () => import("./sales.js"),
   },
 });
 ```
 
-`defineCli({ name: "shop", commands: { product } })` makes these `shop product add`, `shop product get` and `shop product manual`. The whole CLI of these examples is in [dependencies.md](dependencies.md).
+`defineCli({ name: "shop", commands: { order } })` makes these `shop order create`, `shop order get` and so on.

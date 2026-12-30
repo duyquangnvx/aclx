@@ -76,21 +76,29 @@ Every command module needs both exports: the command as `default`, and as `input
 
 ## Docs
 
-These pages are in the package, in `node_modules/@aclx/core/docs/`, and describe the version that is installed. Read those that your change is about:
+These pages are in the package, in `node_modules/@aclx/core/docs/`, and describe the version that is installed. Each stands alone, so read only those that your change needs.
 
-- [commands.md](docs/commands.md): input, flags, what a command may change, a dry run, secrets, groups
-- [failures.md](docs/failures.md): which Error code, which `outcome`, which next command
+For every command:
+
+- [commands.md](docs/commands.md): declare its input, flags, effect, dry run, secrets and output
+- [http.md](docs/http.md): send a request to an HTTP service, and report what went wrong
+- [failures.md](docs/failures.md): Error codes, `outcome`, the next command, wrong input, a throw
+
+When a command does this:
+
 - [collections.md](docs/collections.md): return a list, page by page
-- [settings.md](docs/settings.md): read values such as a service's address from variables and Profiles
-- [dependencies.md](docs/dependencies.md): wire the CLI together, and give handlers an API client or a database
-- [http.md](docs/http.md): send requests to an HTTP service, and report what went wrong
-- [signing-in.md](docs/signing-in.md): require a sign-in, and get its token
-- [files.md](docs/files.md): take, return or upload a file or an image
-- [runs.md](docs/runs.md): what runs when, work that goes on after the command, `--timeout` and Ctrl+C, a proxy
-- [testing.md](docs/testing.md): test commands, and check the whole CLI
+- [files.md](docs/files.md): take, return, upload or download a file or an image
+- [long-work.md](docs/long-work.md): start work that goes on, wait for it, be stopped by `--timeout` or Ctrl+C
+
+Once for each CLI:
+
+- [connect.md](docs/connect.md): read the service's address from the environment, and give commands a client for it
+- [accounts.md](docs/accounts.md): let users sign in, and keep several services or accounts under names
+- [own-client.md](docs/own-client.md): use an SDK or a database in place of the HTTP client
+- [testing.md](docs/testing.md): test commands against a server, and check the whole CLI
 - [publishing.md](docs/publishing.md): the binary, docs, a changelog and skills for agents, install and upgrade
 
-The types are the reference for names, options and arguments. Start at [dist/index.d.ts](dist/index.d.ts), [dist/http.d.ts](dist/http.d.ts) and [dist/testing.d.ts](dist/testing.d.ts).
+The types are the reference for names, options and arguments, in `node_modules/@aclx/core/dist/modules/`: [define.d.ts](dist/modules/definition/define.d.ts) for a command and the CLI, [client.d.ts](dist/modules/http-client/client.d.ts) and [failure.d.ts](dist/modules/http-client/failure.d.ts) for requests, [fail.d.ts](dist/modules/envelope/fail.d.ts), [deps.d.ts](dist/modules/definition/deps.d.ts), [auth.d.ts](dist/modules/definition/auth.d.ts) and [test-cli.d.ts](dist/modules/testing/test-cli.d.ts). The pages say what the compiled code beside them does, so you need not read it.
 
 After you upgrade `@aclx/core`, read in [CHANGELOG.md](CHANGELOG.md) only the versions above the one you had. They say what changed and what your code has to change with it.
 
