@@ -1,15 +1,8 @@
 import { z } from "zod";
 
 import { mediaTypeOf, OCTET_STREAM } from "../../workspace/media-types.ts";
-import type { FileRef } from "../../workspace/workspace.ts";
-import {
-  type FileContent,
-  fileRefSchema,
-  isContent,
-  isFileRef,
-  PreparedContent,
-  writable,
-} from "../content.ts";
+import { type FileRef, fileRefSchema } from "../../workspace/workspace.ts";
+import { type FileContent, isContent, isFileRef, PreparedContent, writable } from "../content.ts";
 import {
   defineType,
   type OpenedFile,

@@ -20,7 +20,9 @@ import {
   type ErrorCode,
   exitCodesOf,
   type Idempotency,
+  isDeclarableCode,
   ISSUES_SCHEMA,
+  type UndeclarableCode,
 } from "../../envelope/catalog.ts";
 import {
   inputJsonSchema,
@@ -113,18 +115,22 @@ function withBinding(command: LoadedCommand, schema: JsonSchema): JsonSchema {
   return { ...schema, properties: bound };
 }
 
-function frameworkCodes(command: LoadedCommand): readonly ErrorCode[] {
-  const { execution } = command;
-  return [
-    "INVALID_INPUT",
-    ...(confirmOf(execution) === "never" ? [] : ["CONFIRMATION_REQUIRED" as const]),
-    "OUTPUT_LIMIT_EXCEEDED",
-    "DEADLINE_EXCEEDED",
-    "CANCELLED",
-    ...(execution.effect === "read" ? [] : ["STDOUT_CLOSED" as const]),
-    "INTERNAL",
-    "ARTIFACT_WRITE_FAILED",
-  ];
+const MET_BY: {
+  readonly [C in UndeclarableCode]: (execution: LoadedCommand["execution"]) => boolean;
+} = {
+  UNKNOWN_COMMAND: () => false,
+  INVALID_INPUT: () => true,
+  CONFIRMATION_REQUIRED: (execution) => confirmOf(execution) !== "never",
+  OUTPUT_LIMIT_EXCEEDED: () => true,
+  DEADLINE_EXCEEDED: () => true,
+  CANCELLED: () => true,
+  STDOUT_CLOSED: ({ effect }) => effect !== "read",
+  INTERNAL: () => true,
+  ARTIFACT_WRITE_FAILED: () => true,
+};
+
+function frameworkCodes({ execution }: LoadedCommand): readonly ErrorCode[] {
+  return ERROR_CODES.filter((code) => !isDeclarableCode(code) && MET_BY[code](execution));
 }
 
 function signInCodes({ methods }: NonNullable<Cli["auth"]>): readonly ErrorCode[] {

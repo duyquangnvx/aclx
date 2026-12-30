@@ -1,4 +1,4 @@
-import type { Host } from "../host/host.ts";
+import type { Host } from "../../host/host.ts";
 
 /** Milliseconds since the epoch, which go on from the Host's clock and never jump while the Run lasts. */
 export type Clock = () => number;

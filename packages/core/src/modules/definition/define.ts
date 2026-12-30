@@ -265,9 +265,6 @@ export type LoadedCommand = {
   run(args: LoadedArgs): unknown;
 };
 
-/** A command module as its loader resolves it; `input` is typed `unknown` here so that the check of `defineCli` stays off the command tree. */
-export type CommandLoader = () => Promise<{ readonly default: unknown; readonly input?: unknown }>;
-
 const loadedCommandSchema = () =>
   z.looseObject({
     description: z.string(),

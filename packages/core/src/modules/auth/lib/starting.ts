@@ -1,8 +1,8 @@
-import type { Secrets } from "../binding/secrets.ts";
-import type { LoadedAuthOptions } from "../definition/auth.ts";
-import { type Attempt, failed, type Unusable } from "../envelope/attempt.ts";
-import type { Missing, Profiles } from "../profiles/profiles.ts";
-import type { Written } from "../settings/settings.ts";
+import type { Secrets } from "../../secrets/secrets.ts";
+import type { LoadedAuthOptions } from "../../definition/auth.ts";
+import { type Attempt, failed, type Unusable } from "../../envelope/attempt.ts";
+import type { Missing, Profiles } from "../../profiles/profiles.ts";
+import type { Written } from "../../settings/settings.ts";
 import { startBrowser } from "./browser.ts";
 import type { Clock } from "./clock.ts";
 import { startDevice } from "./device.ts";

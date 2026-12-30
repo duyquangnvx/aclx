@@ -1,9 +1,13 @@
-import type { Secrets } from "../binding/secrets.ts";
-import { type AuthDeclaration, type SIGN_IN_SOURCES, tokenVariable } from "../definition/auth.ts";
-import type { SignInObstacle } from "../envelope/obstacle.ts";
-import type { Host } from "../host/host.ts";
-import type { SourcedSetting, Written } from "../settings/settings.ts";
-import { variableIn } from "../workspace/variable.ts";
+import type { Secrets } from "../../secrets/secrets.ts";
+import {
+  type AuthDeclaration,
+  type SIGN_IN_SOURCES,
+  tokenVariable,
+} from "../../definition/auth.ts";
+import type { SignInObstacle } from "../../envelope/obstacle.ts";
+import type { Host } from "../../host/host.ts";
+import type { SourcedSetting, Written } from "../../settings/settings.ts";
+import { variableIn } from "../../workspace/variable.ts";
 import type { Clock } from "./clock.ts";
 import type { Grant, Held, SignIn, SignInFacts } from "./held.ts";
 import { serverFor, serverIn } from "./server.ts";

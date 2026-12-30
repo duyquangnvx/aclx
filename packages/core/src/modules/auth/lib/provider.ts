@@ -2,12 +2,12 @@ import { Buffer } from "node:buffer";
 
 import { z } from "zod";
 
-import type { LoadedAuthOptions } from "../definition/auth.ts";
-import { type Attempt, failed, needsPerson } from "../envelope/attempt.ts";
-import type { Obstacle } from "../envelope/obstacle.ts";
-import { contentOf } from "../exchange/content.ts";
-import { exchange, type HttpRequest, type NoReply } from "../exchange/exchange.ts";
-import { type Silence, silenceOf, starting } from "../exchange/silence.ts";
+import type { LoadedAuthOptions } from "../../definition/auth.ts";
+import { type Attempt, failed, needsPerson } from "../../envelope/attempt.ts";
+import type { Obstacle } from "../../envelope/obstacle.ts";
+import { bodyOf } from "../../exchange/body.ts";
+import { exchange, type HttpRequest, type NoReply } from "../../exchange/exchange.ts";
+import { type Silence, silenceOf, starting } from "../../exchange/silence.ts";
 import type { Clock } from "./clock.ts";
 import { accessTokenSchema, addressSchema, unencrypted } from "./tokens.ts";
 
@@ -287,7 +287,7 @@ export async function post(
     headers.set("authorization", `Basic ${Buffer.from(credentials).toString("base64")}`);
   }
   const form = new URLSearchParams({ ...parameters, client_id: clientId }).toString();
-  const body = contentOf([new TextEncoder().encode(form)]);
+  const body = bodyOf([new TextEncoder().encode(form)]);
   return request({ method: "POST", address: new URL(address), headers, body }, signal);
 }
 

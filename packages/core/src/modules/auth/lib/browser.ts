@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { z } from "zod";
 
-import { type Attempt, failed, needsPerson } from "../envelope/attempt.ts";
+import { type Attempt, failed, needsPerson } from "../../envelope/attempt.ts";
 import type { Clock } from "./clock.ts";
 import { type Expected, freePort, redirectUriAt } from "./listener.ts";
 import {

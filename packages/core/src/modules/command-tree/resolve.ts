@@ -1,6 +1,5 @@
-import type { CommandLoader } from "../definition/define.ts";
 import { didYouMean } from "./did-you-mean.ts";
-import { type Commands, isGroup } from "./tree.ts";
+import { type CommandLoader, type Commands, isGroup } from "./tree.ts";
 
 type Unknown = {
   readonly kind: "unknown";

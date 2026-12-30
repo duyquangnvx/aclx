@@ -11,7 +11,7 @@ import {
   timeoutIn,
 } from "../binding/binding.ts";
 import { beforeEndOfFlags } from "../binding/reserved.ts";
-import { createSecrets, type Secrets } from "../binding/secrets.ts";
+import { createSecrets, type Secrets } from "../secrets/secrets.ts";
 import { SELF } from "../command-tree/names.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
 import { tokenInUse } from "../definition/auth.ts";

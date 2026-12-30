@@ -1,5 +1,5 @@
 /** The bytes of a body. `read` starts at the first one each time, and rejects when it cannot give all of `size`. */
-export type Content = {
+export type Body = {
   readonly size: number;
   readonly read: () => AsyncIterable<Uint8Array>;
 };
@@ -31,7 +31,7 @@ async function* bytesOf(blob: Blob): AsyncGenerator<Uint8Array> {
 /** A piece of a body: bytes, or a Blob that is read while it is sent. */
 export type Part = Uint8Array | Blob;
 
-export function contentOf(parts: readonly Part[]): Content {
+export function bodyOf(parts: readonly Part[]): Body {
   return {
     size: parts.reduce(
       (size, part) => size + (part instanceof Blob ? part.size : part.byteLength),

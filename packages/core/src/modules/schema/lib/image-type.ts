@@ -4,14 +4,8 @@ import { ReadableStream } from "node:stream/web";
 
 import { z } from "zod";
 
-import type { FileRef } from "../../workspace/workspace.ts";
-import {
-  absolutePathSchema,
-  type FileContent,
-  isContent,
-  isFileRef,
-  PreparedContent,
-} from "../content.ts";
+import { absolutePathSchema, type FileRef } from "../../workspace/workspace.ts";
+import { type FileContent, isContent, isFileRef, PreparedContent } from "../content.ts";
 import { defineType, type OpenedFile, type ResourceType } from "./define-type.ts";
 import { type FileSource, fileSource, preparedName, PATH_WIRE } from "./file-type.ts";
 import {

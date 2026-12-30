@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { type Content, contentOf, type Part } from "../../exchange/content.ts";
+import { type Body, bodyOf, type Part } from "../../exchange/body.ts";
 
 type Json =
   | string
@@ -35,7 +35,7 @@ export type RequestBody<B extends object> = B &
   ([keyof B] extends [never] ? Raw | Extract<Json, object> : B extends Raw ? B : AsJson<B>);
 
 /** A body ready to be sent, as often as needed. The client's own headers may replace its `usualType` and not its `ownType`. */
-export type EncodedBody = Content & {
+export type EncodedBody = Body & {
   readonly usualType?: string;
   readonly ownType?: string;
 };
@@ -60,7 +60,7 @@ function encodedForm(form: FormData): EncodedBody {
     return [encoder.encode(`${start}${file}`), value, encoder.encode("\r\n")];
   });
   return {
-    ...contentOf([...parts, encoder.encode(`--${boundary}--\r\n`)]),
+    ...bodyOf([...parts, encoder.encode(`--${boundary}--\r\n`)]),
     ownType: `multipart/form-data; boundary=${boundary}`,
   };
 }
@@ -68,10 +68,10 @@ function encodedForm(form: FormData): EncodedBody {
 export function encodedBody(body: object): EncodedBody {
   if (body instanceof FormData) return encodedForm(body);
   if (body instanceof Blob) {
-    const content = contentOf([body]);
-    return body.type === "" ? content : { ...content, ownType: body.type };
+    const encoded = bodyOf([body]);
+    return body.type === "" ? encoded : { ...encoded, ownType: body.type };
   }
-  if (body instanceof Uint8Array) return contentOf([body]);
+  if (body instanceof Uint8Array) return bodyOf([body]);
   const json = new TextEncoder().encode(JSON.stringify(body));
-  return { ...contentOf([json]), usualType: "application/json" };
+  return { ...bodyOf([json]), usualType: "application/json" };
 }

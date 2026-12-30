@@ -4,6 +4,7 @@ import {
   type FieldBinding,
   renderExample,
 } from "../../binding/binding.ts";
+import type { ReservedName } from "../../binding/reserved.ts";
 import type { LoadedCommand } from "../../definition/define.ts";
 import { inputJsonSchema, type JsonSchema, VENDOR_PREFIX } from "../../schema/json-schema.ts";
 import { collectionOf } from "../../schema/collection.ts";
@@ -19,38 +20,35 @@ const TYPE_VENDOR_NAME = `${VENDOR_PREFIX}type`;
 
 type FlagRow = readonly [form: string, description: string];
 
-const FLAGS_BEFORE_PROFILE: readonly FlagRow[] = [
-  ["--help, -h", "Describe the CLI, a group or a command"],
-  ["--schema", "Describe it as JSON Schemas in an Envelope"],
-  ["--context", "Report the CLI's version, docs, changelog and the variables it reads"],
-  ["--version", "Print the version"],
-  ["--input <path|->", "Read the Input document from a file or stdin"],
-  ["--timeout <duration>", "Stop the Run after a time such as 500ms, 30s, 2m or 1h"],
-];
-
-const FLAGS_AFTER_PROFILE: readonly FlagRow[] = [
-  ["--yes", "Confirm a command that asks for it"],
-  ["--dry-run", "Preview what a command with a plan would do"],
-  ["--idempotency-key <key>", "Give a keyed command its Idempotency key"],
-  ["--value <path>", "Print one scalar of data bare"],
-  ["--output <path|->", "Write a Resource result or a Collection to a file, or to stdout with -"],
-  ["--fields <names>", "Pick a Collection's item fields, joined by commas"],
-  ["--limit <n>", "Set a paginated Collection's page size"],
-  ["--cursor <cursor>", "Continue a paginated Collection from a page's nextCursor"],
-  ["--all", "Fetch every page of a paginated Collection"],
-  ["--format json", "Choose the output format; json is the only one"],
-  ["--verbose", "Print warnings on stderr when no Envelope is printed"],
-  ["--debug", "Add an unexpected error's stack on stderr"],
-];
-
-const PROFILE_FLAG: FlagRow = [
-  "--profile <name>",
-  "Use the settings of the Profile with this name",
-];
+const FRAMEWORK_FLAGS: { readonly [N in ReservedName]: FlagRow } = {
+  help: ["--help, -h", "Describe the CLI, a group or a command"],
+  schema: ["--schema", "Describe it as JSON Schemas in an Envelope"],
+  context: ["--context", "Report the CLI's version, docs, changelog and the variables it reads"],
+  version: ["--version", "Print the version"],
+  input: ["--input <path|->", "Read the Input document from a file or stdin"],
+  timeout: ["--timeout <duration>", "Stop the Run after a time such as 500ms, 30s, 2m or 1h"],
+  profile: ["--profile <name>", "Use the settings of the Profile with this name"],
+  yes: ["--yes", "Confirm a command that asks for it"],
+  "dry-run": ["--dry-run", "Preview what a command with a plan would do"],
+  "idempotency-key": ["--idempotency-key <key>", "Give a keyed command its Idempotency key"],
+  value: ["--value <path>", "Print one scalar of data bare"],
+  output: [
+    "--output <path|->",
+    "Write a Resource result or a Collection to a file, or to stdout with -",
+  ],
+  fields: ["--fields <names>", "Pick a Collection's item fields, joined by commas"],
+  limit: ["--limit <n>", "Set a paginated Collection's page size"],
+  cursor: ["--cursor <cursor>", "Continue a paginated Collection from a page's nextCursor"],
+  all: ["--all", "Fetch every page of a paginated Collection"],
+  format: ["--format json", "Choose the output format; json is the only one"],
+  verbose: ["--verbose", "Print warnings on stderr when no Envelope is printed"],
+  debug: ["--debug", "Add an unexpected error's stack on stderr"],
+};
 
 function frameworkFlags(hasProfiles: boolean): readonly FlagRow[] {
-  const profile = hasProfiles ? [PROFILE_FLAG] : [];
-  return [...FLAGS_BEFORE_PROFILE, ...profile, ...FLAGS_AFTER_PROFILE];
+  return Object.entries(FRAMEWORK_FLAGS)
+    .filter(([name]) => hasProfiles || name !== "profile")
+    .map(([, row]) => row);
 }
 
 function columns(rows: readonly (readonly string[])[]): string {

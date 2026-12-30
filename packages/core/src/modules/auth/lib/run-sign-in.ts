@@ -1,8 +1,8 @@
-import type { Secrets } from "../binding/secrets.ts";
-import type { GiveToken } from "../definition/auth.ts";
-import type { Outlast } from "../definition/framework-command.ts";
-import { needsPerson } from "../envelope/attempt.ts";
-import { Obstructed, type SignInObstacle } from "../envelope/obstacle.ts";
+import type { Secrets } from "../../secrets/secrets.ts";
+import type { GiveToken } from "../../definition/auth.ts";
+import type { Outlast } from "../../definition/framework-command.ts";
+import { needsPerson } from "../../envelope/attempt.ts";
+import { Obstructed, type SignInObstacle } from "../../envelope/obstacle.ts";
 import type { Clock } from "./clock.ts";
 import type { Held, Turn, TurnProblem } from "./held.ts";
 import {

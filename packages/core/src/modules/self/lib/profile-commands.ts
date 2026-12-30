@@ -1,23 +1,28 @@
 import { z } from "zod";
 
-import type { SignIns, TurnProblem } from "../auth/sign-ins.ts";
-import type { Shape } from "../binding/binding.ts";
-import type { Secrets } from "../binding/secrets.ts";
-import { accountSchema, SIGN_IN_SOURCES } from "../definition/auth.ts";
-import { defineCommand } from "../definition/define.ts";
-import { type FrameworkCommand, plainCommand } from "../definition/framework-command.ts";
-import { type Attempt, failedBy, type Unusable } from "../envelope/attempt.ts";
-import type { Failed } from "../envelope/fail.ts";
-import type { Warning } from "../envelope/envelope.ts";
-import { collection, page } from "../schema/collection.ts";
-import { CHOSEN_BY, type Choice, profileNameSchema, type Profiles } from "./profiles.ts";
+import type { SignIns, TurnProblem } from "../../auth/sign-ins.ts";
+import type { Shape } from "../../binding/binding.ts";
+import type { Secrets } from "../../secrets/secrets.ts";
+import { accountSchema, SIGN_IN_SOURCES } from "../../definition/auth.ts";
+import { defineCommand } from "../../definition/define.ts";
+import { type FrameworkCommand, plainCommand } from "../../definition/framework-command.ts";
+import { type Attempt, failedBy, type Unusable } from "../../envelope/attempt.ts";
+import type { Failed } from "../../envelope/fail.ts";
+import type { Warning } from "../../envelope/envelope.ts";
+import { collection, page } from "../../schema/collection.ts";
+import {
+  CHOSEN_BY,
+  type Choice,
+  profileNameSchema,
+  type Profiles,
+} from "../../profiles/profiles.ts";
 import {
   SETTING_SOURCES,
   type SourcedSetting,
   type Written,
   writtenSchema,
   writtenShape,
-} from "../settings/settings.ts";
+} from "../../settings/settings.ts";
 
 export type ProfileCommandName = "set" | "list" | "show" | "bind" | "unbind" | "delete";
 

@@ -24,7 +24,7 @@ import type { FrameworkFlags, Offers } from "./lib/framework.ts";
 import { formOf, type InputIo, readSources } from "./lib/sources.ts";
 import { type Read, STDIN, tokenize, type Tokens } from "./lib/tokenize.ts";
 import type { Wire } from "../schema/wire.ts";
-import { createSecrets, type Secrets } from "./secrets.ts";
+import { createSecrets, type Secrets } from "../secrets/secrets.ts";
 
 export type { DeliveryMode } from "./lib/delivery.ts";
 export type { Listing } from "./lib/listing.ts";

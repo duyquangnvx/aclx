@@ -14,14 +14,8 @@ import {
   renderInput,
 } from "../binding/binding.ts";
 import { joined } from "../command-tree/resolve.ts";
-import { type Commands, isGroup } from "../command-tree/tree.ts";
-import {
-  type Cli,
-  type CommandLoader,
-  type Example,
-  type LoadedCommand,
-  loadedCommand,
-} from "../definition/define.ts";
+import { type CommandLoader, type Commands, isGroup } from "../command-tree/tree.ts";
+import { type Cli, type Example, type LoadedCommand, loadedCommand } from "../definition/define.ts";
 import type { InputPairChecks } from "../definition/input-export.ts";
 import type { Warning } from "../envelope/envelope.ts";
 import { runnerPackageRoot } from "../host/package-root.ts";

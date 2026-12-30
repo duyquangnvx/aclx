@@ -1,9 +1,10 @@
-import type { Secrets } from "../../binding/secrets.ts";
+import type { Secrets } from "../../secrets/secrets.ts";
 import type { Cli } from "../../definition/define.ts";
 import type { CatalogError } from "../../envelope/catalog.ts";
 import {
   type DiscoveryEnvelope,
   type Envelope,
+  lineOf,
   type RunMeta,
   SUCCESS_EXIT_CODE,
   type Warning,
@@ -66,7 +67,7 @@ export async function writeAnswer(settled: Settled, answering: Answering): Promi
     case "success": {
       const meta = { ...metaOf(answering), ...settled.meta };
       const envelope: Envelope = { ok: true, ...settled.result, meta };
-      const line = `${JSON.stringify(envelope)}\n`;
+      const line = lineOf(envelope);
       const { limit, standing } = settled;
       if (limit === null || sizeOf(line) <= limit) {
         writeEnvelope(envelope, host);

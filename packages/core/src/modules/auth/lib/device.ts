@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { type Attempt, failed, needsPerson } from "../envelope/attempt.ts";
+import { type Attempt, failed, needsPerson } from "../../envelope/attempt.ts";
 import type { Clock } from "./clock.ts";
 import {
   askForTokens,

@@ -1,5 +1,5 @@
-import { type Attempt, failed, needsPerson } from "../envelope/attempt.ts";
-import type { SourcedSetting, Written } from "../settings/settings.ts";
+import { type Attempt, failed, needsPerson } from "../../envelope/attempt.ts";
+import type { SourcedSetting, Written } from "../../settings/settings.ts";
 import { unencrypted } from "./tokens.ts";
 
 /** The Setting that decides the server, out of those of a Run. */

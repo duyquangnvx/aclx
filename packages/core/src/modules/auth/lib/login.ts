@@ -1,14 +1,14 @@
 import { z } from "zod";
 
-import { waitingMethods } from "../definition/auth.ts";
-import type { FrameworkCommand } from "../definition/framework-command.ts";
-import { failedBy } from "../envelope/attempt.ts";
-import { type AnyInvalidInput, fail, type Failed } from "../envelope/fail.ts";
-import { pending, type Pending } from "../envelope/pending.ts";
-import { suggestion } from "../envelope/suggestion.ts";
-import { chosenProfile } from "../profiles/profiles.ts";
-import { writtenSchema } from "../settings/settings.ts";
-import { openSignIns, type Started } from "./sign-ins.ts";
+import { waitingMethods } from "../../definition/auth.ts";
+import type { FrameworkCommand } from "../../definition/framework-command.ts";
+import { failedBy } from "../../envelope/attempt.ts";
+import { type AnyInvalidInput, fail, type Failed } from "../../envelope/fail.ts";
+import { pending, type Pending } from "../../envelope/pending.ts";
+import { suggestion } from "../../envelope/suggestion.ts";
+import { chosenProfile } from "../../profiles/profiles.ts";
+import { writtenSchema } from "../../settings/settings.ts";
+import { openSignIns, type Started } from "../sign-ins.ts";
 import {
   type AuthScope,
   identified,
