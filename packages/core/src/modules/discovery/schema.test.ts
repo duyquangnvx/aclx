@@ -246,6 +246,25 @@ describe("leaf --schema", () => {
     );
   });
 
+  test.each(["login", "finish", "logout"])(
+    "lists the codes of the Profile it acts on for self auth %s",
+    async (name) => {
+      const { deps: _deps, ...bare } = withDeps;
+      const waiting = { ...auth, methods: ["device"] } as const;
+      const client = testCli(
+        { ...bare, settings: { url: z.url() }, auth: waiting },
+        { packageRoot: FULL },
+      );
+
+      const own = await client.run(["self", "auth", name, "--schema"]);
+
+      expect(own.envelope).toHaveProperty(
+        "data.errors",
+        expect.arrayContaining(["USER_ACTION_REQUIRED", "AMBIGUOUS", "NOT_FOUND"]),
+      );
+    },
+  );
+
   test("publishes a Collection's fields and paging", async () => {
     expect(await schema(["issue", "list", "--schema"])).toMatchObject({
       output: {
