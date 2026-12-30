@@ -22,6 +22,55 @@ const PODYARD = "**/showcase/podyard/src/**";
 const PODCAST_SERVICE = "@aclx/podcast-service";
 const inCore = { file: { path: CORE } };
 
+const CORE_MODULES_LOWEST_FIRST = [
+  "command-tree",
+  "exchange",
+  "secrets",
+  "host",
+  "workspace",
+  "envelope",
+  "schema",
+  "binding",
+  "settings",
+  "profiles",
+  "definition",
+  "resources",
+  "http-client",
+  "skills",
+  "update",
+  "auth",
+  "self",
+  "discovery",
+  "pipeline",
+  "testing",
+];
+
+const CORE_MODULES = foldersIn("packages/core/src/modules/");
+
+const modulesBelow = (name: string): readonly string[] =>
+  CORE_MODULES_LOWEST_FIRST.slice(0, Math.max(CORE_MODULES_LOWEST_FIRST.indexOf(name), 0));
+
+const ORDER_OF_CORE_MODULES = CORE_MODULES.map((name) => ({
+  from: {
+    file: {
+      path: ["!(*.test).ts", "!(tests)/**/*.ts"].map(
+        (code) => `**/packages/core/src/modules/${name}/${code}`,
+      ),
+    },
+  },
+  disallow: {
+    to: {
+      file: {
+        path: CORE_MODULES.filter(
+          (other) => other !== name && !modulesBelow(name).includes(other),
+        ).map((other) => `**/packages/core/src/modules/${other}/**`),
+      },
+    },
+  },
+  message:
+    "A Module of @aclx/core imports only the Modules below it in CORE_MODULES_LOWEST_FIRST in oxlint.config.ts, types included, so that no two need each other. Move what both need into the lower one, or the code that needs both into the higher one. Give a new Module its place in that list.",
+}));
+
 export default oxlintConfig({
   policies: [
     {
@@ -55,6 +104,7 @@ export default oxlintConfig({
       from: { file: { path: TEST_FILES } },
       allow: { dependency: { source: PODCAST_SERVICE } },
     },
+    ...ORDER_OF_CORE_MODULES,
     {
       from: inCore,
       disallow: { to: { module: { origin: "external" } } },
