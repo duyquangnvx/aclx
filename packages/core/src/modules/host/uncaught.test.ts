@@ -104,6 +104,17 @@ describe.concurrent("an Uncaught error stops the Run", ROOM_FOR_A_LOADED_MACHINE
     expect(exitCode).toBe(5);
   });
 
+  test("still disposes the Dependencies whose factory left it", async () => {
+    const { ended } = started(["mishandles", "nothing"], {
+      FIXTURE_FACTORY: "leaves an error",
+      FIXTURE_DISPOSAL: "is announced",
+    });
+
+    const { stderr } = await ended;
+
+    expect(stderr).toMatch(/^disposed\n\{"ok":false,.*\}\n$/u);
+  });
+
   test("asks for no further page of --all", async () => {
     const { ended } = started(["forgets", "--all"]);
 
