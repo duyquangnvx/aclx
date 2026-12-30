@@ -70,6 +70,36 @@ describe("a stored token", () => {
     expect(after.envelope).toMatchObject({ ok: true });
   });
 
+  test("leads to a sign-in when only a variable names a server any more, which then holds without it", async () => {
+    const service = await startService();
+    const other = await startService();
+    const env = { POD_YARD_URL: other.url };
+    const client = clientOf();
+    await setProfile(client, "live", service.url);
+    await login(client);
+    await client.run(["self", "profile", "set", "live", "--input", "-"], {
+      stdin: JSON.stringify({ url: null }),
+    });
+
+    const result = await client.run(["list"], { env });
+    const before = [...other.received];
+    await login(client, [], { env });
+    const after = await client.run(["list"]);
+
+    expect(result.envelope).toMatchObject({
+      error: {
+        code: "AUTH_REQUIRED",
+        outcome: "not_started",
+        message: expect.stringContaining(
+          `The Profile 'live' was signed in to ${service.url} and has no 'url' any more, and POD_YARD_URL is ${other.url}`,
+        ) as unknown,
+        recovery: { command: "pod-yard self auth login --profile live" },
+      },
+    });
+    expect(before).toEqual([]);
+    expect(after.envelope).toMatchObject({ ok: true });
+  });
+
   test("is not given to a command with auth: false whose server is another one", async () => {
     const service = await startService();
     const other = await startService();

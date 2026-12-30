@@ -252,7 +252,7 @@ You do not declare the codes: `--schema` lists `AUTH_REQUIRED` for every command
 A sign-in is for the server that the Profile named when the person signed in. When a command has another one, it fails before your code is called, so nothing is sent:
 
 - **A variable such as `SHOP_URL` names another server:** `USER_ACTION_REQUIRED`, and the message names the variable. `login` fails in the same way when the variable and the Profile disagree. Use a Profile for each server.
-- **The value in the Profile was changed:** `AUTH_REQUIRED`, so the person signs in to the new one.
+- **The value in the Profile was changed:** `AUTH_REQUIRED`, so the person signs in to the new one. The same holds when the Profile has no server any more and a variable names one, and `login` then stores that one in the Profile.
 
 The two are compared as they were written, before any `.transform()`. So `https://shop.example.com` and `https://shop.example.com/` count as different.
 

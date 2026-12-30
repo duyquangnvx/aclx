@@ -116,6 +116,12 @@ export function serverIn(sourced: readonly SourcedSetting[], key: string): Sourc
   return server;
 }
 
+/** Whether the variable of the server names another one than there is without it. */
+export function isOtherInVariable({ source, value, withoutVariable }: SourcedSetting): boolean {
+  const { value: own } = withoutVariable;
+  return source === "variable" && own !== null && own !== value;
+}
+
 /** Why a sign-in stops when the variable of its server names another one than the Profile. */
 export function otherServerInVariable({ variable, value }: SourcedSetting, but: string): Unusable {
   return needsPerson(
@@ -172,16 +178,18 @@ export function openSignIns(
   };
 
   const otherServer = (profile: string, kept: Written, server: SourcedSetting): SignInObstacle => {
-    const { value, withoutVariable } = server;
-    if (server.source === "variable" && value !== withoutVariable.value) {
+    const { key, value, source, variable: named } = server;
+    if (isOtherInVariable(server)) {
       const but = `the Profile '${profile}' is signed in to ${String(kept)}, and its token goes to no other server`;
       return otherServerInVariable(server, but);
     }
+    const before = `The Profile '${profile}' was signed in to ${String(kept)}`;
+    if (source === "variable" && server.withoutVariable.value === null) {
+      const problem = `${before} and has no '${key}' any more, and ${named} is ${String(value)}`;
+      return authRequired(problem, profile);
+    }
     const now = value === null ? "not set" : String(value);
-    return authRequired(
-      `The Profile '${profile}' was signed in to ${String(kept)}, and its '${server.key}' is ${now} since then`,
-      profile,
-    );
+    return authRequired(`${before}, and its '${key}' is ${now} since then`, profile);
   };
 
   const inVariable = (
