@@ -2,6 +2,8 @@
 
 `@aclx/core` ships its README and `docs/`, so an agent that writes a CLI reads about the version that is installed. The README gives two sentences for the app's `AGENTS.md` that name them. Docs in the package with a pointer in `AGENTS.md` are a _common pattern_, as in [Next.js](https://nextjs.org/docs/app/guides/ai-agents) and [Convex](https://docs.convex.dev/ai). aclx writes no file of the app, neither when it is installed nor from a command, which is an _aclx choice_.
 
+The package ships its `CHANGELOG.md` too, as the [AI SDK](https://github.com/vercel/ai/blob/main/packages/ai/package.json) does, since an agent that upgrades an app has only `node_modules` to learn from what a new version breaks. npm adds a README to every package and a changelog only when `files` names it. The README, and not the sentences for `AGENTS.md`, leads to it, and says to read only the versions above the old one: the file grows with every release, and no task needs all of it.
+
 An agent reads nearly all of the docs before it writes a line, so every sentence is paid for in every task. They state each fact once, and leave out what the types, `checkCli` or the message of a failure say.
 
 ## Evidence
