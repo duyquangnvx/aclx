@@ -92,6 +92,8 @@ These pages are in the package, in `node_modules/@aclx/core/docs/`, and describe
 
 The types are the reference for names, options and arguments. Start at [dist/index.d.ts](dist/index.d.ts), [dist/http.d.ts](dist/http.d.ts) and [dist/testing.d.ts](dist/testing.d.ts).
 
+After you upgrade `@aclx/core`, read in [CHANGELOG.md](CHANGELOG.md) only the versions above the one you had. They say what changed and what your code has to change with it.
+
 ## Point agents to the docs
 
 Put this in the `AGENTS.md` beside your `package.json`, so that every agent that works on your CLI reads the docs of the installed version:
