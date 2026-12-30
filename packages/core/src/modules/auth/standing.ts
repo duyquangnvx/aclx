@@ -1,12 +1,12 @@
 import type { Secrets } from "../binding/secrets.ts";
 import { type AuthDeclaration, type SIGN_IN_SOURCES, tokenVariable } from "../definition/auth.ts";
-import { needsPerson, type Unusable } from "../envelope/attempt.ts";
 import type { SignInObstacle } from "../envelope/obstacle.ts";
 import type { Host } from "../host/host.ts";
 import type { SourcedSetting, Written } from "../settings/settings.ts";
 import { variableIn } from "../workspace/variable.ts";
 import type { Clock } from "./clock.ts";
 import type { Grant, Held, SignIn, SignInFacts } from "./held.ts";
+import { serverFor, serverIn } from "./server.ts";
 import { TOKEN_CHARACTERS, unencrypted } from "./tokens.ts";
 
 export type NoToken = { readonly kind: "obstructed"; readonly obstacle: SignInObstacle };
@@ -51,25 +51,6 @@ export interface Standings {
   lasting(stored: Stored): Live | Due | NoToken;
 }
 
-/** The Setting that decides the server, out of those of a Run. */
-export function serverIn(sourced: readonly SourcedSetting[], key: string): SourcedSetting {
-  const server = sourced.find((setting) => setting.key === key);
-  if (server === undefined) throw new TypeError(`Expected auth.server '${key}' to be a Setting`);
-  return server;
-}
-
-export function isOtherInVariable({ source, value, withoutVariable }: SourcedSetting): boolean {
-  const { value: own } = withoutVariable;
-  return source === "variable" && own !== null && own !== value;
-}
-
-/** Why a sign-in stops when the variable of its server names another one than the Profile. */
-export function otherServerInVariable({ variable, value }: SourcedSetting, but: string): Unusable {
-  return needsPerson(
-    `${variable} is ${String(value)}, but ${but}. Ask the user to unset ${variable}, or to sign in to that server with a Profile of its own`,
-  );
-}
-
 export function authRequired(message: string): SignInObstacle {
   return { code: "AUTH_REQUIRED", message, details: null };
 }
@@ -89,23 +70,24 @@ function unsafeServer({ value }: SourcedSetting): SignInObstacle | null {
   return value === null ? null : unencrypted(value);
 }
 
-function otherServer(profile: string, kept: Written, server: SourcedSetting): SignInObstacle {
-  const { key, value, source, variable: named } = server;
-  if (isOtherInVariable(server)) {
-    const but = `the Profile '${profile}' is signed in to ${String(kept)}, and its token goes to no other server`;
-    return otherServerInVariable(server, but);
-  }
+function withoutSignIn(profile: string | null, server: SourcedSetting, problem: string): NoToken {
+  const possible = serverFor(profile, server);
+  return obstructed(possible.ok ? authRequired(problem) : possible.problem);
+}
+
+function serverChanged(profile: string, kept: Written, server: SourcedSetting): string {
+  const { key, value, source, variable, withoutVariable } = server;
   const before = `The Profile '${profile}' was signed in to ${String(kept)}`;
-  if (source === "variable" && server.withoutVariable.value === null) {
-    return authRequired(`${before} and has no '${key}' any more, and ${named} is ${String(value)}`);
-  }
-  const now = value === null ? "not set" : String(value);
-  return authRequired(`${before}, and its '${key}' is ${now} since then`);
+  return source === "variable" && withoutVariable.value === null
+    ? `${before} and has no '${key}' any more, and ${variable} is ${String(value)}`
+    : `${before}, and its '${key}' is ${String(value)} since then`;
 }
 
 function inProfile(profile: string, signIn: SignIn, server: SourcedSetting): Stored | NoToken {
   if (signIn.server !== server.value) {
-    return obstructed(otherServer(profile, signIn.server, server));
+    const possible = serverFor(profile, server);
+    if (!possible.ok) return obstructed(possible.problem);
+    return obstructed(authRequired(serverChanged(profile, signIn.server, server)));
   }
   const unsafe = unsafeServer(server);
   return unsafe === null ? { kind: "stored", profile, signIn } : obstructed(unsafe);
@@ -142,14 +124,14 @@ export function openStandings({ cliName, auth, env, held, clock }: Means): Stand
       }
       const none = { source: null, facts: null };
       if (profile === null) {
-        const obstacle = authRequired("A sign-in is needed, and there is none");
-        return { ...none, allowed: obstructed(obstacle) };
+        const problem = "A sign-in is needed, and there is none";
+        return { ...none, allowed: withoutSignIn(null, server, problem) };
       }
       const file = await held.signIn(profile, secrets);
       if (!file.ok) return { ...none, allowed: obstructed(file.problem) };
       if (file.value === null) {
         const problem = `A sign-in is needed, and the Profile '${profile}' has none`;
-        return { ...none, allowed: obstructed(authRequired(problem)) };
+        return { ...none, allowed: withoutSignIn(profile, server, problem) };
       }
       const { server: keptFor, account } = file.value;
       const facts = { server: keptFor, account };

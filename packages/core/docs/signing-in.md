@@ -232,7 +232,7 @@ The same happens to a copy of the configuration folder: the first of the two tha
 
 ## Without a sign-in
 
-Every command then fails, with `--dry-run` too:
+Every command then fails, with `--dry-run` too. When `login` would refuse [the server](#the-token-goes-to-one-server) too, the command gives the reason that `login` gives. Otherwise it names the `login` to run:
 
 ```text
 $ shop order get order_7 --profile live
@@ -251,8 +251,9 @@ You do not declare the codes: `--schema` lists `AUTH_REQUIRED` for every command
 
 A sign-in is for the server that the Profile named when the person signed in. When a command has another one, it fails before your code is called, so nothing is sent:
 
-- **A variable such as `SHOP_URL` names another server:** `USER_ACTION_REQUIRED`, and the message names the variable. `login` fails in the same way when the variable and the Profile disagree. Use a Profile for each server.
+- **A variable such as `SHOP_URL` names another server than the Profile:** `USER_ACTION_REQUIRED`, and the message names the variable. `login` fails in the same way, and so does a command whose Profile has no sign-in yet. Use a Profile for each server.
 - **The value in the Profile was changed:** `AUTH_REQUIRED`, so the person signs in to the new one. The same holds when the Profile has no server any more and a variable names one, and `login` then stores that one in the Profile.
+- **Nothing names a server**, which can happen when the Setting is optional: `USER_ACTION_REQUIRED`, in `login` too.
 
 The two are compared as they were written, before any `.transform()`. So `https://shop.example.com` and `https://shop.example.com/` count as different.
 
@@ -300,7 +301,7 @@ export default defineCommand({
 
 The framework does not check the sign-in for it. So it talks to the server that `SHOP_URL` names, also when the Profile is signed in to another one, and `meta.profile` names the Profile that its other values came from. The Settings are checked all the same, and the factory still gets `token()`, which gives the token when there is one. Without one it rejects, so let the client send this request without asking for it.
 
-When `token()` rejects, the HTTP client returns [a failure](http.md#failures) with the `outcome` `not_applied`. When it rejects in code of your own that lets the error through, the Run ends with `AUTH_REQUIRED`, or with the code of [a renewal that failed](#how-long-a-sign-in-lasts), and with the `outcome` of [the step it was in](runs.md#what-happens-in-a-run): `not_started` in the factory, `not_applied` in a `plan` or on a `read` command, and `unknown` in the `run` of a `write`. To keep it that way:
+When `token()` rejects, the HTTP client returns [a failure](http.md#failures) with the `outcome` `not_applied`. When it rejects in code of your own that lets the error through, the Run ends with `AUTH_REQUIRED`, with `USER_ACTION_REQUIRED` when [the server](#the-token-goes-to-one-server) is in the way, or with the code of [a renewal that failed](#how-long-a-sign-in-lasts), and with the `outcome` of [the step it was in](runs.md#what-happens-in-a-run): `not_started` in the factory, `not_applied` in a `plan` or on a `read` command, and `unknown` in the `run` of a `write`. To keep it that way:
 
 - **Call `token()` before the `try`** that turns a failed request into a lost reply, as [`post`](dependencies.md#stop-requests-with-signal) does. Otherwise your client reports a network failure.
 - **Keep the error as the `cause`** when you wrap it: `throw new Error("...", { cause: error })`. The framework finds it there, however deep, and in the `errors` of an `AggregateError`. An error that hides it is `INTERNAL`.

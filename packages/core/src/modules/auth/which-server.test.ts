@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import {
+  authWith,
   cliWith,
   clientOf,
   list,
@@ -136,6 +137,39 @@ describe("a stored token", () => {
     expect(result.envelope).toMatchObject({ ok: true });
   });
 
+  test("goes to its server while a variable names that one, also after the Profile got another", async () => {
+    const service = await startService();
+    const client = clientOf();
+    await setProfile(client, "live", service.url);
+    await login(client);
+    await setProfile(client, "live", "https://later.example.com");
+
+    const result = await client.run(["list"], { env: { POD_YARD_URL: service.url } });
+
+    expect(result.envelope).toMatchObject({ ok: true });
+  });
+
+  test("does not go to a third server, and the Run names the one that the Profile got later", async () => {
+    const service = await startService();
+    const client = clientOf();
+    await setProfile(client, "live", service.url);
+    await login(client);
+    await setProfile(client, "live", "https://later.example.com");
+
+    const result = await client.run(["list"], {
+      env: { POD_YARD_URL: "https://third.example.com" },
+    });
+
+    expect(result.envelope).toMatchObject({
+      error: {
+        code: "USER_ACTION_REQUIRED",
+        message: expect.stringContaining(
+          "POD_YARD_URL is https://third.example.com, but the Profile 'live' is for https://later.example.com.",
+        ) as unknown,
+      },
+    });
+  });
+
   test("goes to the server of its own Profile when there are two", async () => {
     const live = await startService();
     const staging = await startService();
@@ -195,6 +229,89 @@ describe("a stored token", () => {
     expect(first.envelope).toMatchObject({ ok: true, data: { status: 401 } });
     expect(second.envelope).toMatchObject({ ok: true, data: { status: 401 } });
     expect(service.received.at(-1)).toEqual({ path: "/shows", authorization: `Bearer ${TOKEN}` });
+  });
+});
+
+const UNENCRYPTED_URL = "http://shop.example.com";
+
+const failureSchema = z.object({ error: z.object({ message: z.string() }) });
+
+describe("a Run without a sign-in whose server login refuses", () => {
+  test.each([
+    {
+      why: "there is no Profile, and its address is not https",
+      stored: [],
+      signsInAfter: null,
+      env: { POD_YARD_URL: UNENCRYPTED_URL },
+      message: `No token goes to ${UNENCRYPTED_URL}`,
+    },
+    {
+      why: "there is no Profile, and nothing names one",
+      stored: [],
+      signsInAfter: null,
+      env: {},
+      message: "nothing gives 'url'",
+    },
+    {
+      why: "a variable names another one than the Profile",
+      stored: [{ url: "https://live.example.com" }],
+      signsInAfter: null,
+      env: { POD_YARD_URL: "https://other.example.com" },
+      message:
+        "POD_YARD_URL is https://other.example.com, but the Profile 'live' is for https://live.example.com.",
+    },
+    {
+      why: "its address is not https",
+      stored: [{ url: UNENCRYPTED_URL }],
+      signsInAfter: null,
+      env: {},
+      message: `No token goes to ${UNENCRYPTED_URL}`,
+    },
+    {
+      why: "nothing names one",
+      stored: [{}],
+      signsInAfter: null,
+      env: {},
+      message: "nothing gives 'url'",
+    },
+    {
+      why: "it got an address that is not https after a sign-in",
+      stored: [{ url: "https://live.example.com" }, { url: UNENCRYPTED_URL }],
+      signsInAfter: 0,
+      env: {},
+      message: `No token goes to ${UNENCRYPTED_URL}`,
+    },
+  ])("gives the reason of login when $why", async ({ stored, signsInAfter, env, message }) => {
+    const client = clientOf(
+      cliWith({ settings: { url: z.string().optional() }, auth: authWith({}) }),
+    );
+    for (const [index, settings] of stored.entries()) {
+      await client.run(["self", "profile", "set", "live", "--input", "-"], {
+        stdin: JSON.stringify(settings),
+      });
+      if (index === signsInAfter) await login(client);
+    }
+
+    const result = await client.run(["list"], { env });
+    const shown = await client.run(["self", "profile", "show"], { env });
+    const refused = await login(client, [], { env });
+
+    for (const { envelope } of [result, refused]) {
+      expect(envelope).toMatchObject({
+        error: {
+          code: "USER_ACTION_REQUIRED",
+          message: expect.stringContaining(message) as unknown,
+        },
+      });
+      expect(envelope).not.toHaveProperty("error.recovery.command");
+    }
+    const { error } = failureSchema.parse(refused.envelope);
+    expect(result.envelope).toHaveProperty("error.message", error.message);
+    expect(result.envelope).toHaveProperty("error.outcome", "not_started");
+    expect(shown.envelope).toHaveProperty(
+      "data.signIn.problem",
+      expect.stringContaining(message) as unknown,
+    );
   });
 });
 

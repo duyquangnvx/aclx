@@ -80,6 +80,6 @@ PODYARD_URL=https://podcasts.example.com PODYARD_TOKEN="$TOKEN" podyard show lis
   - `reconcile`: something was changed before that, as when `episode publish` has created the Draft. First do what the end of the message says, which is to sign in or to have the variable replaced. Then do what the rest of it says, with the `command` when there is one.
 - **`USER_ACTION_REQUIRED`:** the message names what is in the way.
   - A file of the sign-in cannot be written, so it cannot be renewed. Make the file that the message names writable. With the outcome `partial` something was changed before that, such as a Draft that `episode publish` has created: do what the message says about it, and do not repeat the command.
-  - `PODYARD_URL` names another service than the one the Profile is signed in to. The token is not sent there. Unset the variable, or make a Profile for that service.
+  - `PODYARD_URL` names another service than the Profile. No token is sent there, and `login` does not sign in to it. Unset the variable, or make a Profile for that service.
   - `PODYARD_TOKEN` is set beside a Profile that was named, or during `login` or `finish`. Use one of the two.
   - The address starts with `http:`. A token goes there only on the same machine.
