@@ -10,14 +10,14 @@ const PROFILE_COMMANDS = ["set", "list", "show", "bind", "unbind", "delete"] as 
 const AUTH_COMMANDS = ["login", "finish", "logout"] as const;
 const SKILL_COMMANDS = ["install", "status", "uninstall"] as const;
 
-async function authOf(
+async function signInsOf(
   { name, auth }: Cli,
   settings: Shape,
   host: Host,
-): Promise<ProfileScope["auth"]> {
+): Promise<ProfileScope["signIns"]> {
   if (auth === undefined) return null;
   const { openSignIns } = await import("../auth/sign-ins.ts");
-  return { signIns: openSignIns({ name, settings, auth }, host), server: auth.server };
+  return openSignIns({ name, settings, auth }, host);
 }
 
 function profileGroup(cli: Cli, host: Host): Commands {
@@ -30,8 +30,8 @@ function profileGroup(cli: Cli, host: Host): Commands {
         const { profileCommand } = await import("../profiles/commands.ts");
         const { openProfiles } = await import("../profiles/profiles.ts");
         const profiles = openProfiles({ name: cli.name, settings }, host);
-        const auth = await authOf(cli, settings, host);
-        const command = profileCommand(name, { settings, profiles, auth });
+        const signIns = await signInsOf(cli, settings, host);
+        const command = profileCommand(name, { settings, profiles, signIns });
         return { input: command.input, default: command };
       },
     ]),

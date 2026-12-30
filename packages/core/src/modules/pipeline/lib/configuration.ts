@@ -60,17 +60,10 @@ export async function configure(running: Running, host: Host, choice: Choice): P
   }
   const { settings } = read;
   if (auth === undefined) return { ok: true, given: { settings } };
-  const { signIn } = await import("../../auth/sign-in.ts");
+  const { openSignIns } = await import("../../auth/sign-ins.ts");
+  const signIns = openSignIns({ name, settings: shape, auth }, host);
   const profile = chosenProfile(choice);
-  const { check, token } = signIn({
-    cli: { name, settings: shape, auth },
-    host,
-    profile,
-    sourced,
-    secrets,
-    signal,
-    outlast,
-  });
+  const { check, token } = signIns.forRun({ profile, sourced, secrets, signal, outlast });
   const obstacle = command.auth === false ? null : await cancellation.wait(check);
   return obstacle === null ? { ok: true, given: { settings, token } } : without(obstacle);
 }
