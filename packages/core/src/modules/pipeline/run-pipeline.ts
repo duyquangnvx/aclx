@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   type Bound,
   bindInput,
+  debugIn,
   type DeliveryMode,
   type Listing,
   type ProfileOffer,
@@ -10,7 +11,6 @@ import {
   type ReadArgv,
   timeoutIn,
 } from "../binding/binding.ts";
-import { beforeEndOfFlags } from "../binding/reserved.ts";
 import { createSecrets, type Secrets } from "../secrets/secrets.ts";
 import { SELF } from "../command-tree/names.ts";
 import { resolveCommand } from "../command-tree/resolve.ts";
@@ -54,7 +54,6 @@ import { confirmationRequired, needsConfirmation } from "./lib/confirmation.ts";
 import { buildDeps, disposeDeps } from "./lib/dependencies.ts";
 import { callHandler, withNext } from "./lib/handler.ts";
 
-const DEBUG_FLAG = "--debug";
 const APP_WARNING = "APP_WARNING";
 
 const UNCAUGHT_ERROR_WARNING: Warning = {
@@ -101,7 +100,7 @@ async function execute(
   const { path } = resolution;
   cancellation.replaceTimeout(timeoutIn(resolution.rest));
   const started: Started = { path, execution: undefined, keyGiven: false, cancellation };
-  let debug = debugWithoutBinding(resolution.rest);
+  let debug = debugIn(resolution.rest);
   let command: LoadedCommand;
   let read: ReadArgv;
   let bound: Bound;
@@ -319,10 +318,6 @@ async function planAndRun(handling: Handling, base: HandlerArgs): Promise<Settle
   if (!parsed.success) return fault(running, "deliver", parsed.error);
   const settled = await deliver(delivered, parsed.data);
   return unfinished === null ? settled : withNext(running, settled, unfinished.next);
-}
-
-function debugWithoutBinding(argv: readonly string[]): boolean {
-  return beforeEndOfFlags(argv).includes(DEBUG_FLAG);
 }
 
 async function settle(
