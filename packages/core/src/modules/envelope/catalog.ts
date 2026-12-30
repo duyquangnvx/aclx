@@ -28,6 +28,8 @@ const ISSUE_KINDS = [
 
 type IssueKind = (typeof ISSUE_KINDS)[number];
 
+const UNAVAILABLE_CAUSES = ["timeout", "network", "upstream"] as const;
+
 export type InputIssue = {
   readonly path: readonly (string | number)[];
   readonly kind: IssueKind;
@@ -50,7 +52,7 @@ type DetailsByCode = {
   readonly AUTH_REQUIRED: null;
   readonly PERMISSION_DENIED: null;
   readonly RATE_LIMITED: { readonly retryAfterMs: number | null };
-  readonly UNAVAILABLE: { readonly cause: "timeout" | "network" | "upstream" };
+  readonly UNAVAILABLE: { readonly cause: (typeof UNAVAILABLE_CAUSES)[number] };
   readonly DEADLINE_EXCEEDED: { readonly timeoutMs: number };
   readonly CANCELLED: { readonly signal: Interrupt };
   readonly STDOUT_CLOSED: null;
@@ -113,6 +115,13 @@ type FailureClass = "business" | "usage" | "auth" | "transient" | "cli" | "unrea
 type ClassOf<C extends ErrorCode> = C extends "CANCELLED" ? "interrupt" : FailureClass;
 
 const candidates = z.object({ candidates: z.array(z.string()) });
+const fileReference = z.object({ path: z.string(), mimeType: z.string(), size: z.number() });
+
+type DetailsSchema<D> = D extends null
+  ? null
+  : z.core.$ZodType<{
+      readonly [K in keyof D]: D[K] extends FileRef ? z.output<typeof fileReference> : D[K];
+    }>;
 
 /** The `issues` of an INVALID_INPUT failure, as a schema for `--schema`. */
 export const ISSUES_SCHEMA: z.core.$ZodType = z.array(
@@ -126,68 +135,109 @@ export const ISSUES_SCHEMA: z.core.$ZodType = z.array(
 const CATALOG: {
   readonly [C in ErrorCode]: {
     readonly class: ClassOf<C>;
+    readonly declarable: C extends UndeclarableCode ? false : true;
     readonly message: string;
-    readonly details: DetailsByCode[C] extends null ? null : z.core.$ZodType;
+    readonly details: DetailsSchema<DetailsByCode[C]>;
   };
 } = {
-  NOT_FOUND: { class: "business", message: "The requested item does not exist", details: null },
+  NOT_FOUND: {
+    class: "business",
+    declarable: true,
+    message: "The requested item does not exist",
+    details: null,
+  },
   AMBIGUOUS: {
     class: "business",
+    declarable: true,
     message: "The request matches more than one item",
     details: candidates,
   },
   CONFLICT: {
     class: "business",
+    declarable: true,
     message: "The request conflicts with the current state",
     details: null,
   },
   USER_ACTION_REQUIRED: {
     class: "business",
+    declarable: true,
     message: "A person must act before this can go on",
     details: null,
   },
-  UNKNOWN_COMMAND: { class: "usage", message: "Unknown command", details: candidates },
-  INVALID_INPUT: { class: "usage", message: "The input is invalid", details: null },
-  CONFIRMATION_REQUIRED: { class: "usage", message: "This command needs --yes", details: null },
+  UNKNOWN_COMMAND: {
+    class: "usage",
+    declarable: false,
+    message: "Unknown command",
+    details: candidates,
+  },
+  INVALID_INPUT: {
+    class: "usage",
+    declarable: false,
+    message: "The input is invalid",
+    details: null,
+  },
+  CONFIRMATION_REQUIRED: {
+    class: "usage",
+    declarable: false,
+    message: "This command needs --yes",
+    details: null,
+  },
   OUTPUT_LIMIT_EXCEEDED: {
     class: "usage",
+    declarable: false,
     message: "The result exceeds the Output budget",
     details: z.object({
       size: z.number(),
       limit: z.number(),
-      envelope: z.object({ path: z.string(), mimeType: z.string(), size: z.number() }),
+      envelope: fileReference,
     }),
   },
-  AUTH_REQUIRED: { class: "auth", message: "Authentication is required", details: null },
-  PERMISSION_DENIED: { class: "auth", message: "Permission denied", details: null },
+  AUTH_REQUIRED: {
+    class: "auth",
+    declarable: true,
+    message: "Authentication is required",
+    details: null,
+  },
+  PERMISSION_DENIED: {
+    class: "auth",
+    declarable: true,
+    message: "Permission denied",
+    details: null,
+  },
   RATE_LIMITED: {
     class: "transient",
+    declarable: true,
     message: "Rate limited",
     details: z.object({ retryAfterMs: z.number().nullable() }),
   },
   UNAVAILABLE: {
     class: "transient",
+    declarable: true,
     message: "A service this command needs is unavailable",
-    details: z.object({ cause: z.enum(["timeout", "network", "upstream"]) }),
+    details: z.object({ cause: z.enum(UNAVAILABLE_CAUSES) }),
   },
   DEADLINE_EXCEEDED: {
     class: "transient",
+    declarable: false,
     message: "The Run's Timeout ran out",
     details: z.object({ timeoutMs: z.number() }),
   },
   CANCELLED: {
     class: "interrupt",
+    declarable: false,
     message: "The Run was interrupted",
     details: z.object({ signal: z.enum(INTERRUPTS) }),
   },
   STDOUT_CLOSED: {
     class: "unread",
+    declarable: false,
     message: "stdout was closed before the whole result was written",
     details: null,
   },
-  INTERNAL: { class: "cli", message: "Unexpected error", details: null },
+  INTERNAL: { class: "cli", declarable: false, message: "Unexpected error", details: null },
   ARTIFACT_WRITE_FAILED: {
     class: "cli",
+    declarable: false,
     message: "An Artifact could not be written",
     details: null,
   },
@@ -204,20 +254,12 @@ const EXIT_CODES: Readonly<Record<FailureClass, number>> = {
 
 const INTERRUPT_EXIT_CODES: Readonly<Record<Interrupt, number>> = { SIGINT: 130, SIGTERM: 143 };
 
-const UNDECLARABLE_CODES: ReadonlySet<string> = new Set<UndeclarableCode>([
-  "UNKNOWN_COMMAND",
-  "INVALID_INPUT",
-  "CONFIRMATION_REQUIRED",
-  "OUTPUT_LIMIT_EXCEEDED",
-  "DEADLINE_EXCEEDED",
-  "CANCELLED",
-  "STDOUT_CLOSED",
-  "INTERNAL",
-  "ARTIFACT_WRITE_FAILED",
-]);
+function isErrorCode(code: string): code is ErrorCode {
+  return Object.hasOwn(CATALOG, code);
+}
 
 export function isDeclarableCode(code: string): code is DeclarableCode {
-  return Object.hasOwn(CATALOG, code) && !UNDECLARABLE_CODES.has(code);
+  return isErrorCode(code) && CATALOG[code].declarable;
 }
 
 export function takesDetails(code: ErrorCode): boolean {
@@ -225,9 +267,7 @@ export function takesDetails(code: ErrorCode): boolean {
 }
 
 /** Every catalog code in catalog order. */
-export const ERROR_CODES: readonly ErrorCode[] = Object.keys(CATALOG).filter(
-  (code): code is ErrorCode => Object.hasOwn(CATALOG, code),
-);
+export const ERROR_CODES: readonly ErrorCode[] = Object.keys(CATALOG).filter(isErrorCode);
 
 /** The schema of a code's `details`, or null for a code without them. */
 export function detailsSchemaOf(code: ErrorCode): z.core.$ZodType | null {
