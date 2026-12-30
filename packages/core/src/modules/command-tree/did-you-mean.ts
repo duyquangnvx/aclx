@@ -20,7 +20,7 @@ function shareInCommon(from: string, to: string, distance: number): number {
   return 1 - distance / Math.max(from.length, to.length);
 }
 
-/** The names that `typed` may be a slip for, the closest one first. */
+/** The names that `typed` may be a slip for, the closest one first, and in the order of `names` when two are as close. */
 export function didYouMean(typed: string, names: readonly string[]): readonly string[] {
   return names
     .map((name) => ({ name, distance: editDistance(typed, name) }))
@@ -29,6 +29,6 @@ export function didYouMean(typed: string, names: readonly string[]): readonly st
         distance <= MAX_SUGGESTION_DISTANCE &&
         shareInCommon(typed, name, distance) >= MIN_SHARE_IN_COMMON,
     )
-    .toSorted((a, b) => a.distance - b.distance || a.name.localeCompare(b.name))
+    .toSorted((a, b) => a.distance - b.distance)
     .map(({ name }) => name);
 }
