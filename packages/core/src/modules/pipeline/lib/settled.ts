@@ -6,6 +6,7 @@ import {
   type CatalogError,
   catalogError,
   type DeclaredEffect,
+  defaultMessageOf,
   type Outcome,
   type Standing,
   type SuggestedCommand,
@@ -13,6 +14,7 @@ import {
   unexpectedErrorIn,
 } from "../../envelope/catalog.ts";
 import type { CollectionMeta, Warning } from "../../envelope/envelope.ts";
+import type { Failed } from "../../envelope/fail.ts";
 import { type Obstacle, obstacleIn } from "../../envelope/obstacle.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
 import { Abandoned, type Cancellation } from "./cancellation.ts";
@@ -74,7 +76,7 @@ export type Running = Started & {
   readonly tokenVariable: string | null;
 };
 
-export function standingWith({ execution, keyGiven }: Started, outcome: Outcome): Standing {
+function standingWith({ execution, keyGiven }: Started, outcome: Outcome): Standing {
   return { outcome, execution, keyGiven };
 }
 
@@ -138,6 +140,25 @@ export function fault(started: Started, stage: Stage, thrown: unknown): Settled 
   if (obstacle !== null)
     return { kind: "fault", error: obstructed(started, stage, obstacle), thrown };
   return internal(started, stage, thrown);
+}
+
+type Failure = Extract<Settled, { readonly kind: "failure" }>;
+
+/** Settles a Run with the failure that code of the app returned, under the code of the cause when the Run is cancelled. */
+export function failedWith(
+  started: Started,
+  outcome: Outcome,
+  { code, details, message, strategy }: Failed,
+): Failure {
+  const stop = stopped(started, { outcome, message });
+  if (stop !== null) return stop;
+  const error = catalogError(standingWith(started, outcome), {
+    code,
+    message: message ?? defaultMessageOf(code),
+    details,
+    strategy,
+  });
+  return { kind: "failure", error };
 }
 
 /** Tells the caller of an `AUTH_REQUIRED` how to get another token: with a command where the failure takes one, and in the message otherwise. */

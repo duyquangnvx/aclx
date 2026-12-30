@@ -1,11 +1,11 @@
 import type { DepsDeclaration, HostView } from "../../definition/deps.ts";
-import { catalogError, type DeclarableCode, defaultMessageOf } from "../../envelope/catalog.ts";
+import type { DeclarableCode } from "../../envelope/catalog.ts";
 import type { Warning } from "../../envelope/envelope.ts";
 import { isFailed, type ReturnedFailure } from "../../envelope/fail.ts";
 import type { Host } from "../../host/host.ts";
 import { callApp } from "./app-code.ts";
 import { Abandoned, type Cancellation } from "./cancellation.ts";
-import { fault, type Running, type Settled, standingIn, stopped } from "./settled.ts";
+import { failedWith, fault, type Running, type Settled } from "./settled.ts";
 import { droppedSuggestion } from "./suggest.ts";
 
 const NO_INPUT =
@@ -52,23 +52,13 @@ function factoryFailure(
   failed: ReturnedFailure,
 ): Settled {
   if (failed.code === "INVALID_INPUT") return fault(running, "prepare", new TypeError(NO_INPUT));
-  const { code, details, message, strategy, command } = failed;
+  const { code, command } = failed;
   if (!declared.includes(code)) {
     const misuse = `fail('${code}') in the Dependencies factory needs '${code}' in defineCli's deps.errors`;
     return fault(running, "prepare", new TypeError(misuse));
   }
   if (command !== undefined) running.report(droppedSuggestion(command.path, FACTORY_SUGGESTS));
-  return (
-    stopped(running, { outcome: "not_started", message }) ?? {
-      kind: "failure",
-      error: catalogError(standingIn(running, "prepare"), {
-        code,
-        message: message ?? defaultMessageOf(code),
-        details,
-        strategy,
-      }),
-    }
-  );
+  return failedWith(running, "not_started", failed);
 }
 
 export async function disposeDeps(

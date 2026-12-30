@@ -289,9 +289,9 @@ async function planAndRun(handling: Handling, base: HandlerArgs): Promise<Settle
     if (command.planOutput === undefined) {
       return fault(running, "plan", new TypeError(NO_PLAN_OUTPUT));
     }
-    const answer = await callHandler({ host, running, stage: "plan" }, () => command.plan?.(args));
-    if (!answer.ok) return answer.settled;
-    const planned = answer.returned;
+    const handled = await callHandler({ host, running, stage: "plan" }, () => command.plan?.(args));
+    if (!handled.ok) return handled.settled;
+    const planned = handled.returned;
     if (pendingParts(planned) !== null) {
       return fault(running, "plan", new TypeError(PENDING_PLAN));
     }
@@ -310,9 +310,9 @@ async function planAndRun(handling: Handling, base: HandlerArgs): Promise<Settle
   if (spec !== undefined && listing !== undefined) {
     return list(delivered, { spec, listing, args: runArgs });
   }
-  const answer = await callHandler({ host, running, stage: "run" }, () => command.run(runArgs));
-  if (!answer.ok) return answer.settled;
-  const { returned } = answer;
+  const handled = await callHandler({ host, running, stage: "run" }, () => command.run(runArgs));
+  if (!handled.ok) return handled.settled;
+  const { returned } = handled;
   const unfinished = pendingParts(returned);
   const data = unfinished === null ? returned : unfinished.data;
   const parsed = z.safeParse(command.output, data);

@@ -1,11 +1,5 @@
 import { judgedIssues } from "../../binding/binding.ts";
-import {
-  catalogError,
-  defaultMessageOf,
-  invalidInput,
-  type SuggestedCommand,
-  suggesting,
-} from "../../envelope/catalog.ts";
+import { invalidInput, type SuggestedCommand, suggesting } from "../../envelope/catalog.ts";
 import {
   type AnyInvalidInput,
   isFailed,
@@ -16,7 +10,7 @@ import type { Suggestion } from "../../envelope/suggestion.ts";
 import type { Host } from "../../host/host.ts";
 import { callApp } from "./app-code.ts";
 import { type FailingStage, misuseOf } from "./misuse.ts";
-import { fault, type Running, type Settled, standingWith, stopped, voided } from "./settled.ts";
+import { failedWith, fault, type Running, type Settled, stopped, voided } from "./settled.ts";
 import { renderSuggestion } from "./suggest.ts";
 
 function misused(running: Running, stage: FailingStage, misuse: string): Settled {
@@ -62,16 +56,8 @@ async function returnedFailure(
   if (failed.code === "INVALID_INPUT") return inputRefused(running, stage, failed, flags);
   const misuse = misuseOf(running.command, running.cli.deps?.errors ?? [], stage, failed);
   if (misuse !== null) return misused(running, stage, misuse);
-  const { code, details, message, outcome, strategy, command } = failed;
-  const decided = stopped(running, { outcome, message }) ?? {
-    kind: "failure",
-    error: catalogError(standingWith(running, outcome), {
-      code,
-      message: message ?? defaultMessageOf(code),
-      details,
-      strategy,
-    }),
-  };
+  const { command } = failed;
+  const decided = failedWith(running, failed.outcome, failed);
   const isTheSameCall = decided.error.recovery.strategy === "retry_same_key";
   const suggested =
     command === undefined || isTheSameCall ? undefined : await rendered(running, command);
@@ -88,15 +74,15 @@ type HandlerCall = {
 };
 
 /** What a handler returned, not yet parsed, or the end of its Run. */
-export type Answer =
+export type Handled =
   | { readonly ok: true; readonly returned: unknown }
   | { readonly ok: false; readonly settled: Settled };
 
-/** Calls `plan` or `run`, and settles the Run when it throws, returns a failure or leaves an Uncaught error behind. `flags` are the Framework flags whose value the caller gave to this call. Whether a cancelled Run still gets to the call is up to who makes it. */
+/** Calls `plan` or `run`, and settles the Run when it throws, returns a failure or leaves an Uncaught error behind. `flags` are the Framework flags whose value the caller gave to this call. */
 export async function callHandler(
   { host, running, stage, flags = [] }: HandlerCall,
   handler: () => unknown,
-): Promise<Answer> {
+): Promise<Handled> {
   let returned: unknown;
   try {
     returned = await callApp(host, running.cancellation, handler);

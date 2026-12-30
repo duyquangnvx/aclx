@@ -3,7 +3,7 @@ import type { LoadedCommand } from "../../definition/define.ts";
 import type { CollectionMeta } from "../../envelope/envelope.ts";
 import type { JudgedFlag } from "../../envelope/fail.ts";
 import { type CollectionSpec, Page, projector } from "../../schema/collection.ts";
-import type { Answer } from "./handler.ts";
+import type { Handled } from "./handler.ts";
 import type { Settled, Stopped } from "./settled.ts";
 
 type Args = Parameters<LoadedCommand["run"]>[0];
@@ -18,7 +18,7 @@ export type Keep = (items: readonly unknown[]) => Promise<void>;
 
 type Walk = Listed & {
   readonly stop: () => Stopped | null;
-  readonly call: (args: Args, flags: readonly JudgedFlag[]) => Promise<Answer>;
+  readonly call: (args: Args, flags: readonly JudgedFlag[]) => Promise<Handled>;
   readonly keep: Keep;
 };
 
@@ -45,9 +45,9 @@ export async function walkPages(walk: Walk): Promise<Walked> {
     const pageArgs =
       paging === undefined ? args : { ...args, paging: { limit: paging.limit, cursor } };
     const given = cursor !== undefined && cursor === paging?.cursor;
-    const answer = await call(pageArgs, given ? ["cursor"] : []);
-    if (!answer.ok) return { kind: "settled", settled: answer.settled };
-    const { returned } = answer;
+    const handled = await call(pageArgs, given ? ["cursor"] : []);
+    if (!handled.ok) return { kind: "settled", settled: handled.settled };
+    const { returned } = handled;
     if (!(returned instanceof Page)) {
       return broken(new TypeError("A Collection handler must return page(items, …)"));
     }
