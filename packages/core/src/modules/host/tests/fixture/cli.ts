@@ -27,6 +27,7 @@ const commands = defineCli({
     reads: async () => import("./commands/reads.ts"),
     refers: async () => import("./commands/refers.ts"),
     renews: async () => import("./commands/renews.ts"),
+    stalls: async () => import("./commands/stalls.ts"),
     streams: async () => import("./commands/streams.ts"),
     tails: async () => import("./commands/tails.ts"),
     throws: async () => import("./commands/throws.ts"),
