@@ -43,59 +43,26 @@ $ shop order list --limit 2
 {"ok":true,"data":[{"id":"order_9","total":120},{"id":"order_8","total":35.5}],"meta":{"runId":"...","durationMs":31,"warnings":[],"count":2,"nextCursor":"order_8","total":9,"fields":["id","total"]}}
 ```
 
-The options are typed in [collection.d.ts](../dist/modules/schema/collection.d.ts).
+A Collection is the whole output, never a field in an object, and only a `read` command may have pages.
 
 ## Pages
 
 With `pagination`, the caller gets `--limit`, `--cursor` and `--all`, and `run` gets `paging: { limit, cursor }`:
 
-- `limit` is a number the framework has checked against `maxLimit`. Return at most that many items; more is `INTERNAL`.
-- `cursor` is `undefined` for the first page. After that it is a `nextCursor` you returned, or whatever the caller typed. Refuse one you do not know with the issue `{ flag: "cursor", message }` above.
-- `nextCursor` is `null` or left out on the last page.
+- **`limit`** is already checked against `maxLimit`. Return at most that many items; more is `INTERNAL`.
+- **`cursor`** is `undefined` for the first page. After that it is whatever the caller typed, so refuse one you do not know, as above. That is an issue only of a call that got a `cursor`; without one it is `INTERNAL`.
+- **`nextCursor`** is `null` or left out on the last page.
 
-**`--all` calls `run` once for each page**, with the same `limit` and each `nextCursor` in turn, until there is none. The Dependencies are built once for all of them. The caller gets a single Envelope with every item. When one page fails, the whole Run fails with that failure and the caller gets no items. The same holds when the Run [is stopped](runs.md#after-a-run-is-stopped) before the last page. With `--output -` nothing is sent before the last page has arrived. Do not write a loop or an `--all` of your own.
+**`--all` calls `run` once for each page** and joins them in one Envelope, so write no loop of your own. When one page fails, the whole Run fails with that failure.
 
-Without `pagination`, `run` gets no `paging`, and `page(items)` holds the whole list.
-
-### A next page in a header
-
-For a service that names the next page in a header, give [the HTTP client](http.md#a-request) a function as the `reply`:
-
-```ts
-// src/products.ts
-import type { HttpClient, HttpResult } from "@aclx/core/http";
-import { z } from "zod";
-
-const namesSchema = z.array(z.string());
-
-export interface NamePage {
-  readonly names: readonly string[];
-  readonly link: string | null;
-}
-
-export async function productNames(
-  service: HttpClient,
-  cursor: string | undefined,
-): Promise<HttpResult<NamePage>> {
-  return service.read({
-    path: ["products", "names"],
-    query: { cursor, limit: 100 },
-    reply: (body, headers) => ({
-      names: namesSchema.parse(JSON.parse(new TextDecoder().decode(body))),
-      link: headers.get("link"),
-    }),
-  });
-}
-```
+Without `pagination`, `page(items)` holds the whole list.
 
 ## Fields
 
-`--fields id,status` picks top-level fields of the item. `fields.default` lists those the caller gets without it, or all of them when you leave it out. `--value` does not work with a list, not even for one item. Return whole items: the framework drops the rest, then checks what is left. `run` also receives `fields`, in case your source can send less.
-
-A Collection must be the whole output, not a field in an object, and only a `read` command may have pages.
+`--fields id,total` picks top-level fields of the item. `fields.default` lists those the caller gets without it, or all of them when you leave it out. Return whole items: the framework drops the rest. `run` also receives `fields`, in case your source can send less.
 
 ## The size limit
 
-An Envelope on stdout holds at most 16 KiB, the **Output budget**, because agents read it into their context. A larger result is never cut. The Run fails with `OUTPUT_LIMIT_EXCEEDED`, and `details.envelope.path` names a file with the whole Envelope.
+An Envelope on stdout holds at most 16 KiB, the **Output budget**, because agents read it into their context. A larger result is never cut: the Run fails with `OUTPUT_LIMIT_EXCEEDED`, which names a file with the whole Envelope.
 
-This is the limit `--all` meets first. Choose small `fields.default` and `defaultLimit` values, and let callers use `--output <path>`, which writes the items to a file as one JSON object per line and has no limit. `outputBudget` in `defineCli` changes the limit, in bytes.
+Choose small `fields.default` and `defaultLimit` values. A caller of a long list uses `--all --output <path>`, which writes one JSON object per line and has no limit. Without `--all` the file holds one page. `outputBudget` in `defineCli` changes the limit, in bytes.

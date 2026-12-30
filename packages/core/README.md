@@ -76,27 +76,26 @@ Every command module needs both exports: the command as `default`, and as `input
 
 ## Docs
 
-These pages are in the package, in `node_modules/@aclx/core/docs/`. They say what the types cannot: what happens when a command runs.
+These pages are in the package, in `node_modules/@aclx/core/docs/`, and describe the version that is installed. Read those that your change is about:
 
-| Page                                    | Read it to                                                                                                                                                                         |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [commands.md](docs/commands.md)         | Declare a command's input, flags, arguments, Examples and groups                                                                                                                   |
-| [runs.md](docs/runs.md)                 | See what runs when and where output goes; add `plan`, `confirm`, a key or `pending`; obey `--timeout` and Ctrl+C; work behind a proxy                                              |
-| [failures.md](docs/failures.md)         | Report a failure with `fail()`: which Error code, which `outcome`, which next command; also after several changes over HTTP, and from errors of a form of its own                  |
-| [collections.md](docs/collections.md)   | Return a list, page by page, and know how `--all` and the size limit work                                                                                                          |
-| [settings.md](docs/settings.md)         | Read values such as a service's address from variables and Profiles, checked and typed                                                                                             |
-| [signing-in.md](docs/signing-in.md)     | Require a sign-in for the commands that act on an account, let a person approve it in the browser, with a code on another device or with a token, and get the token in the factory |
-| [dependencies.md](docs/dependencies.md) | Give handlers an API client or a database                                                                                                                                          |
-| [http.md](docs/http.md)                 | Send requests to an HTTP service, read the reply with a schema, and report what went wrong with the right Error code, and whether a write was made                                 |
-| [uploads.md](docs/uploads.md)           | Send a file, a form or bytes to an HTTP service                                                                                                                                    |
-| [files.md](docs/files.md)               | Take a file or an image as input, or return one                                                                                                                                    |
-| [testing.md](docs/testing.md)           | Test commands in process with `testCli`, and check the whole CLI with `checkCli`                                                                                                   |
-| [publishing.md](docs/publishing.md)     | Publish the CLI with a binary, and with docs, a changelog and skills that agents can find; how it is installed and upgraded                                                        |
+- [commands.md](docs/commands.md): input, flags, what a command may change, a dry run, secrets, groups
+- [failures.md](docs/failures.md): which Error code, which `outcome`, which next command
+- [collections.md](docs/collections.md): return a list, page by page
+- [settings.md](docs/settings.md): read values such as a service's address from variables and Profiles
+- [dependencies.md](docs/dependencies.md): wire the CLI together, and give handlers an API client or a database
+- [http.md](docs/http.md): send requests to an HTTP service, and report what went wrong
+- [signing-in.md](docs/signing-in.md): require a sign-in, and get its token
+- [files.md](docs/files.md): take, return or upload a file or an image
+- [runs.md](docs/runs.md): what runs when, work that goes on after the command, `--timeout` and Ctrl+C, a proxy
+- [testing.md](docs/testing.md): test commands, and check the whole CLI
+- [publishing.md](docs/publishing.md): the binary, docs, a changelog and skills for agents, install and upgrade
 
 The types are the reference for names, options and arguments. Start at [dist/index.d.ts](dist/index.d.ts), [dist/http.d.ts](dist/http.d.ts) and [dist/testing.d.ts](dist/testing.d.ts).
 
-If agents work on your CLI, put this line in its `AGENTS.md`:
+## Point agents to the docs
+
+Put this in the `AGENTS.md` beside your `package.json`, so that every agent that works on your CLI reads the docs of the installed version:
 
 ```md
-Before you write code that uses `@aclx/core`, read `node_modules/@aclx/core/README.md` and the page in `node_modules/@aclx/core/docs/` for what you are changing.
+Before you write code that uses `@aclx/core`, read `node_modules/@aclx/core/README.md` and the pages it lists for what you are changing. They describe the installed version.
 ```
