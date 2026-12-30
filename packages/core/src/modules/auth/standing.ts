@@ -1,12 +1,12 @@
 import type { Secrets } from "../binding/secrets.ts";
 import { type AuthDeclaration, type SIGN_IN_SOURCES, tokenVariable } from "../definition/auth.ts";
-import { needsPerson, type Unusable } from "../envelope/attempt.ts";
 import type { SignInObstacle } from "../envelope/obstacle.ts";
 import type { Host } from "../host/host.ts";
 import type { SourcedSetting, Written } from "../settings/settings.ts";
 import { variableIn } from "../workspace/variable.ts";
 import type { Clock } from "./clock.ts";
 import type { Grant, Held, SignIn, SignInFacts } from "./held.ts";
+import { isOtherInVariable, otherServerInVariable, serverIn } from "./server.ts";
 import { TOKEN_CHARACTERS, unencrypted } from "./tokens.ts";
 
 export type NoToken = { readonly kind: "obstructed"; readonly obstacle: SignInObstacle };
@@ -49,25 +49,6 @@ export interface Standings {
   readonly variable: string;
   of(asked: Asked): Promise<Standing>;
   lasting(stored: Stored): Live | Due | NoToken;
-}
-
-/** The Setting that decides the server, out of those of a Run. */
-export function serverIn(sourced: readonly SourcedSetting[], key: string): SourcedSetting {
-  const server = sourced.find((setting) => setting.key === key);
-  if (server === undefined) throw new TypeError(`Expected auth.server '${key}' to be a Setting`);
-  return server;
-}
-
-export function isOtherInVariable({ source, value, withoutVariable }: SourcedSetting): boolean {
-  const { value: own } = withoutVariable;
-  return source === "variable" && own !== null && own !== value;
-}
-
-/** Why a sign-in stops when the variable of its server names another one than the Profile. */
-export function otherServerInVariable({ variable, value }: SourcedSetting, but: string): Unusable {
-  return needsPerson(
-    `${variable} is ${String(value)}, but ${but}. Ask the user to unset ${variable}, or to sign in to that server with a Profile of its own`,
-  );
 }
 
 export function authRequired(message: string): SignInObstacle {
