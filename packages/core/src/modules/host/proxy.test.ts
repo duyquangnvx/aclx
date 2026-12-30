@@ -346,6 +346,19 @@ describe("a proxy address that cannot be used", ROOM_FOR_A_LOADED_MACHINE, () =>
     },
   );
 
+  test.each([
+    { problem: "wrong input", argv: ["greet", "--nobody"], code: "INVALID_INPUT" },
+    {
+      problem: "a Profile that does not exist",
+      argv: ["greet", "--profile", "nobody"],
+      code: "NOT_FOUND",
+    },
+  ])("is reported only after $problem", async ({ argv, code }) => {
+    const { envelope } = await ran(argv, { FIXTURE_AUTH: "is declared", HTTP_PROXY: "nowhere" });
+
+    expect(envelope).toMatchObject({ error: { code, outcome: "not_started" } });
+  });
+
   test("leaves a command of the framework alone that sends nothing", async () => {
     const { envelope } = await ran(["self", "skills", "status"], { HTTP_PROXY: "nowhere" });
 
