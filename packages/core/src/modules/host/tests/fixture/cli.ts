@@ -18,6 +18,7 @@ const commands = defineCli({
     forgets: async () => import("./commands/forgets.ts"),
     gathers: async () => import("./commands/gathers.ts"),
     greet: async () => import("./commands/greet.ts"),
+    hashes: async () => import("./commands/hashes.ts"),
     holds: async () => import("./commands/holds.ts"),
     ignores: async () => import("./commands/ignores.ts"),
     leaves: async () => import("./commands/leaves.ts"),
