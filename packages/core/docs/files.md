@@ -48,7 +48,7 @@ For a `t.file()` field, return one of:
 
 `t.image()` as an output also checks that the bytes are an image, and adds `width` and `height`.
 
-**Where it goes:** the folder `.<name of the CLI>/artifacts/<runId>/`, at the root of the git repository or else in the working directory. It has its own `.gitignore`, and the framework does not delete old files. `<BIN>_WORKSPACE`, such as `SHOP_WORKSPACE`, moves it. The file is named after its field unless you give a `name`, and two files of one Run need different names.
+**Where it goes:** the file is an **Artifact** in the CLI's **Workspace**, at `.shop/artifacts/<runId>/`. The Workspace is the folder `.shop`, named after the CLI, at the root of the git repository or else in the working directory. `SHOP_WORKSPACE` names another folder to put `.shop` in. The Workspace has its own `.gitignore`, and the framework does not delete old files. An Artifact is named after its field unless you give a `name`, and two of one Run need different names.
 
 **When the file is the whole output**, as in `output: t.file({ mimeType: "application/pdf" })`, the caller also gets `--output <path>` to choose where it goes, and `--output -` for the bytes on stdout.
 

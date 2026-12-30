@@ -37,7 +37,7 @@ Return a failure you expect with [`fail()`](failures.md), and throw for the rest
 
 After a throw from `run`, the `outcome` is `not_applied` on a `read` command and `unknown` on any other. So a throw is right when a write was sent and its reply makes no sense. When you know that nothing changed, or that only a part did, return `fail()` with that `outcome`.
 
-**Await everything you start, and requests that run at the same time together, with `Promise.all`.** With `await stock; await price`, `price` can fail while only `stock` is awaited. An error that nobody handles is `INTERNAL`, even when your handler then returns a success.
+**Await everything you start, and requests that run at the same time together, with `Promise.all`.** With `await stock; await price`, `price` can fail while only `stock` is awaited. Such an **Uncaught error** is `INTERNAL`, even when your handler then returns a success.
 
 ## When the work goes on after the Run
 
@@ -69,7 +69,7 @@ $ shop order export
 {"ok":true,"data":{"id":"export_3","state":"running"},"next":{"command":"shop order export-status export_3","argv":["shop","order","export-status","export_3"]},"meta":{...}}
 ```
 
-Use `pending` only while the work is not finished, because the caller takes a result without `next` as finished. It does not go with [a Collection](collections.md) or a `plan`. `next(path, input)` is typed by the CLI that you registered in [Register](../README.md#a-first-cli).
+Use `pending` only while the work is not finished, because the caller takes a result without `next` as finished. A command with a `plan` can use it too, but `plan` itself never returns it. The result cannot be [a Collection](collections.md). `next(path, input)` is typed by the CLI that you registered in [Register](../README.md#a-first-cli).
 
 Wait in a command only when the caller asks for it, as with `--wait` below, since what runs the CLI may stop a command that takes long.
 

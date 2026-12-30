@@ -15,12 +15,13 @@ Agents wrote CLIs with the packed `@aclx/core` in December 2026, judged by tests
 ## Considered Options
 
 - **A `postinstall` script that writes the pointer.** pnpm [runs no script of a dependency that the project has not allowed](https://pnpm.io/settings/build), and fails the install until someone decides. It would also change files of everyone who installs the package.
-- **A command that writes it**, as `next dev` and `npx convex ai-files install` do. aclx has no command for authors: the binary of an app is run by its users, in projects of theirs. A command that creates a new project could write the pointer, and there is none yet.
-- **A skill for authors.** In [an evaluation of Vercel](https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals), docs behind a skill passed as many tasks as no docs, 53%, and 79% when `AGENTS.md` told the agent to use the skill. An index in `AGENTS.md` passed all.
+- **A command that writes it**, as `next dev` and `npx convex ai-files install` do. aclx has no command for developers: the binary of an app is run by its users, in projects of theirs. A command that creates a new project could write the pointer, and there is none yet.
+- **A skill for developers.** In [an evaluation of Vercel](https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals), docs behind a skill passed as many tasks as no docs, 53%, and 79% when `AGENTS.md` told the agent to use the skill. An index in `AGENTS.md` passed all.
 - **The list of pages in `AGENTS.md`**, as in that evaluation. The copy of an app would name the pages of the version it was made with. The README of the installed version has the list.
 
 ## Consequences
 
+- The two sentences are copied into repositories that aclx cannot change, so the README stays at the root of the package and keeps the list of pages. A page may move or go.
 - A page of the docs changes with the behaviour it describes, and a fact moves out when a type, `checkCli` or a message starts to say it.
 - Before a large change to the docs, run the authoring trial with the old and the new ones, and compare what the agents read as well as what they passed.
 - The docs of an app are something else: they are for the agents that use it, and `--context` names them ([ADR 0010](0010-shipped-resources-are-declared-on-the-cli-and-read-at-runtime.md)).

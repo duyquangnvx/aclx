@@ -170,31 +170,31 @@ export async function placeOrder(service: HttpClient, customer: string, form: Bl
 }
 ```
 
-- **List every refusal that the service documents** for a request after a change, and write the `outcome` yourself, as above. One that is not listed ends in `INTERNAL`, which cannot name what was made. So does a file that cannot be read, so read files before the first request.
+- **List every refusal that the service documents** for a request after a change, and write the `outcome` yourself, as above. A 4xx that you left out ends in `INTERNAL`, which cannot name what was made. So does a file that cannot be read, so read files before the first request.
 - **In a loop**, `partial: undefined` stands for nothing changed yet.
 
 ## Failures
 
 A failure has `ok: false`, a `reason`, a `message` and an `outcome`. After `read` the `outcome` is always `not_applied`. After `write` it is:
 
-| What happened                                                                  | `outcome`                                   | `httpFail` returns                       |
-| ------------------------------------------------------------------------------ | ------------------------------------------- | ---------------------------------------- |
-| No connection was made, or the service did not get the whole request (408)     | `not_applied`                               | `UNAVAILABLE`                            |
-| The reply was lost, or the time ran out or the Run was stopped before it       | `unknown`                                   | `UNAVAILABLE`                            |
-| A status of 500 or more that `notAppliedStatuses` does not list                | `unknown`                                   | `UNAVAILABLE`                            |
-| 429                                                                            | `not_applied`                               | `RATE_LIMITED`                           |
-| 401, or there is no token to send                                              | `not_applied`                               | `AUTH_REQUIRED`                          |
-| The sign-in cannot be used until a person has changed something                | `not_applied`                               | `USER_ACTION_REQUIRED`                   |
-| A proxy refused, or the certificate is bad                                     | `not_applied`                               | `UNAVAILABLE` with `manual`              |
-| A redirect, which the client does not follow                                   | `unknown`, or `not_applied` for 307 and 308 | `UNAVAILABLE` with `manual`              |
-| A refusal that the request lists                                               | `not_applied`                               | Nothing: the command decides             |
-| A reply that does not fit `reply`, or a refusal that the request does not list | `unknown`                                   | It throws, so the Run ends in `INTERNAL` |
+| What happened                                                              | `outcome`                                   | `httpFail` returns                       |
+| -------------------------------------------------------------------------- | ------------------------------------------- | ---------------------------------------- |
+| No connection was made, or the service did not get the whole request (408) | `not_applied`                               | `UNAVAILABLE`                            |
+| The reply was lost, or the time ran out or the Run was stopped before it   | `unknown`                                   | `UNAVAILABLE`                            |
+| A status of 500 or more that `notAppliedStatuses` does not list            | `unknown`                                   | `UNAVAILABLE`                            |
+| 429                                                                        | `not_applied`                               | `RATE_LIMITED`                           |
+| 401, or there is no token to send                                          | `not_applied`                               | `AUTH_REQUIRED`                          |
+| The sign-in cannot be used until a person has changed something            | `not_applied`                               | `USER_ACTION_REQUIRED`                   |
+| A proxy refused, or the certificate is bad                                 | `not_applied`                               | `UNAVAILABLE` with `manual`              |
+| A redirect, which the client does not follow                               | `unknown`, or `not_applied` for 307 and 308 | `UNAVAILABLE` with `manual`              |
+| [A refusal](#refusals), which the request lists                            | `not_applied`                               | Nothing: the command decides             |
+| Any other 4xx, or a reply that does not fit `reply`                        | `unknown`                                   | It throws, so the Run ends in `INTERNAL` |
 
 **Every server error is `UNAVAILABLE`**, also one that the service does not document. A command does not look for the status, and does not read it out of the `message`, whose wording can change.
 
-The client sends a request up to 3 times after a short outage or a 429, within `timeoutMs`, when a second one cannot make the change twice. That is every `read`, `PUT` and `DELETE`, a `write` with an `idempotencyKey`, and any request that certainly changed nothing. Set `idempotent: true` or `false` on a request where your service differs. After a 401 it asks `token` for a newer one and sends the request once more. It waits a quarter of a second, then one second, or as long as `Retry-After` says, and 5 seconds at most in all. The message of a failure says how often it was tried. So write no loop of your own.
+The client sends a request up to 3 times after a short outage or a 429, within `timeoutMs`, when a second one cannot make the change twice. That is every `read`, `PUT` and `DELETE`, a `write` with an `idempotencyKey`, and any request that certainly changed nothing. Set `idempotent: true` or `false` on a request where your service differs. It waits a quarter of a second, then one second, or as long as `Retry-After` says, and 5 seconds at most in all. After a 401 it asks `token` for a newer one and sends the request once more, without a wait. The message of a failure says how often it was tried. So write no loop of your own.
 
-A refusal that answers a second try, after the reply to the first was lost, does not say what the first one did: a `DELETE` that was carried out gets a 404. The failure is then not `refused` but `unavailable`, with the `outcome` `unknown` and what the service answered in `refusal`, and `httpFail` reports it.
+A 4xx that answers a second try, after the reply to the first was lost, does not say what the first one did: a `DELETE` that was carried out gets a 404. The failure is then not `refused` but `unavailable`, with the `outcome` `unknown` and what the service answered in `refusal`, and `httpFail` reports it.
 
 ## Refusals
 
