@@ -5,7 +5,7 @@
     "reason": "A rule that is off needs its reason beside it."
   },
   {
-    "file": "packages/core/src/modules/host/real-host.ts",
+    "file": "packages/core/src/modules/host/ending.ts",
     "comment": "On Windows, Node before 24.20.0 and 26.7.0 crashes when V8 starts this timer during `process.exit()`, as it does soon after a few calls of `fetch`: https://github.com/nodejs/node/pull/61999. Remove this once `engines` excludes them.",
     "reason": "A bug of Node in versions that aclx supports."
   }

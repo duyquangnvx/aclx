@@ -8,8 +8,8 @@ import { addAbortSignal } from "node:stream";
 import { buffer } from "node:stream/consumers";
 import { setImmediate as eventLoopTurn, setTimeout as sleep } from "node:timers/promises";
 import { isatty } from "node:tty";
-import { setFlagsFromString } from "node:v8";
 
+import { endProcess } from "./ending.ts";
 import {
   type Host,
   INTERRUPTS,
@@ -24,7 +24,6 @@ const STDOUT_FD = 1;
 const STDERR_FD = 2;
 const TIME_TO_READ_THE_OUTPUT_MS = 2000;
 const CLOSED_BY_ITS_READER = "EPIPE";
-const LAST_NODE_MAJOR_THAT_CRASHES = 26;
 
 async function queueEmptied(stream: NodeJS.WriteStream): Promise<void> {
   return new Promise((resolve) => {
@@ -118,27 +117,6 @@ function uncaughtErrors(): UncaughtErrors {
   };
 }
 
-function keepV8FromSchedulingDuringExit(): void {
-  if (process.platform !== "win32") return;
-  if (Number.parseInt(process.versions.node, 10) > LAST_NODE_MAJOR_THAT_CRASHES) return;
-  // On Windows, Node before 24.20.0 and 26.7.0 crashes when V8 starts this timer during `process.exit()`, as it does soon after a few calls of `fetch`: https://github.com/nodejs/node/pull/61999. Remove this once `engines` excludes them.
-  setFlagsFromString("--wasm-caching-timeout-ms=0");
-}
-
-function exit(): never {
-  keepV8FromSchedulingDuringExit();
-  // oxlint-disable-next-line local/no-process -- Work the framework stopped waiting for keeps the process alive, and both streams have been written out.
-  process.exit();
-}
-
-function exitEvenIfAnExitListenerThrows(): never {
-  try {
-    exit();
-  } catch {
-    exit();
-  }
-}
-
 export function createRealHost(): Host {
   return {
     argv: process.argv.slice(2),
@@ -175,7 +153,7 @@ export function createRealHost(): Host {
     },
     end: async () => {
       await Promise.all([queueEmptied(process.stdout), queueEmptied(process.stderr)]);
-      exitEvenIfAnExitListenerThrows();
+      endProcess();
     },
     useProxy: async (note) => {
       const { useProxy } = await import("./proxy.ts");
