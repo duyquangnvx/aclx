@@ -19,7 +19,7 @@ function logoutCommand({ cli, host }: AuthScope): FrameworkCommand {
     description: "End the sign-in of the Profile, and keep the Profile",
     output: signedOut,
     execution: { effect: "destructive", idempotency: "natural" },
-    errors: ["AMBIGUOUS", "NOT_FOUND", "USER_ACTION_REQUIRED", "UNAVAILABLE"],
+    errors: ["NOT_FOUND", "USER_ACTION_REQUIRED", "UNAVAILABLE"],
     profile: "stored",
     obstacle: null,
     sendsRequests: true,

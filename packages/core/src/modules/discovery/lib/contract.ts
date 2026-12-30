@@ -9,6 +9,7 @@ import type { Cli, Example, LoadedCommand } from "../../definition/define.ts";
 import { frameworkCommand } from "../../definition/framework-command.ts";
 import {
   CONFIGURATION_CODES,
+  PROFILE_USE_CODES,
   PROXY_CODES,
   RENEWAL_CODES,
   SIGN_IN_CODES,
@@ -126,16 +127,17 @@ function frameworkCodes(command: LoadedCommand): readonly ErrorCode[] {
   ];
 }
 
-const NAMED_PROFILE_CODES = ["USER_ACTION_REQUIRED", "NOT_FOUND"] as const;
-
 function signInCodes({ methods }: NonNullable<Cli["auth"]>): readonly ErrorCode[] {
   return [...SIGN_IN_CODES, ...(waitsForPerson(methods) ? RENEWAL_CODES : [])];
 }
 
 function preparationCodes(cli: Cli, path: string, command: LoadedCommand): readonly ErrorCode[] {
   if (path.split(" ", 1)[0] === SELF) {
-    const { profile } = frameworkCommand(path, command);
-    return cli.settings !== undefined && profile === "unused" ? NAMED_PROFILE_CODES : [];
+    const { profile, sendsRequests } = frameworkCommand(path, command);
+    return [
+      ...(sendsRequests ? PROXY_CODES : []),
+      ...(cli.settings === undefined ? [] : PROFILE_USE_CODES[profile]),
+    ];
   }
   return [
     ...(cli.deps?.errors ?? []),

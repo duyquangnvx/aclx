@@ -64,7 +64,7 @@ export function finishCommand(scope: AuthScope): FrameworkCommand {
     description: "Wait until the user has approved the sign-in that 'login' started, and store it",
     output: signedInSchema,
     execution: { effect: "write", idempotency: "natural" },
-    errors: ["AMBIGUOUS", "NOT_FOUND", "USER_ACTION_REQUIRED", "AUTH_REQUIRED", "UNAVAILABLE"],
+    errors: ["NOT_FOUND", "USER_ACTION_REQUIRED", "AUTH_REQUIRED", "UNAVAILABLE"],
     profile: "stored",
     obstacle,
     sendsRequests: true,

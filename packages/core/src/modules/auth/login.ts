@@ -111,7 +111,7 @@ export function loginCommand(scope: AuthScope): FrameworkCommand {
   return {
     ...offered(scope),
     execution: { effect: "write", idempotency: "natural" },
-    errors: ["AMBIGUOUS", "NOT_FOUND", "USER_ACTION_REQUIRED", "UNAVAILABLE"],
+    errors: ["NOT_FOUND", "USER_ACTION_REQUIRED", "UNAVAILABLE"],
     profile: "stored",
     obstacle,
     sendsRequests: true,
