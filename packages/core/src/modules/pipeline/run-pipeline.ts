@@ -133,7 +133,9 @@ async function execute(
       const error = obstructed(started, "prepare", own.obstacle);
       return { settled: { kind: "failure", error }, debug, profile: null };
     }
-    bound = await cancellation.wait(async () => bindInput(read, host, secrets));
+    const { signal } = cancellation;
+    const io = { cwd: host.cwd, stdin: { bytes: async () => host.stdin.bytes(signal) } };
+    bound = await cancellation.wait(async () => bindInput(read, io, secrets));
     if (bound.ok && offer === "taken") {
       const { profile } = read.framework;
       choice = await cancellation.wait(async () => chooseProfile(cli, host, use, profile));

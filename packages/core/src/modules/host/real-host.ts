@@ -4,6 +4,7 @@ import { Socket } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname } from "node:path";
 import process from "node:process";
+import { addAbortSignal } from "node:stream";
 import { buffer } from "node:stream/consumers";
 import { setImmediate as eventLoopTurn, setTimeout as sleep } from "node:timers/promises";
 import { isatty } from "node:tty";
@@ -152,7 +153,7 @@ export function createRealHost(): Host {
     },
     stdin: {
       isTTY: isatty(STDIN_FD),
-      bytes: async () => new Uint8Array(await buffer(process.stdin)),
+      bytes: async (signal) => new Uint8Array(await buffer(addAbortSignal(signal, process.stdin))),
     },
     stdout: stdoutStream(),
     stderr: stderrStream(),

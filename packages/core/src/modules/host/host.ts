@@ -19,7 +19,7 @@ export interface PayloadStream extends OutputStream {
 
 interface InputStream {
   readonly isTTY: boolean;
-  bytes(): Promise<Uint8Array<ArrayBuffer>>;
+  bytes(signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>>;
 }
 
 /** The Uncaught errors, for which Node ends the process: `listen` calls the listener for each one from then on instead, until `restore`. `raised` gives those since then, one whose promise has just rejected included. */
@@ -46,7 +46,7 @@ export type NpmEnd =
     }
   | { readonly kind: "absent"; readonly node: string };
 
-/** Everything a Run reads from or writes to outside the CLI's own code. `npm` runs the npm that ships with the running Node; when `signal` is aborted it kills that npm and rejects. `end` ends the process with the exit code that was set, once `stdout` and `stderr` have been written out; disposing what `onInterrupt` returned leaves Interrupts to Node again at that moment too, or a little later when a reader does not take the output. */
+/** Everything a Run reads from or writes to outside the CLI's own code. `npm` runs the npm that ships with the running Node; when `signal` is aborted it kills that npm and rejects, as `stdin.bytes` stops reading and rejects, so that neither keeps the process alive. `end` ends the process with the exit code that was set, once `stdout` and `stderr` have been written out; disposing what `onInterrupt` returned leaves Interrupts to Node again at that moment too, or a little later when a reader does not take the output. */
 export interface Host {
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
