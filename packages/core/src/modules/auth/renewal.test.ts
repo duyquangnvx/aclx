@@ -238,7 +238,7 @@ describe("a renewal that fails", () => {
     expect(rejected.envelope).toMatchObject({
       error: {
         code: "AUTH_REQUIRED",
-        message: `The server has ended the sign-in of the Profile 'live'. ${HOW_TO_SIGN_IN}`,
+        message: `The server has ended the sign-in of the Profile 'live'`,
         outcome: "not_started",
         recovery: SIGN_IN_AGAIN,
       },
@@ -300,7 +300,7 @@ describe("a renewal that fails", () => {
     expect(refused.envelope).toMatchObject({
       error: {
         code: "AUTH_REQUIRED",
-        message: `The server does not take the client any more that signed in the Profile 'live'. ${HOW_TO_SIGN_IN}`,
+        message: `The server does not take the client any more that signed in the Profile 'live'`,
         recovery: SIGN_IN_AGAIN,
       },
     });
@@ -325,7 +325,7 @@ describe("a renewal that fails", () => {
     const late = await client.run(["list"], EXPIRED);
     const shown = await client.run(["self", "profile", "show"], EXPIRED);
 
-    const problem = `The sign-in of the Profile 'live' has expired, and the server gave nothing to renew it with. ${HOW_TO_SIGN_IN}`;
+    const problem = `The sign-in of the Profile 'live' has expired, and the server gave nothing to renew it with`;
     expect(early.envelope).toMatchObject({ ok: true });
     expect(late.envelope).toMatchObject({
       error: {
@@ -336,7 +336,9 @@ describe("a renewal that fails", () => {
       },
     });
     expect(shown.envelope).toMatchObject({
-      data: { signIn: { source: "profile", account: ANA, problem } },
+      data: {
+        signIn: { source: "profile", account: ANA, problem: `${problem}. ${HOW_TO_SIGN_IN}` },
+      },
     });
   });
 

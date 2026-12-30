@@ -9,7 +9,7 @@ function withoutToken(obstacle: SignInObstacle): NoAnswer {
   const { message } = obstacle;
   switch (obstacle.code) {
     case "AUTH_REQUIRED":
-      return { ...nothingSent, reason: { reason: "unauthorized" }, what: obstacle.problem };
+      return { ...nothingSent, reason: { reason: "unauthorized" }, what: message };
     case "UNAVAILABLE": {
       const reason =
         obstacle.strategy === "manual"

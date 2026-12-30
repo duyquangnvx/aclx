@@ -190,7 +190,7 @@ describe("a sign-in that nobody can approve any more", () => {
         error: {
           code: "AUTH_REQUIRED",
           outcome: "not_applied",
-          message: expect.stringContaining(ending.message) as unknown,
+          message: ending.message,
           recovery: SIGN_IN_AGAIN,
         },
       });

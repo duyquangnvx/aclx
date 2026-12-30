@@ -177,7 +177,8 @@ async function execute(
     choice,
     unusableProxyVariable: own?.sendsRequests === false ? null : unusableProxyVariable,
   });
-  return { settled, debug, profile };
+  const advised = own === null ? await withRemedy(running, settled) : settled;
+  return { settled: advised, debug, profile };
 }
 
 function profileOffer(cli: Cli, use: ProfileUse | null): ProfileOffer {
@@ -275,7 +276,7 @@ async function buildFailure(
     details,
     strategy,
   });
-  return { kind: "failure", error: await withRemedy(running, error) };
+  return { kind: "failure", error };
 }
 
 type Handling = {

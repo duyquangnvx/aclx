@@ -219,7 +219,7 @@ One command at a time changes the sign-in of a Profile. Several that start with 
 | The server gave no refresh token                                              | The same                                                                 | Stays until the next `login`    |
 
 - **A token that is still live is used** in all of these cases but the one where the server has ended the sign-in. [One that the service refused](#when-the-service-refuses-the-token) is not used again.
-- **The `outcome`** is `not_started` before the factory. When `token()` fails later and your code lets the error through, it is that of [the step the Run was in](#a-command-that-needs-no-account). When that is `unknown` and the command is not `natural`, the [strategy](failures.md) of an `AUTH_REQUIRED` is not `manual`, and the failure names no `login`.
+- **The `outcome`** is `not_started` before the factory. When `token()` fails later and your code lets the error through, it is that of [the step the Run was in](#a-command-that-needs-no-account). When that is `unknown` and the command is not `natural`, the [strategy](failures.md) of an `AUTH_REQUIRED` is not `manual`, and the message names the `login` instead of `error.recovery.command`.
 - **A renewal that was sent is finished.** A command that is stopped meanwhile, by `--timeout`, Ctrl+C or SIGTERM, answers as fast as always, but its process ends only when the new token is stored, after 10 seconds at most. Ctrl+C has no effect until then.
 
 ### When a process is killed
@@ -236,10 +236,10 @@ Every command then fails, with `--dry-run` too:
 
 ```text
 $ shop order get order_7 --profile live
-{"ok":false,"error":{"code":"AUTH_REQUIRED","message":"A sign-in is needed, and the Profile 'live' has none. Run 'shop self auth login --profile live' and show the user the link that it returns","outcome":"not_started","recovery":{"strategy":"manual","command":"shop self auth login --profile live","argv":["shop","self","auth","login","--profile","live"]}},"meta":{...,"profile":"live"}}
+{"ok":false,"error":{"code":"AUTH_REQUIRED","message":"A sign-in is needed, and the Profile 'live' has none","outcome":"not_started","recovery":{"strategy":"manual","command":"shop self auth login --profile live","argv":["shop","self","auth","login","--profile","live"]}},"meta":{...,"profile":"live"}}
 ```
 
-With `token` alone, the message asks for a file with the token instead.
+Run the command and show the user the link that it returns. With `token` alone, do what the message says instead, which asks for a file with the token. When the command used no Profile, the message adds that the user can set `SHOP_TOKEN` for one call.
 
 - **When:** after the input, `--yes` and the Settings, just before the factory. So wrong input is reported first, and nothing has started when the sign-in is missing.
 - **The framework does not ask the service** whether the token is still good. It knows only when the token expires. When the service refuses it, [the client asks for another one](#when-the-service-refuses-the-token).
@@ -332,7 +332,7 @@ The framework keeps a refused sign-in, since the refusal may have another reason
 
 In code of your own, return `fail("AUTH_REQUIRED", { message })` when the second token is refused too, and list the code in the command's `errors`. `--schema` lists it either way, but the type of `fail()` follows what the command declares.
 
-Say only what happened in `message`. The framework adds how to sign in again, for a handler, a `plan` and the factory:
+Say only what happened in `message`, as the error of `token()` does. The framework adds how to sign in again, for a handler, a `plan` and the factory:
 
 ```text
 {"ok":false,"error":{"code":"AUTH_REQUIRED","message":"The shop does not accept the token","outcome":"not_applied","recovery":{"strategy":"manual","command":"shop self auth login --profile live","argv":["shop","self","auth","login","--profile","live"]}},"meta":{...,"profile":"live"}}
@@ -340,7 +340,8 @@ Say only what happened in `message`. The framework adds how to sign in again, fo
 
 - **With `SHOP_TOKEN`** there is no command, since a sign-in would not change the variable. The message ends with "The token came from SHOP_TOKEN, so ask the user to set that variable to another one".
 - **On a CLI with `token` alone** the message also asks for a file with the token.
-- **A `command` of your own stays**, and so does a [strategy](failures.md#recovery) other than `manual`, such as `reconcile` after a `partial` change. The message then ends with "Run 'shop self auth login --profile live' and show the user the link that it returns".
+- **A `command` of your own stays**, and so does a [strategy](failures.md#recovery) other than `manual`, such as `reconcile` after a `partial` change. The message then says "Run 'shop self auth login --profile live' and show the user the link that it returns".
+- **When the command used no Profile**, the message ends with "The user can also set SHOP_TOKEN for one call".
 
 ## Test with a token
 

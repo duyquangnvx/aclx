@@ -99,10 +99,7 @@ function internal(started: Started, stage: Stage, thrown: unknown): Settled {
 
 /** The error of a Run that ends in this stage because the framework cannot give it what it needs. */
 export function obstructed(started: Started, stage: Stage, obstacle: Obstacle): CatalogError {
-  const { command, ...parts } = obstacle;
-  const error = catalogError(standingIn(started, stage), parts);
-  const takesCommand = error.recovery.strategy === "manual";
-  return command === undefined || !takesCommand ? error : suggesting(error, command);
+  return catalogError(standingIn(started, stage), obstacle);
 }
 
 type Known = {
@@ -194,22 +191,20 @@ export async function withNext(
   return next === undefined ? settled : { ...settled, result: { ...settled.result, next } };
 }
 
-/** Tells the caller of an `AUTH_REQUIRED` that the app returned how to get another token: with a command where the failure takes one, and in the message otherwise. */
+/** Tells the caller of an `AUTH_REQUIRED` how to get another token: with a command where the failure takes one, and in the message otherwise. */
 export async function withRemedy(
   { cli: { name, auth }, profile, tokenVariable: variable }: Running,
-  error: CatalogError,
-): Promise<CatalogError> {
-  if (error.code !== "AUTH_REQUIRED" || auth === undefined) return error;
-  const { remedyFor } = await import("../../auth/remedy.ts");
-  const { strategy, command: suggested } = error.recovery;
-  const takesCommand = strategy === "manual" && suggested === undefined;
-  const { advice, command } = remedyFor({ name, auth }, { profile, variable, takesCommand });
-  const advised = advice === null ? error : { ...error, message: sentences(error.message, advice) };
-  return command === null ? advised : suggesting(advised, command);
-}
-
-function sentences(first: string, second: string): string {
-  return `${first}${/[.!?]$/v.test(first) ? "" : "."} ${second}`;
+  settled: Settled,
+): Promise<Settled> {
+  if (auth === undefined || !("error" in settled)) return settled;
+  if (settled.error.code !== "AUTH_REQUIRED") return settled;
+  const { remedied } = await import("../../auth/remedy.ts");
+  const { message: problem, recovery } = settled.error;
+  const takesCommand = recovery.strategy === "manual" && recovery.command === undefined;
+  const unsigned = { problem, profile, variable, takesCommand };
+  const { message, command } = remedied({ name, auth }, unsigned);
+  const error = { ...settled.error, message };
+  return { ...settled, error: command === null ? error : suggesting(error, command) };
 }
 
 /** Settles a failure `plan` or `run` returned; `flags` are the Framework flags whose value the caller gave to that call. */
@@ -235,6 +230,7 @@ export async function returnedFailure(
   const isTheSameCall = decided.error.recovery.strategy === "retry_same_key";
   const suggested =
     command === undefined || isTheSameCall ? undefined : await rendered(running, command);
-  const error = suggested === undefined ? decided.error : suggesting(decided.error, suggested);
-  return { ...decided, error: await withRemedy(running, error) };
+  return suggested === undefined
+    ? decided
+    : { ...decided, error: suggesting(decided.error, suggested) };
 }

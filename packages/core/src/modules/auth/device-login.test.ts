@@ -387,8 +387,7 @@ test("a command without a Sign-in tells how to get one", async () => {
     error: {
       code: "AUTH_REQUIRED",
       outcome: "not_started",
-      message:
-        "A sign-in is needed, and the Profile 'live' has none. Run 'pod-yard self auth login --profile live' and show the user the link that it returns",
+      message: "A sign-in is needed, and the Profile 'live' has none",
       recovery: {
         strategy: "manual",
         command: "pod-yard self auth login --profile live",
