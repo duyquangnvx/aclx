@@ -146,4 +146,10 @@ describe("the failure Envelope", () => {
       "retry" | "retry_same_key" | "reconcile" | "correct_input" | "manual" | "none"
     >();
   });
+
+  test("gives the suggested command in each of its forms, or none of them", () => {
+    expect<Failure["error"]["recovery"]["command"]>().type.toBe<string | undefined>();
+    expect<Failure["error"]["recovery"]["argv"]>().type.toBe<readonly string[] | undefined>();
+    expect<Failure["error"]["recovery"]>().type.toHaveProperty("stdin");
+  });
 });

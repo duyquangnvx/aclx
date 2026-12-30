@@ -93,7 +93,7 @@ export type SuggestedCommand = {
 };
 
 type Recovery = { readonly strategy: RecoveryStrategy } & (
-  | { readonly command?: never }
+  | { readonly [K in keyof SuggestedCommand]?: never }
   | SuggestedCommand
 );
 

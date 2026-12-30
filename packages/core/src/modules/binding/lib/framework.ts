@@ -143,6 +143,15 @@ export function frameworkFlag(name: ReservedName, offers: Offers): FrameworkFlag
   return FRAMEWORK_FLAGS[name];
 }
 
+/** The Framework flags that may be what the caller of a command meant: those it takes and those of Discovery, but never `--yes`, since a guess must not confirm anything. */
+export function frameworkFlagsFor(offers: Offers): readonly ReservedName[] {
+  return Object.values(FRAMEWORK_FLAGS)
+    .map(({ name }) => frameworkFlag(name, offers))
+    .filter((flag) => flag.applies !== "never" || flag.because === undefined)
+    .map(({ name }) => name)
+    .filter((name) => name !== "yes");
+}
+
 /** Whether a Reserved name is that of a Framework flag that takes no value, whatever the command. */
 export function takesNoValue(name: ReservedName): boolean {
   const flag = FRAMEWORK_FLAGS[name];

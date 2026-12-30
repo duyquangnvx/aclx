@@ -1,3 +1,4 @@
+import { didYouMean } from "../../command-tree/did-you-mean.ts";
 import type { InputIssue } from "../../envelope/catalog.ts";
 import { END_OF_FLAGS, isReservedName } from "../reserved.ts";
 import {
@@ -5,6 +6,7 @@ import {
   FORMATS,
   type FrameworkFlag,
   frameworkFlag,
+  frameworkFlagsFor,
   type FrameworkFlags,
   KEY_RULE,
   type ListingFlags,
@@ -33,6 +35,10 @@ export type Tokens = {
 export const STDIN = "-";
 
 const ALIAS_LENGTH = "-x".length;
+
+function fileFormOf(field: Field): string {
+  return `${fileFlagOf(field)} <path|->`;
+}
 
 type State = {
   readonly document: Record<string, unknown>;
@@ -163,11 +169,10 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
   };
   const refuse = (field: Field, inline: string | undefined): void => {
     value(inline);
-    const fileForm = `${fileFlagOf(field)} <path|->`;
     state.issues.push({
       path: [field.key],
       kind: "invalid",
-      message: `--${field.flag} takes no value on the command line, where other processes can see it; give it through ${fileForm}`,
+      message: `--${field.flag} takes no value on the command line, where other processes can see it; give it through ${fileFormOf(field)}`,
     });
   };
   const framework = (spec: FrameworkFlag, inline: string | undefined, shown: string): void => {
@@ -268,8 +273,18 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
       }
     }
   };
-  const unknown = (shown: string): void => {
-    state.issues.push({ path: [], kind: "unknown_flag", message: `Unknown flag '${shown}'` });
+  const closestTo = (name: string): string | undefined => {
+    const argument = plan.positionals.find((field) => field.flag === name);
+    if (argument !== undefined) return `the ${displayName(argument)}`;
+    const [closest] = didYouMean(name, [...plan.flags.keys(), ...frameworkFlagsFor(offers)]);
+    if (closest === undefined) return undefined;
+    const target = plan.flags.get(closest);
+    return `'${target?.kind === "refused" ? fileFormOf(target.field) : `--${closest}`}'`;
+  };
+  const unknown = (shown: string, meant?: string): void => {
+    const suggested = meant === undefined ? "" : `; did you mean ${meant}?`;
+    const message = `Unknown flag '${shown}'${suggested}`;
+    state.issues.push({ path: [], kind: "unknown_flag", message });
   };
   while (index < argv.length) {
     const token = argv[index] ?? "";
@@ -287,7 +302,7 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
       else if (target?.kind === "refused") refuse(target.field, inline);
       else if (target !== undefined) flag(target.field, target.negated, inline, `--${name}`);
       else if (isReservedName(name)) framework(frameworkFlag(name, offers), inline, `--${name}`);
-      else unknown(`--${name}`);
+      else unknown(`--${name}`, closestTo(name));
     } else if (token.startsWith("-") && token.length > 1) {
       const field = token.length === ALIAS_LENGTH ? plan.aliases.get(token.slice(1)) : undefined;
       if (field !== undefined) flag(field, false, undefined, token);

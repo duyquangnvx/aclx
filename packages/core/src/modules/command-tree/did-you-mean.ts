@@ -1,4 +1,5 @@
 const MAX_SUGGESTION_DISTANCE = 2;
+const MIN_SHARE_IN_COMMON = 0.4;
 
 function editDistance(from: string, to: string): number {
   let previous = Array.from({ length: to.length + 1 }, (_, column) => column);
@@ -15,10 +16,19 @@ function editDistance(from: string, to: string): number {
   return previous[to.length] ?? 0;
 }
 
+function shareInCommon(from: string, to: string, distance: number): number {
+  return 1 - distance / Math.max(from.length, to.length);
+}
+
+/** The names that `typed` may be a slip for, the closest one first, and in the order of `names` when two are as close. */
 export function didYouMean(typed: string, names: readonly string[]): readonly string[] {
   return names
     .map((name) => ({ name, distance: editDistance(typed, name) }))
-    .filter(({ distance }) => distance <= MAX_SUGGESTION_DISTANCE)
-    .toSorted((a, b) => a.distance - b.distance || a.name.localeCompare(b.name))
+    .filter(
+      ({ name, distance }) =>
+        distance <= MAX_SUGGESTION_DISTANCE &&
+        shareInCommon(typed, name, distance) >= MIN_SHARE_IN_COMMON,
+    )
+    .toSorted((a, b) => a.distance - b.distance)
     .map(({ name }) => name);
 }

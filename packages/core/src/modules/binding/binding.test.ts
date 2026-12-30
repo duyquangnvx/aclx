@@ -219,7 +219,11 @@ describe("positionals", () => {
 
   test("have no flag form", async () => {
     expect(await issues(input, ["--source", "a"], cli)).toEqual([
-      { path: [], kind: "unknown_flag", message: "Unknown flag '--source'" },
+      {
+        path: [],
+        kind: "unknown_flag",
+        message: "Unknown flag '--source'; did you mean the argument <source>?",
+      },
     ]);
   });
 

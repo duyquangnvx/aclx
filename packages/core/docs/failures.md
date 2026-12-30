@@ -204,6 +204,10 @@ export default defineCommand({
 
 `path` leads to the field in the input. The framework puts the field's flag or argument before your message: `--to: Expected 2026-03-01, the first day, or a later one`. On a paginated list, `{ flag: "cursor", message }` is about [the caller's cursor](collections.md).
 
+The path may go on below the field, as in `["steps", 0, "name"]`, for as long as the input's schema does. It ends at a `t.file()` or `t.image()` field, because what the caller gives there is a path. For a mistake inside the file, name the place in the message, such as `line 3, column name: Expected a name`. TypeScript checks only the first part. A path that the schema does not have ends the Run in `INTERNAL`, and `--debug` shows which one it was.
+
+The caller gets every issue you return, since [the size limit](collections.md#the-size-limit) is only for stdout. When a file can hold thousands of mistakes, return the first ones and say in a last issue how many more there are.
+
 This is for a value the caller typed wrong. For an ID that is well formed and leads to nothing, return `NOT_FOUND`.
 
 ## Failures from a helper

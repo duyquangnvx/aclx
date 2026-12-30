@@ -132,6 +132,8 @@ Both return `envelope`, `exitCode`, `stdout`, `stderr` and `artifacts`. In a typ
 
 A Run gets nothing from the real environment: `env` is empty, stdin is empty, the clock stands still, and the working and home directories are fresh ones, removed at the end of `await using`. Set `env`, `stdin`, `cwd` and the rest for the client or for one Run. See `RunOptions` in [test-cli.d.ts](../dist/modules/testing/test-cli.d.ts).
 
+The clock that stands still, which `now` sets, is the framework's own. It dates the `runId`, measures `durationMs` and tells whether a sign-in has expired. `Date.now()` in your code gives the real time. To set that too, let your [Dependencies](dependencies.md) give your handlers the time, or use the fake timers of your test runner.
+
 `timeout` is the exception: it runs on real time. Let a client of your own wait for `signal`, as the third test does, and choose a time long enough to reach it on a slow machine. When the time is up earlier, the `outcome` is `not_started` and your client is never called.
 
 A handler that sleeps between two requests, such as [`export-wait`](runs.md#limit-a-run-with---timeout), need not make its test wait. Use the fake timers of your test runner, and move them on each time your client has answered. They must cover `setTimeout`, `clearTimeout`, `performance` and `node:timers/promises`. In Vitest that is `vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"], fakeNodeBuiltins: true })`. Without `fakeNodeBuiltins` a `sleep` from `node:timers/promises` really sleeps.
