@@ -127,7 +127,11 @@ describe("an argument that may be a misplaced secret is not repeated", () => {
         "Unexpected argument 3, not shown because it may be a secret",
       ],
     ],
-    ["the value of an unknown flag", ["home", "--pasword=hunter2"], ["Unknown flag '--pasword'"]],
+    [
+      "the value of an unknown flag",
+      ["home", "--pasword=hunter2"],
+      ["Unknown flag '--pasword'; did you mean '--password-file'?"],
+    ],
     ["a value joined to a letter", ["home", "-phunter2"], ["Unknown flag '-p'"]],
   ])("as %s", async (_, argv, messages) => {
     const found = [
