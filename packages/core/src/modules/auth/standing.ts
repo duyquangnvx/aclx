@@ -85,7 +85,9 @@ function serverChanged(profile: string, kept: Written, server: SourcedSetting): 
 
 function inProfile(profile: string, signIn: SignIn, server: SourcedSetting): Stored | NoToken {
   if (signIn.server !== server.value) {
-    return withoutSignIn(profile, server, serverChanged(profile, signIn.server, server));
+    const possible = serverFor(profile, server);
+    if (!possible.ok) return obstructed(possible.problem);
+    return obstructed(authRequired(serverChanged(profile, signIn.server, server)));
   }
   const unsafe = unsafeServer(server);
   return unsafe === null ? { kind: "stored", profile, signIn } : obstructed(unsafe);

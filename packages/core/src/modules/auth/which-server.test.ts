@@ -144,13 +144,23 @@ describe("a stored token", () => {
     await login(client);
     await setProfile(client, "live", "https://later.example.com");
 
-    const kept = await client.run(["list"], { env: { POD_YARD_URL: service.url } });
-    const third = await client.run(["list"], {
+    const result = await client.run(["list"], { env: { POD_YARD_URL: service.url } });
+
+    expect(result.envelope).toMatchObject({ ok: true });
+  });
+
+  test("does not go to a third server, and the Run names the one that the Profile got later", async () => {
+    const service = await startService();
+    const client = clientOf();
+    await setProfile(client, "live", service.url);
+    await login(client);
+    await setProfile(client, "live", "https://later.example.com");
+
+    const result = await client.run(["list"], {
       env: { POD_YARD_URL: "https://third.example.com" },
     });
 
-    expect(kept.envelope).toMatchObject({ ok: true });
-    expect(third.envelope).toMatchObject({
+    expect(result.envelope).toMatchObject({
       error: {
         code: "USER_ACTION_REQUIRED",
         message: expect.stringContaining(
@@ -222,10 +232,26 @@ describe("a stored token", () => {
   });
 });
 
-const PLAIN = "http://shop.example.com";
+const UNENCRYPTED_URL = "http://shop.example.com";
 
-describe("a Run whose Profile nobody can sign in to its server", () => {
+const failureSchema = z.object({ error: z.object({ message: z.string() }) });
+
+describe("a Run without a sign-in whose server login refuses", () => {
   test.each([
+    {
+      why: "there is no Profile, and its address is not https",
+      stored: [],
+      signsInAfter: null,
+      env: { POD_YARD_URL: UNENCRYPTED_URL },
+      message: `No token goes to ${UNENCRYPTED_URL}`,
+    },
+    {
+      why: "there is no Profile, and nothing names one",
+      stored: [],
+      signsInAfter: null,
+      env: {},
+      message: "nothing gives 'url'",
+    },
     {
       why: "a variable names another one than the Profile",
       stored: [{ url: "https://live.example.com" }],
@@ -236,10 +262,10 @@ describe("a Run whose Profile nobody can sign in to its server", () => {
     },
     {
       why: "its address is not https",
-      stored: [{ url: PLAIN }],
+      stored: [{ url: UNENCRYPTED_URL }],
       signsInAfter: null,
       env: {},
-      message: `No token goes to ${PLAIN}`,
+      message: `No token goes to ${UNENCRYPTED_URL}`,
     },
     {
       why: "nothing names one",
@@ -250,10 +276,10 @@ describe("a Run whose Profile nobody can sign in to its server", () => {
     },
     {
       why: "it got an address that is not https after a sign-in",
-      stored: [{ url: "https://live.example.com" }, { url: PLAIN }],
+      stored: [{ url: "https://live.example.com" }, { url: UNENCRYPTED_URL }],
       signsInAfter: 0,
       env: {},
-      message: `No token goes to ${PLAIN}`,
+      message: `No token goes to ${UNENCRYPTED_URL}`,
     },
   ])("gives the reason of login when $why", async ({ stored, signsInAfter, env, message }) => {
     const client = clientOf(
@@ -279,6 +305,8 @@ describe("a Run whose Profile nobody can sign in to its server", () => {
       });
       expect(envelope).not.toHaveProperty("error.recovery.command");
     }
+    const { error } = failureSchema.parse(refused.envelope);
+    expect(result.envelope).toHaveProperty("error.message", error.message);
     expect(result.envelope).toHaveProperty("error.outcome", "not_started");
     expect(shown.envelope).toHaveProperty(
       "data.signIn.problem",
