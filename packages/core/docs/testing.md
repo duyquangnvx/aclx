@@ -1,34 +1,45 @@
 ---
 title: Test a CLI
-description: Run commands in process with testCli and Dependencies of your own, or against a server, and check the whole CLI with checkCli.
+description: Run commands in process with testCli against a server that the test starts, or with Dependencies of your own, and check the whole CLI with checkCli.
 ---
 
 # Test a CLI
 
-`@aclx/core/testing` works in any test runner. `testCli` runs a command through all the steps of [a Run](runs.md), without a process, and returns what the caller would see.
+`@aclx/core/testing` works in any test runner. `testCli` runs a command through all the steps of [a Run](failures.md#what-the-framework-reports-itself), without a process, and returns what the caller would see. Start a server in the test, and the real [HTTP client](http.md) sends its requests there. It does not use `fetch`, so a test that replaces `fetch` catches nothing:
 
 ```ts
 // src/refund.test.ts
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer, type RequestListener } from "node:http";
 import { test } from "node:test";
 
-import type { SignedInView } from "@aclx/core";
 import { assertFail, assertOk, testCli } from "@aclx/core/testing";
 
 import { cli } from "./cli.js";
-import createDeps from "./deps.js";
-import type { settings } from "./settings.js";
-import type { Refund } from "./shop.js";
 
-const env = { SHOP_URL: "https://shop.example.com", SHOP_TOKEN: "test-token" };
-
-const refundAnswers = (refund: Refund) => (view: SignedInView<typeof settings>) => {
-  const deps = createDeps(view);
-  return { ...deps, shop: { ...deps.shop, refund: async () => refund } };
-};
+async function shopThat(answers: RequestListener) {
+  const server = createServer(answers).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(typeof address === "object" && address !== null);
+  const env = { SHOP_URL: `http://127.0.0.1:${address.port}`, SHOP_TOKEN: "test-token" };
+  const client = testCli(cli, { env });
+  return {
+    run: client.run,
+    [Symbol.asyncDispose]: async () => {
+      await client[Symbol.asyncDispose]();
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
 
 test("pays an order back", async () => {
-  await using shop = testCli(cli, { env, deps: refundAnswers({ ok: true, value: "refund_1" }) });
+  await using shop = await shopThat((_request, response) => {
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ refundId: "refund_1" }));
+  });
 
   const result = await shop.run(
     "order refund",
@@ -41,7 +52,7 @@ test("pays an order back", async () => {
 });
 
 test("tells the caller to look at the order when no reply came", async () => {
-  await using shop = testCli(cli, { env, deps: refundAnswers({ ok: false, reason: "no-reply" }) });
+  await using shop = await shopThat((request) => request.socket.destroy());
 
   const result = await shop.run(["order", "refund", "order_7", "--amount", "20", "--yes"]);
 
@@ -57,17 +68,18 @@ test("tells the caller to look at the order when no reply came", async () => {
 
 Both return `envelope`, `exitCode`, `stdout`, `stderr` and `artifacts`. When your code threw, `thrown` holds the error.
 
-A Run gets nothing from the real environment: `env` and `stdin` are empty, and the working and home directories are fresh ones, removed at the end of `await using`. Set what a test needs for the client or for one Run; see `RunOptions` in [test-cli.d.ts](../dist/modules/testing/test-cli.d.ts). The [Settings](settings.md) and [the sign-in](signing-in.md#test-with-a-token) are checked as in the real CLI, so give `env` a variable for each required one.
+With `Retry-After: 0` in a reply such as a 503, the client sends the request again without a wait.
 
-- **`deps`** takes the place of [the factory](dependencies.md) and has its type. Leave it out to test the factory itself.
+## What a Run gets
+
+A Run gets nothing from the real environment: `env` and `stdin` are empty, and the working and home directories are fresh ones, removed at the end of `await using`. Set what a test needs for the client or for one Run; see `RunOptions` in [test-cli.d.ts](../dist/modules/testing/test-cli.d.ts). [The Settings](connect.md#settings) and [the sign-in](accounts.md) are checked as in the real CLI, so give `env` a variable for each required one. Any text will do as the token.
+
+- **`deps`** takes the place of [the factory](connect.md#the-factory) and has its type: `testCli(cli, { env, deps: () => ({ service }) })`. Use it for [a client of your own](own-client.md), or where a test cannot open a port.
 - **`now`** sets the clock of the framework only. `Date.now()` in your code gives the real time.
-- **`flags.timeout`** runs on real time. Let your fake client wait for `view.signal`, and choose a time long enough to reach it on a slow machine.
+- **`flags.timeout`** runs on real time. Choose one long enough to reach the request on a slow machine.
 - **`interrupts`** stands in for Ctrl+C. The framework calls it with a function that interrupts the Run when you call it with `"SIGINT"` or `"SIGTERM"`.
+- **To test with a stored sign-in**, let a Run of the client sign in first, with `--token-file -` and the token as `stdin`, and without the variable: the Runs of one client share what they store.
 - **A handler that prints to stdout** fails here with `INTERNAL`. The real CLI does not check this, and its caller could not read the output.
-
-## Test against a server
-
-To test what [the HTTP client](http.md) sends and how a command reports each reply, start a server in the test. Leave `deps` out and give its address as the Setting, such as `env: { SHOP_URL: "http://127.0.0.1:8080", SHOP_TOKEN: "test-token" }`. With `Retry-After: 0` in a reply such as a 503, the client sends the request again without a wait.
 
 ## Check the whole CLI
 

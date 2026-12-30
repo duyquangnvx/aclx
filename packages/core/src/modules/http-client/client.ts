@@ -99,7 +99,7 @@ function checkTimeout(timeoutMs: number): void {
   );
 }
 
-/** Makes an HTTP client for the Dependencies of an app, and sends nothing yet. What each option means is in `docs/http.md` of this package. */
+/** Makes an HTTP client for the Dependencies of an app, and sends nothing yet. What each option means is in `docs/connect.md` of this package, and how to send a request in `docs/http.md`. */
 export function createHttpClient(options: HttpClientOptions): HttpClient {
   const { service, token, headers: fixed = {}, timeoutMs, signal } = options;
   const url = baseAddress(options.url);

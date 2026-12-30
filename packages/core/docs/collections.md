@@ -10,13 +10,20 @@ Declare the output as `collection(item)` and return `page(items)`. The caller ca
 ```ts
 // src/commands/order/list.ts
 import { collection, defineCommand, fail, page } from "@aclx/core";
+import { HTTP_ERRORS, httpFail } from "@aclx/core/http";
 import { z } from "zod";
 
-import { orderSchema } from "../../shop.js";
+import { orderSchema } from "../../order.js";
 
 export const input = {
   customer: z.string().optional().describe("Keep only the orders of this customer"),
 };
+
+const pageSchema = z.object({
+  items: z.array(orderSchema),
+  next: z.string().nullable(),
+  count: z.number(),
+});
 
 export default defineCommand({
   description: "List orders, newest first",
@@ -26,14 +33,22 @@ export default defineCommand({
     pagination: { defaultLimit: 20, maxLimit: 100 },
   }),
   execution: { effect: "read" },
-  run: async ({ input: { customer }, paging: { limit, cursor }, deps: { shop } }) => {
-    const orders = await shop.orders({ customer, limit, after: cursor });
-    if (orders === null) {
-      return fail("INVALID_INPUT", {
-        issues: [{ flag: "cursor", message: "Expected the nextCursor of an earlier page" }],
-      });
+  errors: HTTP_ERRORS,
+  run: async ({ input: { customer }, paging: { limit, cursor }, deps: { service } }) => {
+    const orders = await service.read({
+      path: ["orders"],
+      query: { customer, limit, after: cursor },
+      reply: pageSchema,
+      refusals: [400],
+    });
+    if (orders.ok) {
+      const { items, next, count } = orders.value;
+      return page(items, { nextCursor: next, total: count });
     }
-    return page(orders.items, { nextCursor: orders.next, total: orders.count });
+    if (orders.reason !== "refused") return httpFail(orders);
+    return fail("INVALID_INPUT", {
+      issues: [{ flag: "cursor", message: "Expected the nextCursor of an earlier page" }],
+    });
   },
 });
 ```
@@ -63,6 +78,4 @@ Without `pagination`, `page(items)` holds the whole list.
 
 ## The size limit
 
-An Envelope on stdout holds at most 16 KiB, the **Output budget**, because agents read it into their context. A larger result is never cut: the Run fails with `OUTPUT_LIMIT_EXCEEDED`, which names a file with the whole Envelope.
-
-Choose small `fields.default` and `defaultLimit` values. A caller of a long list uses `--all --output <path>`, which writes one JSON object per line and has no limit. Without `--all` the file holds one page. `outputBudget` in `defineCli` changes the limit, in bytes.
+A page has to fit [the Output budget](commands.md#output), so choose small `fields.default` and `defaultLimit` values. A caller of a long list uses `--all --output <path>`, which writes one JSON object per line and has no limit. Without `--all` the file holds one page.
