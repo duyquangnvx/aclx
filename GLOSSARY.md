@@ -97,7 +97,7 @@ What a failure says about the change its Run was asked to make: not started, not
 _Avoid_: status, result
 
 **Recovery**:
-The advice in a failure on what the caller should do next: a strategy, which the framework derives and a handler may replace, and for some strategies the exact command to run.
+The advice in a failure on what the caller should do next: a strategy, which the framework derives and the app may replace, and for some strategies the exact command to run.
 _Avoid_: hint, action, fix
 
 **Run**:
