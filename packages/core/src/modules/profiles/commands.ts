@@ -145,13 +145,13 @@ async function signInOf(
 ): Promise<Shown["signIn"]> {
   if (choice.kind === "undecided") return null;
   const profile = "name" in choice ? choice.name : null;
-  const { source, facts, obstacle } = await signIns.shown({ profile, sourced, secrets });
+  const { source, facts, problem } = await signIns.shown({ profile, sourced, secrets });
   return {
     source,
     variable: signIns.variable,
     server: facts?.server ?? null,
     account: facts?.account ?? null,
-    problem: obstacle?.message ?? null,
+    problem,
   };
 }
 

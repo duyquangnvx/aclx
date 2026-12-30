@@ -1,7 +1,6 @@
 import type { Shape } from "../binding/binding.ts";
 import type { Account, AuthDeclaration } from "../definition/auth.ts";
 import { type Attempt, failed } from "../envelope/attempt.ts";
-import type { SignInObstacle } from "../envelope/obstacle.ts";
 import type { Host } from "../host/host.ts";
 import { openProfiles } from "../profiles/profiles.ts";
 import { clockOf } from "./clock.ts";
@@ -13,6 +12,7 @@ import {
   type SignInFacts,
   type TurnProblem,
 } from "./held.ts";
+import { remedied } from "./remedy.ts";
 import { type RunSignIn, runSignIns, type SigningRun } from "./run-sign-in.ts";
 import { type Asked, openStandings, type Standing } from "./standing.ts";
 import { type Starting, starting } from "./starting.ts";
@@ -23,7 +23,7 @@ export type { Started, Target } from "./starting.ts";
 export type { End } from "./waiting.ts";
 
 type Shown = Pick<Standing, "source" | "facts"> & {
-  readonly obstacle: SignInObstacle | null;
+  readonly problem: string | null;
 };
 
 /**
@@ -71,7 +71,12 @@ export function openSignIns({ name: cliName, settings, auth }: SigningCli, host:
     shown: async (asked) => {
       const { source, facts, allowed } = await standings.of(asked);
       const now = allowed.kind === "stored" ? standings.lasting(allowed) : allowed;
-      return { source, facts, obstacle: now.kind === "obstructed" ? now.obstacle : null };
+      if (now.kind !== "obstructed") return { source, facts, problem: null };
+      const { code, message: problem } = now.obstacle;
+      if (code !== "AUTH_REQUIRED") return { source, facts, problem };
+      const inUse = source === "variable" ? variable : null;
+      const unsigned = { problem, profile: asked.profile, variable: inUse, takesCommand: false };
+      return { source, facts, problem: remedied({ name: cliName, auth }, unsigned).message };
     },
     forRun: (run) => {
       run.secrets.note(env[variable]);

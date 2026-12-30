@@ -39,8 +39,7 @@ export function finishCommand(scope: AuthScope): FrameworkCommand {
   const obstacle = variableWins(scope);
   const [byItself, ...others] = waitingMethods(cli.auth.methods);
 
-  const signInAgain = (problem: string, method = byItself): Failed => {
-    const message = `${problem}. Start a new sign-in with the command in 'recovery', and show the user its link`;
+  const signInAgain = (message: string, method = byItself): Failed => {
     const input = others.some((other) => other === method) ? { method } : {};
     return fail("AUTH_REQUIRED", { message, command: suggestion(LOGIN, input) });
   };

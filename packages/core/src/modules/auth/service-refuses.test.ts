@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { type Cli, collection, defineCli, fail } from "../../index.ts";
+import type { GiveToken } from "../definition/auth.ts";
 import type { LoadedCommand } from "../definition/define.ts";
 import { suggestion } from "../envelope/suggestion.ts";
 import { deviceClient, deviceCli, startProvider } from "./tests/provider.ts";
@@ -42,6 +43,10 @@ const LOGIN = {
   command: "pod-yard self auth login --profile live",
   argv: ["pod-yard", "self", "auth", "login", "--profile", "live"],
 };
+
+const viewSchema = z.object({
+  token: z.custom<GiveToken>((value) => typeof value === "function"),
+});
 
 const RUN_LOGIN = `Run '${LOGIN.command}' and show the user the link that it returns`;
 
@@ -153,6 +158,32 @@ describe("an AUTH_REQUIRED that the app returns", () => {
       expect(envelope).toHaveProperty("error.recovery", { strategy: "reconcile" });
     },
   );
+
+  test("says once how to sign in when its message is that of the error of token()", async () => {
+    const command: LoadedCommand = {
+      ...refuses,
+      run: async ({ deps }) => {
+        try {
+          return await viewSchema.parse(deps).token();
+        } catch (error) {
+          const why = z.instanceof(Error).parse(error).message;
+          return fail("AUTH_REQUIRED", { message: `Created the Show. ${why}`, outcome: "partial" });
+        }
+      },
+    };
+    const deps = { load: async () => ({ default: (view: object) => view }) };
+    const client = clientOf({ ...deviceCli(), ...withCommand(command), deps });
+    await setProfile(client, "live", SERVER);
+
+    const { envelope } = await client.run(["cmd"]);
+
+    expect(envelope).toHaveProperty("error", {
+      code: "AUTH_REQUIRED",
+      message: `Created the Show. A sign-in is needed, and the Profile 'live' has none. ${RUN_LOGIN}`,
+      outcome: "partial",
+      recovery: { strategy: "reconcile" },
+    });
+  });
 
   test("stays as it is on a CLI without auth", async () => {
     const client = clientOf(defineCli({ name: "pod-yard", ...withCommand(refuses) }));

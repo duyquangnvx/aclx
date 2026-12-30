@@ -41,9 +41,6 @@ const SIGN_IN_AGAIN = {
   command: "pod-yard self auth login --profile live",
 };
 
-const HOW_TO_SIGN_IN =
-  "Run 'pod-yard self auth login --profile live' and show the user the link that it returns";
-
 const viewSchema = z.object({
   token: z.custom<GiveToken>((value) => typeof value === "function"),
 });
@@ -233,7 +230,7 @@ describe("a refused token that another process has replaced", () => {
     expect(envelope).toMatchObject({
       error: {
         code: "AUTH_REQUIRED",
-        message: `A sign-in is needed, and the Profile 'live' has none. ${HOW_TO_SIGN_IN}`,
+        message: `A sign-in is needed, and the Profile 'live' has none`,
       },
     });
     expect(provider.renewals()).toBe(0);
@@ -255,7 +252,7 @@ describe("a refused token that cannot be replaced", () => {
     const renewals = provider.renewals();
     const next = await client.run(["cmd"], LIVE);
 
-    const message = `The service has refused the token of the Profile 'live', also after a renewal. ${HOW_TO_SIGN_IN}`;
+    const message = `The service has refused the token of the Profile 'live', also after a renewal`;
     expect(envelope).toMatchObject({
       error: { code: "AUTH_REQUIRED", message, recovery: SIGN_IN_AGAIN },
     });
@@ -324,7 +321,7 @@ describe("a refused token that cannot be replaced", () => {
     expect(envelope).toMatchObject({
       error: {
         code: "AUTH_REQUIRED",
-        message: `The server has ended the sign-in of the Profile 'live'. ${HOW_TO_SIGN_IN}`,
+        message: `The server has ended the sign-in of the Profile 'live'`,
         recovery: SIGN_IN_AGAIN,
       },
     });
@@ -357,7 +354,7 @@ describe("a refused token that cannot be replaced", () => {
     expect(envelope).toMatchObject({
       error: {
         code: "AUTH_REQUIRED",
-        message: `The service has refused the token of the Profile 'live', and the server gave nothing to renew it with. ${HOW_TO_SIGN_IN}`,
+        message: `The service has refused the token of the Profile 'live', and the server gave nothing to renew it with`,
         recovery: SIGN_IN_AGAIN,
       },
     });
@@ -376,7 +373,7 @@ describe("a refused token that cannot be replaced", () => {
     expect(envelope).toMatchObject({
       error: {
         code: "AUTH_REQUIRED",
-        message: `The service has refused the token of the Profile 'live', and one that a person gave cannot be renewed. ${HOW_TO_SIGN_IN}`,
+        message: `The service has refused the token of the Profile 'live', and one that a person gave cannot be renewed`,
         recovery: SIGN_IN_AGAIN,
       },
     });

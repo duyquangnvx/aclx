@@ -1,21 +1,16 @@
-import type { DeclarableCode, Details, SuggestedCommand } from "./catalog.ts";
+import type { DeclarableCode, Details } from "./catalog.ts";
 
 type MayLast =
   | { readonly strategy?: undefined }
   | { readonly strategy: "manual"; readonly details: { readonly cause: "network" } };
 
-/** Why the framework cannot give a Run what it needs. `command` is there only when a person is the next step, and `problem` is the message without how to sign in, which the framework adds itself when the app returns an `AUTH_REQUIRED`. */
+/** Why the framework cannot give a Run what it needs. The `message` of an `AUTH_REQUIRED` does not say how to sign in, which `auth/remedy.ts` adds when the Run ends. */
 export type Obstacle = {
   readonly [C in DeclarableCode]: {
     readonly code: C;
     readonly message: string;
     readonly details: Details<C>;
-    readonly command?: SuggestedCommand;
-  } & (C extends "AUTH_REQUIRED"
-    ? { readonly problem: string }
-    : C extends "UNAVAILABLE"
-      ? MayLast
-      : unknown);
+  } & (C extends "UNAVAILABLE" ? MayLast : unknown);
 }[DeclarableCode];
 
 /** Why there is no token for a Run. */

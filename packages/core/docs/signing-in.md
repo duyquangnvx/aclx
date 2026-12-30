@@ -236,10 +236,10 @@ Every command then fails, with `--dry-run` too:
 
 ```text
 $ shop order get order_7 --profile live
-{"ok":false,"error":{"code":"AUTH_REQUIRED","message":"A sign-in is needed, and the Profile 'live' has none. Run 'shop self auth login --profile live' and show the user the link that it returns","outcome":"not_started","recovery":{"strategy":"manual","command":"shop self auth login --profile live","argv":["shop","self","auth","login","--profile","live"]}},"meta":{...,"profile":"live"}}
+{"ok":false,"error":{"code":"AUTH_REQUIRED","message":"A sign-in is needed, and the Profile 'live' has none","outcome":"not_started","recovery":{"strategy":"manual","command":"shop self auth login --profile live","argv":["shop","self","auth","login","--profile","live"]}},"meta":{...,"profile":"live"}}
 ```
 
-With `token` alone, the message asks for a file with the token instead.
+Run the command and show the user the link that it returns. With `token` alone, do what the message says instead, which asks for a file with the token. When the command used no Profile, the message adds that the user can set `SHOP_TOKEN` for one call.
 
 - **When:** after the input, `--yes` and the Settings, just before the factory. So wrong input is reported first, and nothing has started when the sign-in is missing.
 - **The framework does not ask the service** whether the token is still good. It knows only when the token expires. When the service refuses it, [the client asks for another one](#when-the-service-refuses-the-token).
@@ -332,7 +332,7 @@ The framework keeps a refused sign-in, since the refusal may have another reason
 
 In code of your own, return `fail("AUTH_REQUIRED", { message })` when the second token is refused too, and list the code in the command's `errors`. `--schema` lists it either way, but the type of `fail()` follows what the command declares.
 
-Say only what happened in `message`. The framework adds how to sign in again, for a handler, a `plan` and the factory:
+Say only what happened in `message`, as the error of `token()` does. The framework adds how to sign in again, for a handler, a `plan` and the factory:
 
 ```text
 {"ok":false,"error":{"code":"AUTH_REQUIRED","message":"The shop does not accept the token","outcome":"not_applied","recovery":{"strategy":"manual","command":"shop self auth login --profile live","argv":["shop","self","auth","login","--profile","live"]}},"meta":{...,"profile":"live"}}

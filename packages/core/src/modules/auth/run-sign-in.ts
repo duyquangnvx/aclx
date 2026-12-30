@@ -13,9 +13,9 @@ import {
   type TokenAnswer,
   type Tokens,
 } from "./provider.ts";
-import { howToReplace } from "./remedy.ts";
 import {
   type Asked,
+  authRequired,
   type Due,
   type Live,
   type NoToken,
@@ -83,24 +83,22 @@ async function keepRenewed(
   return { kind: "live", token, renewAt: lifetime?.renewAt ?? null };
 }
 
+function rejectedBy(
+  profile: string,
+  provider: Provider,
+  answer: Extract<TokenAnswer, { readonly kind: "refused" }>,
+): NoToken {
+  const why = answer.error === null ? undefined : WHY_SIGN_IN_AGAIN[answer.error];
+  return obstructed(
+    why === undefined
+      ? rejected(provider.token, answer)
+      : authRequired(`${why} the Profile '${profile}'`),
+  );
+}
+
 type Means = { readonly held: Held; readonly standings: Standings; readonly clock: Clock };
 
 export function runSignIns({ held, standings, clock }: Means): (run: SigningRun) => RunSignIn {
-  const { authRequired } = standings;
-
-  const rejectedBy = (
-    profile: string,
-    provider: Provider,
-    answer: Extract<TokenAnswer, { readonly kind: "refused" }>,
-  ): NoToken => {
-    const why = answer.error === null ? undefined : WHY_SIGN_IN_AGAIN[answer.error];
-    return obstructed(
-      why === undefined
-        ? rejected(provider.token, answer)
-        : authRequired(`${why} the Profile '${profile}'`, profile),
-    );
-  };
-
   return (run) => {
     const { secrets, signal, outlast } = run;
     const refused = new Set<string>();
@@ -112,7 +110,7 @@ export function runSignIns({ held, standings, clock }: Means): (run: SigningRun)
       const { profile, signIn } = stored;
       const because = (why: string): NoToken => {
         const problem = `The service has refused the token of the Profile '${profile}', ${why}`;
-        return obstructed(authRequired(problem, profile));
+        return obstructed(authRequired(problem));
       };
       if (signIn.grant === null) return because("and one that a person gave cannot be renewed");
       const due = renewalOf(stored);
@@ -132,9 +130,7 @@ export function runSignIns({ held, standings, clock }: Means): (run: SigningRun)
         case "given": {
           const { token } = allowed;
           if (!refused.has(token)) return { kind: "live", token, renewAt: null };
-          const problem = "The service has refused the token";
-          const message = `${problem}. ${howToReplace(standings.variable)}`;
-          return obstructed({ code: "AUTH_REQUIRED", problem, message, details: null });
+          return obstructed(authRequired("The service has refused the token"));
         }
         case "stored":
           return refused.has(allowed.signIn.token)

@@ -16,7 +16,7 @@ const TOKEN = "eyJhbGciOi.pod-yard_7";
 const SIGNED_IN = { env: { POD_YARD_TOKEN: TOKEN } };
 
 const NO_SIGN_IN =
-  "A sign-in is needed, and there is none. Ask the user to put an access token in a file and give its path to 'pod-yard self auth login --token-file <path>', or to set POD_YARD_TOKEN for one call";
+  "A sign-in is needed, and there is none. Ask the user to put an access token in a file and give its path to 'pod-yard self auth login --token-file <path>'. The user can also set POD_YARD_TOKEN for one call";
 
 const LOGIN = {
   command: "pod-yard self auth login",
@@ -24,7 +24,7 @@ const LOGIN = {
 };
 
 const NOT_A_TOKEN =
-  "A sign-in is needed, and POD_YARD_TOKEN holds a character that no access token has, such as a line break. Ask the user to set it to an access token";
+  "A sign-in is needed, and POD_YARD_TOKEN holds a character that no access token has, such as a line break. The token came from POD_YARD_TOKEN, so ask the user to set that variable to another one";
 
 const RUN_META = {
   runId: "019b76da-a800-7000-8000-000000000000",
