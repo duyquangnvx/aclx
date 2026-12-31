@@ -13,7 +13,7 @@ import { type Brought, type End, type Found, type Pace, type Waiting } from "./w
 
 type Method = Waiting["approval"]["method"];
 
-/** Why no Sign-in comes any more: nothing waits, the Waiting sign-in is for another `server` than the one asked for, or it ended without tokens. The Profile got another server before this call or, with `serverChangedMeanwhile`, during it. */
+/** Why no Sign-in comes any more: nothing waits, the Waiting sign-in is for another `server` than the one asked for, or it ended, `completed` when the Profile lost the Sign-in that it led to. The Profile got another server before this call or, with `serverChangedMeanwhile`, during it. */
 export type Ended =
   | { readonly kind: "ended"; readonly why: "nothingWaits" }
   | {
@@ -152,7 +152,7 @@ export function finishing({ cliName, held, clock }: FinishingMeans): Finish {
         const { access: token, refresh: refreshToken, lifetime } = given.tokens;
         const grant = { from, refreshToken, lifetime, provider };
         const kept: Step = await turn.keep({ server, token, account: null, grant }, secrets);
-        return { pace: "same", end: null, answer: kept };
+        return { pace: "same", end: kept.ok ? "completed" : null, answer: kept };
       });
       return asked.ok ? (asked.value ?? LOOK_AGAIN) : asked;
     });

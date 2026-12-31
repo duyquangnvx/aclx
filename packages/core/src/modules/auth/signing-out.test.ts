@@ -1,3 +1,4 @@
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { describe, expect, onTestFinished, test } from "vitest";
@@ -8,6 +9,7 @@ import { tempDir, unremovable } from "./tests/files.ts";
 import {
   deviceCli,
   deviceClient,
+  FINISH,
   LOGIN,
   LOGOUT,
   type Provider,
@@ -15,6 +17,7 @@ import {
   signedInClient,
   startProvider,
   until,
+  USER_CODE,
 } from "./tests/provider.ts";
 
 const DELETE = ["self", "profile", "delete", "live", "--yes"];
@@ -133,6 +136,61 @@ describe.each(BOTH)("$argv", ({ argv }) => {
         message: expect.stringMatching(/^Could not remove /v) as unknown,
       },
     });
+  });
+});
+
+type Leftover = { readonly provider: Provider; readonly client: TestClient };
+
+async function leftBy(argv: readonly string[]): Promise<Leftover> {
+  const { provider, client, config } = await signedIn();
+  const allow = await unremovableInTest(join(config, "waiting-sign-ins", "live.json"));
+  await client.run(argv);
+  await allow();
+  return { provider, client };
+}
+
+async function leftByAKillBetweenTheRemovals(): Promise<Leftover> {
+  const { provider, client, config } = await signedIn();
+  const file = join(config, "waiting-sign-ins", "live.json");
+  const waiting = await readFile(file);
+  await client.run(LOGOUT);
+  await writeFile(file, waiting);
+  return { provider, client };
+}
+
+describe.each([
+  { by: "a logout that could not remove it", leave: async () => leftBy(LOGOUT) },
+  { by: "a delete that could not remove it", leave: async () => leftBy(DELETE) },
+  { by: "a logout that was killed before that", leave: leftByAKillBetweenTheRemovals },
+])("the Waiting sign-in of a Sign-in that is gone, left by $by", ({ leave }) => {
+  test("is not given out again by login, which starts a new one", async () => {
+    const { provider, client } = await leave();
+
+    const login = await client.run(LOGIN);
+    provider.approve();
+    const finished = await client.run(FINISH);
+
+    expect(login.envelope).toMatchObject({ ok: true, data: { code: `${USER_CODE}-2` } });
+    expect(finished.envelope).toMatchObject({ ok: true });
+    expect((await client.run(["list"])).envelope).toMatchObject({ ok: true });
+  });
+
+  test("ends finish without a request, which says that it was completed", async () => {
+    const { provider, client } = await leave();
+    const pollsBefore = provider.polls();
+
+    const { envelope } = await client.run(FINISH);
+
+    expect(envelope).toMatchObject({
+      error: {
+        code: "AUTH_REQUIRED",
+        message: expect.stringContaining(
+          "The sign-in was completed, and the Profile does not hold it any more",
+        ) as unknown,
+        recovery: { command: "pod-yard self auth login --profile live" },
+      },
+    });
+    expect(provider.polls()).toBe(pollsBefore);
   });
 });
 

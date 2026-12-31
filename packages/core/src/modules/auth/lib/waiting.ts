@@ -13,6 +13,7 @@ import { type Device, deviceSchema } from "./device.ts";
 import { ANSWER_TIMEOUT_MS, type Provider, providerSchema } from "./provider.ts";
 
 const ENDS = [
+  "completed",
   "denied",
   "expired",
   "unknown",
@@ -22,7 +23,7 @@ const ENDS = [
   "portTaken",
 ] as const;
 
-/** How a sign-in stopped waiting without tokens: the person denied it, its time is over, the server does not know it any more, had a problem or took the link for a wrong request, an answer came from another server, or another program has the port for the answer. */
+/** How a sign-in stopped waiting: it led to tokens, which the Sign-in with its `id` holds until something removes or replaces that one, or it got none because the person denied it, its time is over, the server does not know it any more, had a problem or took the link for a wrong request, an answer came from another server, or another program has the port for the answer. */
 export type End = (typeof ENDS)[number];
 
 /** A Waiting sign-in, with the secrets that its method needs in `approval`. The Sign-in that comes from it keeps its `id`. */
