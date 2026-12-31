@@ -14,7 +14,7 @@ import { lostAnswer } from "../../envelope/lost-answer.ts";
 import type { Host } from "../../host/host.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
 import { keepOversized, sizeOf } from "./budget.ts";
-import type { Settled } from "./settled.ts";
+import { fault, type Settled, standingIn } from "./settled.ts";
 
 export type RunReport = {
   readonly envelope: Envelope | DiscoveryEnvelope | null;
@@ -51,8 +51,34 @@ function writeFailure(error: CatalogError, answering: Answering): Envelope {
   return envelope;
 }
 
+async function writeSuccess(
+  settled: Extract<Settled, { readonly kind: "success" }>,
+  answering: Answering,
+): Promise<RunReport> {
+  const { cli, host, runId, debug, report } = answering;
+  const { artifacts, started, stage, limit } = settled;
+  const meta = { ...metaOf(answering), ...settled.meta };
+  const envelope: Envelope = { ok: true, ...settled.result, meta };
+  let line: string;
+  try {
+    line = lineOf(envelope);
+  } catch (thrown) {
+    return writeAnswer(fault(started, stage, thrown), answering);
+  }
+  if (debug) await printErrors(settled, answering);
+  if (limit === null || sizeOf(line) <= limit) {
+    writeEnvelope(envelope, host, line);
+    return { envelope, artifacts };
+  }
+  const workspace = { cliName: cli.name, env: host.env, cwd: host.cwd, runId };
+  const budget = { ...standingIn(started, stage), limit };
+  const kept = await keepOversized(line, budget, workspace, artifacts, report);
+  return { envelope: writeFailure(kept.error, answering), artifacts: kept.artifacts };
+}
+
 export async function writeAnswer(settled: Settled, answering: Answering): Promise<RunReport> {
-  const { cli, host, runId, debug, warnings, report } = answering;
+  if (settled.kind === "success") return writeSuccess(settled, answering);
+  const { host, debug, warnings } = answering;
   if (debug) await printErrors(settled, answering);
   const artifacts = settled.artifacts ?? [];
   switch (settled.kind) {
@@ -63,20 +89,6 @@ export async function writeAnswer(settled: Settled, answering: Answering): Promi
       }
       host.setExitCode(SUCCESS_EXIT_CODE);
       return { envelope: null, artifacts };
-    }
-    case "success": {
-      const meta = { ...metaOf(answering), ...settled.meta };
-      const envelope: Envelope = { ok: true, ...settled.result, meta };
-      const line = lineOf(envelope);
-      const { limit, standing } = settled;
-      if (limit === null || sizeOf(line) <= limit) {
-        writeEnvelope(envelope, host);
-        return { envelope, artifacts };
-      }
-      const workspace = { cliName: cli.name, env: host.env, cwd: host.cwd, runId };
-      const budget = { ...standing, limit };
-      const kept = await keepOversized(line, budget, workspace, artifacts, report);
-      return { envelope: writeFailure(kept.error, answering), artifacts: kept.artifacts };
     }
     case "failure":
       return { envelope: writeFailure(settled.error, answering), artifacts };
@@ -93,7 +105,8 @@ export async function confirmAnswer(
   settled: Settled,
   answering: Answering,
 ): Promise<RunReport> {
-  if (!("standing" in settled) || written.envelope?.ok === false) return written;
-  const lost = await lostAnswer(answering.host, settled.standing);
+  if (!("stage" in settled) || written.envelope?.ok === false) return written;
+  const standing = standingIn(settled.started, settled.stage);
+  const lost = await lostAnswer(answering.host, standing);
   return lost === null ? written : { ...written, envelope: writeFailure(lost, answering) };
 }

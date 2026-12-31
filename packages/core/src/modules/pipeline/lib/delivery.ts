@@ -34,13 +34,26 @@ export type Delivered = {
 
 function settleDelivered(run: Delivered, data: unknown, artifacts: readonly FileRef[]): Settled {
   const { cli, running, mode } = run;
-  const standing = standingIn(running, "deliver");
   if (mode.kind !== "value") {
     const limit = mode.kind === "envelope" ? outputBudgetOf(cli) : null;
-    return { kind: "success", result: { data }, artifacts, standing, limit };
+    return {
+      kind: "success",
+      result: { data },
+      artifacts,
+      started: running,
+      stage: "deliver",
+      limit,
+    };
   }
   const text = valueText(JSON.parse(JSON.stringify(data)), mode.path);
-  return { kind: "printed", text, artifacts, standing, verbose: running.verbose };
+  return {
+    kind: "printed",
+    text,
+    artifacts,
+    started: running,
+    stage: "deliver",
+    verbose: running.verbose,
+  };
 }
 
 function chunkBytes(chunk: unknown): string | Uint8Array {
@@ -83,8 +96,14 @@ async function print(run: Delivered, open: () => Payload): Promise<Settled> {
       if (stop !== null) return stop;
       host.stdout.write(bytes);
     }
-    const standing = standingIn(running, "deliver");
-    return { kind: "printed", text: null, artifacts: [], standing, verbose: running.verbose };
+    return {
+      kind: "printed",
+      text: null,
+      artifacts: [],
+      started: running,
+      stage: "deliver",
+      verbose: running.verbose,
+    };
   };
   return running.cancellation.wait(send);
 }
@@ -178,9 +197,16 @@ async function itemsToFile(
       const error = writeFailed(running, `--output ${path}`, written.cause);
       return { kind: "failure", error };
     }
-    const standing = standingIn(running, "deliver");
     const result = { data: written.ref };
-    return { kind: "success", result, meta, artifacts: [], standing, limit: null };
+    return {
+      kind: "success",
+      result,
+      meta,
+      artifacts: [],
+      started: running,
+      stage: "deliver",
+      limit: null,
+    };
   } finally {
     await cleanUp(destination, report, cancellation);
   }
@@ -200,7 +226,15 @@ export async function list(run: Delivered, listed: Listed): Promise<Settled> {
   if (mode.kind === "stdout")
     return print(run, () => ({ chunks: pieces(jsonLines(items)), heldInFull: true }));
   if (mode.kind === "file") return itemsToFile(run, mode.path, items, meta);
-  const standing = standingIn(running, "deliver");
+  const result = { data: items };
   const limit = outputBudgetOf(cli);
-  return { kind: "success", result: { data: items }, meta, artifacts: [], standing, limit };
+  return {
+    kind: "success",
+    result,
+    meta,
+    artifacts: [],
+    started: running,
+    stage: "deliver",
+    limit,
+  };
 }

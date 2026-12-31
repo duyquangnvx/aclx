@@ -77,9 +77,12 @@ export function lineOf(envelope: Envelope | DiscoveryEnvelope): string {
   return `${JSON.stringify(envelope)}\n`;
 }
 
-/** Writes an Envelope to its stream and sets the exit code. A closed stdout that cost the caller nothing but the answer is left to the exit code alone. */
-export function writeEnvelope(envelope: Envelope | DiscoveryEnvelope, host: Host): void {
-  const line = lineOf(envelope);
+/** Writes an Envelope, whose line the caller may have already, to its stream and sets the exit code. A closed stdout that cost the caller nothing but the answer is left to the exit code alone. */
+export function writeEnvelope(
+  envelope: Envelope | DiscoveryEnvelope,
+  host: Host,
+  line: string = lineOf(envelope),
+): void {
   if (envelope.ok) {
     host.stdout.write(line);
     host.setExitCode(SUCCESS_EXIT_CODE);

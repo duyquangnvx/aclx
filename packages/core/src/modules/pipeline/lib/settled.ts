@@ -21,7 +21,7 @@ import { Abandoned, type Cancellation } from "./cancellation.ts";
 import type { Cause } from "./cause.ts";
 import { outcomeOf, type Stage } from "./stage.ts";
 
-/** What a Run comes to. A success carries its `standing` for the failure that takes its place when it exceeds `limit`, the Output budget, or stdout does not take it; a failure names the `cause` of the Cancellation when that decided it. */
+/** What a Run comes to. A success, printed or not, carries its `started` and `stage` for the failure that takes its place when it exceeds `limit`, the Output budget, JSON cannot carry it or stdout does not take it; a failure names the `cause` of the Cancellation when that decided it. */
 export type Settled =
   | {
       readonly kind: "success";
@@ -30,13 +30,15 @@ export type Settled =
         | { readonly plan: unknown };
       readonly meta?: CollectionMeta;
       readonly artifacts: readonly FileRef[];
-      readonly standing: Standing;
+      readonly started: Started;
+      readonly stage: Stage;
       readonly limit: number | null;
     }
   | {
       readonly kind: "printed";
       readonly text: string | null;
-      readonly standing: Standing;
+      readonly started: Started;
+      readonly stage: Stage;
       readonly artifacts: readonly FileRef[];
       readonly verbose: boolean;
     }

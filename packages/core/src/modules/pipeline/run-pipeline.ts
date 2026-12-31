@@ -42,7 +42,6 @@ import {
   obstructed,
   type Running,
   type Settled,
-  standingIn,
   type Started,
   stopped,
   voided,
@@ -304,9 +303,15 @@ async function planAndRun(handling: Handling, base: HandlerArgs): Promise<Settle
       return fault(running, "plan", thrown);
     }
     if (dryRun) {
-      const standing = standingIn(running, "plan");
       const limit = outputBudgetOf(cli);
-      return { kind: "success", result: { plan }, artifacts: [], standing, limit };
+      return {
+        kind: "success",
+        result: { plan },
+        artifacts: [],
+        started: running,
+        stage: "plan",
+        limit,
+      };
     }
     const late = stopped(running, { outcome: "not_applied" });
     if (late !== null) return late;
