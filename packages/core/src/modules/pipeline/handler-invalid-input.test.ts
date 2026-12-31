@@ -90,6 +90,10 @@ const nested = {
   extra: z.unknown().optional(),
   tree: z.lazy(() => Tree).optional(),
   buyer: z.object({ name: z.string() }).meta({ id: "shop/Buyer~1" }).optional(),
+  seller: z
+    .object({ name: z.string() })
+    .meta({ $ref: "https://example.com/seller.json" })
+    .optional(),
 };
 
 const Tree = z.object({
@@ -122,6 +126,8 @@ describe("a path", () => {
     [["extra", "any", 0], "--extra"],
     [["tree", "children", 0, "children", 1], "--tree"],
     [["buyer", "name"], "--buyer"],
+    [["seller"], "--seller"],
+    [["seller", "name"], "--seller"],
   ])(
     "%j leads into the input, whether or not the caller gave a value there",
     async (path, name) => {
@@ -148,6 +154,7 @@ describe("a path", () => {
     [["cover", "path"]],
     [["tree", "children", 0, "name"]],
     [["buyer", "nmae"]],
+    [["seller", "nmae"]],
     [["toString"]],
   ])("%j does not, so the failure is INTERNAL", async (path) => {
     const result = await runCommand(reporting(path), []);

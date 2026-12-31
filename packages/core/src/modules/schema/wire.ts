@@ -18,25 +18,27 @@ const SCALAR_TYPES: Readonly<Record<string, Scalar>> = {
   boolean: "boolean",
 };
 
-const ROOT_REFERENCE = "#";
 const DEFINITION_PREFIX = "#/$defs/";
 
-function named(reference: string, root: Root): JsonSchema {
-  if (reference === ROOT_REFERENCE) return root;
+function definitionOf(reference: string, root: Root): JsonSchema | undefined {
+  if (!reference.startsWith(DEFINITION_PREFIX)) return undefined;
   const token = reference.slice(DEFINITION_PREFIX.length);
-  const definition = root.$defs?.[token.replaceAll("~1", "/").replaceAll("~0", "~")];
-  if (definition === undefined) {
-    throw new TypeError(`Expected ${reference} to name a definition of the JSON Schema`);
-  }
-  return definition;
+  const name = token.replaceAll("~1", "/").replaceAll("~0", "~");
+  return new Map(Object.entries(root.$defs ?? {})).get(name);
 }
 
-/** A part of the JSON Schema `root`, with the definition its `$ref` names in place of the reference; what stands beside the reference wins. */
-export function dereferenced(schema: JsonSchema, root: Root): JsonSchema {
+function followed(schema: JsonSchema, root: Root, above: readonly string[]): JsonSchema {
   if (typeof schema === "boolean" || schema.$ref === undefined) return schema;
   const { $ref, ...beside } = schema;
-  const definition = dereferenced(named($ref, root), root);
+  const named = above.includes($ref) ? undefined : definitionOf($ref, root);
+  if (named === undefined) return schema;
+  const definition = followed(named, root, [...above, $ref]);
   return typeof definition === "boolean" ? definition : { ...definition, ...beside };
+}
+
+/** A part of the JSON Schema `root`, with the definition its `$ref` names in place of the reference; what stands beside the reference wins. A `$ref` that names no definition of `root` is one that the app wrote in `.meta()`, and stays. */
+export function dereferenced(schema: JsonSchema, root: Root): JsonSchema {
+  return followed(schema, root, []);
 }
 
 function isNull(schema: JsonSchema): boolean {
@@ -46,11 +48,10 @@ function isNull(schema: JsonSchema): boolean {
 function scalarOf(
   declared: JsonSchema,
   root: Root,
-  above: readonly string[] = [],
+  above: readonly JsonSchema[] = [],
 ): Scalar | undefined {
   const schema = dereferenced(declared, root);
-  if (typeof declared === "boolean" || typeof schema === "boolean") return undefined;
-  if (declared.$ref !== undefined && above.includes(declared.$ref)) return undefined;
+  if (typeof schema === "boolean" || above.includes(declared)) return undefined;
   if (schema.type !== undefined) {
     const types = [schema.type].flat().filter((type) => type !== "null");
     const [only] = types;
@@ -59,8 +60,7 @@ function scalarOf(
       : undefined;
   }
   const branches = (schema.anyOf ?? schema.oneOf ?? []).filter((branch) => !isNull(branch));
-  const references = declared.$ref === undefined ? above : [...above, declared.$ref];
-  const scalars = new Set(branches.map((branch) => scalarOf(branch, root, references)));
+  const scalars = new Set(branches.map((branch) => scalarOf(branch, root, [...above, declared])));
   const [only] = scalars;
   return branches.length > 0 && scalars.size === 1 ? only : undefined;
 }

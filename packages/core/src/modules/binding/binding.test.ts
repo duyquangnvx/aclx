@@ -147,6 +147,16 @@ describe("a field whose schema has an id", () => {
     });
   });
 
+  test("is a switch when it is a boolean", async () => {
+    const gift = z.boolean().meta({ id: "Gift" });
+
+    expect(await delivered({ gift }, ["--gift"])).toEqual({ input: { gift: true } });
+    expect(await delivered({ gift }, ["--no-gift"])).toEqual({ input: { gift: false } });
+    expect(await issues({ gift }, ["--gift", "true"])).toEqual([
+      { path: [], kind: "invalid", message: "Unexpected argument 'true'" },
+    ]);
+  });
+
   test("still takes JSON text when it holds an object", async () => {
     const size = z.object({ width: z.number() }).meta({ id: "shop/Size" });
 
@@ -159,6 +169,23 @@ describe("a field whose schema has an id", () => {
     const text: z.ZodType = z.lazy(() => z.union([z.string(), text]));
 
     expect(await delivered({ text }, ["--text", '"o_1"'])).toEqual({ input: { text: "o_1" } });
+  });
+});
+
+describe("a field whose metadata holds a $ref of the author's own", () => {
+  test.each([
+    ["into another document", "https://example.com/order.json"],
+    ["to a place that is not there", "#/components/schemas/Order"],
+    ["to a definition that is not there", "#/$defs/toString"],
+    ["to the whole schema", "#"],
+    ["to itself", "#/$defs/binding~1Own"],
+  ])("binds and is described as without it: %s", async (_, $ref) => {
+    const id = $ref.endsWith("Own") ? { id: "binding/Own" } : {};
+    const order = z.union([z.email(), z.literal("me")]).meta({ ...id, $ref });
+
+    expect(await delivered({ order }, ["--order", "me"])).toEqual({ input: { order: "me" } });
+    expect((await run({ order }, ["--help"])).stdout).toContain("  --order <string>  required\n");
+    expect(await run({ order }, ["--schema"])).toMatchObject({ exitCode: 0 });
   });
 });
 
