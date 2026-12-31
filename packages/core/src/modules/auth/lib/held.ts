@@ -64,7 +64,7 @@ export type Ending = {
   readonly report: (warning: Warning) => void;
 };
 
-type Forgotten = { readonly signIn: boolean };
+type Forgotten = { readonly signIn: boolean; readonly waiting: boolean };
 
 /** What may change in the turn of one Profile, for work that takes no second turn, since that would wait for the first one. Whatever gets tokens calls `canKeep` before it asks for them, as they are given once, and passes them to `keep` first, which notes them in `secrets`. */
 export interface Turn {
@@ -106,6 +106,12 @@ function stillChanging(profile: string): TurnProblem {
 /** The failure of a change that changed nothing. */
 export function unchanged<P>(obstacle: P): Attempt<never, Unfinished<P>> {
   return failed({ obstacle, outcome: "not_applied" });
+}
+
+/** The failure of a change that had already signed the Profile out. */
+export function partlySignedOut<P extends Obstacle>(obstacle: P): Attempt<never, Unfinished<P>> {
+  const message = `The Profile is signed out. ${obstacle.message}`;
+  return failed({ obstacle: { ...obstacle, message }, outcome: "partial" });
 }
 
 function isSame(one: SignIn, other: SignIn): boolean {
@@ -178,7 +184,8 @@ export function openHeld(cliName: string, host: Surroundings, clock: Clock): Hel
         const stopped = await waiting.forget();
         const warning = signIn ? await endAtServer(before, signal) : null;
         if (warning !== null) report(warning);
-        return stopped.ok ? { ok: true, value: { signIn } } : unchanged(stopped.problem);
+        if (stopped.ok) return { ok: true, value: { signIn, waiting: stopped.value } };
+        return signIn ? partlySignedOut(stopped.problem) : unchanged(stopped.problem);
       },
       drop: async ({ from }) => {
         const found = await waitingSignIns.find(profile);

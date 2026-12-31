@@ -9,6 +9,7 @@ import { type Finish, finishing } from "./lib/finishing.ts";
 import {
   type Ending,
   openHeld,
+  partlySignedOut,
   type SignIn,
   type SignInFacts,
   type TurnProblem,
@@ -104,8 +105,8 @@ export function openSignIns({ name: cliName, settings, auth }: SigningCli, host:
         if (!forgotten.ok) return forgotten;
         const removed = await profiles.remove(profile);
         if (removed.ok) return removed;
-        const outcome = forgotten.value.signIn ? "partial" : "not_applied";
-        return failed({ obstacle: removed.problem, outcome });
+        const { signIn, waiting } = forgotten.value;
+        return signIn || waiting ? partlySignedOut(removed.problem) : unchanged(removed.problem);
       });
     },
   };

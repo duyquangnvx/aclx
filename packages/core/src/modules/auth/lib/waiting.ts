@@ -87,12 +87,12 @@ export type Brought =
 
 type Asked<T> = { readonly pace: Pace; readonly end: End | null; readonly answer: T };
 
-/** The Waiting sign-in of one Profile, for whoever has the turn of that Profile. When the file does not hold the one with this `id` any more, `answer` is `over` and `ask` gives null without a request, as it does when the next one is not due. */
+/** The Waiting sign-in of one Profile, for whoever has the turn of that Profile. When the file does not hold the one with this `id` any more, `answer` is `over` and `ask` gives null without a request, as it does when the next one is not due. `forget` says whether there was one. */
 export interface WaitingInTurn {
   start(waiting: Omit<Waiting, "id">): Promise<Attempt<null>>;
   answer(id: string, brought: Brought): Promise<Attempt<"kept" | "over">>;
   ask<T>(id: string, request: () => Promise<Asked<T>>): Promise<Attempt<T | null>>;
-  forget(): Promise<Attempt<null>>;
+  forget(): Promise<Attempt<boolean>>;
 }
 
 /** The Waiting sign-ins, at most one for each Profile. A problem with a file names its path. */
@@ -171,10 +171,7 @@ export function openWaiting(cliName: string, host: Surroundings, clock: Clock): 
         const passedOn = await files.write(profile, { ...kept, intervalMs, askAt, end });
         return passedOn.ok ? { ok: true, value: answer } : passedOn;
       },
-      forget: async () => {
-        const removed = await files.remove(profile);
-        return removed.ok ? { ok: true, value: null } : removed;
-      },
+      forget: async () => files.remove(profile),
     };
   };
 
