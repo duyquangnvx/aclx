@@ -5,14 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import type { z } from "zod";
 
-import {
-  bashLine,
-  bindUnresolved,
-  readArgv,
-  type Offers,
-  parseWire,
-  renderInput,
-} from "../binding/binding.ts";
+import { bashLine, bindUnresolved, readArgv, parseWire, renderInput } from "../binding/binding.ts";
 import { joined } from "../command-tree/resolve.ts";
 import { type CommandLoader, type Commands, isGroup } from "../command-tree/tree.ts";
 import { type Cli, type Example, type LoadedCommand, loadedCommand } from "../definition/define.ts";
@@ -48,16 +41,6 @@ type Checked = { readonly problems: readonly CliProblem[]; readonly loaded: bool
 type Discovered =
   | { readonly ok: true; readonly warnings: readonly Warning[] }
   | { readonly ok: false; readonly message: string; readonly thrown?: unknown };
-
-const NO_OFFERS: Offers = {
-  dryRun: false,
-  idempotencyKey: false,
-  output: false,
-  value: false,
-  fields: false,
-  paging: false,
-  profile: "no-settings",
-};
 
 const CHECK_PREFIX = "aclx-check-";
 const ISSUE_SEPARATOR = "; ";
@@ -152,7 +135,7 @@ async function exampleProblem(
   }
   const line = bashLine(rendered);
   const stdin = new TextEncoder().encode(rendered.stdin ?? "");
-  const read = readArgv(command, rendered.argv.slice(words.length), NO_OFFERS);
+  const read = readArgv(command, rendered.argv.slice(words.length), "no-settings");
   const bound = await bindUnresolved(read, {
     cwd: checking.scratch,
     stdin: { bytes: async () => stdin },

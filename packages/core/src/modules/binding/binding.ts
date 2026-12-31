@@ -1,8 +1,9 @@
 import { z } from "zod";
 
-import type { InputIssue } from "../envelope/catalog.ts";
+import type { Idempotency, InputIssue } from "../envelope/catalog.ts";
 import type { HandlerIssue, JudgedFlag } from "../envelope/fail.ts";
 import { collectionOf } from "../schema/collection.ts";
+import { resourceTypeOf } from "../schema/resource.ts";
 import { chooseDelivery, type DeliveryMode } from "./lib/delivery.ts";
 import { chooseListing, type Listing } from "./lib/listing.ts";
 import {
@@ -20,7 +21,7 @@ import { type Path, resolveInput, stdinClaimsIn, wireShapeOf } from "../schema/r
 import { type RenderedCall, renderCall } from "./lib/render.ts";
 export { bashLine } from "./lib/bash.ts";
 export { jsonProblem } from "./lib/render.ts";
-import type { FrameworkFlags, Offers } from "./lib/framework.ts";
+import type { FrameworkFlags, Offers, ProfileOffer } from "./lib/framework.ts";
 import { formOf, type InputIo, readSources } from "./lib/sources.ts";
 import { type Read, STDIN, tokenize, type Tokens } from "./lib/tokenize.ts";
 import type { Wire } from "../schema/wire.ts";
@@ -31,7 +32,7 @@ export type { Listing } from "./lib/listing.ts";
 export type { BindingOptions, Shape } from "./lib/plan.ts";
 export type { InputIo } from "./lib/sources.ts";
 export type { RenderedCall } from "./lib/render.ts";
-export type { IdempotencyKey, Offers, ProfileOffer } from "./lib/framework.ts";
+export type { IdempotencyKey, ProfileOffer } from "./lib/framework.ts";
 export type { Timeout } from "./lib/timeout.ts";
 export { debugIn, timeoutIn } from "./lib/before-binding.ts";
 
@@ -178,6 +179,8 @@ export type Bindable = {
   readonly input?: Shape;
   readonly cli?: BindingOptions;
   readonly output: z.core.$ZodType;
+  readonly execution: { readonly idempotency?: Idempotency };
+  readonly plan?: unknown;
 };
 
 /** An argv read against a command's declaration: its Framework flags are known, while the files and stdin it names are still unread and its problems unreported. */
@@ -188,10 +191,27 @@ export type ReadArgv = {
   readonly tokens: Tokens;
 };
 
-/** Reads argv after the Command path; `bindInput` does the rest. */
-export function readArgv(command: Bindable, argv: readonly string[], offers: Offers): ReadArgv {
+function offersOf(command: Bindable, profile: ProfileOffer): Offers {
+  const spec = collectionOf(command.output);
+  return {
+    dryRun: command.plan !== undefined,
+    idempotencyKey: command.execution.idempotency === "keyed",
+    output: spec !== undefined || resourceTypeOf(command.output) !== undefined,
+    value: spec === undefined,
+    fields: spec !== undefined,
+    paging: spec?.pagination !== undefined,
+    profile,
+  };
+}
+
+/** Reads argv after the Command path; `bindInput` does the rest. The command's declaration says which Framework flags it takes, except `--profile`, which depends on the CLI. */
+export function readArgv(
+  command: Bindable,
+  argv: readonly string[],
+  profile: ProfileOffer,
+): ReadArgv {
   const plan = planBinding(command.input ?? {}, command.cli);
-  const tokens = tokenize(plan, argv, offers);
+  const tokens = tokenize(plan, argv, offersOf(command, profile));
   return { framework: tokens.framework, command, plan, tokens };
 }
 
