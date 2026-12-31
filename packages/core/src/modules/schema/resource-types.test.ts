@@ -326,6 +326,17 @@ describe("defineCommand rejects a Resource type", () => {
     );
   });
 
+  test("under the .catchall() of an object", () => {
+    const loose = z.object({ id: z.string() }).catchall(z.array(t.file()));
+    const problem =
+      "holds a Resource type in a .catchall(), where no field is declared for its file. Give each file a field of its own, or put a list of files in one";
+    expect(command({ docs: loose }, z.object({}))).toThrow(
+      new Error(`defineCommand: input field 'docs' ${problem}`),
+    );
+    expect(command({}, loose)).toThrow(new Error(`defineCommand: output ${problem}`));
+    expect(command({}, z.object({ doc: t.file() }).catchall(z.string()))).not.toThrow();
+  });
+
   test("with a refinement", () => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The type of a Resource type has no .refine(); the test reaches it at runtime.
     const refined = (t.file() as unknown as z.ZodType).refine(() => true);

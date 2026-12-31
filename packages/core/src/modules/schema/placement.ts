@@ -60,6 +60,12 @@ function check(
     const shape: Readonly<Record<string, z.core.$ZodType>> = schema.shape;
     for (const [key, field] of Object.entries(shape))
       check(field, direction, [...path, key], inside);
+    const { catchall } = schema.def;
+    if (catchall !== undefined && hidesOrHoldsResourceType(catchall)) {
+      throw new Error(
+        `defineCommand: ${where} holds a Resource type in a .catchall(), where no field is declared for its file. Give each file a field of its own, or put a list of files in one`,
+      );
+    }
   } else if (schema instanceof z.ZodUnion) {
     const options: readonly z.core.$ZodType[] = schema.options;
     for (const option of options) check(option, direction, path, inside);
