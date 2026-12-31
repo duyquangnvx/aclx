@@ -19,7 +19,7 @@ export function holdsAnywhere(
 ): boolean {
   if (wanted(schema)) return true;
   // oxlint-disable-next-line no-underscore-dangle -- Zod 4 exposes a schema's children only through its `_zod` definition.
-  const inside = schema instanceof z.ZodLazy ? schema.unwrap() : { ...schema._zod.def };
+  const inside = schema instanceof z.ZodLazy ? schema._zod.innerType : { ...schema._zod.def };
   return partsIn(inside, seen).some((part) => holdsAnywhere(part, wanted, seen));
 }
 

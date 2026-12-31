@@ -22,22 +22,38 @@ const SCALAR_TYPES: ReadonlySet<string> = new Set([
   "enum",
   "literal",
   "date",
+  "template_literal",
 ]);
+
+function wrapped(schema: z.core.$ZodType): z.core.$ZodType | undefined {
+  if (
+    schema instanceof z.ZodOptional ||
+    schema instanceof z.ZodExactOptional ||
+    schema instanceof z.ZodNonOptional ||
+    schema instanceof z.ZodDefault ||
+    schema instanceof z.ZodPrefault ||
+    schema instanceof z.ZodCatch ||
+    schema instanceof z.ZodReadonly
+  ) {
+    return schema.unwrap();
+  }
+  // oxlint-disable-next-line no-underscore-dangle -- `unwrap()` of a lazy schema calls its getter each time, which may build a new schema; only `_zod.innerType` keeps the first one.
+  if (schema instanceof z.ZodLazy) return schema._zod.innerType;
+  return schema instanceof z.ZodPipe ? schema.out : undefined;
+}
+
+function alternatives(schema: z.core.$ZodType): readonly z.core.$ZodType[] | undefined {
+  if (schema instanceof z.ZodUnion) return schema.options;
+  return schema instanceof z.ZodIntersection ? [schema.def.left, schema.def.right] : undefined;
+}
 
 function reach(schema: z.core.$ZodType, path: ValuePath, at: number): Reached {
   const reference = resourceTypeOf(schema)?.output?.reference;
   if (reference !== undefined) return reach(reference, path, at);
-  if (
-    schema instanceof z.ZodOptional ||
-    schema instanceof z.ZodNullable ||
-    schema instanceof z.ZodDefault ||
-    schema instanceof z.ZodReadonly ||
-    schema instanceof z.ZodLazy
-  ) {
-    return reach(schema.unwrap(), path, at);
-  }
-  if (schema instanceof z.ZodUnion) {
-    const options: readonly z.core.$ZodType[] = schema.options;
+  const inner = schema instanceof z.ZodNullable ? schema.unwrap() : wrapped(schema);
+  if (inner !== undefined) return reach(inner, path, at);
+  const options = alternatives(schema);
+  if (options !== undefined) {
     const reached = options.map((option) => reach(option, path, at));
     const kinds = reached.flatMap((each) => ("missing" in each ? [] : each));
     return kinds.length === 0 ? (reached[0] ?? ["unknown"]) : kinds;
@@ -121,6 +137,7 @@ export type ValueLeaf = {
 type Found = { readonly path: ValuePath; readonly types: readonly string[] };
 
 function scalarName(schema: z.core.$ZodType): string {
+  if (schema instanceof z.ZodTemplateLiteral) return "string";
   if (schema instanceof z.ZodEnum) return schema.options.join("|");
   if (schema instanceof z.ZodLiteral) {
     return [...schema.values].map((value) => JSON.stringify(value)).join("|");
@@ -142,16 +159,10 @@ function leavesOf(
       types: [...found.types, "null"],
     }));
   }
-  if (
-    schema instanceof z.ZodOptional ||
-    schema instanceof z.ZodDefault ||
-    schema instanceof z.ZodReadonly ||
-    schema instanceof z.ZodLazy
-  ) {
-    return leavesOf(schema.unwrap(), path, above);
-  }
-  if (schema instanceof z.ZodUnion) {
-    const options: readonly z.core.$ZodType[] = schema.options;
+  const inner = wrapped(schema);
+  if (inner !== undefined) return leavesOf(inner, path, above);
+  const options = alternatives(schema);
+  if (options !== undefined) {
     return options.flatMap((option) => leavesOf(option, path, above));
   }
   if (schema instanceof z.ZodObject) {
