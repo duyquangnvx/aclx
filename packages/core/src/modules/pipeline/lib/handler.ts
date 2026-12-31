@@ -84,13 +84,15 @@ export async function callHandler(
   handler: () => unknown,
 ): Promise<Handled> {
   let returned: unknown;
+  let failed: ReturnedFailure | null;
   try {
     returned = await callApp(host, running.cancellation, handler);
+    failed = isFailed(returned) ? returned : null;
   } catch (thrown) {
     return { ok: false, settled: fault(running, stage, thrown) };
   }
-  if (isFailed(returned)) {
-    return { ok: false, settled: await returnedFailure(running, stage, returned, flags) };
+  if (failed !== null) {
+    return { ok: false, settled: await returnedFailure(running, stage, failed, flags) };
   }
   const unsound = voided(running, stage);
   return unsound === null ? { ok: true, returned } : { ok: false, settled: unsound };

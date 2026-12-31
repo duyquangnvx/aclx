@@ -189,6 +189,103 @@ test("reports an Example that fails the input schema's refinements, keyed by its
   ]);
 });
 
+function strayOutput(text: string): string {
+  return `Stray output: code of the CLI wrote ${JSON.stringify(text)} to the process's standard output, which carries only the Envelope`;
+}
+
+const noisy: CommandLoader = async () => {
+  // oxlint-disable-next-line eslint/no-restricted-globals -- The module writes Stray output on purpose.
+  console.log("loading");
+  return { input: close.input, default: close };
+};
+
+test("reports what the CLI prints: a module under its Command path, and the context under none", async () => {
+  const cli: Cli = {
+    name: "tracker",
+    commands: {
+      issue: defineGroup({
+        description: "Work with issues",
+        commands: {
+          close: noisy,
+        },
+      }),
+      quiet: async () => ({ input: close.input, default: close }),
+    },
+    context: () => {
+      // oxlint-disable-next-line eslint/no-restricted-globals -- The extension writes Stray output on purpose.
+      console.log("asked");
+      return null;
+    },
+  };
+
+  const problems = await checkCli(cli, { packageRoot: PACKAGE_ROOT });
+
+  expect(problems).toEqual([
+    {
+      path: "issue close",
+      message: strayOutput("loading\n"),
+      thrown: expect.any(Error) as unknown,
+    },
+    { path: "", message: strayOutput("asked\n"), thrown: expect.any(Error) as unknown },
+  ]);
+});
+
+test("reports a module that prints on every load once, though the help of its parent loads it too", async () => {
+  const cli: Cli = {
+    name: "tracker",
+    commands: {
+      top: noisy,
+      issue: defineGroup({ description: "Work with issues", commands: { close: noisy } }),
+    },
+  };
+
+  const problems = await checkCli(cli, { packageRoot: PACKAGE_ROOT });
+
+  expect(problems.map(({ path }) => path)).toEqual(["top", "issue close"]);
+});
+
+const SCHEMA_BUG = new Error("the schema is broken");
+
+test.each([
+  {
+    fault: "throws",
+    refinement: () => {
+      throw SCHEMA_BUG;
+    },
+    message: "Its input schema threw: the schema is broken",
+    thrown: SCHEMA_BUG,
+  },
+  {
+    fault: "is asynchronous",
+    refinement: async () => Promise.resolve(true),
+    message: expect.stringMatching(
+      /^Its input schema threw: A schema returned a Promise .* Make every \.refine\(\) and \.transform\(\) in it synchronous/v,
+    ) as unknown,
+    thrown: expect.any(TypeError) as unknown,
+  },
+])(
+  "reports an Example whose input schema $fault, and goes on",
+  async ({ refinement, message, thrown }) => {
+    const checked: LoadedCommand = {
+      ...close,
+      input: { id: z.string().refine(refinement) },
+      examples: [{ description: "Close one", input: { id: "42" } }],
+    };
+    const cli = defineCli({
+      name: "tracker",
+      commands: {
+        checked: async () => ({ input: checked.input, default: checked }),
+        broken: async () => Promise.reject(SCHEMA_BUG),
+      },
+    });
+
+    expect(await checkCli(cli, { packageRoot: PACKAGE_ROOT })).toEqual([
+      { path: "checked", example: 0, message, thrown },
+      expect.objectContaining({ path: "broken" }),
+    ]);
+  },
+);
+
 test("reports an Example whose input is not JSON", async () => {
   const problems = await checkCli(
     withExamples([{ description: "Name a day", input: { id: "42", meta: { at: new Date(0) } } }]),

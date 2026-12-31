@@ -10,6 +10,7 @@ import type { InputPairChecks } from "../definition/input-export.ts";
 import type { DiscoveryEnvelope, Envelope } from "../envelope/envelope.ts";
 import type { FileRef } from "../workspace/workspace.ts";
 import { runnerPackageRoot } from "../host/package-root.ts";
+import { watchStrayOutput } from "../host/stray-output.ts";
 import { runPipeline } from "../pipeline/run-pipeline.ts";
 import { createFakeHost, FIXED_TIME, type Interrupts } from "./fake-host.ts";
 import type {
@@ -93,7 +94,7 @@ const WORKSPACE_PREFIX = "aclx-test-";
 const TEMPORARY_PREFIX = "aclx-test-tmp-";
 const REMOVE_RETRIES = 5;
 
-/** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. Its working directory, its home directory inside it, and the directory it gives the Run as the OS temporary directory, are fresh paths in the real one, created only by what first writes into them and removed when the client is disposed. A typed run renders its input to argv first, as an agent would type it. */
+/** Runs a CLI in-process through the same pipeline as `run(cli)`, on a hermetic fake Host. Its working directory, its home directory inside it, and the directory it gives the Run as the OS temporary directory, are fresh paths in the real one, created only by what first writes into them and removed when the client is disposed. A typed run renders its input to argv first, as an agent would type it. A run rejects with the Stray output of code that it calls, since the real CLI would not answer with a failure for that. */
 export function testCli<const T extends Cli>(
   cli: T & InputPairChecks<T["commands"]>,
   options: TestOptions = {},
@@ -141,7 +142,7 @@ export function testCli<const T extends Cli>(
     };
     return "thrown" in report ? { ...result, thrown: report.thrown } : result;
   };
-  const run = async (
+  const runUnwatched = async (
     target: readonly string[] | string,
     second?: RunOptions | Readonly<Record<string, unknown>>,
     third?: FlagOptions,
@@ -151,6 +152,12 @@ export function testCli<const T extends Cli>(
     }
     const rendered = await renderTyped(cli, target, second ?? {}, third?.flags);
     return execute({ rendered, options: third ?? {} });
+  };
+  const run = async (...call: Parameters<typeof runUnwatched>): Promise<RunResult> => {
+    const { value: result, stray } = await watchStrayOutput(async () => runUnwatched(...call));
+    if (stray === null) return result;
+    if ("thrown" in result) stray.cause = result.thrown;
+    throw stray;
   };
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A typed run's result type comes from the command's declaration, which the pipeline's untyped result cannot prove.
   return {

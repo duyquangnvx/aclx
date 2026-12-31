@@ -36,14 +36,16 @@ export async function buildDeps(
 ): Promise<Built> {
   const { cancellation } = running;
   let deps: unknown;
+  let failed: ReturnedFailure | null;
   try {
     const { default: factory } = await cancellation.wait(declaration.load);
     deps = await callApp(host, cancellation, () => factory(view));
+    failed = isFailed(deps) ? deps : null;
   } catch (thrown) {
     return { ok: false, settled: fault(running, "prepare", thrown) };
   }
-  if (!isFailed(deps)) return { ok: true, deps };
-  return { ok: false, settled: factoryFailure(running, declaration.errors ?? [], deps) };
+  if (failed === null) return { ok: true, deps };
+  return { ok: false, settled: factoryFailure(running, declaration.errors ?? [], failed) };
 }
 
 function factoryFailure(
@@ -67,9 +69,9 @@ export async function disposeDeps(
   cancellation: Cancellation,
 ): Promise<Warning | null> {
   if ((typeof deps !== "object" && typeof deps !== "function") || deps === null) return null;
-  if (!(Symbol.asyncDispose in deps)) return null;
-  const dispose: unknown = deps[Symbol.asyncDispose];
   try {
+    if (!(Symbol.asyncDispose in deps)) return null;
+    const dispose: unknown = deps[Symbol.asyncDispose];
     await callApp(host, cancellation, async () => {
       if (typeof dispose !== "function") {
         throw new TypeError("Expected the Dependencies' [Symbol.asyncDispose] to be a function");

@@ -66,5 +66,4 @@ export interface Host {
   end(): Promise<void>;
   useProxy(note: Secrets["noteForInspect"]): Promise<UnusableProxyVariable | null>;
   npm(args: readonly string[], signal: AbortSignal): Promise<NpmEnd>;
-  runHandler<T>(run: () => Promise<T> | T): Promise<T>;
 }

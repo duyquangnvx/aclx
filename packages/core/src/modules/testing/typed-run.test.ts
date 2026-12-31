@@ -39,6 +39,22 @@ describe("a typed run", () => {
     expect(result).toMatchObject({ exitCode: 0, envelope: { ok: true, data: input } });
   });
 
+  test("rejects when the module of the command prints while it loads", async () => {
+    const noisy: typeof cli = {
+      ...cli,
+      commands: {
+        ...cli.commands,
+        status: async () => {
+          // oxlint-disable-next-line eslint/no-restricted-globals -- The module writes Stray output on purpose.
+          console.log("loading");
+          return cli.commands.status();
+        },
+      },
+    };
+
+    await expect(testCli(noisy).run("status")).rejects.toThrow("Stray output");
+  });
+
   test("rejects a stdin option when the input needs stdin for --input -", async () => {
     await expect(
       testCli(cli).run("echo", { title: "x", note: null }, { stdin: "text" }),

@@ -19,9 +19,11 @@ import { type Cli, type Example, type LoadedCommand, loadedCommand } from "../de
 import type { InputPairChecks } from "../definition/input-export.ts";
 import type { Warning } from "../envelope/envelope.ts";
 import { runnerPackageRoot } from "../host/package-root.ts";
+import { watchStrayOutput } from "../host/stray-output.ts";
 import { runPipeline } from "../pipeline/run-pipeline.ts";
 import { readNpmPackage } from "../resources/npm-package.ts";
 import { missingShippedResources } from "../resources/shipped-resources.ts";
+import { withoutAsyncParse } from "../schema/async-parse.ts";
 import { type SkillFault, skillFaults } from "../skills/check-sources.ts";
 import { createFakeHost, FIXED_TIME } from "./fake-host.ts";
 
@@ -94,6 +96,10 @@ async function discovered(checking: Checking, argv: readonly string[]): Promise<
     : { ok: false, message };
 }
 
+function strayProblems(path: string, stray: Error | null): readonly CliProblem[] {
+  return stray === null ? [] : [problem(path, stray.message, stray)];
+}
+
 async function describedProblems(checking: Checking, path: string): Promise<CliProblem[]> {
   const words = path === "" ? [] : path.split(" ");
   const problems: CliProblem[] = [];
@@ -136,7 +142,13 @@ async function exampleProblem(
   example: Example,
 ): Promise<{ readonly message: string; readonly thrown?: unknown } | null> {
   const shape = command.input ?? {};
-  const parsed = parseWire(shape, example.input);
+  let parsed: ReturnType<typeof parseWire>;
+  try {
+    parsed = parseWire(shape, example.input);
+  } catch (caught) {
+    const thrown = withoutAsyncParse(caught);
+    return { message: `Its input schema threw: ${messageOf(thrown)}`, thrown };
+  }
   if (!parsed.success) {
     return { message: `Its input does not pass the input schema: ${issuesText(parsed.error)}` };
   }
@@ -198,18 +210,25 @@ async function checkBranch(
 ): Promise<readonly CliProblem[]> {
   const problems: CliProblem[] = [];
   let childrenLoad = true;
+  let childPrinted = false;
   for (const [name, node] of Object.entries(commands)) {
     const child = joined(path, name);
     if (isGroup(node)) {
       problems.push(...(await checkBranch(checking, child, node.commands)));
       continue;
     }
-    const checked = await checkLeaf(checking, child, node);
-    problems.push(...checked.problems);
+    const { value: checked, stray } = await watchStrayOutput(async () =>
+      checkLeaf(checking, child, node),
+    );
+    problems.push(...checked.problems, ...strayProblems(child, stray));
     childrenLoad &&= checked.loaded;
+    childPrinted ||= stray !== null;
   }
-  const described = childrenLoad ? await describedProblems(checking, path) : [];
-  return [...described, ...problems];
+  if (!childrenLoad) return problems;
+  const { value: described, stray } = await watchStrayOutput(async () =>
+    describedProblems(checking, path),
+  );
+  return [...described, ...problems, ...strayProblems(path, childPrinted ? null : stray)];
 }
 
 async function contextProblems(checking: Checking): Promise<readonly CliProblem[]> {
@@ -249,7 +268,8 @@ function skillProblem(fault: SkillFault): CliProblem {
  * module's `input` export is the object it passes to `defineCommand`, generates every `--help` and `--schema`, runs
  * `--context`, checks that every declared Shipped resource exists and that a command can name the registry its
  * package is installed from, renders every Skill source, and parses each Example without resolving Resource types
- * and round-trips it through render, bind and compare. It never builds the Dependencies and runs no handler.
+ * and round-trips it through render, bind and compare. It never builds the Dependencies and runs no handler,
+ * and reports what the code it does call prints to stdout.
  * The package root defaults to the nearest `package.json` above the runner's working directory.
  */
 export async function checkCli<const T extends Cli>(
@@ -261,10 +281,11 @@ export async function checkCli<const T extends Cli>(
     packageRoot: options.packageRoot ?? runnerPackageRoot(),
     scratch: join(tmpdir(), `${CHECK_PREFIX}${randomUUID()}`),
   };
-  return [
+  const { value: problems, stray } = await watchStrayOutput(async () => [
     ...(await contextProblems(checking)),
     ...registryProblems(checking),
     ...(await skillFaults(cli, checking.packageRoot)).map(skillProblem),
     ...(await checkBranch(checking, "", cli.commands)),
-  ];
+  ]);
+  return [...problems, ...strayProblems("", stray)];
 }
