@@ -78,7 +78,7 @@ function fieldsOf(input: Shape, { positional, secret }: Listed): Field[] {
   return Object.entries(input).map(([key, field]) => ({
     key,
     flag: flagOf(key),
-    wire: wireOf(schema.properties?.[key] ?? {}),
+    wire: wireOf(schema.properties?.[key] ?? {}, schema),
     required: required.has(key),
     positional: positional.includes(key),
     secret: secret.includes(key),

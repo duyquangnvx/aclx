@@ -117,6 +117,29 @@ describe("self profile set", () => {
       },
     });
   });
+
+  test.each([
+    ["the schema of a Setting", (region: z.ZodType) => region, "--region <eu|us>"],
+    ["the schema inside .nullable()", (region: z.ZodType) => region.nullable(), "--region <eu|us>"],
+    [
+      "a member of a union",
+      (region: z.ZodType) => z.union([region, z.literal("asia")]),
+      "--region <string>",
+    ],
+  ])("takes and describes a Setting when %s has an id", async (where, declared, form) => {
+    const schema = z.enum(["eu", "us"]).meta({ id: `profiles/${where}` });
+    const region = declared(schema).describe("Where the data is");
+    const client = await clientWith({}, cliWith({ cmd: show }, { region }));
+
+    const help = await client.run(["self", "profile", "set", "--help"]);
+    const contract = await client.run(["self", "profile", "set", "--schema"]);
+    const set = await client.run(["self", "profile", "set", "live", "--region", "eu"]);
+
+    expect(help.stdout).toContain(`  ${form}  Where the data is\n`);
+    expect(contract.envelope).toMatchObject({ ok: true });
+    expect(JSON.stringify(contract.envelope)).not.toContain("$ref");
+    expect(set.envelope).toMatchObject({ ok: true, data: { settings: { region: "eu" } } });
+  });
 });
 
 describe("self profile list", () => {

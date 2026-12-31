@@ -3,7 +3,8 @@ import { z } from "zod";
 import type { Shape } from "../binding/binding.ts";
 import { flagOf, type KeyFault, keyFault } from "../binding/keys.ts";
 import { isReservedFlag } from "../binding/reserved.ts";
-import { convert, type Scalar, wireOf } from "../schema/wire.ts";
+import type { JsonSchema } from "../schema/json-schema.ts";
+import { convert, dereferenced, type Scalar, wireOf } from "../schema/wire.ts";
 import { cliVariable, variableIn } from "../workspace/variable.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -24,7 +25,7 @@ type Setting = {
   readonly required: boolean;
   readonly description: string | undefined;
   readonly default: Written | null | undefined;
-  readonly property: z.core.JSONSchema._JSONSchema;
+  readonly property: JsonSchema;
 };
 
 /** The Settings of one Run, checked, by the keys the app declared them under. */
@@ -65,15 +66,26 @@ export function checkSettings(shape: Shape): void {
   settingsIn(shape);
 }
 
+function standingAlone(property: JsonSchema, root: JsonSchema): JsonSchema {
+  const schema = dereferenced(property, root);
+  if (typeof schema === "boolean") return {};
+  const { anyOf, oneOf } = schema;
+  return {
+    ...schema,
+    ...(anyOf === undefined ? {} : { anyOf: anyOf.map((each) => standingAlone(each, root)) }),
+    ...(oneOf === undefined ? {} : { oneOf: oneOf.map((each) => standingAlone(each, root)) }),
+  };
+}
+
 function settingsIn(shape: Shape): readonly Setting[] {
   const schema = z.toJSONSchema(z.object(shape), { io: "input", unrepresentable: "any" });
   const required = new Set(schema.required ?? []);
   return Object.entries(shape).map(([key, own]) => {
-    const property = schema.properties?.[key] ?? {};
-    const wire = wireOf(property);
-    if (wire.kind !== "scalar") throw refused(key, NOT_SCALAR);
-    const { description, default: given } =
-      typeof property === "object" ? property : { description: undefined, default: undefined };
+    const declared = schema.properties?.[key] ?? {};
+    const wire = wireOf(declared, schema);
+    if (wire.kind !== "scalar" || typeof declared === "boolean") throw refused(key, NOT_SCALAR);
+    const property = standingAlone(declared, schema);
+    const { description, default: given } = property;
     return {
       key,
       schema: own,
@@ -122,7 +134,7 @@ const WRITTEN: Readonly<Record<Scalar, () => z.ZodType<Written>>> = {
 };
 
 function writtenField({ schema, scalar, property }: Setting): z.ZodType {
-  const { default: _default, ...described } = typeof property === "object" ? property : {};
+  const { default: _default, ...described } = property;
   const { description } = described;
   const field = WRITTEN[scalar]()
     .superRefine((value, context) => {
