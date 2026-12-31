@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { beforeEndOfFlags } from "../binding/reserved.ts";
 import { locateCommand } from "../command-tree/resolve.ts";
 import type { Commands } from "../command-tree/tree.ts";
@@ -19,6 +21,8 @@ const DISCOVERY_FLAGS = ["--help", "-h", "--schema", "--context", "--version"] a
 const SUCCESS_EXIT_CODE = 0;
 
 const ENVIRONMENT_KEY = "environment";
+const THREW = "The context extension threw";
+const NOT_JSON = "The context extension returned a value that JSON cannot carry";
 const RESERVED_KEY = `The context extension returned '${ENVIRONMENT_KEY}', a key the framework keeps for the variables of the CLI`;
 
 type DiscoveryFlag = (typeof DISCOVERY_FLAGS)[number];
@@ -180,11 +184,17 @@ function takesReservedKey(app: Json): boolean {
 
 function appContext(extension: Cli["context"]): AppContext {
   if (extension === undefined) return { app: null };
+  let returned: Json;
+  try {
+    returned = extension();
+  } catch {
+    return noAppContext(THREW);
+  }
   let app: Json;
   try {
-    app = extension();
+    app = z.json().parse(JSON.parse(JSON.stringify(returned)));
   } catch {
-    return noAppContext("The context extension threw");
+    return noAppContext(NOT_JSON);
   }
   return takesReservedKey(app) ? noAppContext(RESERVED_KEY) : { app };
 }

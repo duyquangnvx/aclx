@@ -4,6 +4,7 @@ import type { Refusal, RefusedAs, Unanswered } from "../failure.ts";
 import { shownAddress } from "./address.ts";
 import type { HttpReply, HttpRequest, NoReply } from "../../exchange/exchange.ts";
 import { silenceOf, starting } from "../../exchange/silence.ts";
+import { withoutAsyncParse } from "../../schema/async-parse.ts";
 import { retryAfterMsOf } from "./retry-after.ts";
 
 type ReplyReader<T> = z.core.$ZodType<T> | ((body: Uint8Array, headers: Headers) => T);
@@ -232,6 +233,6 @@ export function meaningOf<T, R extends Refusal>(
     const value = typeof reply === "function" ? reply(body, headers) : z.parse(reply, jsonIn(body));
     return { ok: true, value };
   } catch (cause) {
-    throw unreadable(`${nameOf(request)}, status ${String(status)}`, cause);
+    throw unreadable(`${nameOf(request)}, status ${String(status)}`, withoutAsyncParse(cause));
   }
 }

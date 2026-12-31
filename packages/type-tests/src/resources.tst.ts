@@ -1,8 +1,10 @@
 import {
+  collection,
   defineCommand,
   type FileSource,
   type ImageRef,
   type ImageSource,
+  page,
   type ResourceType,
   t,
 } from "@aclx/core";
@@ -97,6 +99,53 @@ describe("a Resource type placed in a direction it does not support", () => {
       output: z.object({ summary: report }),
       run: () => ({ summary: "text" }),
     });
+  });
+});
+
+describe("a Resource type where only plain data goes", () => {
+  const item = z.object({ id: z.string(), cover: t.image().optional() });
+  const listing = {
+    description: "List shows",
+    execution: { effect: "read" },
+  } as const;
+
+  test("is a type error in the items of a Collection, before what the handler returns", () => {
+    expect(
+      defineCommand({ ...listing, output: collection(item), run: () => page([]) }),
+    ).type.toRaiseError(
+      "The items of a collection() are plain data: return one file from a command of its own, or return the list with its files in a z.object output",
+    );
+    expect(
+      defineCommand({
+        ...listing,
+        output: collection(item, { pagination: { defaultLimit: 1, maxLimit: 2 } }),
+        run: () => page([{ id: "1", cover: new Uint8Array() }]),
+      }),
+    ).type.toRaiseError(
+      "The items of a collection() are plain data: return one file from a command of its own, or return the list with its files in a z.object output",
+      "Type 'Uint8Array<ArrayBuffer>' is not assignable to type 'string'",
+    );
+  });
+
+  test("may be in a list that a z.object output holds", () => {
+    expect(defineCommand).type.toBeCallableWith({
+      ...listing,
+      output: z.object({ shows: z.array(item) }),
+      run: () => ({ shows: [{ id: "1", cover: new Uint8Array() }] }),
+    });
+  });
+
+  test("is a type error in planOutput", () => {
+    expect(
+      defineCommand({
+        ...base,
+        execution: { effect: "write", idempotency: "natural" },
+        planOutput: z.object({ doc: t.file() }),
+        plan: () => ({ doc: "doc.pdf" }),
+      }),
+    ).type.toRaiseError(
+      "A plan is plain data: describe the file instead of declaring a Resource type, such as by its name",
+    );
   });
 });
 

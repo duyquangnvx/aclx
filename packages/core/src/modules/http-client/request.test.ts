@@ -80,6 +80,23 @@ describe("the reply", () => {
   });
 });
 
+test("a reply schema with an asynchronous check says what to change, in the cause", async () => {
+  const { url } = await startAnswering(200, JSON.stringify("tide"));
+  const reply = z.string().refine(async () => Promise.resolve(true));
+
+  const { envelope, thrown } = await runRead(url, reading({ reply }));
+
+  expect(envelope).toMatchObject({ error: { code: "INTERNAL" } });
+  expect(thrown).toMatchObject({
+    message: `Cannot read the reply to GET ${url}/shows, status 200`,
+    cause: {
+      message: expect.stringContaining(
+        "Make every .refine() and .transform() in it synchronous",
+      ) as unknown,
+    },
+  });
+});
+
 describe("the address", () => {
   test.each([
     { base: "", path: ["shows", "a/b c?d#é%"], sent: "/shows/a%2Fb%20c%3Fd%23%C3%A9%25" },

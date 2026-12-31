@@ -30,6 +30,7 @@ import { pendingParts } from "../envelope/pending.ts";
 import type { Host } from "../host/host.ts";
 import { type Choice, chosenProfile } from "../profiles/profiles.ts";
 import { type CollectionSpec, collectionOf } from "../schema/collection.ts";
+import { parseOutput } from "../schema/deliver.ts";
 import { selfCommands } from "../self/self.ts";
 import { refFile } from "../workspace/workspace.ts";
 import { appDirs } from "../workspace/dirs.ts";
@@ -37,10 +38,10 @@ import { type Answering, confirmAnswer, type RunReport, writeAnswer } from "./li
 import { deliver, type Delivered, list, outputBudgetOf } from "./lib/delivery.ts";
 import {
   fault,
+  inStage,
   obstructed,
   type Running,
   type Settled,
-  standingIn,
   type Started,
   stopped,
   voided,
@@ -287,30 +288,42 @@ async function planAndRun(handling: Handling, base: HandlerArgs): Promise<Settle
     if (pendingParts(planned) !== null) {
       return fault(running, "plan", new TypeError(PENDING_PLAN));
     }
-    const plan = z.safeParse(command.planOutput, planned);
-    if (!plan.success) return fault(running, "plan", plan.error);
+    let plan: unknown;
+    try {
+      plan = z.parse(command.planOutput, planned);
+    } catch (thrown) {
+      return fault(running, "plan", thrown);
+    }
     if (dryRun) {
-      const standing = standingIn(running, "plan");
       const limit = outputBudgetOf(cli);
-      return { kind: "success", result: { plan: plan.data }, artifacts: [], standing, limit };
+      return {
+        kind: "success",
+        result: { plan },
+        artifacts: [],
+        started: running,
+        stage: "plan",
+        limit,
+      };
     }
     const late = stopped(running, { outcome: "not_applied" });
     if (late !== null) return late;
-    runArgs = { ...args, plan: plan.data };
+    runArgs = { ...args, plan };
   }
   const delivered: Delivered = { cli, host, runId, running, mode };
   if (spec !== undefined && listing !== undefined) {
-    return list(delivered, { spec, listing, args: runArgs });
+    return inStage(running, "deliver", async () =>
+      list(delivered, { spec, listing, args: runArgs }),
+    );
   }
   const handled = await callHandler({ host, running, stage: "run" }, () => command.run(runArgs));
   if (!handled.ok) return handled.settled;
   const { returned } = handled;
-  const unfinished = pendingParts(returned);
-  const data = unfinished === null ? returned : unfinished.data;
-  const parsed = z.safeParse(command.output, data);
-  if (!parsed.success) return fault(running, "deliver", parsed.error);
-  const settled = await deliver(delivered, parsed.data);
-  return unfinished === null ? settled : withNext(running, settled, unfinished.next);
+  return inStage(running, "deliver", async () => {
+    const unfinished = pendingParts(returned);
+    const data = unfinished === null ? returned : unfinished.data;
+    const settled = await deliver(delivered, parseOutput(command.output, data));
+    return unfinished === null ? settled : withNext(running, settled, unfinished.next);
+  });
 }
 
 async function settle(

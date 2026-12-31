@@ -48,6 +48,20 @@ describe("a Setting", () => {
       expected: "eu",
     },
     {
+      value: "text whose schema has an id",
+      key: "account",
+      schema: z.string().meta({ id: "settings/Account" }),
+      text: "a_1",
+      expected: "a_1",
+    },
+    {
+      value: "text whose metadata holds a $ref of the author's own",
+      key: "account",
+      schema: z.string().meta({ $ref: "https://example.com/account.json" }),
+      text: "a_1",
+      expected: "a_1",
+    },
+    {
       value: "what its schema makes of the text",
       key: "url",
       schema: z.url().transform((text) => new URL(text).host),

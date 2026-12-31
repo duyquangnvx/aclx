@@ -4,7 +4,7 @@ import { type CatalogError, catalogError } from "../../envelope/catalog.ts";
 import type { CollectionMeta } from "../../envelope/envelope.ts";
 import type { Host } from "../../host/host.ts";
 import { isContent, isFileRef, writable } from "../../schema/content.ts";
-import { type Delivery, deliverContent } from "../../schema/deliver.ts";
+import { type Delivery, type ParsedOutput } from "../../schema/deliver.ts";
 import { valueText } from "../../schema/value-path.ts";
 import {
   type AbsolutePath,
@@ -18,7 +18,7 @@ import { cleanUp, destinationOf } from "./destination.ts";
 import { callHandler } from "./handler.ts";
 import { jsonLines, type Keep, type Listed, walkPages } from "./pages.ts";
 import { fault, type Running, type Settled, standingIn, stoppedIn, voided } from "./settled.ts";
-import { openSpool, type Spool } from "./spool.ts";
+import { openSpool } from "./spool.ts";
 
 export function outputBudgetOf(cli: Cli): number {
   return cli.outputBudget ?? DEFAULT_OUTPUT_BUDGET;
@@ -34,18 +34,26 @@ export type Delivered = {
 
 function settleDelivered(run: Delivered, data: unknown, artifacts: readonly FileRef[]): Settled {
   const { cli, running, mode } = run;
-  const standing = standingIn(running, "deliver");
   if (mode.kind !== "value") {
     const limit = mode.kind === "envelope" ? outputBudgetOf(cli) : null;
-    return { kind: "success", result: { data }, artifacts, standing, limit };
+    return {
+      kind: "success",
+      result: { data },
+      artifacts,
+      started: running,
+      stage: "deliver",
+      limit,
+    };
   }
-  let text: string | null;
-  try {
-    text = valueText(JSON.parse(JSON.stringify(data)), mode.path);
-  } catch (thrown) {
-    return fault(running, "deliver", thrown);
-  }
-  return { kind: "printed", text, artifacts, standing, verbose: running.verbose };
+  const text = valueText(JSON.parse(JSON.stringify(data)), mode.path);
+  return {
+    kind: "printed",
+    text,
+    artifacts,
+    started: running,
+    stage: "deliver",
+    verbose: running.verbose,
+  };
 }
 
 function chunkBytes(chunk: unknown): string | Uint8Array {
@@ -88,30 +96,30 @@ async function print(run: Delivered, open: () => Payload): Promise<Settled> {
       if (stop !== null) return stop;
       host.stdout.write(bytes);
     }
-    const standing = standingIn(running, "deliver");
-    return { kind: "printed", text: null, artifacts: [], standing, verbose: running.verbose };
+    return {
+      kind: "printed",
+      text: null,
+      artifacts: [],
+      started: running,
+      stage: "deliver",
+      verbose: running.verbose,
+    };
   };
-  try {
-    return await running.cancellation.wait(send);
-  } catch (thrown) {
-    return fault(running, "deliver", thrown);
-  }
+  return running.cancellation.wait(send);
 }
 
-export async function deliver(run: Delivered, data: unknown): Promise<Settled> {
+export async function deliver(run: Delivered, output: ParsedOutput): Promise<Settled> {
   const { cli, host, runId, running, mode } = run;
-  if (mode.kind === "stdout") return print(run, () => payloadOf(data));
-  const { path, command, cancellation } = running;
+  if (mode.kind === "stdout") return print(run, () => payloadOf(output.whole()));
+  const { path, cancellation } = running;
   const chosen = destinationOf(cli.name, host, runId, mode, cancellation.over);
   const { destination, references, named } = chosen;
   const fallbackName = path.replaceAll(" ", "-");
   let delivered: Delivery;
   try {
     delivered = await cancellation.wait(async () =>
-      deliverContent(command.output, data, { destination, fallbackName, references }),
+      output.deliver({ destination, fallbackName, references }),
     );
-  } catch (thrown) {
-    return fault(running, "deliver", thrown);
   } finally {
     await cleanUp(destination, running.report, cancellation);
   }
@@ -152,20 +160,15 @@ async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathe
       callHandler({ host, running, stage: "run", flags }, () => command.run(pageArgs)),
     keep,
   });
-  if (walked.kind === "walked") return { ok: true, meta: walked.meta };
-  if (walked.kind === "settled") return { ok: false, settled: walked.settled };
-  return { ok: false, settled: fault(running, "deliver", walked.thrown) };
+  return walked.kind === "walked"
+    ? { ok: true, meta: walked.meta }
+    : { ok: false, settled: walked.settled };
 }
 
 async function spoolToStdout(run: Delivered, listed: Listed): Promise<Settled> {
   const { host, running } = run;
   const { cancellation } = running;
-  let spool: Spool;
-  try {
-    spool = await cancellation.wait(async () => openSpool(host.tmpdir));
-  } catch (thrown) {
-    return fault(running, "deliver", thrown);
-  }
+  const spool = await cancellation.wait(async () => openSpool(host.tmpdir));
   try {
     const gathered = await gather(run, listed, async (items) =>
       cancellation.wait(async () => spool.append(jsonLines(items))),
@@ -194,11 +197,16 @@ async function itemsToFile(
       const error = writeFailed(running, `--output ${path}`, written.cause);
       return { kind: "failure", error };
     }
-    const standing = standingIn(running, "deliver");
     const result = { data: written.ref };
-    return { kind: "success", result, meta, artifacts: [], standing, limit: null };
-  } catch (thrown) {
-    return fault(running, "deliver", thrown);
+    return {
+      kind: "success",
+      result,
+      meta,
+      artifacts: [],
+      started: running,
+      stage: "deliver",
+      limit: null,
+    };
   } finally {
     await cleanUp(destination, report, cancellation);
   }
@@ -218,7 +226,15 @@ export async function list(run: Delivered, listed: Listed): Promise<Settled> {
   if (mode.kind === "stdout")
     return print(run, () => ({ chunks: pieces(jsonLines(items)), heldInFull: true }));
   if (mode.kind === "file") return itemsToFile(run, mode.path, items, meta);
-  const standing = standingIn(running, "deliver");
+  const result = { data: items };
   const limit = outputBudgetOf(cli);
-  return { kind: "success", result: { data: items }, meta, artifacts: [], standing, limit };
+  return {
+    kind: "success",
+    result,
+    meta,
+    artifacts: [],
+    started: running,
+    stage: "deliver",
+    limit,
+  };
 }

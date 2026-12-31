@@ -17,6 +17,7 @@ import {
 const LOGIN = "self auth login";
 
 const ENDED: Readonly<Record<End, string>> = {
+  completed: "The sign-in was completed, and the Profile does not hold it any more",
   denied: "The user denied the sign-in",
   expired: "The time to approve the sign-in is over",
   unknown: "The server does not know the sign-in any more",

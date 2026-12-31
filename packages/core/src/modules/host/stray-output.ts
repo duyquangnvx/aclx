@@ -3,7 +3,13 @@ import { Buffer } from "node:buffer";
 import process from "node:process";
 import { format } from "node:util";
 
-type Watch = { readonly written: string[] };
+type Watch = { stray: Error | null };
+
+type Write = {
+  readonly watch: Watch;
+  readonly args: readonly unknown[];
+  readonly by: (...args: unknown[]) => unknown;
+};
 
 const STDOUT_CONSOLE_METHODS = ["log", "info", "debug", "dir", "table"] as const;
 
@@ -20,8 +26,17 @@ function override(target: object, key: string, value: unknown): () => void {
   };
 }
 
-function recordWrite({ written }: Watch, [chunk, ...rest]: readonly unknown[]): boolean {
-  written.push(chunk instanceof Uint8Array ? Buffer.from(chunk).toString("utf8") : String(chunk));
+function record({ watch, by }: Write, text: string): void {
+  if (watch.stray !== null) return;
+  watch.stray = new Error(
+    `Stray output: code of the CLI wrote ${JSON.stringify(text)} to the process's standard output, which carries only the Envelope`,
+  );
+  Error.captureStackTrace(watch.stray, by);
+}
+
+function recordWrite(write: Write): boolean {
+  const [chunk, ...rest] = write.args;
+  record(write, chunk instanceof Uint8Array ? Buffer.from(chunk).toString("utf8") : String(chunk));
   const done = rest.find((each) => typeof each === "function");
   if (done !== undefined) {
     queueMicrotask(() => {
@@ -31,23 +46,20 @@ function recordWrite({ written }: Watch, [chunk, ...rest]: readonly unknown[]): 
   return true;
 }
 
-function recordLine({ written }: Watch, args: readonly unknown[]): void {
-  written.push(`${format(...args)}\n`);
+function recordLine(write: Write): void {
+  record(write, `${format(...write.args)}\n`);
 }
 
-function divert(
-  target: object,
-  key: string,
-  record: (watch: Watch, args: readonly unknown[]) => unknown,
-): () => void {
+function divert(target: object, key: string, recordInstead: (write: Write) => unknown): () => void {
   const original: unknown = Reflect.get(target, key);
   if (typeof original !== "function") throw new Error(`Expected a function at '${key}'`);
-  return override(target, key, (...args: unknown[]): unknown => {
+  const diverted = (...args: unknown[]): unknown => {
     const watch = watches.getStore();
-    if (watch !== undefined) return record(watch, args);
+    if (watch !== undefined) return recordInstead({ watch, args, by: diverted });
     const written: unknown = Reflect.apply(original, target, args);
     return written;
-  });
+  };
+  return override(target, key, diverted);
 }
 
 function patch(): () => void {
@@ -60,14 +72,17 @@ function patch(): () => void {
   };
 }
 
-/** Runs app code while catching what it writes to the real stdout, the console included; anything caught throws an `Error` reporting Stray output. What code outside the call writes meanwhile, such as the report of a test runner, goes where it always does. Overlapping calls share one patch, which is removed when the last one ends. */
-export async function catchStrayOutput<T>(run: () => Promise<T> | T): Promise<T> {
-  const watch: Watch = { written: [] };
+/** What work came to, and its Stray output: an `Error` whose stack leads to the first write, or null. */
+export type Watched<T> = { readonly value: T; readonly stray: Error | null };
+
+/** Does work while keeping what it writes to the real stdout, the console included, from getting there. What code outside the work writes meanwhile, such as the report of a test runner, goes where it always does. Overlapping calls share one patch, which is removed when the last one ends, so work that was left behind finds the globals as they were. */
+export async function watchStrayOutput<T>(work: () => Promise<T>): Promise<Watched<T>> {
+  const watch: Watch = { stray: null };
   watching += 1;
   restore ??= patch();
-  let value: T;
   try {
-    value = await watches.run(watch, run);
+    const value = await watches.run(watch, work);
+    return { value, stray: watch.stray };
   } finally {
     watching -= 1;
     if (watching === 0) {
@@ -75,10 +90,4 @@ export async function catchStrayOutput<T>(run: () => Promise<T> | T): Promise<T>
       restore = undefined;
     }
   }
-  if (watch.written.length > 0) {
-    throw new Error(
-      `Stray output: the handler, or code it calls, wrote ${JSON.stringify(watch.written.join(""))} to the process's standard output, which carries only the Envelope`,
-    );
-  }
-  return value;
 }

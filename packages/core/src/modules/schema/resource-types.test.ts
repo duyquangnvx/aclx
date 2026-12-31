@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 import { afterEach, describe, expect, test } from "vitest";
 import { z } from "zod";
 
-import { content, defineCli, defineCommand, t } from "../../index.ts";
+import { collection, content, defineCli, defineCommand, t } from "../../index.ts";
 import type { LoadedCommand } from "../definition/define.ts";
 import { testCli } from "../../testing.ts";
 import { gif, jpeg, png } from "./tests/images.ts";
@@ -326,11 +326,175 @@ describe("defineCommand rejects a Resource type", () => {
     );
   });
 
+  test("under the .catchall() of an object", () => {
+    const loose = z.object({ id: z.string() }).catchall(z.array(t.file()));
+    const problem =
+      "holds a Resource type in a .catchall(), where no field is declared for its file. Give each file a field of its own, or put a list of files in one";
+    expect(command({ docs: loose }, z.object({}))).toThrow(
+      new Error(`defineCommand: input field 'docs' ${problem}`),
+    );
+    expect(command({}, loose)).toThrow(new Error(`defineCommand: output ${problem}`));
+    expect(command({}, z.object({ doc: t.file() }).catchall(z.string()))).not.toThrow();
+  });
+
+  test.each<[string, z.ZodObject]>([
+    ["a field", z.object({ id: z.string(), cover: t.image() })],
+    ["a list below one", z.object({ files: z.object({ pages: z.array(t.file()) }).optional() })],
+    ["a wrapper that cannot hold one", z.object({ files: z.record(z.string(), t.file()) })],
+    ["an item with a check", z.object({ cover: t.image() }).refine(() => true)],
+  ])("in the items of a Collection: %s", (_, item) => {
+    expect(command({}, collection(item))).toThrow(
+      new Error(
+        "defineCommand: the items of the collection() hold a Resource type, and they are plain data. Return one file from a command of its own, or return the list with its files in a z.object output instead of a collection()",
+      ),
+    );
+  });
+
+  test.each<[string, z.core.$ZodType]>([
+    ["the whole plan", t.file()],
+    ["a field", z.object({ doc: t.file().optional() })],
+    ["a wrapper that cannot hold one", z.object({ files: z.record(z.string(), t.file()) })],
+  ])("in planOutput: %s", (_, planOutput) => {
+    const plan = () =>
+      defineCommand({
+        description: "Plan a file",
+        output: z.null(),
+        planOutput,
+        execution: { effect: "write", idempotency: "natural" },
+        plan: () => ({}),
+        run: () => null,
+      });
+    expect(plan).toThrow(
+      new Error(
+        "defineCommand: planOutput holds a Resource type, and a plan is plain data. Describe the file instead, such as by its name",
+      ),
+    );
+  });
+
   test("with a refinement", () => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The type of a Resource type has no .refine(); the test reaches it at runtime.
     const refined = (t.file() as unknown as z.ZodType).refine(() => true);
     expect(command({ doc: refined }, z.object({}))).toThrow(
       "defineCommand: input field 'doc' refines the Resource type 'file'; only .optional(), .nullable(), .describe() and .meta() apply to one",
     );
+  });
+});
+
+const accepted = () => true;
+
+const ON_INPUT =
+  "has a check on a schema that holds a Resource type, which would run before its file is opened. Put the check on a part without the file, or in the handler (in plan, if there is one), which returns fail('INVALID_INPUT', { issues }). An .extend() keeps the checks of its schema: to leave them out, spread its .shape in a new z.object";
+const ON_OUTPUT =
+  "has a check on a schema that holds a Resource type, which would run before its file is written. Put the check on a part without the file, or do it in run. An .extend() keeps the checks of its schema: to leave them out, spread its .shape in a new z.object";
+
+const orderSchema = z
+  .object({ from: z.int(), to: z.int() })
+  .refine(({ from, to }) => from < to, "Expected from below to");
+
+describe("defineCommand rejects a check on a schema that holds a Resource type", () => {
+  test.each<[string, z.core.$ZodType]>([
+    ["an object", z.object({ doc: t.file() }).refine(accepted)],
+    ["an array", z.array(t.file()).refine((docs) => new Set(docs).size === docs.length)],
+    ["a union", z.union([z.string(), t.file()]).refine(accepted)],
+    ["an optional one", z.object({ doc: t.file() }).optional().refine(accepted)],
+    ["a list that also has a length check", z.array(t.file()).min(1).check(z.refine(accepted))],
+    [
+      "an object whose check reads only plain fields",
+      z.object({ n: z.int(), doc: t.file() }).refine(({ n }) => n > 0),
+    ],
+    ["a domain schema with a check, extended with a file", orderSchema.extend({ doc: t.file() })],
+  ])("on %s", (_, schema) => {
+    expect(command({ pair: schema }, z.object({}))).toThrow(
+      new Error(`defineCommand: input field 'pair' ${ON_INPUT}`),
+    );
+    expect(command({}, z.object({ pair: schema }))).toThrow(
+      new Error(`defineCommand: output field 'pair' ${ON_OUTPUT}`),
+    );
+    expect(command({}, schema)).toThrow(new Error(`defineCommand: output ${ON_OUTPUT}`));
+  });
+
+  test("but names a wrapper that cannot hold one first", () => {
+    const schema = z.record(z.string(), t.file()).refine(accepted);
+    expect(command({ docs: schema }, z.object({}))).toThrow(
+      "defineCommand: input field 'docs' hides a Resource type in a wrapper other than z.object",
+    );
+  });
+});
+
+describe("defineCommand takes a schema that holds a Resource type", () => {
+  test.each<[string, z.core.$ZodType]>([
+    [
+      "described and titled through .check()",
+      z.object({ doc: t.file() }).check(z.describe("An order"), z.meta({ title: "Order" })),
+    ],
+    [
+      "made from the shape of a schema with a check",
+      z.object({ ...orderSchema.shape, doc: t.file() }),
+    ],
+  ])("%s", (_, schema) => {
+    expect(command({ pair: schema }, z.object({ pair: schema }))).not.toThrow();
+  });
+});
+
+describe("a check beside a Resource type", () => {
+  const upload = defineCommand({
+    description: "Upload an order",
+    input: { upload: z.object({ order: orderSchema, docs: z.array(t.file()).min(1).max(2) }) },
+    output: z.object({ order: orderSchema, count: z.int() }),
+    execution: { effect: "read" },
+    run: ({ input }) => ({ order: input.upload.order, count: input.upload.docs.length }),
+  });
+
+  async function runUpload(document: unknown) {
+    const cwd = await tempDir();
+    await writeFile(join(cwd, "a.txt"), "a");
+    return (await runIn(cwd, upload, ["--upload", JSON.stringify(document)])).envelope;
+  }
+
+  test("on plain fields of its own schema and on the length of a list of files passes what is valid", async () => {
+    expect(await runUpload({ order: { from: 1, to: 2 }, docs: ["a.txt"] })).toMatchObject({
+      ok: true,
+      data: { order: { from: 1, to: 2 }, count: 1 },
+    });
+  });
+
+  test.each([
+    [
+      "plain fields of its own schema",
+      { order: { from: 2, to: 1 }, docs: ["a.txt"] },
+      ["upload", "order"],
+    ],
+    [
+      "a list of files that is too short",
+      { order: { from: 1, to: 2 }, docs: [] },
+      ["upload", "docs"],
+    ],
+    [
+      "a list of files that is too long",
+      { order: { from: 1, to: 2 }, docs: ["a.txt", "a.txt", "a.txt"] },
+      ["upload", "docs"],
+    ],
+  ])("reports %s as INVALID_INPUT", async (_, document, path) => {
+    expect(await runUpload(document)).toMatchObject({
+      ok: false,
+      error: {
+        code: "INVALID_INPUT",
+        issues: [{ path }],
+      },
+    });
+  });
+
+  test("on a list of files in the output still refuses a list that is too short", async () => {
+    const cwd = await tempDir();
+    const pages = defineCommand({
+      description: "Return pages",
+      output: z.object({ pages: z.array(t.file()).nonempty() }),
+      execution: { effect: "read" },
+      run: () => ({ pages: [] }),
+    });
+    const result = await runIn(cwd, pages);
+
+    expect(result.envelope).toMatchObject({ ok: false, error: { code: "INTERNAL" } });
+    expect(result.thrown).toBeInstanceOf(z.ZodError);
   });
 });

@@ -235,6 +235,33 @@ describe("--context resources and extension", () => {
     });
   });
 
+  test("turns an extension's value that JSON cannot carry into app null and a warning", async () => {
+    const uncarried: Cli = {
+      ...disabled,
+      // @ts-expect-error -- The type refuses a BigInt, and a value from a library without types gets past it.
+      context: () => ({ total: 1n }),
+    };
+
+    const result = await testCli(uncarried, { packageRoot: FULL }).run(["--context"]);
+
+    expect(result).toMatchObject({
+      exitCode: 0,
+      stderr: "",
+      envelope: {
+        ok: true,
+        data: { app: null },
+        meta: {
+          warnings: [
+            {
+              code: "CONTEXT_FAILED",
+              message: "The context extension returned a value that JSON cannot carry",
+            },
+          ],
+        },
+      },
+    });
+  });
+
   test("without a version still exits 0, with version null and a warning", async () => {
     const result = await testCli(cli, { packageRoot: join(PACKAGES, "no-version") }).run([
       "--context",

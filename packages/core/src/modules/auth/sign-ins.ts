@@ -2,15 +2,19 @@ import type { Shape } from "../binding/binding.ts";
 import type { Account, AuthDeclaration } from "../definition/auth.ts";
 import { type Attempt, failed } from "../envelope/attempt.ts";
 import type { Host } from "../host/host.ts";
-import { openProfiles } from "../profiles/profiles.ts";
+import { type Missing, openProfiles } from "../profiles/profiles.ts";
+import type { Naming } from "../profiles/projects.ts";
 import { clockOf } from "./lib/clock.ts";
 import { type Finish, finishing } from "./lib/finishing.ts";
 import {
-  type Forgotten,
+  type Ending,
   openHeld,
+  partlySignedOut,
   type SignIn,
   type SignInFacts,
   type TurnProblem,
+  unchanged,
+  type Unfinished,
 } from "./lib/held.ts";
 import { remedied } from "./remedy.ts";
 import { type RunSignIn, runSignIns, type SigningRun } from "./lib/run-sign-in.ts";
@@ -18,7 +22,7 @@ import { type Asked, openStandings, type Standing } from "./lib/standing.ts";
 import { type Starting, starting } from "./lib/starting.ts";
 
 export type { Ended } from "./lib/finishing.ts";
-export type { SignIn, TurnProblem } from "./lib/held.ts";
+export type { SignIn } from "./lib/held.ts";
 export type { Started, Target } from "./lib/starting.ts";
 export type { End } from "./lib/waiting.ts";
 
@@ -28,8 +32,9 @@ type Shown = Pick<Standing, "source" | "facts"> & {
 
 /**
  * The Sign-ins and the Waiting sign-ins of a CLI's Profiles, by the rules in `docs/adr/0022`. Whatever changes something
- * first waits until no other process changes what the Profile holds, or the signal is aborted, and what `end` runs as
- * `last` comes before anyone else can sign the Profile in.
+ * first waits until no other process changes what the Profile holds, or the signal is aborted. `signOut` and
+ * `deleteProfile` ask the server only once the Sign-in is gone from this machine, and pass to `report` that it did not
+ * confirm the end.
  */
 export interface SignIns extends Starting {
   readonly variable: string;
@@ -42,13 +47,12 @@ export interface SignIns extends Starting {
     account: Account,
     signal: AbortSignal,
   ): Promise<Attempt<null, TurnProblem>>;
-  end<T>(
-    profile: string,
-    signal: AbortSignal,
-    last: (ended: Forgotten) => Promise<Attempt<T>>,
-  ): Promise<Attempt<T, TurnProblem>>;
+  signOut(run: Leaving): Promise<Attempt<{ readonly removed: boolean }, Unfinished<TurnProblem>>>;
+  deleteProfile(run: Leaving): Promise<Attempt<Naming, Unfinished<TurnProblem | Missing>>>;
   facts(profile: string): Promise<Attempt<SignInFacts | null>>;
 }
+
+type Leaving = Ending & { readonly profile: string };
 
 type SigningCli = {
   readonly name: string;
@@ -64,9 +68,10 @@ export function openSignIns({ name: cliName, settings, auth }: SigningCli, host:
   const standings = openStandings({ cliName, auth, env, held, clock });
   const { variable } = standings;
   const signRunIn = runSignIns({ held, standings, clock });
+  const profiles = openProfiles({ name: cliName, settings }, host);
 
   return {
-    ...starting({ held, profiles: openProfiles({ name: cliName, settings }, host), clock }),
+    ...starting({ held, profiles, clock }),
     variable,
     shown: async (asked) => {
       const { source, facts, allowed } = await standings.of(asked);
@@ -86,10 +91,23 @@ export function openSignIns({ name: cliName, settings, auth }: SigningCli, host:
     finish: finishing({ cliName, held, clock }),
     name: async (profile, signIn, account, signal) =>
       held.inTurn({ profile, signal, without: failed }, async (turn) => turn.name(signIn, account)),
-    end: async (profile, signal, last) =>
-      held.inTurn({ profile, signal, without: failed }, async (turn) => {
-        const forgotten = await turn.forget(signal);
-        return forgotten.ok ? last(forgotten.value) : forgotten;
+    signOut: async (run) =>
+      held.inTurn({ ...run, without: unchanged }, async (turn) => {
+        const forgotten = await turn.forget(run);
+        return forgotten.ok ? { ok: true, value: { removed: forgotten.value.signIn } } : forgotten;
       }),
+    deleteProfile: async (run) => {
+      const { profile } = run;
+      const missing = await profiles.missing(profile);
+      if (missing !== null) return unchanged(missing);
+      return held.inTurn({ ...run, without: unchanged }, async (turn) => {
+        const forgotten = await turn.forget(run);
+        if (!forgotten.ok) return forgotten;
+        const removed = await profiles.remove(profile);
+        if (removed.ok) return removed;
+        const { signIn, waiting } = forgotten.value;
+        return signIn || waiting ? partlySignedOut(removed.problem) : unchanged(removed.problem);
+      });
+    },
   };
 }

@@ -53,8 +53,8 @@ type Profile = { readonly name: string; readonly settings: StoredSettings };
  *   token signs the Run in, and such a Run uses no Profile.
  * - `missing`: the problem when there is no Profile with this name, and null when there is one, even with a broken file.
  * - `change`: creates the Profile when there is none, and null removes a value.
- * - `remove`: lets `signOut` take the file away as its last step, also one that cannot be read. The Project Profiles that
- *   name the Profile stay, and `choose` gives a problem in those projects.
+ * - `remove`: takes the file away, also one that cannot be read. The Project Profiles that name the Profile stay, and
+ *   `choose` gives a problem in those projects. On a CLI with `auth` only the Sign-ins call it, in the Profile's turn.
  */
 export interface Profiles {
   choose(named: string | undefined, token: string | null): Promise<Choice>;
@@ -65,10 +65,7 @@ export interface Profiles {
     name: string,
     values: Readonly<Record<string, Written | null>>,
   ): Promise<Attempt<{ readonly profile: Profile; readonly created: boolean }>>;
-  remove<P>(
-    name: string,
-    signOut: (removeFile: () => Promise<Attempt<unknown>>) => Promise<Attempt<unknown, P>>,
-  ): Promise<Attempt<Naming, Missing | Unusable | P>>;
+  remove(name: string): Promise<Attempt<Naming, Missing | Unusable>>;
   bind(name: string): Promise<Attempt<ProjectProfile, Missing | Unusable>>;
   unbind(): Promise<Attempt<Unbound>>;
 }
@@ -220,10 +217,10 @@ export function openProfiles(cli: Declared, host: Surroundings): Profiles {
       const written = await files.write(name, { settings });
       return written.ok ? { ok: true, value: { profile, created: !before.ok } } : written;
     },
-    remove: async (name, signOut) => {
+    remove: async (name) => {
       const problem = await missing(name);
       if (problem !== null) return failed(problem);
-      const removed = await signOut(async () => files.remove(name));
+      const removed = await files.remove(name);
       return removed.ok ? { ok: true, value: await projects.naming(name) } : removed;
     },
     bind: async (name) => {

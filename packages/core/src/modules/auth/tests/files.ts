@@ -30,8 +30,7 @@ export async function filesIn(directory: string): Promise<readonly string[]> {
 const run = promisify(execFile);
 const EVERYONE = "*S-1-1-0";
 
-/** Lets a file be read and not be removed, until the function it gives is called. */
-export async function unremovable(file: string): Promise<() => Promise<void>> {
+async function denyRemoval(file: string): Promise<() => Promise<void>> {
   const directory = dirname(file);
   if (platform() !== "win32") {
     await chmod(directory, 0o500);
@@ -43,4 +42,11 @@ export async function unremovable(file: string): Promise<() => Promise<void>> {
     await run("icacls", [directory, "/remove:d", EVERYONE]);
     await run("icacls", [file, "/remove:d", EVERYONE]);
   };
+}
+
+/** Lets a file be read and not be removed, until the function it gives is called. Only the first call does something, since the file may be gone after it. */
+export async function unremovable(file: string): Promise<() => Promise<void>> {
+  const allow = await denyRemoval(file);
+  let allowed: Promise<void> | undefined;
+  return async () => (allowed ??= allow());
 }

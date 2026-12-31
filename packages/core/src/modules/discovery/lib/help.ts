@@ -9,6 +9,7 @@ import type { LoadedCommand } from "../../definition/define.ts";
 import { inputJsonSchema, type JsonSchema, VENDOR_PREFIX } from "../../schema/json-schema.ts";
 import { collectionOf } from "../../schema/collection.ts";
 import { valueLeaves } from "../../schema/value-path.ts";
+import { dereferenced } from "../../schema/wire.ts";
 import { confirmOf, type Entry } from "./described.ts";
 
 const INDENT = "  ";
@@ -111,30 +112,47 @@ export function groupHelp(
 
 type Property = Exclude<NonNullable<JsonSchema["properties"]>[string], boolean>;
 
-function nonNull(schema: Property): Property {
+type Declared = {
+  readonly field: FieldBinding;
+  readonly schema: Property;
+  readonly value: Property;
+};
+
+function nonNull(property: Property, root: JsonSchema): Property {
+  const schema = dereferenced(property, root);
+  if (typeof schema === "boolean") return {};
   const { anyOf, ...rest } = schema;
   const branches = (anyOf ?? []).filter(
     (branch): branch is Property => typeof branch === "object" && branch.type !== "null",
   );
   const [only] = branches;
-  return branches.length === 1 && only !== undefined ? { ...only, ...rest } : schema;
+  return branches.length === 1 && only !== undefined ? { ...nonNull(only, root), ...rest } : schema;
 }
 
-function typeName(schema: Property): string {
-  const core = nonNull(schema);
-  if (core[TYPE_VENDOR_NAME] !== undefined) return PATH_PLACEHOLDER;
-  if (Array.isArray(core.enum)) return core.enum.map(String).join("|");
-  if (typeof core.type === "string") return core.type === "object" ? "json" : core.type;
-  return "json";
-}
-
-function itemsOf(schema: Property): Property {
-  const { items } = nonNull(schema);
+function itemsOf({ items }: Property): Property {
   return typeof items === "object" && !Array.isArray(items) ? items : {};
 }
 
+function declaredFields(command: LoadedCommand): readonly Declared[] {
+  const input = command.input ?? {};
+  const root = inputJsonSchema(input);
+  return describeBinding(input, command.cli).map((field) => {
+    const property = root.properties?.[field.key];
+    const schema = typeof property === "object" ? nonNull(property, root) : {};
+    const value = field.wire.kind === "array" ? nonNull(itemsOf(schema), root) : schema;
+    return { field, schema, value };
+  });
+}
+
+function typeName({ field: { wire }, value }: Declared): string {
+  if (wire.kind === "json") return "json";
+  if (value[TYPE_VENDOR_NAME] !== undefined) return PATH_PLACEHOLDER;
+  if (Array.isArray(value.enum)) return value.enum.map(String).join("|");
+  return typeof value.type === "string" ? value.type : wire.scalar;
+}
+
 function range(schema: Property): string | null {
-  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum } = nonNull(schema);
+  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum } = schema;
   if (minimum !== undefined && maximum !== undefined) return `from ${minimum} to ${maximum}`;
   const parts = [
     minimum === undefined ? null : `at least ${minimum}`,
@@ -145,36 +163,36 @@ function range(schema: Property): string | null {
   return parts.length === 0 ? null : parts.join(" and ");
 }
 
-function details(field: FieldBinding, schema: Property): string {
+function details(declared: Declared): string {
+  const { field, schema, value } = declared;
   const { wire } = field;
-  const isArray = wire.kind === "array";
   const parts = [
-    field.positional === null ? null : typeName(isArray ? itemsOf(schema) : schema),
+    field.positional === null ? null : typeName(declared),
     schema.description ?? null,
     field.positional === null && field.required ? "required" : null,
-    range(isArray ? itemsOf(schema) : schema),
+    range(value),
     schema.default === undefined ? null : `default: ${JSON.stringify(schema.default)}`,
     field.flag !== null && wire.kind === "scalar" && wire.scalar === "boolean"
       ? `${field.flag.replace("--", "--no-")} to turn off`
       : null,
-    field.flag !== null && isArray ? "repeat for more" : null,
+    field.flag !== null && wire.kind === "array" ? "repeat for more" : null,
     field.fileFlag === null || field.secret ? null : `or ${field.fileFlag} <${PATH_PLACEHOLDER}>`,
-    field.flag !== null && typeName(schema) === "json" ? "JSON text" : null,
+    field.flag !== null && wire.kind === "json" ? "JSON text" : null,
   ];
   return parts.filter((part) => part !== null).join(DETAIL_SEPARATOR);
 }
 
-function optionForm(field: FieldBinding, schema: Property): string {
+function optionForm(declared: Declared): string {
+  const { field } = declared;
   const { wire } = field;
   if (field.secret) return `${field.fileFlag} <${PATH_PLACEHOLDER}>`;
   const alias = field.alias === null ? "" : `${field.alias}, `;
   if (wire.kind === "scalar" && wire.scalar === "boolean") return `${alias}${field.flag}`;
-  const placeholder =
-    wire.kind === "array" ? `<${typeName(itemsOf(schema))}>...` : `<${typeName(schema)}>`;
-  return `${alias}${field.flag} ${placeholder}`;
+  const repeated = wire.kind === "array" ? "..." : "";
+  return `${alias}${field.flag} <${typeName(declared)}>${repeated}`;
 }
 
-function argumentForm(field: FieldBinding): string {
+function argumentForm({ field }: Declared): string {
   const repeated = field.wire.kind === "array" ? "..." : "";
   return field.required ? `<${field.key}>${repeated}` : `[${field.key}]${repeated}`;
 }
@@ -236,17 +254,11 @@ function returnsSection(command: LoadedCommand): string {
 
 /** A leaf's `--help`: usage, arguments, options, Execution, Examples, the paths of what it returns and where the full contract is. */
 export function leafHelp(bin: string, path: string, command: LoadedCommand): string {
-  const input = command.input ?? {};
-  const fields = describeBinding(input, command.cli);
-  const properties = inputJsonSchema(input).properties ?? {};
-  const schemaOf = (field: FieldBinding): Property => {
-    const property = properties[field.key];
-    return typeof property === "object" ? property : {};
-  };
+  const fields = declaredFields(command);
   const positionals = fields
-    .filter((field) => field.positional !== null)
-    .toSorted((a, b) => (a.positional ?? 0) - (b.positional ?? 0));
-  const options = fields.filter((field) => field.positional === null);
+    .filter(({ field }) => field.positional !== null)
+    .toSorted((a, b) => (a.field.positional ?? 0) - (b.field.positional ?? 0));
+  const options = fields.filter(({ field }) => field.positional === null);
   const usage = [
     bin,
     path,
@@ -260,20 +272,13 @@ export function leafHelp(bin: string, path: string, command: LoadedCommand): str
       ? null
       : section(
           "Arguments:",
-          columns(
-            positionals.map((field) => [argumentForm(field), details(field, schemaOf(field))]),
-          ),
+          columns(positionals.map((declared) => [argumentForm(declared), details(declared)])),
         ),
     options.length === 0
       ? null
       : section(
           "Options:",
-          columns(
-            options.map((field) => [
-              optionForm(field, schemaOf(field)),
-              details(field, schemaOf(field)),
-            ]),
-          ),
+          columns(options.map((declared) => [optionForm(declared), details(declared)])),
         ),
     executionLine(command),
     examplesSection(bin, path, command),

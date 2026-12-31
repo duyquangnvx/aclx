@@ -129,7 +129,7 @@ export function openStore<T>(directory: string, holds: string, schema: z.ZodType
         return { ok: true, value: true };
       } catch (cause) {
         if (errorCode(cause) === "ENOENT") return { ok: true, value: false };
-        const message = `Could not remove ${path} ${because(cause)}. Ask the user to remove it`;
+        const message = `Could not remove ${path} ${because(cause)}. Ask the user to make it removable`;
         return failed(needsPerson(message));
       }
     },
