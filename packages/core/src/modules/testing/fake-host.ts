@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Buffer } from "node:buffer";
 
 import type { Host, Interrupt } from "../host/host.ts";
@@ -24,7 +25,7 @@ async function drained(): Promise<void> {}
 
 const NEVER_FAILS = new Promise<never>(() => {});
 
-/** Called when the Run starts to listen for Interrupts, with the function that sends it one. */
+/** Called when the Run starts to listen for Interrupts, with the function that sends it one. The Run hears it in its own async context, wherever the test calls that function. */
 export type Interrupts = (send: (signal: Interrupt) => void) => void;
 
 type FakeHostOptions = {
@@ -85,7 +86,7 @@ export function createFakeHost({
       exitCode = code;
     },
     onInterrupt: (listener) => {
-      interrupts?.(listener);
+      interrupts?.(AsyncLocalStorage.bind(listener));
       return { [Symbol.dispose]: () => {} };
     },
     end: async () => {},

@@ -6,6 +6,7 @@ import { describe, expect, onTestFinished, test, vi } from "vitest";
 
 import { type Cli, collection, defineCli, defineCommand, page, t } from "../../index.ts";
 import type { LoadedCommand } from "../definition/define.ts";
+import type { Interrupt } from "./host.ts";
 import { testCli } from "../../testing.ts";
 
 const writers = {
@@ -187,6 +188,31 @@ describe("Stray output", () => {
     });
 
     expect(await strayIn(noisy, ["cmd", "--timeout", "100ms"])).toEqual(strayOutput("loading\n"));
+  });
+
+  test("is reported for a listener that an Interrupt from outside the Run calls", async () => {
+    const started = Promise.withResolvers<void>();
+    const noisy = cliWith({
+      run: async ({ signal }) => {
+        const stopped = Promise.withResolvers<object>();
+        signal.addEventListener("abort", () => {
+          print();
+          stopped.resolve({});
+        });
+        started.resolve();
+        return stopped.promise;
+      },
+    });
+    const listening = Promise.withResolvers<(signal: Interrupt) => void>();
+    const ended = Promise.allSettled([
+      testCli(noisy).run(["cmd"], { interrupts: listening.resolve }),
+    ]);
+
+    await started.promise;
+    const send = await listening.promise;
+    send("SIGINT");
+
+    expect(await ended).toEqual([{ status: "rejected", reason: strayOutput("loading\n") }]);
   });
 
   test("is reported only for the Run that wrote it, when several go on", async () => {
