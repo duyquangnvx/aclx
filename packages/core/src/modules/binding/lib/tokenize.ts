@@ -1,6 +1,6 @@
 import { didYouMean } from "../../command-tree/did-you-mean.ts";
 import type { InputIssue } from "../../envelope/catalog.ts";
-import { END_OF_FLAGS, isReservedName } from "../reserved.ts";
+import { ALIAS_LENGTH, END_OF_FLAGS, flagToken, isAlias, isReservedName } from "../reserved.ts";
 import {
   type DeliveryFlags,
   FORMATS,
@@ -33,8 +33,6 @@ export type Tokens = {
 };
 
 export const STDIN = "-";
-
-const ALIAS_LENGTH = "-x".length;
 
 function fileFormOf(field: Field): string {
   return `${fileFlagOf(field)} <path|->`;
@@ -293,18 +291,17 @@ export function tokenize(plan: BindingPlan, argv: readonly string[], offers: Off
       positionals.push(...argv.slice(index));
       break;
     }
-    if (token.startsWith("--")) {
-      const equals = token.indexOf("=");
-      const name = token.slice(2, equals < 0 ? undefined : equals);
+    const given = flagToken(token);
+    if (given !== null) {
+      const { name, inline } = given;
       const target = plan.flags.get(name);
-      const inline = equals < 0 ? undefined : token.slice(equals + 1);
       if (target?.kind === "file") file(target.field, inline, fileFlagOf(target.field));
       else if (target?.kind === "refused") refuse(target.field, inline);
       else if (target !== undefined) flag(target.field, target.negated, inline, `--${name}`);
       else if (isReservedName(name)) framework(frameworkFlag(name, offers), inline, `--${name}`);
       else unknown(`--${name}`, closestTo(name));
     } else if (token.startsWith("-") && token.length > 1) {
-      const field = token.length === ALIAS_LENGTH ? plan.aliases.get(token.slice(1)) : undefined;
+      const field = isAlias(token) ? plan.aliases.get(token.slice(1)) : undefined;
       if (field !== undefined) flag(field, false, undefined, token);
       else unknown(plan.hasSecret ? token.slice(0, ALIAS_LENGTH) : token);
     } else {

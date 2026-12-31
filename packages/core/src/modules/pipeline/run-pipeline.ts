@@ -31,7 +31,6 @@ import type { Host } from "../host/host.ts";
 import { type Choice, chosenProfile } from "../profiles/profiles.ts";
 import { type CollectionSpec, collectionOf } from "../schema/collection.ts";
 import { parseOutput } from "../schema/deliver.ts";
-import { resourceTypeOf } from "../schema/resource.ts";
 import { selfCommands } from "../self/self.ts";
 import { refFile } from "../workspace/workspace.ts";
 import { appDirs } from "../workspace/dirs.ts";
@@ -119,15 +118,7 @@ async function execute(
     spec = collectionOf(command.output);
     const use = own === null ? null : own.profile;
     const offer = profileOffer(cli, use);
-    read = readArgv(command, resolution.rest, {
-      dryRun: command.plan !== undefined,
-      idempotencyKey: command.execution.idempotency === "keyed",
-      output: resourceTypeOf(command.output) !== undefined || spec !== undefined,
-      value: spec === undefined,
-      fields: spec !== undefined,
-      paging: spec?.pagination !== undefined,
-      profile: offer,
-    });
+    read = readArgv(command, resolution.rest, offer);
     ({ debug } = read.framework);
     cancellation.replaceTimeout(read.framework.timeout);
     if (own !== null && own.obstacle !== null) {
