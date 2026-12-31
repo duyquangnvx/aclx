@@ -135,8 +135,32 @@ type OutputProblem<O> =
     ? { readonly "aclx: a Resource type in output has no output side": never }
     : unknown;
 
-/** Rejects a Resource type placed in a direction its definition has no side for. */
-export type DirectionChecks<I, O> = InputProblem<I> & OutputProblem<O>;
+type ItemsProblem<O> =
+  O extends Collection<infer Item, boolean>
+    ? true extends HoldsResource<Item>
+      ? {
+          readonly output: {
+            readonly "Output error": "The items of a collection() are plain data: return one file from a command of its own, or return the list with its files in a z.object output";
+          };
+        }
+      : unknown
+    : unknown;
+
+type PlanProblem<PO extends z.core.$ZodType> = [PO] extends [never]
+  ? unknown
+  : true extends HoldsResource<PO>
+    ? {
+        readonly planOutput: {
+          readonly "Output error": "A plan is plain data: describe the file instead of declaring a Resource type, such as by its name";
+        };
+      }
+    : unknown;
+
+/** Rejects a Resource type placed in a direction its definition has no side for, in the items of a Collection or in a plan. */
+export type PlacementChecks<I, O, PO extends z.core.$ZodType> = InputProblem<I> &
+  OutputProblem<O> &
+  ItemsProblem<O> &
+  PlanProblem<PO>;
 
 type Deliver<F> = [SidesOf<F>] extends [never]
   ? F extends z.ZodOptional<infer G>

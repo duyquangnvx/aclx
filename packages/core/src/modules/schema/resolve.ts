@@ -1,10 +1,11 @@
 import { z } from "zod";
 
 import { type DefinedType, type ResolveIo, resourceTypeOf } from "./lib/define-type.ts";
-import { holdsResourceType } from "./lib/holds.ts";
+import { markersIn, type Path } from "./lib/markers.ts";
 import { type OpenIo, openWire, STDIN } from "./lib/open.ts";
+import { substitute } from "./lib/substitute.ts";
 
-export type Path = readonly (string | number)[];
+export type { Path } from "./lib/markers.ts";
 
 type InputType = NonNullable<DefinedType["input"]>;
 
@@ -39,39 +40,17 @@ export function claimsStdin(schema: z.core.$ZodType): boolean {
 function wireOf(schema: z.core.$ZodType): z.core.$ZodType {
   const known = wireSchemas.get(schema);
   if (known !== undefined) return known;
-  const wire = derive(schema);
+  const wire = substitute(schema, {
+    stand: ({ input }, from) =>
+      input === undefined
+        ? from
+        : z.pipe(
+            input.wire,
+            z.transform((given: string) => new Unresolved(given, input)),
+          ),
+  });
   wireSchemas.set(schema, wire);
   return wire;
-}
-
-function derive(schema: z.core.$ZodType): z.core.$ZodType {
-  if (!holdsResourceType(schema)) return schema;
-  const type = resourceTypeOf(schema);
-  if (type !== undefined) {
-    const { input } = type;
-    if (input === undefined) return schema;
-    return z.pipe(
-      input.wire,
-      z.transform((wire: string) => new Unresolved(wire, input)),
-    );
-  }
-  if (schema instanceof z.ZodOptional) return z.optional(wireOf(schema.unwrap()));
-  if (schema instanceof z.ZodNullable) return z.nullable(wireOf(schema.unwrap()));
-  if (schema instanceof z.ZodArray) {
-    // oxlint-disable-next-line no-underscore-dangle -- Zod 4 rebuilds a schema from its definition only through `_zod`.
-    return schema.clone({ ...schema._zod.def, element: wireOf(schema.element) });
-  }
-  if (schema instanceof z.ZodObject) {
-    const shape: Shape = schema.shape;
-    // oxlint-disable-next-line no-underscore-dangle -- Zod 4 rebuilds a schema from its definition only through `_zod`.
-    return schema.clone({ ...schema._zod.def, shape: wireShapeOf(shape) });
-  }
-  if (schema instanceof z.ZodUnion) {
-    const options: readonly z.core.$ZodType[] = schema.options;
-    // oxlint-disable-next-line no-underscore-dangle -- Zod 4 rebuilds a schema from its definition only through `_zod`.
-    return schema.clone({ ...schema._zod.def, options: options.map(wireOf) });
-  }
-  return schema;
 }
 
 /** The input shape as the pure parse sees it: each Resource type takes its wire value, a path or `-`, and resolves later. */
@@ -79,41 +58,11 @@ export function wireShapeOf(shape: Shape): Record<string, z.core.$ZodType> {
   return Object.fromEntries(Object.entries(shape).map(([key, schema]) => [key, wireOf(schema)]));
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  if (typeof value !== "object" || value === null) return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-type Found = { readonly path: Path; readonly unresolved: Unresolved };
-
-function findUnresolved(value: unknown, path: Path, found: Found[]): void {
-  if (value instanceof Unresolved) found.push({ path, unresolved: value });
-  else if (Array.isArray(value)) {
-    value.forEach((item: unknown, index) => {
-      findUnresolved(item, [...path, index], found);
-    });
-  } else if (isRecord(value)) {
-    for (const [key, item] of Object.entries(value)) findUnresolved(item, [...path, key], found);
-  }
-}
-
 /** The paths of the parsed input whose Resource type reads stdin. */
 export function stdinClaimsIn(parsed: unknown): readonly Path[] {
-  const found: Found[] = [];
-  findUnresolved(parsed, [], found);
-  return found.filter(({ unresolved }) => unresolved.wire === STDIN).map(({ path }) => path);
-}
-
-function replaced(value: unknown, sources: ReadonlyMap<Unresolved, unknown>): unknown {
-  if (value instanceof Unresolved) return sources.get(value);
-  if (Array.isArray(value)) return value.map((item: unknown) => replaced(item, sources));
-  if (isRecord(value)) {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, replaced(item, sources)]),
-    );
-  }
-  return value;
+  return markersIn(parsed, Unresolved)
+    .places.filter(({ marker }) => marker.wire === STDIN)
+    .map(({ path }) => path);
 }
 
 type Unresolvable = { readonly path: Path; readonly message: string };
@@ -127,21 +76,20 @@ export async function resolveInput(
   parsed: Readonly<Record<string, unknown>>,
   io: OpenIo,
 ): Promise<Resolved> {
-  const found: Found[] = [];
-  findUnresolved(parsed, [], found);
+  const { places, filled } = markersIn(parsed, Unresolved);
   const resolveIo: ResolveIo = { open: async (wire) => openWire(wire, io) };
   const sources = new Map<Unresolved, unknown>();
   const failures: Unresolvable[] = [];
-  for (const { path, unresolved } of found) {
-    const resolution = await unresolved.type.resolve(unresolved.wire, resolveIo);
-    if (resolution.ok) sources.set(unresolved, resolution.source);
+  for (const { path, marker } of places) {
+    const resolution = await marker.type.resolve(marker.wire, resolveIo);
+    if (resolution.ok) sources.set(marker, resolution.source);
     else failures.push({ path, message: resolution.message });
   }
   if (failures.length > 0) return { ok: false, failures };
   return {
     ok: true,
     input: Object.fromEntries(
-      Object.entries(parsed).map(([key, value]) => [key, replaced(value, sources)]),
+      Object.entries(parsed).map(([key, value]) => [key, filled(value, sources)]),
     ),
   };
 }

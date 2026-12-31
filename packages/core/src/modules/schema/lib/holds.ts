@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { resourceTypeOf } from "./define-type.ts";
+import { wrapperOf } from "./wrappers.ts";
 
 type Wanted = (schema: z.core.$ZodType) => boolean;
 
@@ -23,24 +24,13 @@ export function holdsAnywhere(
   return partsIn(inside, seen).some((part) => holdsAnywhere(part, wanted, seen));
 }
 
-function walkedParts(schema: z.core.$ZodType): readonly z.core.$ZodType[] {
-  if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) return [schema.unwrap()];
-  if (schema instanceof z.ZodArray) return [schema.element];
-  if (schema instanceof z.ZodObject) {
-    const shape: Readonly<Record<string, z.core.$ZodType>> = schema.shape;
-    return Object.values(shape);
-  }
-  if (schema instanceof z.ZodUnion) return schema.options;
-  return [];
-}
-
-/** Like `holdsAnywhere`, but only inside the wrappers a Resource type may sit in: object, array, union, optional and nullable. */
+/** Like `holdsAnywhere`, but only inside the wrappers a Resource type may sit in. */
 export function holdsInAllowedWrappers(schema: z.core.$ZodType, wanted: Wanted): boolean {
   const seen = new Set<z.core.$ZodType>();
   const search = (part: z.core.$ZodType): boolean => {
     if (seen.has(part)) return false;
     seen.add(part);
-    return wanted(part) || walkedParts(part).some(search);
+    return wanted(part) || (wrapperOf(part)?.parts ?? []).some((each) => search(each.schema));
   };
   return search(schema);
 }
