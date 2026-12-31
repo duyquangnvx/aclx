@@ -24,14 +24,9 @@ type Walk = Listed & {
 
 export type Walked =
   | { readonly kind: "walked"; readonly meta: CollectionMeta }
-  | { readonly kind: "settled"; readonly settled: Settled }
-  | { readonly kind: "broken"; readonly thrown: unknown };
+  | { readonly kind: "settled"; readonly settled: Settled };
 
-function broken(thrown: unknown): Walked {
-  return { kind: "broken", thrown };
-}
-
-/** Calls the handler for each page the listing asks for, hands each page's projected items to `keep`, and stops at the first problem: `settled` when `stop` ends the Run before a page is asked for or `call` ends it with one, and `broken` when the page or `keep` breaks the Collection's rules. */
+/** Calls the handler for each page the listing asks for, hands each page's projected items to `keep`, and stops at the first problem: `settled` when `stop` ends the Run before a page is asked for or `call` ends it with one. Throws when the page breaks the Collection's rules or `keep` throws. */
 export async function walkPages(walk: Walk): Promise<Walked> {
   const { spec, listing, args, stop, call, keep } = walk;
   const { fields, paging } = listing;
@@ -49,37 +44,29 @@ export async function walkPages(walk: Walk): Promise<Walked> {
     if (!handled.ok) return { kind: "settled", settled: handled.settled };
     const { returned } = handled;
     if (!(returned instanceof Page)) {
-      return broken(new TypeError("A Collection handler must return page(items, …)"));
+      throw new TypeError("A Collection handler must return page(items, …)");
     }
     if (paging === undefined && returned.nextCursor !== null) {
-      return broken(new TypeError("An unpaged Collection's page cannot have a nextCursor"));
+      throw new TypeError("An unpaged Collection's page cannot have a nextCursor");
     }
     if (paging !== undefined && returned.items.length > paging.limit) {
-      return broken(
-        new RangeError(
-          `The handler returned ${String(returned.items.length)} items, over the limit of ${String(paging.limit)}`,
-        ),
+      throw new RangeError(
+        `The handler returned ${String(returned.items.length)} items, over the limit of ${String(paging.limit)}`,
       );
     }
     const items: unknown[] = [];
     for (const item of returned.items) {
       const parsed = project(item);
-      if (!parsed.success) return broken(parsed.error);
+      if (!parsed.success) throw parsed.error;
       items.push(parsed.data);
     }
-    try {
-      await keep(items);
-    } catch (thrown) {
-      return broken(thrown);
-    }
+    await keep(items);
     count += items.length;
     const { nextCursor, total } = returned;
     const meta = { count, nextCursor, ...(total === undefined ? {} : { total }), fields };
     if (paging?.all !== true || nextCursor === null) return { kind: "walked", meta };
     if (seen.has(nextCursor)) {
-      return broken(
-        new Error(`--all: the handler returned the cursor '${nextCursor}' a second time`),
-      );
+      throw new Error(`--all: the handler returned the cursor '${nextCursor}' a second time`);
     }
     seen.add(nextCursor);
     cursor = nextCursor;

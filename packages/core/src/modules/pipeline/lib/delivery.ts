@@ -18,7 +18,7 @@ import { cleanUp, destinationOf } from "./destination.ts";
 import { callHandler } from "./handler.ts";
 import { jsonLines, type Keep, type Listed, walkPages } from "./pages.ts";
 import { fault, type Running, type Settled, standingIn, stoppedIn, voided } from "./settled.ts";
-import { openSpool, type Spool } from "./spool.ts";
+import { openSpool } from "./spool.ts";
 
 export function outputBudgetOf(cli: Cli): number {
   return cli.outputBudget ?? DEFAULT_OUTPUT_BUDGET;
@@ -39,12 +39,7 @@ function settleDelivered(run: Delivered, data: unknown, artifacts: readonly File
     const limit = mode.kind === "envelope" ? outputBudgetOf(cli) : null;
     return { kind: "success", result: { data }, artifacts, standing, limit };
   }
-  let text: string | null;
-  try {
-    text = valueText(JSON.parse(JSON.stringify(data)), mode.path);
-  } catch (thrown) {
-    return fault(running, "deliver", thrown);
-  }
+  const text = valueText(JSON.parse(JSON.stringify(data)), mode.path);
   return { kind: "printed", text, artifacts, standing, verbose: running.verbose };
 }
 
@@ -91,11 +86,7 @@ async function print(run: Delivered, open: () => Payload): Promise<Settled> {
     const standing = standingIn(running, "deliver");
     return { kind: "printed", text: null, artifacts: [], standing, verbose: running.verbose };
   };
-  try {
-    return await running.cancellation.wait(send);
-  } catch (thrown) {
-    return fault(running, "deliver", thrown);
-  }
+  return running.cancellation.wait(send);
 }
 
 export async function deliver(run: Delivered, data: unknown): Promise<Settled> {
@@ -110,8 +101,6 @@ export async function deliver(run: Delivered, data: unknown): Promise<Settled> {
     delivered = await cancellation.wait(async () =>
       deliverContent(command.output, data, { destination, fallbackName, references }),
     );
-  } catch (thrown) {
-    return fault(running, "deliver", thrown);
   } finally {
     await cleanUp(destination, running.report, cancellation);
   }
@@ -152,20 +141,15 @@ async function gather(run: Delivered, listed: Listed, keep: Keep): Promise<Gathe
       callHandler({ host, running, stage: "run", flags }, () => command.run(pageArgs)),
     keep,
   });
-  if (walked.kind === "walked") return { ok: true, meta: walked.meta };
-  if (walked.kind === "settled") return { ok: false, settled: walked.settled };
-  return { ok: false, settled: fault(running, "deliver", walked.thrown) };
+  return walked.kind === "walked"
+    ? { ok: true, meta: walked.meta }
+    : { ok: false, settled: walked.settled };
 }
 
 async function spoolToStdout(run: Delivered, listed: Listed): Promise<Settled> {
   const { host, running } = run;
   const { cancellation } = running;
-  let spool: Spool;
-  try {
-    spool = await cancellation.wait(async () => openSpool(host.tmpdir));
-  } catch (thrown) {
-    return fault(running, "deliver", thrown);
-  }
+  const spool = await cancellation.wait(async () => openSpool(host.tmpdir));
   try {
     const gathered = await gather(run, listed, async (items) =>
       cancellation.wait(async () => spool.append(jsonLines(items))),
@@ -197,8 +181,6 @@ async function itemsToFile(
     const standing = standingIn(running, "deliver");
     const result = { data: written.ref };
     return { kind: "success", result, meta, artifacts: [], standing, limit: null };
-  } catch (thrown) {
-    return fault(running, "deliver", thrown);
   } finally {
     await cleanUp(destination, report, cancellation);
   }

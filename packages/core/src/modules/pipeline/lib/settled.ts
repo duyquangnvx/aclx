@@ -142,6 +142,19 @@ export function fault(started: Started, stage: Stage, thrown: unknown): Settled 
   return internal(started, stage, thrown);
 }
 
+/** Does the work of a stage, and settles the Run when that throws. */
+export async function inStage(
+  started: Started,
+  stage: Stage,
+  work: () => Promise<Settled>,
+): Promise<Settled> {
+  try {
+    return await work();
+  } catch (thrown) {
+    return fault(started, stage, thrown);
+  }
+}
+
 type Failure = Extract<Settled, { readonly kind: "failure" }>;
 
 /** Settles a Run with the failure that code of the app returned, under the code of the cause when the Run is cancelled. */
