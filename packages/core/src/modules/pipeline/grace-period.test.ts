@@ -162,7 +162,16 @@ describe("the Timeout while the command is loading", () => {
     expect(result.envelope).toEqual({ ok: true, data: { done: true }, meta: META });
   });
 
-  test.each([[], ["a word"], ["--input", "-"], ["--title=x"], ["--yes"]])(
+  test.each([
+    [],
+    ["a word"],
+    ["--input", "-"],
+    ["--title=x"],
+    ["--yes"],
+    ["--no-color"],
+    ["-t=x"],
+    ["-tx"],
+  ])(
     "limits loading when --timeout cannot be the value of what stands before it: %s %s",
     async (...before) => {
       const result = await testCli({
