@@ -1,5 +1,37 @@
 # @aclx/core
 
+## 0.6.0
+
+### Minor Changes
+
+- e207eb7: `defineCommand` refuses a `.refine()` or `.check()` on an object, list or union that holds a `t.file()` or `t.image()`. The check ran before the file was opened or written, so in an input it saw an internal value and in an output it did not see the type it was given. `.min()`, `.max()`, `.length()` and `.nonempty()` on a list of files still work.
+  
+  An `.extend()` keeps the checks of its schema, so `orderSchema.extend({ pdf: t.file() })` is refused when `orderSchema` has one. To upgrade without a change for callers, declare `z.object({ ...orderSchema.shape, pdf: t.file() })` and do the check in the handler, with `orderSchema.safeParse()` for example. In a new command, put the check on a part of its own: `z.object({ order: orderSchema, pdf: t.file() })`. A check on an input goes in the handler, in `plan` when there is one, which returns `fail("INVALID_INPUT", { issues })`. A check on what `run` returns goes in `run`.
+  
+  `defineCommand` also refuses a file in the `.catchall()` of a `z.object`. An input that declared one refused every file, and an output put the bytes into `data`. Give each file a field of its own.
+  
+  A file in the items of a `collection()` or in `planOutput` is now a type error, and `defineCommand` refuses it. The handler could not return what it had declared: the type asked for a string where the schema asked for the contents. Return one file from a command of its own, or return the list with its files in a `z.object` output instead of a `collection()`. In a plan, describe the file, such as by its name.
+- 4e4a7ad: `testCli` notices everything the CLI prints to stdout: in `confirm`, in a schema, in a returned stream, while a module loads and under a Discovery flag, not only in a handler or the Dependencies factory. `run` now rejects with the `Stray output` error, whose stack leads to the line that printed, instead of giving an `INTERNAL` Envelope that the real CLI would never write. `checkCli` reports it as a problem.
+  
+  A test that passed can fail with this version: remove the output it names. A test that expects `INTERNAL` for such output has to expect that `run` rejects.
+
+### Patch Changes
+
+- 85e0345: A `t.file()` or `t.image()` in an output union is written also when the same option has a `.transform()` on another field. Its bytes went into `data`. A `.refine()` or `.transform()` in such a union now runs once per Run instead of three times.
+- dbe9667: `--help` names the form that a flag takes. For a nullable text field, or a union whose members are all text or all numbers, it said JSON text, and a caller that followed it sent the quotes as part of the value. A list of objects now says that it takes JSON text, and so do a list that may be `null` and choices that mix text, numbers or `null`, whose flags always wanted it. The description and the default of a schema inside `.nullable()` are shown too.
+  
+  A field whose schema has an `id` in `.meta()` binds as the same schema without it. Text takes plain text and no longer JSON text, a list repeats its flag, and a boolean is a switch: `--gift`, `--no-gift` or `--gift=true`, and no longer `--gift true`. Such a field may be a positional; text may also be in `cli.file` or `cli.secret`, and any of them but a list may be a Setting. `--help` shows the description and the choices behind the `id`. A handler can return an issue about a place below a field whose `id` holds a `/` or a `~`; it ended in a crash.
+  
+  To upgrade, change the callers of a field with such an `id`. `--order '"o_1"'` becomes `--order o_1`, and `--tag '["a","b"]'` becomes `--tag a --tag b`. The old form of a text or of a list of text does not fail: its quotes and brackets arrive as part of the value.
+- ceead2c: `self auth logout` and `self profile delete` remove the sign-in on this machine before they end it at the server. When its file cannot be removed, nothing has changed and the server is not asked. Before, the server had already ended it, and the failure said `not_applied`. A file that cannot be removed after that, of a sign-in that waited for the user or of the Profile, makes the failure `partial`. It says that the Profile is signed out, and keeps the warning `REVOKE_FAILED`. A delete that had removed only a sign-in that waited is `partial` too. Of two calls that delete one Profile at once, the second is now `NOT_FOUND`, as a later repeat is.
+  
+  A command that is stopped before it could read the sign-in no longer says that another call changes it. A stopped `self auth finish` says that the sign-in still waits.
+- 1a6b047: A `.refine()` or `.transform()` that throws in `output`, `planOutput` or the item schema of a Collection is `INTERNAL` with exit code 5 and an `outcome`. So is a result that JSON cannot carry, such as a BigInt under `z.unknown()`. The CLI ended with a stack trace and exit code 1, and its caller did not learn that the change was made. A `toJSON` in a result is now called once, not twice. A schema with an asynchronous check now says so in `thrown` and under `--debug`, and `checkCli` reports an Example whose input schema throws instead of rejecting. An object that throws when it is read, returned by `plan`, `run` or the Dependencies factory, is `INTERNAL` too, and Dependencies whose `[Symbol.asyncDispose]` cannot be read give the warning `DISPOSE_FAILED`. Both ended the CLI without an Envelope. `--context` answers with the warning `CONTEXT_FAILED` and `app: null` when the `context` of a CLI returns a value that JSON cannot carry.
+- d9075e0: `--timeout` after a flag such as `--no-color` also limits the time that a command takes to load.
+- cd3a16f: `--value` prints a field that is declared with `.pipe()`, `z.preprocess()`, `.prefault()`, `.catch()`, `z.nonoptional()`, `z.exactOptional()`, `z.stringbool()`, `z.success()`, `z.templateLiteral()` or `z.intersection()`, and a field of an object that one of these holds. It refused them, and `--help` called them `not for --value`. `--help` now names the type that is printed, such as `string`, and no longer the wrapper, such as `pipe`. It also works for an output with a `z.lazy()` that builds its schema in place, such as `z.lazy(() => z.object({ ... }))`, and that leads back to itself; it exited 5.
+  
+  A path through `z.union()` can now be refused where it worked. A member inside one of these wrappers was ignored, and now counts like any other member: when the path may be an array, an object or an unknown value there, `--value` cannot print it, as for the same union without the wrapper. Read the field from `data` instead.
+
 ## 0.5.1
 
 ### Patch Changes
