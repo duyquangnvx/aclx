@@ -383,9 +383,9 @@ describe("defineCommand rejects a Resource type", () => {
 const accepted = () => true;
 
 const ON_INPUT =
-  "has a check on a schema that holds a Resource type, which would run before its file is opened. Put the check on a part without the file, or in the handler (in plan, if there is one), which returns fail('INVALID_INPUT', { issues })";
+  "has a check on a schema that holds a Resource type, which would run before its file is opened. Put the check on a part without the file, or in the handler (in plan, if there is one), which returns fail('INVALID_INPUT', { issues }). An .extend() keeps the checks of its schema: to leave them out, spread its .shape in a new z.object";
 const ON_OUTPUT =
-  "has a check on a schema that holds a Resource type, which would run before its file is written. Put the check on a part without the file, or do it in run";
+  "has a check on a schema that holds a Resource type, which would run before its file is written. Put the check on a part without the file, or do it in run. An .extend() keeps the checks of its schema: to leave them out, spread its .shape in a new z.object";
 
 const orderSchema = z
   .object({ from: z.int(), to: z.int() })
@@ -418,6 +418,21 @@ describe("defineCommand rejects a check on a schema that holds a Resource type",
     expect(command({ docs: schema }, z.object({}))).toThrow(
       "defineCommand: input field 'docs' hides a Resource type in a wrapper other than z.object",
     );
+  });
+});
+
+describe("defineCommand takes a schema that holds a Resource type", () => {
+  test.each<[string, z.core.$ZodType]>([
+    [
+      "described and titled through .check()",
+      z.object({ doc: t.file() }).check(z.describe("An order"), z.meta({ title: "Order" })),
+    ],
+    [
+      "made from the shape of a schema with a check",
+      z.object({ ...orderSchema.shape, doc: t.file() }),
+    ],
+  ])("%s", (_, schema) => {
+    expect(command({ pair: schema }, z.object({ pair: schema }))).not.toThrow();
   });
 });
 

@@ -15,18 +15,26 @@ type Schemas = {
 
 type Path = readonly (string | number)[];
 
-const LENGTH_CHECKS: ReadonlySet<string> = new Set(["min_length", "max_length", "length_equals"]);
+const CHECKS_THAT_READ_NO_FILE: ReadonlySet<string> = new Set([
+  "min_length",
+  "max_length",
+  "length_equals",
+  "describe",
+  "meta",
+]);
+
+const WITHOUT_ITS_CHECKS =
+  "An .extend() keeps the checks of its schema: to leave them out, spread its .shape in a new z.object";
 
 const INSTEAD_OF_CHECK: Readonly<Record<Direction, string>> = {
-  input:
-    "which would run before its file is opened. Put the check on a part without the file, or in the handler (in plan, if there is one), which returns fail('INVALID_INPUT', { issues })",
-  output:
-    "which would run before its file is written. Put the check on a part without the file, or do it in run",
+  input: `which would run before its file is opened. Put the check on a part without the file, or in the handler (in plan, if there is one), which returns fail('INVALID_INPUT', { issues }). ${WITHOUT_ITS_CHECKS}`,
+  output: `which would run before its file is written. Put the check on a part without the file, or do it in run. ${WITHOUT_ITS_CHECKS}`,
 };
 
 function hasCheckOnItsValue(schema: z.core.$ZodType): boolean {
   // oxlint-disable-next-line no-underscore-dangle -- Zod 4 keeps a schema's refinements only in its `_zod` definition.
-  return (schema._zod.def.checks ?? []).some(({ _zod: { def } }) => !LENGTH_CHECKS.has(def.check));
+  const checks = schema._zod.def.checks ?? [];
+  return checks.some(({ _zod: { def } }) => !CHECKS_THAT_READ_NO_FILE.has(def.check));
 }
 
 function holdsInCatchall(schema: z.core.$ZodType): boolean {
