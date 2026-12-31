@@ -1,7 +1,6 @@
 import { z } from "zod";
 
-import { holdsResourceType } from "./lib/holds.ts";
-import { resourceTypeOf } from "./resource.ts";
+import { substitute } from "./lib/substitute.ts";
 
 export type JsonSchema = z.core.JSONSchema.BaseSchema;
 
@@ -16,55 +15,18 @@ const TYPE_VENDOR_NAME = `${VENDOR_PREFIX}type`;
 type Origins = Map<z.core.$ZodType, { readonly from: z.core.$ZodType; readonly extra: JsonSchema }>;
 
 function substituted(schema: z.core.$ZodType, io: Io, origins: Origins): z.core.$ZodType {
-  if (!holdsResourceType(schema)) return schema;
-  const type = resourceTypeOf(schema);
-  const side = io === "input" ? type?.input?.wire : type?.output?.reference;
-  if (type !== undefined && side !== undefined) {
-    const stand = z.core.util.clone(side);
-    origins.set(stand, { from: schema, extra: { [TYPE_VENDOR_NAME]: type.name } });
-    return stand;
-  }
-  const rebuilt = rebuild(schema, io, origins);
-  if (rebuilt !== schema) origins.set(rebuilt, { from: schema, extra: {} });
-  return rebuilt;
-}
-
-function rebuild(schema: z.core.$ZodType, io: Io, origins: Origins): z.core.$ZodType {
-  if (schema instanceof z.ZodOptional) {
-    const inner = substituted(schema.unwrap(), io, origins);
-    return inner === schema.unwrap() ? schema : schema.clone({ ...schema.def, innerType: inner });
-  }
-  if (schema instanceof z.ZodNullable) {
-    const inner = substituted(schema.unwrap(), io, origins);
-    return inner === schema.unwrap() ? schema : schema.clone({ ...schema.def, innerType: inner });
-  }
-  if (schema instanceof z.ZodArray) {
-    const element = substituted(schema.element, io, origins);
-    return element === schema.element ? schema : schema.clone({ ...schema.def, element });
-  }
-  if (schema instanceof z.ZodObject) {
-    const shape = substitutedShape(schema.shape, io, origins);
-    return shape === schema.shape ? schema : schema.clone({ ...schema.def, shape });
-  }
-  if (schema instanceof z.ZodUnion) {
-    const before: readonly z.core.$ZodType[] = schema.options;
-    const options = before.map((option) => substituted(option, io, origins));
-    return options.every((option, index) => option === before[index])
-      ? schema
-      : schema.clone({ ...schema.def, options });
-  }
-  return schema;
-}
-
-function substitutedShape(shape: Shape, io: Io, origins: Origins): Shape {
-  const entries = Object.entries(shape).map(
-    ([key, field]): readonly [string, z.core.$ZodType, boolean] => {
-      const replaced = substituted(field, io, origins);
-      return [key, replaced, replaced !== field];
+  return substitute(schema, {
+    stand: (type, from) => {
+      const side = io === "input" ? type.input?.wire : type.output?.reference;
+      if (side === undefined) return from;
+      const stand = z.core.util.clone(side);
+      origins.set(stand, { from, extra: { [TYPE_VENDOR_NAME]: type.name } });
+      return stand;
     },
-  );
-  if (!entries.some(([, , changed]) => changed)) return shape;
-  return Object.fromEntries(entries.map(([key, field]) => [key, field]));
+    rebuilt: (to, from) => {
+      origins.set(to, { from, extra: {} });
+    },
+  });
 }
 
 function generate(schema: z.core.$ZodType, io: Io, origins: Origins): JsonSchema {
@@ -85,7 +47,10 @@ function generate(schema: z.core.$ZodType, io: Io, origins: Origins): JsonSchema
  */
 export function inputJsonSchema(input: Shape): JsonSchema {
   const origins: Origins = new Map();
-  return generate(z.strictObject(substitutedShape(input, "input", origins)), "input", origins);
+  const shape = Object.fromEntries(
+    Object.entries(input).map(([key, field]) => [key, substituted(field, "input", origins)]),
+  );
+  return generate(z.strictObject(shape), "input", origins);
 }
 
 /**

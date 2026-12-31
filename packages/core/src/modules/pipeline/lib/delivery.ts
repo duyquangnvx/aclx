@@ -4,7 +4,7 @@ import { type CatalogError, catalogError } from "../../envelope/catalog.ts";
 import type { CollectionMeta } from "../../envelope/envelope.ts";
 import type { Host } from "../../host/host.ts";
 import { isContent, isFileRef, writable } from "../../schema/content.ts";
-import { type Delivery, deliverContent } from "../../schema/deliver.ts";
+import { type Delivery, type ParsedOutput } from "../../schema/deliver.ts";
 import { valueText } from "../../schema/value-path.ts";
 import {
   type AbsolutePath,
@@ -108,17 +108,17 @@ async function print(run: Delivered, open: () => Payload): Promise<Settled> {
   return running.cancellation.wait(send);
 }
 
-export async function deliver(run: Delivered, data: unknown): Promise<Settled> {
+export async function deliver(run: Delivered, output: ParsedOutput): Promise<Settled> {
   const { cli, host, runId, running, mode } = run;
-  if (mode.kind === "stdout") return print(run, () => payloadOf(data));
-  const { path, command, cancellation } = running;
+  if (mode.kind === "stdout") return print(run, () => payloadOf(output.whole()));
+  const { path, cancellation } = running;
   const chosen = destinationOf(cli.name, host, runId, mode, cancellation.over);
   const { destination, references, named } = chosen;
   const fallbackName = path.replaceAll(" ", "-");
   let delivered: Delivery;
   try {
     delivered = await cancellation.wait(async () =>
-      deliverContent(command.output, data, { destination, fallbackName, references }),
+      output.deliver({ destination, fallbackName, references }),
     );
   } finally {
     await cleanUp(destination, running.report, cancellation);

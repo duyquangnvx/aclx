@@ -30,6 +30,7 @@ import { pendingParts } from "../envelope/pending.ts";
 import type { Host } from "../host/host.ts";
 import { type Choice, chosenProfile } from "../profiles/profiles.ts";
 import { type CollectionSpec, collectionOf } from "../schema/collection.ts";
+import { parseOutput } from "../schema/deliver.ts";
 import { resourceTypeOf } from "../schema/resource.ts";
 import { selfCommands } from "../self/self.ts";
 import { refFile } from "../workspace/workspace.ts";
@@ -328,8 +329,8 @@ async function planAndRun(handling: Handling, base: HandlerArgs): Promise<Settle
   const { returned } = handled;
   return inStage(running, "deliver", async () => {
     const unfinished = pendingParts(returned);
-    const data = z.parse(command.output, unfinished === null ? returned : unfinished.data);
-    const settled = await deliver(delivered, data);
+    const data = unfinished === null ? returned : unfinished.data;
+    const settled = await deliver(delivered, parseOutput(command.output, data));
     return unfinished === null ? settled : withNext(running, settled, unfinished.next);
   });
 }

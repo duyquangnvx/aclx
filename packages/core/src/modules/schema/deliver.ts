@@ -4,16 +4,14 @@ import { fileIdentity } from "../workspace/file-identity.ts";
 import { extensionOf } from "../workspace/media-types.ts";
 import type { Destination, FileRef, WritableContent } from "../workspace/workspace.ts";
 import { writable } from "./content.ts";
-import { type DefinedType, type DeliverIo, resourceTypeOf } from "./lib/define-type.ts";
+import type { DefinedType, DeliverIo } from "./lib/define-type.ts";
 import { holdsResourceType } from "./lib/holds.ts";
+import { type Marked, markersIn, type Path, type Place } from "./lib/markers.ts";
 import { assertSafeName } from "./lib/names.ts";
 import { openPath } from "./lib/open.ts";
-
-type Path = readonly (string | number)[];
+import { substitute } from "./lib/substitute.ts";
 
 type Output = NonNullable<DefinedType["output"]>;
-
-type Leaf = (content: unknown, path: Path, output: Output) => unknown;
 
 export type Delivery =
   | { readonly ok: true; readonly data: unknown; readonly artifacts: readonly FileRef[] }
@@ -32,43 +30,14 @@ export type DeliveryOptions = {
   readonly references: "keep" | "copy";
 };
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+class Undelivered {
+  readonly content: unknown;
+  readonly output: Output;
 
-function walk(schema: z.core.$ZodType, value: unknown, path: Path, leaf: Leaf): unknown {
-  if (!holdsResourceType(schema)) return value;
-  const type = resourceTypeOf(schema);
-  if (type !== undefined) {
-    if (type.output === undefined) {
-      throw new TypeError(`The Resource type '${type.name}' has no output side`);
-    }
-    return leaf(value, path, type.output);
+  constructor(content: unknown, output: Output) {
+    this.content = content;
+    this.output = output;
   }
-  if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) {
-    return value === undefined || value === null ? value : walk(schema.unwrap(), value, path, leaf);
-  }
-  if (schema instanceof z.ZodArray && Array.isArray(value)) {
-    return value.map((item: unknown, index) => walk(schema.element, item, [...path, index], leaf));
-  }
-  if (schema instanceof z.ZodObject && isRecord(value)) {
-    const shape: Readonly<Record<string, z.core.$ZodType | undefined>> = schema.shape;
-    return Object.fromEntries(
-      Object.entries(value).map(([key, field]) => {
-        const fieldSchema = shape[key];
-        return [
-          key,
-          fieldSchema === undefined ? field : walk(fieldSchema, field, [...path, key], leaf),
-        ];
-      }),
-    );
-  }
-  if (schema instanceof z.ZodUnion) {
-    const options: readonly z.core.$ZodType[] = schema.options;
-    const option = options.find((candidate) => z.safeParse(candidate, value).success);
-    return option === undefined ? value : walk(option, value, path, leaf);
-  }
-  return value;
 }
 
 class Aborted extends Error {}
@@ -81,8 +50,6 @@ type Staged = {
   readonly resolve: (ref: FileRef) => void;
   readonly reject: (error: unknown) => void;
 };
-
-type Pending = { readonly content: unknown; readonly path: Path; readonly output: Output };
 
 type Failed = Exclude<Delivery, { readonly ok: true }>;
 
@@ -101,7 +68,7 @@ function sameArtifact(taken: string, chosen: string): Error {
 }
 
 async function deliverAll(
-  leaves: readonly Pending[],
+  leaves: readonly Place<Undelivered>[],
   options: DeliveryOptions,
 ): Promise<
   | {
@@ -193,7 +160,7 @@ async function deliverAll(
   };
 
   const settled = await Promise.allSettled(
-    leaves.map(async ({ content, path, output }, leaf) => {
+    leaves.map(async ({ path, marker: { content, output } }, leaf) => {
       try {
         const reference = await output.deliver(content, ioFor(leaf, path));
         const checked = z.safeParse(output.reference, reference);
@@ -214,29 +181,53 @@ async function deliverAll(
   return { ok: true, references, artifacts };
 }
 
-/**
- * Writes the Content in a parsed output as Artifacts and returns the output with references in its place.
- * Every Resource type's `deliver` runs at once and writes wait until each unfinished one is waiting on a write,
- * so a bad or duplicate name, or a `deliver` that throws, fails before anything staged is written.
- */
-export async function deliverContent(
-  schema: z.core.$ZodType,
-  value: unknown,
-  options: DeliveryOptions,
-): Promise<Delivery> {
-  const leaves: Pending[] = [];
-  try {
-    walk(schema, value, [], (content, path, output) => {
-      leaves.push({ content, path, output });
-      return content;
-    });
-  } catch (cause) {
-    return { ok: false, failure: "content_failed", cause };
+function undeliveredOf(schema: z.core.$ZodType): z.core.$ZodType {
+  return substitute(schema, {
+    stand: ({ output }, from) =>
+      output === undefined
+        ? from
+        : z.pipe(
+            from,
+            z.transform((content: unknown) => new Undelivered(content, output)),
+          ),
+  });
+}
+
+class ParsedOutput {
+  readonly #data: unknown;
+  readonly #undelivered: Marked<Undelivered> | null;
+
+  constructor(data: unknown, undelivered: Marked<Undelivered> | null) {
+    this.#data = data;
+    this.#undelivered = undelivered;
   }
-  const delivered = await deliverAll(leaves, options);
-  if (!delivered.ok) return delivered;
-  let index = 0;
-  const { references, artifacts } = delivered;
-  const data = walk(schema, value, [], () => references[index++]);
-  return { ok: true, data, artifacts };
+
+  /** The Content of an output that is one Resource type, or the data of any other. */
+  whole(): unknown {
+    return this.#data instanceof Undelivered ? this.#data.content : this.#data;
+  }
+
+  /**
+   * Writes the Content as Artifacts and gives the output with references in its place.
+   * Every Resource type's `deliver` runs at once and writes wait until each unfinished one is waiting on a write,
+   * so a bad or duplicate name, or a `deliver` that throws, fails before anything staged is written.
+   */
+  async deliver(options: DeliveryOptions): Promise<Delivery> {
+    if (this.#undelivered === null) return { ok: true, data: this.#data, artifacts: [] };
+    const { places, filled } = this.#undelivered;
+    const delivered = await deliverAll(places, options);
+    if (!delivered.ok) return delivered;
+    const { references, artifacts } = delivered;
+    const byMarker = new Map(places.map(({ marker }, index) => [marker, references[index]]));
+    return { ok: true, data: filled(this.#data, byMarker), artifacts };
+  }
+}
+
+export type { ParsedOutput };
+
+/** Parses what a handler returned with its output schema, once. Throws when it does not match, and whatever the schema's own code throws. */
+export function parseOutput(schema: z.core.$ZodType, returned: unknown): ParsedOutput {
+  if (!holdsResourceType(schema)) return new ParsedOutput(z.parse(schema, returned), null);
+  const data = z.parse(undeliveredOf(schema), returned);
+  return new ParsedOutput(data, markersIn(data, Undelivered));
 }
