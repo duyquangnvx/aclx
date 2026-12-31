@@ -1,5 +1,21 @@
 # @aclx/core
 
+## 0.5.1
+
+### Patch Changes
+
+- 2fe7d61: The package ships its `CHANGELOG.md`, so an agent that upgrades a CLI reads in `node_modules/@aclx/core` what changed since the version it had. The README says which part to read.
+- ef320bc: An unknown flag names the closest one the command takes: `Unknown flag '--staus'; did you mean '--status'?`. A misspelt Secret field is answered with the flag that reads it from a file, and the name of an argument with that argument. `--yes` is never suggested, since a guess must not confirm a command. A name that shares too little with the one that was typed is no longer suggested, for commands and `--fields` too, so `go` does not suggest `get`. Names that are equally close come in the order in which the CLI declares them, no longer by the alphabet.
+- 30afe22: `--debug=true` prints the error of a command whose module does not load, as `--debug` does.
+- eab0f0b: The docs in the package are divided by what a change needs. `commands.md`, `http.md` and `failures.md` hold what every command needs. `connect.md` holds the Settings, the HTTP client and the Dependencies factory, and replaces `settings.md` and `dependencies.md`. `accounts.md` holds Profiles and the sign-in, and replaces `signing-in.md`. `long-work.md` holds `pending`, waiting and what stops a Run, and `own-client.md` the use of an SDK or a database. What was left of `runs.md` is in `failures.md`. The pages now show how to handle several refusals of one request, how to download a file with the HTTP client, how to share one client between the commands and the sign-in, and how to test against a server.
+- 759f1c2: A stopped Run ends its process also while a thread of Node is busy, such as with `--input <(slow-command)`, a DNS lookup or a long hash. The Envelope was written in time, but the process stayed until that work was done. On Windows, and where there is no `/bin/sh`, it still does.
+- 5fc8bff: A command whose Profile has no sign-in for its server names the `login` to run only when `login` would take that server. When a variable names another server than the Profile, the address is not `https`, or nothing names a server, the command is `USER_ACTION_REQUIRED` with the reason that `login` gives, and `self profile show` says the same. It was `AUTH_REQUIRED`, and the user got a token before `login` refused it. The message about a variable now names the server that the Profile is for, and not the one it was signed in to.
+- 1aaf319: `error.recovery` has a type for `argv` and `stdin` beside `command`, so a test can read them without narrowing first.
+- f2bc65d: A command is `AUTH_REQUIRED`, and names the `login` to run, when the Profile was signed in to a server that it no longer names and a variable names another one. It was `USER_ACTION_REQUIRED` and advised to unset the variable, after which the command had no server at all.
+- 139869f: The README and the docs in the package are half as long. `docs/uploads.md` is now part of `docs/files.md`. The README has two sentences for the `AGENTS.md` of a project that point its agents to the docs of the installed version.
+- e28413a: A failure says once how to sign in. An `AUTH_REQUIRED` said it twice when the app returned it with the message of the error that `token()` rejects with, and so did `self auth finish`. That error now says only what is wrong, and the framework adds the rest when the Run ends. So an app that only logs the error, or returns another code with its message, no longer shows how to sign in. The message no longer repeats the `login` that `error.recovery.command` holds.
+- 5bee796: A Run that is stopped by `--timeout`, Ctrl+C or SIGTERM while its handler reads stdin ends its process at once. A handler that followed `signal` got its Envelope out, and the process then stayed until stdin was closed. `bytes()` and `text()` of a file on stdin now reject when the Run is stopped, so a handler that waits only for them need not follow `signal`.
+
 ## 0.5.0
 
 ### Minor Changes
