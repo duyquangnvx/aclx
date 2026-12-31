@@ -13,6 +13,7 @@ type StandardStream = {
 function keepV8FromSchedulingDuringExit(): void {
   if (process.platform !== "win32") return;
   if (Number.parseInt(process.versions.node, 10) > LAST_NODE_MAJOR_THAT_CRASHES) return;
+  // oxlint-disable-next-line no-comments/disallowComments -- A bug of Node in versions that aclx supports.
   // On Windows, Node before 24.20.0 and 26.7.0 crashes when V8 starts this timer during `process.exit()`, as it does soon after a few calls of `fetch`: https://github.com/nodejs/node/pull/61999. Remove this once `engines` excludes them.
   setFlagsFromString("--wasm-caching-timeout-ms=0");
 }
@@ -47,11 +48,11 @@ export function endProcess(): never {
   const leave = canBecomeAShell() ? exitAsAShell : () => {};
   process.on("exit", leave);
   try {
-    // oxlint-disable-next-line local/no-process -- Work the framework stopped waiting for keeps the process alive, and both streams have been written out.
+    // oxlint-disable-next-line eslint-js/no-restricted-syntax -- Work the framework stopped waiting for keeps the process alive, and both streams have been written out.
     process.exit();
   } catch {
     leave();
-    // oxlint-disable-next-line local/no-process -- An `exit` listener of the app threw, and Node calls none of them a second time.
+    // oxlint-disable-next-line eslint-js/no-restricted-syntax -- An `exit` listener of the app threw, and Node calls none of them a second time.
     process.exit();
   }
 }

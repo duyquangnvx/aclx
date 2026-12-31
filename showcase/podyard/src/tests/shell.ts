@@ -1,6 +1,6 @@
 import { exec } from "node:child_process";
 import { delimiter, dirname } from "node:path";
-// oxlint-disable-next-line local/no-process -- A command that is pasted into a shell finds npm through the PATH of this machine.
+// oxlint-disable-next-line boundaries/dependencies -- A command that is pasted into a shell finds npm through the PATH of this machine.
 import process from "node:process";
 
 const NPM_CONFIGURATION = /^npm_config_/iu;

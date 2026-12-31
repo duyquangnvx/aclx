@@ -9,11 +9,7 @@ export default defineConfig({
       {
         test: {
           name: "source",
-          include: [
-            "packages/*/src/**/*.test.ts",
-            "showcase/*/src/**/*.test.ts",
-            "lint/rules/**/*.test.ts",
-          ],
+          include: ["packages/*/src/**/*.test.ts", "showcase/*/src/**/*.test.ts", "lint/*.test.ts"],
           exclude: [PODYARD, "**/node_modules/**"],
         },
       },

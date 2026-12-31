@@ -43,7 +43,7 @@ jobs:
           printf '\noverrides:\n  zod: %s\n' "$floor" >> pnpm-workspace.yaml
           pnpm install --no-frozen-lockfile
           test "$(cd packages/core && node --print 'require("zod/package.json").version')" = "$floor"
-      - run: pnpm exec repo-check build typecheck test typetest
+      - run: pnpm exec run-s --continue-on-error build typecheck test typetest
 
   windows-tests:
     runs-on: windows-latest

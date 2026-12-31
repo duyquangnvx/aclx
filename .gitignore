@@ -3,5 +3,6 @@ dist/
 *.tsbuildinfo
 coverage/
 .vitest/
+package-lock.json
 packages/type-tests/doc-samples/
 .claude/worktrees/

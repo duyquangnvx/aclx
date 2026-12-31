@@ -4,14 +4,15 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": [
-    "lint",
-    "packages/core/src",
-    "packages/type-tests/src/modules",
-    "packages/type-tests/src/package-docs.ts",
-    "packages/type-tests/src/requirements.test.ts",
-    "showcase/*/src",
-    "showcase/authoring-trial/*/acceptance",
-    "*.config.ts"
+  "exclude": [
+    "**/dist",
+    "**/coverage",
+    "**/*.tst.ts",
+    "packages/type-tests/doc-samples",
+    "packages/type-tests/src/auth/app",
+    "packages/type-tests/src/deps/app",
+    "packages/type-tests/src/next/app",
+    "packages/type-tests/src/settings/app",
+    "showcase/authoring-trial/sign-in/project"
   ]
 }
