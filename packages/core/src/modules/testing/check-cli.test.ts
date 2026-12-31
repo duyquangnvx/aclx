@@ -193,6 +193,12 @@ function strayOutput(text: string): string {
   return `Stray output: code of the CLI wrote ${JSON.stringify(text)} to the process's standard output, which carries only the Envelope`;
 }
 
+const noisy: CommandLoader = async () => {
+  // oxlint-disable-next-line eslint/no-restricted-globals -- The module writes Stray output on purpose.
+  console.log("loading");
+  return { input: close.input, default: close };
+};
+
 test("reports what the CLI prints: a module under its Command path, and the context under none", async () => {
   const cli: Cli = {
     name: "tracker",
@@ -200,11 +206,7 @@ test("reports what the CLI prints: a module under its Command path, and the cont
       issue: defineGroup({
         description: "Work with issues",
         commands: {
-          close: async () => {
-            // oxlint-disable-next-line eslint/no-restricted-globals -- The module writes Stray output on purpose.
-            console.log("loading");
-            return { input: close.input, default: close };
-          },
+          close: noisy,
         },
       }),
       quiet: async () => ({ input: close.input, default: close }),
@@ -226,6 +228,20 @@ test("reports what the CLI prints: a module under its Command path, and the cont
     },
     { path: "", message: strayOutput("asked\n"), thrown: expect.any(Error) as unknown },
   ]);
+});
+
+test("reports a module that prints on every load once, though the help of its parent loads it too", async () => {
+  const cli: Cli = {
+    name: "tracker",
+    commands: {
+      top: noisy,
+      issue: defineGroup({ description: "Work with issues", commands: { close: noisy } }),
+    },
+  };
+
+  const problems = await checkCli(cli, { packageRoot: PACKAGE_ROOT });
+
+  expect(problems.map(({ path }) => path)).toEqual(["top", "issue close"]);
 });
 
 const SCHEMA_BUG = new Error("the schema is broken");

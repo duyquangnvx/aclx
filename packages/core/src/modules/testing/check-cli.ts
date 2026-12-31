@@ -210,6 +210,7 @@ async function checkBranch(
 ): Promise<readonly CliProblem[]> {
   const problems: CliProblem[] = [];
   let childrenLoad = true;
+  let childPrinted = false;
   for (const [name, node] of Object.entries(commands)) {
     const child = joined(path, name);
     if (isGroup(node)) {
@@ -221,9 +222,13 @@ async function checkBranch(
     );
     problems.push(...checked.problems, ...strayProblems(child, stray));
     childrenLoad &&= checked.loaded;
+    childPrinted ||= stray !== null;
   }
-  const described = childrenLoad ? await describedProblems(checking, path) : [];
-  return [...described, ...problems];
+  if (!childrenLoad) return problems;
+  const { value: described, stray } = await watchStrayOutput(async () =>
+    describedProblems(checking, path),
+  );
+  return [...described, ...problems, ...strayProblems(path, childPrinted ? null : stray)];
 }
 
 async function contextProblems(checking: Checking): Promise<readonly CliProblem[]> {
