@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 import { afterEach, describe, expect, test } from "vitest";
 import { z } from "zod";
 
-import { content, defineCli, defineCommand, t } from "../../index.ts";
+import { collection, content, defineCli, defineCommand, t } from "../../index.ts";
 import type { LoadedCommand } from "../definition/define.ts";
 import { testCli } from "../../testing.ts";
 import { gif, jpeg, png } from "./tests/images.ts";
@@ -335,6 +335,40 @@ describe("defineCommand rejects a Resource type", () => {
     );
     expect(command({}, loose)).toThrow(new Error(`defineCommand: output ${problem}`));
     expect(command({}, z.object({ doc: t.file() }).catchall(z.string()))).not.toThrow();
+  });
+
+  test.each<[string, z.ZodObject]>([
+    ["a field", z.object({ id: z.string(), cover: t.image() })],
+    ["a list below one", z.object({ files: z.object({ pages: z.array(t.file()) }).optional() })],
+    ["a wrapper that cannot hold one", z.object({ files: z.record(z.string(), t.file()) })],
+    ["an item with a check", z.object({ cover: t.image() }).refine(() => true)],
+  ])("in the items of a Collection: %s", (_, item) => {
+    expect(command({}, collection(item))).toThrow(
+      new Error(
+        "defineCommand: the items of the collection() hold a Resource type, and they are plain data. Return one file from a command of its own, or return the list with its files in a z.object output instead of a collection()",
+      ),
+    );
+  });
+
+  test.each<[string, z.core.$ZodType]>([
+    ["the whole plan", t.file()],
+    ["a field", z.object({ doc: t.file().optional() })],
+    ["a wrapper that cannot hold one", z.object({ files: z.record(z.string(), t.file()) })],
+  ])("in planOutput: %s", (_, planOutput) => {
+    const plan = () =>
+      defineCommand({
+        description: "Plan a file",
+        output: z.null(),
+        planOutput,
+        execution: { effect: "write", idempotency: "natural" },
+        plan: () => ({}),
+        run: () => null,
+      });
+    expect(plan).toThrow(
+      new Error(
+        "defineCommand: planOutput holds a Resource type, and a plan is plain data. Describe the file instead, such as by its name",
+      ),
+    );
   });
 
   test("with a refinement", () => {

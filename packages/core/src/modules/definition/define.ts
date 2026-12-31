@@ -17,7 +17,7 @@ import {
   checkCollectionOutput,
 } from "../schema/collection.ts";
 import { checkTypePlacement } from "../schema/placement.ts";
-import type { DirectionChecks, Returned, ReturnedData } from "../schema/resource.ts";
+import type { PlacementChecks, Returned, ReturnedData } from "../schema/resource.ts";
 import type { Dirs } from "../workspace/dirs.ts";
 import {
   checkDeps,
@@ -337,7 +337,7 @@ export function defineCommand<
 >(
   definition: CommandDefinition<I, O, X, E, PO, P, F, S, Hint> &
     BindingChecks<I, P, F, S> &
-    DirectionChecks<I, O> &
+    PlacementChecks<I, O, PO> &
     CollectionChecks<O, X>,
 ): Command<I, O, X, E, NoInfer<PO>> {
   if ((definition.plan === undefined) !== (definition.planOutput === undefined)) {
@@ -345,7 +345,7 @@ export function defineCommand<
       "defineCommand() expected plan and planOutput together, got only one of them",
     );
   }
-  checkTypePlacement(definition.input ?? {}, definition.output);
+  checkTypePlacement(definition);
   checkBinding(definition.input ?? {}, definition.cli);
   checkCollectionOutput(definition.output, definition.execution.effect);
   const errors = definition.errors ?? [];

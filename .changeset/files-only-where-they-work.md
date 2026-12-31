@@ -7,3 +7,5 @@
 To upgrade, move the check to a part without the file: `z.object({ order: orderSchema, pdf: t.file() })` instead of `orderSchema.extend({ pdf: t.file() })`. A check that needs the file goes in the handler, in `plan` when there is one, which returns `fail("INVALID_INPUT", { issues })`.
 
 `defineCommand` also refuses a file in the `.catchall()` of a `z.object`. An input that declared one refused every value, and an output put the bytes into `data`. Give each file a field of its own.
+
+A file in the items of a `collection()` or in `planOutput` is now a type error, and `defineCommand` refuses it. The handler could not return what it had declared: the type asked for a string where the schema asked for the contents. Return one file from a command of its own, or return the list with its files in a `z.object` output instead of a `collection()`. In a plan, describe the file, such as by its name.
