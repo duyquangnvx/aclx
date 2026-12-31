@@ -5,7 +5,7 @@ import { describe, expect, onTestFinished, test } from "vitest";
 
 import type { TestClient } from "../../testing.ts";
 import type { Interrupt } from "../host/host.ts";
-import { tempDir, unremovable } from "./tests/files.ts";
+import { filesIn, tempDir, unremovable } from "./tests/files.ts";
 import {
   deviceCli,
   deviceClient,
@@ -75,6 +75,18 @@ describe.each(BOTH)("$argv", ({ argv }) => {
     expect(still.envelope).toMatchObject({ ok: true });
     expect(repeated.envelope).toMatchObject({ ok: true, meta: { warnings: [] } });
     expect(revocations(provider)).toBe(1);
+  });
+
+  test("removes a Sign-in that it cannot read, and warns that the server was not asked", async () => {
+    const { provider, client, config } = await signedIn();
+    const file = join(config, "sign-ins", "live.json");
+    await writeFile(file, "not a Sign-in");
+
+    const { envelope } = await client.run(argv);
+
+    expect(envelope).toMatchObject({ ok: true, meta: { warnings: [{ code: "REVOKE_FAILED" }] } });
+    expect(await filesIn(config)).not.toContain(file);
+    expect(revocations(provider)).toBe(0);
   });
 
   test("gives no Run the token any more while the server is asked, and is stopped with a warning", async () => {
