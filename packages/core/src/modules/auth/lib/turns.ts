@@ -19,16 +19,17 @@ const FAILS_ON_A_READ_ONLY_FILE = "PRAGMA user_version = 1";
 
 const sqliteErrorSchema = z.object({ errcode: z.number() });
 
-type Busy = "busy";
+/** Why no turn came: another process still had it at the last try, or the signal was aborted before the first one. */
+type NoTurn = "busy" | "stopped";
 
 /**
  * Turns that the processes of one machine take under a name. `take` waits until no other process has the turn, and
- * disposing what it gives passes the turn on. The problem is `busy` when the signal is aborted or a long wait is over
- * before that. The operating system holds each turn as a lock on a file, so it ends with the process that has it,
- * however that dies, and is never taken away from one that is only slow. A problem with that file names its path.
+ * disposing what it gives passes the turn on. It gives up when the signal is aborted or a long wait is over. The
+ * operating system holds each turn as a lock on a file, so it ends with the process that has it, however that dies, and
+ * is never taken away from one that is only slow. A problem with that file names its path.
  */
 export interface Turns {
-  take(name: string, signal: AbortSignal): Promise<Attempt<Disposable, Unusable | Busy>>;
+  take(name: string, signal: AbortSignal): Promise<Attempt<Disposable, Unusable | NoTurn>>;
 }
 
 function isBusy(thrown: unknown): boolean {
@@ -60,10 +61,11 @@ export function openTurns(directory: string): Turns {
       const until = performance.now() + LONGEST_WAIT_MS;
       try {
         await mkdir(directory, { recursive: true, mode: DIRECTORY_MODE });
-        for (;;) {
-          if (signal.aborted || performance.now() >= until) return failed("busy");
+        for (let hasTried = false; ; hasTried = true) {
+          if (signal.aborted) return failed(hasTried ? "busy" : "stopped");
           const turn = locked(path);
           if (turn !== null) return { ok: true, value: turn };
+          if (performance.now() >= until) return failed("busy");
           await pause(TRY_AGAIN_MS, signal);
         }
       } catch (cause) {

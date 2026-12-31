@@ -13,7 +13,7 @@ import { type Brought, type End, type Found, type Pace, type Waiting } from "./w
 
 type Method = Waiting["approval"]["method"];
 
-/** Why no Sign-in comes any more: nothing waits, the Waiting sign-in is for another `server` than the one asked for, or it ended without tokens. The Profile got another server before this call or, with `serverChangedMeanwhile`, during it. */
+/** Why no Sign-in comes any more: nothing waits, the Waiting sign-in is for another `server` than the one asked for, or it ended, `completed` when the Profile lost the Sign-in that it led to. The Profile got another server before this call or, with `serverChangedMeanwhile`, during it. */
 export type Ended =
   | { readonly kind: "ended"; readonly why: "nothingWaits" }
   | {
@@ -90,6 +90,12 @@ const NOT_WITH_THE_RUN = new AbortController().signal;
 
 const LONGEST_PAUSE_MS = 1000;
 
+/** What a step without a turn gives. A stopped Run looks again, so that it ends with what the Profile then holds, such as a sign-in that still waits. */
+function withoutTurnIn({ signal }: Finishing): (problem: TurnProblem) => Step {
+  return (problem) =>
+    signal.aborted && problem.code === "UNAVAILABLE" ? LOOK_AGAIN : failed(problem);
+}
+
 type FinishingMeans = { readonly cliName: string; readonly held: Held; readonly clock: Clock };
 
 /** Makes the `finish` of the Sign-ins that are `held`. */
@@ -105,7 +111,7 @@ export function finishing({ cliName, held, clock }: FinishingMeans): Finish {
   };
 
   const canKeep = async (run: Finishing): Promise<Step> =>
-    held.inTurn({ ...run, without: failed }, async (turn) => turn.canKeep());
+    held.inTurn({ ...run, without: withoutTurnIn(run) }, async (turn) => turn.canKeep());
 
   const hear = async (run: Finishing, waiting: Waiting, approval: Browser): Promise<Step> => {
     const { secrets, signal } = run;
@@ -129,7 +135,7 @@ export function finishing({ cliName, held, clock }: FinishingMeans): Finish {
     waiting: Waiting,
     request: () => Promise<TokenAnswer>,
   ): Promise<Step> =>
-    held.inTurn({ ...run, without: failed }, async (turn) => {
+    held.inTurn({ ...run, without: withoutTurnIn(run) }, async (turn) => {
       const { profile, secrets, signal } = run;
       const { id: from, provider, server } = waiting;
       const writable = await turn.canKeep();
@@ -146,7 +152,7 @@ export function finishing({ cliName, held, clock }: FinishingMeans): Finish {
         const { access: token, refresh: refreshToken, lifetime } = given.tokens;
         const grant = { from, refreshToken, lifetime, provider };
         const kept: Step = await turn.keep({ server, token, account: null, grant }, secrets);
-        return { pace: "same", end: null, answer: kept };
+        return { pace: "same", end: kept.ok ? "completed" : null, answer: kept };
       });
       return asked.ok ? (asked.value ?? LOOK_AGAIN) : asked;
     });

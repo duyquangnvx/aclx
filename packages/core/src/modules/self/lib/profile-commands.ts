@@ -1,12 +1,12 @@
 import { z } from "zod";
 
-import type { SignIns, TurnProblem } from "../../auth/sign-ins.ts";
+import type { SignIns } from "../../auth/sign-ins.ts";
 import type { Shape } from "../../binding/binding.ts";
 import type { Secrets } from "../../secrets/secrets.ts";
 import { accountSchema, SIGN_IN_SOURCES } from "../../definition/auth.ts";
 import { defineCommand } from "../../definition/define.ts";
 import { type FrameworkCommand, plainCommand } from "../../definition/framework-command.ts";
-import { type Attempt, failedBy, type Unusable } from "../../envelope/attempt.ts";
+import { failedBy, type Unusable } from "../../envelope/attempt.ts";
 import type { Failed } from "../../envelope/fail.ts";
 import type { Warning } from "../../envelope/envelope.ts";
 import { collection, page } from "../../schema/collection.ts";
@@ -261,24 +261,19 @@ function deleteCommand({ profiles, signIns }: ProfileScope): FrameworkCommand {
     sendsRequests: signIns !== null,
     run: async ({ input, signal, report }): Promise<z.output<typeof deleted> | Failed> => {
       const { profile } = z.object(deleteInput).parse(input);
-      let signedOut = false;
-      const signOut = async (
-        removeFile: () => Promise<Attempt<unknown>>,
-      ): Promise<Attempt<unknown, TurnProblem>> => {
-        if (signIns === null) return removeFile();
-        return signIns.end(profile, signal, async ({ removed: hadSignIn, warning }) => {
-          if (warning !== null) report(warning);
-          signedOut = hadSignIn;
-          return removeFile();
-        });
-      };
-      const removed = await profiles.remove(profile, signOut);
-      if (removed.ok) {
-        const { count, unread } = removed.value;
-        if (unread !== null) report(uncounted(unread));
-        return { profile, projectProfilesLeft: count };
+      const removed =
+        signIns === null
+          ? await profiles.remove(profile)
+          : await signIns.deleteProfile({ profile, signal, report });
+      if (!removed.ok) {
+        const { problem } = removed;
+        return "obstacle" in problem
+          ? failedBy(problem.obstacle, problem.outcome)
+          : failedBy(problem);
       }
-      return failedBy(removed.problem, signedOut ? "partial" : "not_applied");
+      const { count, unread } = removed.value;
+      if (unread !== null) report(uncounted(unread));
+      return { profile, projectProfilesLeft: count };
     },
   };
 }

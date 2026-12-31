@@ -6,7 +6,7 @@ import type { Written } from "../../settings/settings.ts";
 import { startBrowser } from "./browser.ts";
 import type { Clock } from "./clock.ts";
 import { startDevice } from "./device.ts";
-import type { Held, SignIn, TurnProblem } from "./held.ts";
+import { type Held, type SignIn, type TurnProblem, unchanged, type Unfinished } from "./held.ts";
 import { offerOf, type ProviderProblem } from "./provider.ts";
 import { secretsOf, type Waiting } from "./waiting.ts";
 
@@ -25,10 +25,7 @@ type Signing = {
   readonly signal: AbortSignal;
 };
 
-type NotStarted = {
-  readonly obstacle: ProviderProblem | TurnProblem | Missing;
-  readonly outcome: "not_applied" | "partial";
-};
+type NotStarted = Unfinished<ProviderProblem | TurnProblem | Missing>;
 
 /** What a person has to approve, and the server it is for. */
 export type Started = Pick<Waiting, "server" | "approval">;
@@ -41,10 +38,6 @@ export type Starting = {
 };
 
 type StartingMeans = { readonly held: Held; readonly profiles: Profiles; readonly clock: Clock };
-
-function unchanged(obstacle: NotStarted["obstacle"]): Attempt<never, NotStarted> {
-  return failed({ obstacle, outcome: "not_applied" });
-}
 
 function afterServer({ toStore }: Target, obstacle: Unusable): Attempt<never, NotStarted> {
   return failed({ obstacle, outcome: toStore === null ? "not_applied" : "partial" });
