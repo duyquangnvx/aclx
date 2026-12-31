@@ -176,6 +176,15 @@ describe("--value", () => {
     ["z.exactOptional()", z.exactOptional(z.string()), "a", "field", "a\n"],
     ["z.templateLiteral()", z.templateLiteral(["v", z.number()]), "v7", "field", "v7\n"],
     ["z.intersection()", z.intersection(z.string(), z.email()), "a@b.co", "field", "a@b.co\n"],
+    ["z.success()", z.success(z.string()), "a", "field", "true\n"],
+    ["z.intersection() with any value", z.string().and(z.unknown()), "a", "field", "a\n"],
+    [
+      "one of two objects that share a key",
+      z.intersection(z.object({ id: z.string() }), z.looseObject({ id: z.unknown() })),
+      { id: "a" },
+      "field.id",
+      "a\n",
+    ],
     ["an object in z.pipe()", z.unknown().pipe(amount), { amount: 7 }, "field.amount", "7\n"],
     ["an object in z.catch()", amount.catch({ amount: 7 }), 1, "field.amount", "7\n"],
     [
@@ -200,6 +209,23 @@ describe("--value", () => {
 
     expect((await run(command, ["--value", "owner.login"])).envelope).toMatchObject({
       error: { issues: [{ message: "--value: 'owner.login' is or goes through an array" }] },
+    });
+  });
+
+  test("rejects a path that a member of a union makes an array, also inside a wrapper", async () => {
+    const lists = z.object({ id: z.array(z.string()) }).catch({ id: [] });
+    const field = z.union([z.object({ id: z.string() }), lists]);
+    const command = returning({ field: { id: "a" } }, z.object({ field }));
+
+    expect((await run(command, ["--value", "field.id"])).envelope).toMatchObject({
+      error: {
+        issues: [
+          {
+            message:
+              "--value: 'field.id' may be a scalar or an array, so --value cannot print it; run without --value and read it from data",
+          },
+        ],
+      },
     });
   });
 

@@ -23,6 +23,7 @@ const SCALAR_TYPES: ReadonlySet<string> = new Set([
   "literal",
   "date",
   "template_literal",
+  "success",
 ]);
 
 function wrapped(schema: z.core.$ZodType): z.core.$ZodType | undefined {
@@ -42,9 +43,13 @@ function wrapped(schema: z.core.$ZodType): z.core.$ZodType | undefined {
   return schema instanceof z.ZodPipe ? schema.out : undefined;
 }
 
-function alternatives(schema: z.core.$ZodType): readonly z.core.$ZodType[] | undefined {
-  if (schema instanceof z.ZodUnion) return schema.options;
-  return schema instanceof z.ZodIntersection ? [schema.def.left, schema.def.right] : undefined;
+function isScalar(reached: Reached): boolean {
+  return !("missing" in reached) && reached.every((kind) => kind === "scalar" || kind === "null");
+}
+
+function anyOf(reached: readonly Reached[]): Reached {
+  const kinds = reached.flatMap((each) => ("missing" in each ? [] : each));
+  return kinds.length === 0 ? (reached[0] ?? ["unknown"]) : kinds;
 }
 
 function reach(schema: z.core.$ZodType, path: ValuePath, at: number): Reached {
@@ -52,11 +57,13 @@ function reach(schema: z.core.$ZodType, path: ValuePath, at: number): Reached {
   if (reference !== undefined) return reach(reference, path, at);
   const inner = schema instanceof z.ZodNullable ? schema.unwrap() : wrapped(schema);
   if (inner !== undefined) return reach(inner, path, at);
-  const options = alternatives(schema);
-  if (options !== undefined) {
-    const reached = options.map((option) => reach(option, path, at));
-    const kinds = reached.flatMap((each) => ("missing" in each ? [] : each));
-    return kinds.length === 0 ? (reached[0] ?? ["unknown"]) : kinds;
+  if (schema instanceof z.ZodUnion) {
+    const options: readonly z.core.$ZodType[] = schema.options;
+    return anyOf(options.map((option) => reach(option, path, at)));
+  }
+  if (schema instanceof z.ZodIntersection) {
+    const sides = [reach(schema.def.left, path, at), reach(schema.def.right, path, at)];
+    return sides.find(isScalar) ?? anyOf(sides);
   }
   const key = path[at];
   if (key === undefined) {
@@ -138,6 +145,7 @@ type Found = { readonly path: ValuePath; readonly types: readonly string[] };
 
 function scalarName(schema: z.core.$ZodType): string {
   if (schema instanceof z.ZodTemplateLiteral) return "string";
+  if (schema instanceof z.ZodSuccess) return "boolean";
   if (schema instanceof z.ZodEnum) return schema.options.join("|");
   if (schema instanceof z.ZodLiteral) {
     return [...schema.values].map((value) => JSON.stringify(value)).join("|");
@@ -161,8 +169,18 @@ function leavesOf(
   }
   const inner = wrapped(schema);
   if (inner !== undefined) return leavesOf(inner, path, above);
-  const options = alternatives(schema);
-  if (options !== undefined) {
+  if (schema instanceof z.ZodIntersection) {
+    const { left, right } = schema.def;
+    const known = (side: z.core.$ZodType, other: z.core.$ZodType): readonly Found[] =>
+      leavesOf(side, path, above).filter(
+        (found) =>
+          isScalar(reach(side, found.path, path.length)) ||
+          !isScalar(reach(other, found.path, path.length)),
+      );
+    return [...known(left, right), ...known(right, left)];
+  }
+  if (schema instanceof z.ZodUnion) {
+    const options: readonly z.core.$ZodType[] = schema.options;
     return options.flatMap((option) => leavesOf(option, path, above));
   }
   if (schema instanceof z.ZodObject) {

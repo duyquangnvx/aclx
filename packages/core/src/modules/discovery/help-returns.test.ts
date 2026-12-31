@@ -51,6 +51,8 @@ const { output, fields } = fc.letrec<{ readonly output: Output; readonly fields:
         { schema: z.templateLiteral(["v", z.number()]), value: "v7", isPrintable: true },
         { schema: z.union([z.string(), z.number()]), value: 7, isPrintable: true },
         { schema: z.intersection(z.string(), z.email()), value: "a@b.co", isPrintable: true },
+        { schema: z.success(z.string()), value: "text", isPrintable: true },
+        { schema: z.intersection(z.string(), z.unknown()), value: "text", isPrintable: true },
         { schema: z.unknown(), value: { any: "thing" }, isPrintable: false },
         { schema: z.record(z.string(), z.number()), value: { count: 1 }, isPrintable: false },
         { schema: z.tuple([z.string()]), value: ["one"], isPrintable: false },
@@ -217,6 +219,21 @@ describe("the paths leaf --help lists", () => {
       z.object({ id }).meta({ id: "shop/Order" }),
       { id: "a" },
       "  id  string\n",
+    ],
+    [
+      "an intersection whose sides share a field",
+      z.intersection(
+        z.object({ id, sum: z.number().nullable() }),
+        z.looseObject({ id: z.unknown(), sum: z.unknown() }),
+      ),
+      { id: "a", sum: null },
+      "  id   string\n  sum  number or null\n",
+    ],
+    [
+      "z.success()",
+      z.object({ id, isMail: z.success(z.email()) }),
+      { id: "a", isMail: "a@b.co" },
+      "  id      string\n  isMail  boolean\n",
     ],
     [
       "a field with a type of its own",
