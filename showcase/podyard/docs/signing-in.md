@@ -59,7 +59,7 @@ A command that is stopped with `--timeout` or Ctrl+C can take up to 10 seconds t
 
 - **Another account:** run `login` again, and `finish`. The new sign-in replaces the earlier one.
 - **Whose account a Profile uses:** `podyard self profile list` shows it. No command shows a token.
-- **Sign out:** `podyard self auth logout --profile live --yes` ends the sign-in at the service, removes it here and keeps the Profile. `podyard self profile delete live --yes` removes the Profile too. The warning `REVOKE_FAILED` says that the service did not confirm it.
+- **Sign out:** `podyard self auth logout --profile live --yes` removes the sign-in here, ends it at the service and keeps the Profile. `podyard self profile delete live --yes` removes the Profile too. The warning `REVOKE_FAILED` says that the service did not confirm it.
 
 ## Use a token for one call
 

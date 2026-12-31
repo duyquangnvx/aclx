@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import type { Secrets } from "../../secrets/secrets.ts";
 import { type Account, accountSchema } from "../../definition/auth.ts";
-import type { Attempt, Unusable } from "../../envelope/attempt.ts";
+import { type Attempt, failed, type Unusable } from "../../envelope/attempt.ts";
 import type { Warning } from "../../envelope/envelope.ts";
 import type { Obstacle } from "../../envelope/obstacle.ts";
 import { type Written, writtenSchema } from "../../settings/settings.ts";
@@ -52,8 +52,19 @@ const fileSchema: z.ZodType<SignIn> = z.strictObject({
 /** Why a process cannot change a Sign-in: the lock cannot be written, or another process has it for too long. */
 export type TurnProblem = Unusable | Extract<Obstacle, { readonly code: "UNAVAILABLE" }>;
 
-/** What `forget` did: whether there was a Sign-in to remove, and the warning when its server did not confirm the end. */
-export type Forgotten = { readonly removed: boolean; readonly warning: Warning | null };
+/** What kept a change from being complete, and what it says about the change. */
+export type Unfinished<P> = {
+  readonly obstacle: P;
+  readonly outcome: "not_applied" | "partial";
+};
+
+/** What `forget` needs of the Run: `report` gets the warning when the server did not confirm the end. */
+export type Ending = {
+  readonly signal: AbortSignal;
+  readonly report: (warning: Warning) => void;
+};
+
+type Forgotten = { readonly signIn: boolean };
 
 /** What may change in the turn of one Profile, for work that takes no second turn, since that would wait for the first one. Whatever gets tokens calls `canKeep` before it asks for them, as they are given once, and passes them to `keep` first, which notes them in `secrets`. */
 export interface Turn {
@@ -62,7 +73,7 @@ export interface Turn {
   keep(signIn: SignIn, secrets: Secrets): Promise<Attempt<null>>;
   given(secrets: Secrets): Promise<Attempt<SignIn | null>>;
   name(signIn: SignIn, account: Account): Promise<Attempt<null>>;
-  forget(signal: AbortSignal): Promise<Attempt<Forgotten>>;
+  forget(ending: Ending): Promise<Attempt<Forgotten, Unfinished<Unusable>>>;
   drop(grant: Grant): Promise<Attempt<null>>;
 }
 
@@ -92,6 +103,11 @@ function stillChanging(profile: string): TurnProblem {
   return { code: "UNAVAILABLE", message, details: { cause: "timeout" } };
 }
 
+/** The failure of a change that changed nothing. */
+export function unchanged<P>(obstacle: P): Attempt<never, Unfinished<P>> {
+  return failed({ obstacle, outcome: "not_applied" });
+}
+
 function isSame(one: SignIn, other: SignIn): boolean {
   return one.grant === null ? one.token === other.token : one.grant.from === other.grant?.from;
 }
@@ -101,7 +117,12 @@ function noteTokens({ token, grant }: SignIn, secrets: Secrets): void {
   secrets.note(grant?.refreshToken);
 }
 
-async function endAtServer(signIn: SignIn | null, signal: AbortSignal): Promise<Warning | null> {
+async function endAtServer(
+  file: Attempt<SignIn | null>,
+  signal: AbortSignal,
+): Promise<Warning | null> {
+  if (!file.ok) return NOT_REVOKED;
+  const { value: signIn } = file;
   if (signIn === null || signIn.grant === null) return null;
   const { provider, refreshToken: refresh } = signIn.grant;
   const problem = await revoke(provider, { access: signIn.token, refresh }, signal);
@@ -149,14 +170,15 @@ export function openHeld(cliName: string, host: Surroundings, clock: Clock): Hel
           ? files.write(profile, { ...stored, account })
           : { ok: true, value: null };
       },
-      forget: async (signal) => {
-        const stopped = await waiting.forget();
-        if (!stopped.ok) return stopped;
+      forget: async ({ signal, report }) => {
         const before = await files.read(profile);
-        const warning = before.ok ? await endAtServer(before.value, signal) : NOT_REVOKED;
         const removed = await files.remove(profile);
-        if (!removed.ok) return removed;
-        return { ok: true, value: { removed: removed.value, warning } };
+        if (!removed.ok) return unchanged(removed.problem);
+        const { value: signIn } = removed;
+        const stopped = await waiting.forget();
+        const warning = signIn ? await endAtServer(before, signal) : null;
+        if (warning !== null) report(warning);
+        return stopped.ok ? { ok: true, value: { signIn } } : unchanged(stopped.problem);
       },
       drop: async ({ from }) => {
         const found = await waitingSignIns.find(profile);
