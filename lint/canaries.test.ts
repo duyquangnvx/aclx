@@ -10,7 +10,7 @@ const paths = (await readdir(CANARY, { recursive: true }))
   .filter((path) => path.endsWith(".ts"))
   .map((path) => path.replaceAll(sep, "/"));
 const namesARule = (path: string): boolean =>
-  path.replace(/(?:\.test)?\.ts$/u, "").includes(".") || path.includes("no-restricted-");
+  path.replace(/(?:\.test)?\.ts$/u, "").includes(".") || /(?:^|\/)no-/u.test(path);
 const nameInPath = (rule: string): string => rule.replace("eslint/", "").replace("/", ".");
 
 const canaries = await Promise.all(

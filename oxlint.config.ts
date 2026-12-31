@@ -26,6 +26,10 @@ const GLOBAL_OBJECT =
   "Name the global itself, so that the rules on process and its exit see what this code uses.";
 const GLOBAL_OBJECTS = ["globalThis", "global"].map((name) => ({ name, message: GLOBAL_OBJECT }));
 
+const OUTPUT =
+  "Stdout carries only the Envelope (ADR 0001). A handler returns its data and tells the caller anything else with `warn`; other code writes through the Host it is given, src/modules/host/.";
+const CONSOLE = { name: "console", message: OUTPUT };
+
 const EXIT =
   "Never call process.exit: it ends the process before stdout and stderr have flushed. Set the exit code through the Host, which sets process.exitCode.";
 const EXIT_UNDER_ANY_NAME = [
@@ -52,7 +56,9 @@ const TESTS_OF_A_MODULE = { file: { categories: "test" } };
 const moduleNamed = (name: string) => ({ element: { type: "module", captured: { name } } });
 
 const ownerPolicies = OWNERS.flatMap(({ owner, name, message }) => {
-  const dependency = { source: [name, `node:${name}`] };
+  const dependency = {
+    source: [name, `node:${name}`].flatMap((source) => [source, `${source}/**`]),
+  };
   return [
     { from: { file: { path: "**/src/**" } }, disallow: { dependency }, message },
     { from: moduleNamed(owner), allow: { dependency } },
@@ -145,7 +151,13 @@ export default defineConfig({
   categories: { correctness: "error", suspicious: "error" },
   options: { typeAware: true, reportUnusedDisableDirectives: "error" },
   settings: {
-    "import/resolver": { typescript: { project: "tsconfig.json" } },
+    "import/resolver": {
+      typescript: {
+        project: ["tsconfig.json", "{packages,showcase}/*/tsconfig.json"],
+        noWarnOnMultipleProjects: true,
+      },
+      "eslint-import-resolver-typescript": { project: "tsconfig.json" },
+    },
     "boundaries/elements": [
       {
         type: "module",
@@ -168,7 +180,7 @@ export default defineConfig({
       { allow: ["\\*", "/usr/bin/env", LICENSE, ...TOOL_COMMENTS] },
     ],
     "no-restricted-imports": ["error", { patterns: IMPORTS_BY_EMITTED_NAME }],
-    "no-console": "error",
+    "no-restricted-globals": ["error", CONSOLE],
     "max-lines": ["error", { max: MAX_LINES }],
     "no-empty": ["error", { allowEmptyCatch: false }],
     "preserve-caught-error": ["error", { requireCatchParameter: true }],
@@ -346,6 +358,7 @@ export default defineConfig({
       rules: {
         "no-restricted-globals": [
           "error",
+          CONSOLE,
           { name: "process", message: OUTSIDE_HOST },
           ...GLOBAL_OBJECTS,
         ],
@@ -354,7 +367,7 @@ export default defineConfig({
     },
     {
       files: ["**/src/modules/host/**"],
-      rules: { "no-restricted-globals": ["error", ...GLOBAL_OBJECTS] },
+      rules: { "no-console": "error", "no-restricted-globals": ["error", ...GLOBAL_OBJECTS] },
     },
     {
       files: [CORE],
