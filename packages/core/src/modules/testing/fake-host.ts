@@ -1,7 +1,6 @@
 import { Buffer } from "node:buffer";
 
 import type { Host, Interrupt } from "../host/host.ts";
-import { catchStrayOutput } from "../host/stray-output.ts";
 
 export const FIXED_TIME: number = Date.UTC(2026, 0, 1);
 const PLATFORM = "linux";
@@ -92,7 +91,6 @@ export function createFakeHost({
     end: async () => {},
     useProxy: async () => null,
     npm: async () => ({ kind: "absent", node: NODE }),
-    runHandler: catchStrayOutput,
     stdoutText: () => Buffer.concat(stdout).toString("utf8"),
     stderrText: () => Buffer.concat(stderr).toString("utf8"),
     exitCode: () => exitCode,

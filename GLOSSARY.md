@@ -157,7 +157,7 @@ What a Profile holds from the moment the CLI asks a person to approve it until t
 _Avoid_: pending sign-in, sign-in attempt, session
 
 **Stray output**:
-Anything a command writes to the process's standard output other than through the framework, such as a `console.log` in a handler or in a library it calls; it breaks the promise that standard output carries only the Envelope.
+Anything code of the CLI writes to the process's standard output other than through the framework, such as a `console.log` in a handler, in a schema or in a library they call; it breaks the promise that standard output carries only the Envelope.
 _Avoid_: leaked output, console noise
 
 ### Storage

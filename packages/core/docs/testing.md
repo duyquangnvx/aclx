@@ -79,7 +79,7 @@ A Run gets nothing from the real environment: `env` and `stdin` are empty, and t
 - **`flags.timeout`** runs on real time. Choose one long enough to reach the request on a slow machine.
 - **`interrupts`** stands in for Ctrl+C. The framework calls it with a function that interrupts the Run when you call it with `"SIGINT"` or `"SIGTERM"`.
 - **To test with a stored sign-in**, let a Run of the client sign in first, with `--token-file -` and the token as `stdin`, and without the variable: the Runs of one client share what they store.
-- **A handler that prints to stdout** fails here with `INTERNAL`. The real CLI does not check this, and its caller could not read the output.
+- **Code that prints to stdout**, in a handler, a schema or a module that loads, makes `run` reject here with `Stray output`, and `checkCli` reports what it meets. The real CLI does not check this, and its caller could not read the output.
 
 ## Check the whole CLI
 

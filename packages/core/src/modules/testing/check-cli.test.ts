@@ -189,6 +189,45 @@ test("reports an Example that fails the input schema's refinements, keyed by its
   ]);
 });
 
+function strayOutput(text: string): string {
+  return `Stray output: code of the CLI wrote ${JSON.stringify(text)} to the process's standard output, which carries only the Envelope`;
+}
+
+test("reports what the CLI prints: a module under its Command path, and the context under none", async () => {
+  const cli: Cli = {
+    name: "tracker",
+    commands: {
+      issue: defineGroup({
+        description: "Work with issues",
+        commands: {
+          close: async () => {
+            // oxlint-disable-next-line eslint/no-restricted-globals -- The module writes Stray output on purpose.
+            console.log("loading");
+            return { input: close.input, default: close };
+          },
+        },
+      }),
+      quiet: async () => ({ input: close.input, default: close }),
+    },
+    context: () => {
+      // oxlint-disable-next-line eslint/no-restricted-globals -- The extension writes Stray output on purpose.
+      console.log("asked");
+      return null;
+    },
+  };
+
+  const problems = await checkCli(cli, { packageRoot: PACKAGE_ROOT });
+
+  expect(problems).toEqual([
+    {
+      path: "issue close",
+      message: strayOutput("loading\n"),
+      thrown: expect.any(Error) as unknown,
+    },
+    { path: "", message: strayOutput("asked\n"), thrown: expect.any(Error) as unknown },
+  ]);
+});
+
 const SCHEMA_BUG = new Error("the schema is broken");
 
 test.each([

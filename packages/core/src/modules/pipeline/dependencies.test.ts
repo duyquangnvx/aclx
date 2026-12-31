@@ -290,8 +290,8 @@ describe("a factory that fails", () => {
     );
   });
 
-  test("by writing to standard output is INTERNAL", async () => {
-    const result = await testCli(
+  test("by writing to standard output rejects the run", async () => {
+    const run = testCli(
       cliWith(command, () => {
         // oxlint-disable-next-line eslint/no-restricted-globals -- The factory writes Stray output on purpose.
         console.log("connecting");
@@ -299,8 +299,7 @@ describe("a factory that fails", () => {
       }),
     ).run(["cmd"]);
 
-    expect(result.envelope).toMatchObject({ error: { code: "INTERNAL", outcome: "not_started" } });
-    expect(result.stdout).toBe("");
+    await expect(run).rejects.toThrow('Stray output: code of the CLI wrote "connecting\\n"');
   });
 
   test("when its module fails to load is INTERNAL", async () => {

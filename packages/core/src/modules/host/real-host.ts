@@ -163,6 +163,5 @@ export function createRealHost(): Host {
       const { runNpm } = await import("./npm.ts");
       return runNpm(process.execPath, args, signal);
     },
-    runHandler: async (run) => run(),
   };
 }
