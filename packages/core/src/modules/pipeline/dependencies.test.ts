@@ -293,7 +293,7 @@ describe("a factory that fails", () => {
   test("by writing to standard output is INTERNAL", async () => {
     const result = await testCli(
       cliWith(command, () => {
-        // oxlint-disable-next-line no-console -- The factory writes Stray output on purpose.
+        // oxlint-disable-next-line eslint/no-restricted-globals -- The factory writes Stray output on purpose.
         console.log("connecting");
         return {};
       }),
