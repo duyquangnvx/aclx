@@ -49,7 +49,7 @@ const fileSchema: z.ZodType<SignIn> = z.strictObject({
     .nullable(),
 });
 
-/** Why a process cannot change a Sign-in: the lock cannot be written, or another process has it for too long. */
+/** Why a process cannot change a Sign-in: the lock cannot be written, another process has it for too long, or the Run was stopped first. */
 export type TurnProblem = Unusable | Extract<Obstacle, { readonly code: "UNAVAILABLE" }>;
 
 /** What kept a change from being complete, and what it says about the change. */
@@ -98,8 +98,13 @@ const NOT_REVOKED: Warning = {
     "The sign-in is removed here, but the server did not confirm that it ended it, so its tokens may still work",
 };
 
-function stillChanging(profile: string): TurnProblem {
-  const message = `Another call still changes the sign-in of the Profile '${profile}'`;
+const WITHOUT_TURN = {
+  busy: "Another call still changes",
+  stopped: "The call ended before it could read or change",
+};
+
+function withoutTurn(why: keyof typeof WITHOUT_TURN, profile: string): TurnProblem {
+  const message = `${WITHOUT_TURN[why]} the sign-in of the Profile '${profile}'`;
   return { code: "UNAVAILABLE", message, details: { cause: "timeout" } };
 }
 
@@ -222,7 +227,8 @@ export function openHeld(cliName: string, host: Surroundings, clock: Clock): Hel
     inTurn: async ({ profile, signal, without }, work) => {
       const taken = await turns.take(profile, signal);
       if (!taken.ok) {
-        return without(taken.problem === "busy" ? stillChanging(profile) : taken.problem);
+        const { problem } = taken;
+        return without(typeof problem === "string" ? withoutTurn(problem, profile) : problem);
       }
       using untilDone = new DisposableStack();
       untilDone.use(taken.value);

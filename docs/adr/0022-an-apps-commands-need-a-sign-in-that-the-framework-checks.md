@@ -114,7 +114,7 @@ _Normative_ is the reason: the refresh tokens of a public client [rotate](https:
 | The process is only slow, or suspended, and stores its result late               | It still has the turn, so nobody else has renewed. The others wait for 30 seconds at most, and are then `UNAVAILABLE` or use a token that is live |
 | The lock file cannot be made or written, as in a sandbox or when it is read-only | No renewal is sent. The Run uses the token while it is live, and is then `USER_ACTION_REQUIRED` with the path                                     |
 | The clock is wrong, so that an expired token looks live                          | The service answers 401, and the app asks for [another token](#a-token-that-the-service-refused) or reports it. No Sign-in is lost                |
-| The Run is stopped while it waits for its turn                                   | It gives up the wait and sends nothing. Only an approval from the browser still waits to be stored                                                |
+| The Run is stopped while it waits for its turn                                   | It sends nothing, and names another call only when one had the turn. Only an approval from the browser still waits to be stored                   |
 
 What remains, and costs a person a new approval each time:
 
