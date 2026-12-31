@@ -334,3 +334,107 @@ describe("defineCommand rejects a Resource type", () => {
     );
   });
 });
+
+const accepted = () => true;
+
+const ON_INPUT =
+  "has a check on a schema that holds a Resource type, which would run before its file is opened. Put the check on a part without the file, or in the handler (in plan, if there is one), which returns fail('INVALID_INPUT', { issues })";
+const ON_OUTPUT =
+  "has a check on a schema that holds a Resource type, which would run before its file is written. Put the check on a part without the file, or do it in run";
+
+const orderSchema = z
+  .object({ from: z.int(), to: z.int() })
+  .refine(({ from, to }) => from < to, "Expected from below to");
+
+describe("defineCommand rejects a check on a schema that holds a Resource type", () => {
+  test.each<[string, z.core.$ZodType]>([
+    ["an object", z.object({ doc: t.file() }).refine(accepted)],
+    ["an array", z.array(t.file()).refine((docs) => new Set(docs).size === docs.length)],
+    ["a union", z.union([z.string(), t.file()]).refine(accepted)],
+    ["an optional one", z.object({ doc: t.file() }).optional().refine(accepted)],
+    ["a list that also has a length check", z.array(t.file()).min(1).check(z.refine(accepted))],
+    [
+      "an object whose check reads only plain fields",
+      z.object({ n: z.int(), doc: t.file() }).refine(({ n }) => n > 0),
+    ],
+    ["a domain schema with a check, extended with a file", orderSchema.extend({ doc: t.file() })],
+  ])("on %s", (_, schema) => {
+    expect(command({ pair: schema }, z.object({}))).toThrow(
+      new Error(`defineCommand: input field 'pair' ${ON_INPUT}`),
+    );
+    expect(command({}, z.object({ pair: schema }))).toThrow(
+      new Error(`defineCommand: output field 'pair' ${ON_OUTPUT}`),
+    );
+    expect(command({}, schema)).toThrow(new Error(`defineCommand: output ${ON_OUTPUT}`));
+  });
+
+  test("but names a wrapper that cannot hold one first", () => {
+    const schema = z.record(z.string(), t.file()).refine(accepted);
+    expect(command({ docs: schema }, z.object({}))).toThrow(
+      "defineCommand: input field 'docs' hides a Resource type in a wrapper other than z.object",
+    );
+  });
+});
+
+describe("a check beside a Resource type", () => {
+  const upload = defineCommand({
+    description: "Upload an order",
+    input: { upload: z.object({ order: orderSchema, docs: z.array(t.file()).min(1).max(2) }) },
+    output: z.object({ order: orderSchema, count: z.int() }),
+    execution: { effect: "read" },
+    run: ({ input }) => ({ order: input.upload.order, count: input.upload.docs.length }),
+  });
+
+  async function runUpload(document: unknown) {
+    const cwd = await tempDir();
+    await writeFile(join(cwd, "a.txt"), "a");
+    return (await runIn(cwd, upload, ["--upload", JSON.stringify(document)])).envelope;
+  }
+
+  test("on plain fields of its own schema and on the length of a list of files passes what is valid", async () => {
+    expect(await runUpload({ order: { from: 1, to: 2 }, docs: ["a.txt"] })).toMatchObject({
+      ok: true,
+      data: { order: { from: 1, to: 2 }, count: 1 },
+    });
+  });
+
+  test.each([
+    [
+      "plain fields of its own schema",
+      { order: { from: 2, to: 1 }, docs: ["a.txt"] },
+      ["upload", "order"],
+    ],
+    [
+      "a list of files that is too short",
+      { order: { from: 1, to: 2 }, docs: [] },
+      ["upload", "docs"],
+    ],
+    [
+      "a list of files that is too long",
+      { order: { from: 1, to: 2 }, docs: ["a.txt", "a.txt", "a.txt"] },
+      ["upload", "docs"],
+    ],
+  ])("reports %s as INVALID_INPUT", async (_, document, path) => {
+    expect(await runUpload(document)).toMatchObject({
+      ok: false,
+      error: {
+        code: "INVALID_INPUT",
+        issues: [{ path }],
+      },
+    });
+  });
+
+  test("on a list of files in the output still refuses a list that is too short", async () => {
+    const cwd = await tempDir();
+    const pages = defineCommand({
+      description: "Return pages",
+      output: z.object({ pages: z.array(t.file()).nonempty() }),
+      execution: { effect: "read" },
+      run: () => ({ pages: [] }),
+    });
+    const result = await runIn(cwd, pages);
+
+    expect(result.envelope).toMatchObject({ ok: false, error: { code: "INTERNAL" } });
+    expect(result.thrown).toBeInstanceOf(z.ZodError);
+  });
+});

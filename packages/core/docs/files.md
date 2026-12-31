@@ -70,7 +70,7 @@ For a `t.file()` field, return one of:
 
 To read a long text into a string field, use [`cli.file`](commands.md#input) instead. For a format of your own, see `t.defineType` in [define-type.d.ts](../dist/modules/schema/lib/define-type.d.ts).
 
-A file type may sit in `z.object`, `z.array` and `z.union`, and take `.optional()`, `.nullable()`, `.describe()` and `.meta()`. Any other wrapper or a `.refine()` is an error.
+A file type may sit in `z.object`, `z.array` and `z.union`, and take `.optional()`, `.nullable()`, `.describe()` and `.meta()`. Any other wrapper is an error, and so is a `.refine()` on a file or on what holds one: put the check on a part without the file, or [in the handler](failures.md#wrong-input). A list of files may have `.min()` and `.max()`.
 
 ## Upload a file
 

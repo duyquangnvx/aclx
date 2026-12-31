@@ -9,6 +9,20 @@ type Path = readonly (string | number)[];
 
 const CLOSED_WRAPPERS = "z.object, z.array, z.union, .optional() or .nullable()";
 
+const LENGTH_CHECKS: ReadonlySet<string> = new Set(["min_length", "max_length", "length_equals"]);
+
+const INSTEAD_OF_CHECK: Readonly<Record<Direction, string>> = {
+  input:
+    "which would run before its file is opened. Put the check on a part without the file, or in the handler (in plan, if there is one), which returns fail('INVALID_INPUT', { issues })",
+  output:
+    "which would run before its file is written. Put the check on a part without the file, or do it in run",
+};
+
+function hasCheckOnItsValue(schema: z.core.$ZodType): boolean {
+  // oxlint-disable-next-line no-underscore-dangle -- Zod 4 keeps a schema's refinements only in its `_zod` definition.
+  return (schema._zod.def.checks ?? []).some(({ _zod: { def } }) => !LENGTH_CHECKS.has(def.check));
+}
+
 function check(
   schema: z.core.$ZodType,
   direction: Direction,
@@ -54,9 +68,14 @@ function check(
       `defineCommand: ${where} hides a Resource type in a wrapper other than ${CLOSED_WRAPPERS}`,
     );
   }
+  if (hasCheckOnItsValue(schema)) {
+    throw new Error(
+      `defineCommand: ${where} has a check on a schema that holds a Resource type, ${INSTEAD_OF_CHECK[direction]}`,
+    );
+  }
 }
 
-/** Throws when a Resource type sits in a direction it has no side for, under another wrapper than the closed list, refined, or inside a schema that refers to itself. */
+/** Throws when a Resource type sits in a direction it has no side for, under another wrapper than the closed list, refined, below a check on what holds it, or inside a schema that refers to itself. */
 export function checkTypePlacement(
   input: Readonly<Record<string, z.core.$ZodType>>,
   output: z.core.$ZodType,
