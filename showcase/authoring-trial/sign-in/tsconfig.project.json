@@ -1,0 +1,6 @@
+{
+  // `tsc -b` always writes a build info file, and the trial copies project/ to its agent with all that is in it.
+  "extends": "./project/tsconfig.json",
+  "compilerOptions": { "tsBuildInfoFile": "./tsconfig.project.tsbuildinfo" },
+  "include": ["project/src"]
+}

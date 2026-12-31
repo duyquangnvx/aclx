@@ -164,7 +164,7 @@ function startsAReply(
 test("many requests over one connection make Node write no warning", async () => {
   const warnings: Error[] = [];
   const collect = (warning: Error) => warnings.push(warning);
-  // oxlint-disable-next-line local/no-process -- Node reports its warnings on `process` alone.
+  // oxlint-disable-next-line eslint/no-restricted-globals -- Node reports its warnings on `process` alone.
   const node = process;
   node.on("warning", collect);
   onTestFinished(() => void node.off("warning", collect));

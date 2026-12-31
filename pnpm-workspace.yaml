@@ -3,9 +3,6 @@ packages:
   - showcase/*
 # Install only versions published at least 3 days ago (in minutes).
 minimumReleaseAge: 4320
-# Our own packages skip that wait.
-minimumReleaseAgeExclude:
-  - "@duyquangnvx/*"
 # lefthook's postinstall script installs the git hooks.
 allowBuilds:
   lefthook: true

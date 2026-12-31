@@ -18,5 +18,7 @@ aclx is an agent-first TypeScript CLI framework: developers build CLIs with `@ac
 
 ## Verify
 
-- `pnpm check:fast` while you work and `pnpm test <file>` for one test file. `pnpm check` is the merge gate: CI runs it on every pull request, so run it locally only to reproduce a red pipeline.
+- `pnpm check:fast` while you work and `pnpm test <file>` for one test file. `pnpm check` is the merge gate: CI runs it on every pull request, so run it locally only to reproduce a red pipeline. Both run every step: the exit code is the verdict, and each failed step ends on its own `[ELIFECYCLE]` line.
+- `pnpm fix` formats and applies the safe lint fixes. A bare `oxlint --fix` deletes every comment that the lint refuses, which is any but JSDoc, a license header and one that a tool reads. A comment that a dependency or platform forces goes under `// oxlint-disable-next-line no-comments/disallowComments -- <reason>`.
+- A new policy, or an override that turns a rule on for some folders, in `oxlint.config.ts` gets a file in `lint/canary/` that breaks it.
 - To try the Showcase, run `pnpm podcast-service > <file>` in the background. Its last line holds the `url` and `token` for `PODYARD_URL=<url> PODYARD_TOKEN=<token> node showcase/podyard/dist/bin.js show list`, after `pnpm build`. Stop it when done.
