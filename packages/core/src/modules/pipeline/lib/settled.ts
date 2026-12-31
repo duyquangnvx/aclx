@@ -16,6 +16,7 @@ import {
 import type { CollectionMeta, Warning } from "../../envelope/envelope.ts";
 import type { Failed } from "../../envelope/fail.ts";
 import { type Obstacle, obstacleIn } from "../../envelope/obstacle.ts";
+import { withoutAsyncParse } from "../../schema/async-parse.ts";
 import type { FileRef } from "../../workspace/workspace.ts";
 import { Abandoned, type Cancellation } from "./cancellation.ts";
 import type { Cause } from "./cause.ts";
@@ -132,7 +133,8 @@ export function voided(started: Started, stage: Stage): Stopped | null {
 }
 
 /** Settles a Run whose stage ended without a result: it threw, or the framework stopped waiting for it. An Obstacle that the app let through keeps its own Error code. */
-export function fault(started: Started, stage: Stage, thrown: unknown): Settled {
+export function fault(started: Started, stage: Stage, caught: unknown): Settled {
+  const thrown = withoutAsyncParse(caught);
   const stop = stoppedIn(started, stage);
   if (stop !== null) {
     if (thrown instanceof Abandoned) return { ...stop, handlerMayStillRun: true };

@@ -22,6 +22,7 @@ import { runnerPackageRoot } from "../host/package-root.ts";
 import { runPipeline } from "../pipeline/run-pipeline.ts";
 import { readNpmPackage } from "../resources/npm-package.ts";
 import { missingShippedResources } from "../resources/shipped-resources.ts";
+import { withoutAsyncParse } from "../schema/async-parse.ts";
 import { type SkillFault, skillFaults } from "../skills/check-sources.ts";
 import { createFakeHost, FIXED_TIME } from "./fake-host.ts";
 
@@ -136,7 +137,13 @@ async function exampleProblem(
   example: Example,
 ): Promise<{ readonly message: string; readonly thrown?: unknown } | null> {
   const shape = command.input ?? {};
-  const parsed = parseWire(shape, example.input);
+  let parsed: ReturnType<typeof parseWire>;
+  try {
+    parsed = parseWire(shape, example.input);
+  } catch (caught) {
+    const thrown = withoutAsyncParse(caught);
+    return { message: `Its input schema threw: ${messageOf(thrown)}`, thrown };
+  }
   if (!parsed.success) {
     return { message: `Its input does not pass the input schema: ${issuesText(parsed.error)}` };
   }

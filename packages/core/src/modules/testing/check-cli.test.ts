@@ -189,6 +189,48 @@ test("reports an Example that fails the input schema's refinements, keyed by its
   ]);
 });
 
+const SCHEMA_BUG = new Error("the schema is broken");
+
+test.each([
+  {
+    fault: "throws",
+    refinement: () => {
+      throw SCHEMA_BUG;
+    },
+    message: "Its input schema threw: the schema is broken",
+    thrown: SCHEMA_BUG,
+  },
+  {
+    fault: "is asynchronous",
+    refinement: async () => Promise.resolve(true),
+    message: expect.stringMatching(
+      /^Its input schema threw: A schema returned a Promise .* Make every \.refine\(\) and \.transform\(\) in it synchronous/v,
+    ) as unknown,
+    thrown: expect.any(TypeError) as unknown,
+  },
+])(
+  "reports an Example whose input schema $fault, and goes on",
+  async ({ refinement, message, thrown }) => {
+    const checked: LoadedCommand = {
+      ...close,
+      input: { id: z.string().refine(refinement) },
+      examples: [{ description: "Close one", input: { id: "42" } }],
+    };
+    const cli = defineCli({
+      name: "tracker",
+      commands: {
+        checked: async () => ({ input: checked.input, default: checked }),
+        broken: async () => Promise.reject(SCHEMA_BUG),
+      },
+    });
+
+    expect(await checkCli(cli, { packageRoot: PACKAGE_ROOT })).toEqual([
+      { path: "checked", example: 0, message, thrown },
+      expect.objectContaining({ path: "broken" }),
+    ]);
+  },
+);
+
 test("reports an Example whose input is not JSON", async () => {
   const problems = await checkCli(
     withExamples([{ description: "Name a day", input: { id: "42", meta: { at: new Date(0) } } }]),
