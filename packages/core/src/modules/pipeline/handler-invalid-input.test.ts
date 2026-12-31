@@ -89,6 +89,7 @@ const nested = {
   cover: t.image().optional(),
   extra: z.unknown().optional(),
   tree: z.lazy(() => Tree).optional(),
+  buyer: z.object({ name: z.string() }).meta({ id: "shop/Buyer~1" }).optional(),
 };
 
 const Tree = z.object({
@@ -120,6 +121,7 @@ describe("a path", () => {
     [["cover"], "--cover"],
     [["extra", "any", 0], "--extra"],
     [["tree", "children", 0, "children", 1], "--tree"],
+    [["buyer", "name"], "--buyer"],
   ])(
     "%j leads into the input, whether or not the caller gave a value there",
     async (path, name) => {
@@ -145,6 +147,7 @@ describe("a path", () => {
     [["size", 2]],
     [["cover", "path"]],
     [["tree", "children", 0, "name"]],
+    [["buyer", "nmae"]],
     [["toString"]],
   ])("%j does not, so the failure is INTERNAL", async (path) => {
     const result = await runCommand(reporting(path), []);

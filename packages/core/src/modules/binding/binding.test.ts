@@ -9,6 +9,7 @@ type Shape = Readonly<Record<string, z.ZodType>>;
 type Options = {
   readonly positional?: readonly string[];
   readonly alias?: Readonly<Partial<Record<string, Letter>>>;
+  readonly file?: readonly string[];
 };
 
 const echo = z.object({ input: z.record(z.string(), z.unknown()) });
@@ -108,6 +109,56 @@ describe("argv strings become each field's wire type before the parse", () => {
         message: expect.stringMatching(/^--filter: Expected JSON text: /v) as unknown,
       },
     ]);
+  });
+});
+
+describe("a field whose schema has an id", () => {
+  const order = z.string().meta({ id: "shop/Order~1" });
+
+  test("takes plain text on its flag, as without the id", async () => {
+    expect(
+      await delivered({ order, before: order.nullable() }, ["--order", "o_1", "--before", "o_0"]),
+    ).toEqual({ input: { order: "o_1", before: "o_0" } });
+  });
+
+  test("takes plain text as a positional", async () => {
+    expect(await delivered({ order }, ["o_1"], { positional: ["order"] })).toEqual({
+      input: { order: "o_1" },
+    });
+  });
+
+  test("may be in cli.file", async () => {
+    const command = echoCommand({ order }, { file: ["order"] });
+    const app = defineCli({
+      name: "fixture",
+      commands: { echo: async () => ({ input: command.input, default: command }) },
+    });
+
+    expect(await testCli(app).run(["echo", "--order-file", "-"], { stdin: "o_1" })).toMatchObject({
+      envelope: { ok: true, data: { input: { order: "o_1" } } },
+    });
+  });
+
+  test("is repeated when it is a list", async () => {
+    const orders = z.array(order).meta({ id: "Orders" });
+
+    expect(await delivered({ orders }, ["--orders", "o_1", "--orders", "o_2"])).toEqual({
+      input: { orders: ["o_1", "o_2"] },
+    });
+  });
+
+  test("still takes JSON text when it holds an object", async () => {
+    const size = z.object({ width: z.number() }).meta({ id: "shop/Size" });
+
+    expect(await delivered({ size }, ["--size", '{"width":40}'])).toEqual({
+      input: { size: { width: 40 } },
+    });
+  });
+
+  test("still takes JSON text when it is a union that holds itself", async () => {
+    const text: z.ZodType = z.lazy(() => z.union([z.string(), text]));
+
+    expect(await delivered({ text }, ["--text", '"o_1"'])).toEqual({ input: { text: "o_1" } });
   });
 });
 
@@ -230,6 +281,14 @@ describe("positionals", () => {
   test("take every token after '--'", async () => {
     expect(await delivered(input, ["--", "--source", "-x"], cli)).toEqual({
       input: { source: "--source", target: "-x" },
+    });
+  });
+
+  test("take a non-empty list declared as a tuple with a rest", async () => {
+    const names = z.tuple([z.string()], z.string());
+
+    expect(await delivered({ names }, ["a", "b"], { positional: ["names"] })).toEqual({
+      input: { names: ["a", "b"] },
     });
   });
 

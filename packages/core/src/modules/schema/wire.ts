@@ -2,6 +2,8 @@ import type { z } from "zod";
 
 type JsonSchema = z.core.JSONSchema._JSONSchema;
 
+type Root = z.core.JSONSchema.BaseSchema;
+
 export type Scalar = "string" | "number" | "boolean";
 
 export type Wire =
@@ -16,12 +18,39 @@ const SCALAR_TYPES: Readonly<Record<string, Scalar>> = {
   boolean: "boolean",
 };
 
+const ROOT_REFERENCE = "#";
+const DEFINITION_PREFIX = "#/$defs/";
+
+function named(reference: string, root: Root): JsonSchema {
+  if (reference === ROOT_REFERENCE) return root;
+  const token = reference.slice(DEFINITION_PREFIX.length);
+  const definition = root.$defs?.[token.replaceAll("~1", "/").replaceAll("~0", "~")];
+  if (definition === undefined) {
+    throw new TypeError(`Expected ${reference} to name a definition of the JSON Schema`);
+  }
+  return definition;
+}
+
+/** A part of the JSON Schema `root`, with the definition its `$ref` names in place of the reference; what stands beside the reference wins. */
+export function dereferenced(schema: JsonSchema, root: Root): JsonSchema {
+  if (typeof schema === "boolean" || schema.$ref === undefined) return schema;
+  const { $ref, ...beside } = schema;
+  const definition = dereferenced(named($ref, root), root);
+  return typeof definition === "boolean" ? definition : { ...definition, ...beside };
+}
+
 function isNull(schema: JsonSchema): boolean {
   return typeof schema === "object" && schema.type === "null";
 }
 
-function scalarOf(schema: JsonSchema): Scalar | undefined {
-  if (typeof schema === "boolean") return undefined;
+function scalarOf(
+  declared: JsonSchema,
+  root: Root,
+  above: readonly string[] = [],
+): Scalar | undefined {
+  const schema = dereferenced(declared, root);
+  if (typeof declared === "boolean" || typeof schema === "boolean") return undefined;
+  if (declared.$ref !== undefined && above.includes(declared.$ref)) return undefined;
   if (schema.type !== undefined) {
     const types = [schema.type].flat().filter((type) => type !== "null");
     const [only] = types;
@@ -30,17 +59,19 @@ function scalarOf(schema: JsonSchema): Scalar | undefined {
       : undefined;
   }
   const branches = (schema.anyOf ?? schema.oneOf ?? []).filter((branch) => !isNull(branch));
-  const scalars = new Set(branches.map(scalarOf));
+  const references = declared.$ref === undefined ? above : [...above, declared.$ref];
+  const scalars = new Set(branches.map((branch) => scalarOf(branch, root, references)));
   const [only] = scalars;
   return branches.length > 0 && scalars.size === 1 ? only : undefined;
 }
 
-/** The wire type of one property of the Input document's JSON Schema (`io: "input"`). */
-export function wireOf(schema: JsonSchema): Wire {
-  const scalar = scalarOf(schema);
+/** The wire type of one property of the Input document's JSON Schema `root` (`io: "input"`). */
+export function wireOf(property: JsonSchema, root: Root): Wire {
+  const scalar = scalarOf(property, root);
   if (scalar !== undefined) return { kind: "scalar", scalar };
+  const schema = dereferenced(property, root);
   if (typeof schema === "object" && schema.type === "array" && !Array.isArray(schema.items)) {
-    const item = schema.items === undefined ? undefined : scalarOf(schema.items);
+    const item = schema.items === undefined ? undefined : scalarOf(schema.items, root);
     if (item !== undefined) return { kind: "array", scalar: item };
   }
   return { kind: "json" };
